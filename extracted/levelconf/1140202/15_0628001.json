@@ -1,0 +1,383 @@
+{
+  "GamePlayPoint": null,
+  "LineLoc": 0,
+  "Merge": 0,
+  "SpawnRule": [],
+  "area": 15,
+  "bornpos": [],
+  "dynabuild": [],
+  "dynaob": [],
+  "hookropenpc": {},
+  "initbuild": [],
+  "linegoal": {
+    "Action": [],
+    "Cond": {}
+  },
+  "lineob": [
+    {
+      "Angle": [
+        340.8293,
+        175.666687,
+        322.3107
+      ],
+      "Center": [
+        0.0,
+        0.0,
+        0.704142332
+      ],
+      "GlobalArea": 0,
+      "NextArea": 0,
+      "Origin": [
+        409.868683,
+        16.9299984,
+        -172.6587
+      ],
+      "Other": {
+        "Action": {}
+      },
+      "Prefab": 400101,
+      "SID": 1179,
+      "Scale": [
+        0.7000001,
+        0.6999999,
+        0.7
+      ],
+      "Shape": 1,
+      "Size": [
+        1.08697879,
+        0.9411248,
+        1.40828466
+      ],
+      "Source": 1
+    },
+    {
+      "Angle": [
+        329.976379,
+        94.6877,
+        133.903137
+      ],
+      "Center": [
+        0.0,
+        0.0,
+        1.0490104
+      ],
+      "GlobalArea": 0,
+      "NextArea": 0,
+      "Origin": [
+        409.686676,
+        16.7072239,
+        -170.891266
+      ],
+      "Other": {
+        "Action": {}
+      },
+      "Prefab": 400102,
+      "SID": 1220,
+      "Scale": [
+        0.7000002,
+        0.7000004,
+        0.700000346
+      ],
+      "Shape": 1,
+      "Size": [
+        0.973716,
+        0.8436659,
+        2.09802079
+      ],
+      "Source": 1
+    },
+    {
+      "Angle": [
+        278.966522,
+        64.6259842,
+        312.3952
+      ],
+      "Center": [
+        0.0,
+        0.0,
+        1.0490104
+      ],
+      "GlobalArea": 0,
+      "NextArea": 0,
+      "Origin": [
+        410.569,
+        16.719,
+        -172.745
+      ],
+      "Other": {
+        "Action": {}
+      },
+      "Prefab": 400103,
+      "SID": 1220,
+      "Scale": [
+        0.700000465,
+        0.7000003,
+        0.7000003
+      ],
+      "Shape": 1,
+      "Size": [
+        0.973716,
+        0.8436659,
+        2.09802079
+      ],
+      "Source": 1
+    },
+    {
+      "Angle": [
+        335.327454,
+        224.582962,
+        316.68335
+      ],
+      "Center": [
+        0.0,
+        0.0,
+        0.704142332
+      ],
+      "GlobalArea": 0,
+      "NextArea": 0,
+      "Origin": [
+        390.54,
+        20.7861118,
+        -191.154358
+      ],
+      "Other": {
+        "Action": {}
+      },
+      "Prefab": 400104,
+      "SID": 1179,
+      "Scale": [
+        0.699999869,
+        0.6999999,
+        0.69999975
+      ],
+      "Shape": 1,
+      "Size": [
+        1.08697879,
+        0.9411248,
+        1.40828466
+      ],
+      "Source": 1
+    },
+    {
+      "Angle": [
+        329.976379,
+        141.499191,
+        133.903137
+      ],
+      "Center": [
+        0.0,
+        0.0,
+        1.0490104
+      ],
+      "GlobalArea": 0,
+      "NextArea": 0,
+      "Origin": [
+        390.854,
+        20.772,
+        -190.711
+      ],
+      "Other": {
+        "Action": {}
+      },
+      "Prefab": 400105,
+      "SID": 1220,
+      "Scale": [
+        0.700000048,
+        0.700000346,
+        0.7000004
+      ],
+      "Shape": 1,
+      "Size": [
+        0.973716,
+        0.8436659,
+        2.09802079
+      ],
+      "Source": 1
+    },
+    {
+      "Angle": [
+        278.9665,
+        111.437523,
+        312.395142
+      ],
+      "Center": [
+        0.0,
+        0.0,
+        1.0490104
+      ],
+      "GlobalArea": 0,
+      "NextArea": 0,
+      "Origin": [
+        389.476,
+        20.46,
+        -191.92
+      ],
+      "Other": {
+        "Action": {}
+      },
+      "Prefab": 400106,
+      "SID": 1220,
+      "Scale": [
+        0.7000005,
+        0.7000006,
+        0.7000006
+      ],
+      "Shape": 1,
+      "Size": [
+        0.973716,
+        0.8436659,
+        2.09802079
+      ],
+      "Source": 1
+    },
+    {
+      "Angle": [
+        335.327454,
+        210.164932,
+        316.68335
+      ],
+      "Center": [
+        0.0,
+        0.0,
+        0.704142332
+      ],
+      "GlobalArea": 0,
+      "NextArea": 0,
+      "Origin": [
+        411.102417,
+        21.4851131,
+        -186.218765
+      ],
+      "Other": {
+        "Action": {}
+      },
+      "Prefab": 400107,
+      "SID": 1179,
+      "Scale": [
+        0.700000048,
+        0.6999999,
+        0.6999999
+      ],
+      "Shape": 1,
+      "Size": [
+        1.08697879,
+        0.9411248,
+        1.40828466
+      ],
+      "Source": 1
+    },
+    {
+      "Angle": [
+        329.9764,
+        127.081146,
+        133.903168
+      ],
+      "Center": [
+        0.0,
+        0.0,
+        1.0490104
+      ],
+      "GlobalArea": 0,
+      "NextArea": 0,
+      "Origin": [
+        411.296173,
+        21.471,
+        -185.7112
+      ],
+      "Other": {
+        "Action": {}
+      },
+      "Prefab": 400108,
+      "SID": 1220,
+      "Scale": [
+        0.7,
+        0.7,
+        0.7000001
+      ],
+      "Shape": 1,
+      "Size": [
+        0.973716,
+        0.8436659,
+        2.09802079
+      ],
+      "Source": 1
+    },
+    {
+      "Angle": [
+        278.9665,
+        97.01965,
+        312.395
+      ],
+      "Center": [
+        0.0,
+        0.0,
+        1.0490104
+      ],
+      "GlobalArea": 0,
+      "NextArea": 0,
+      "Origin": [
+        410.2626,
+        21.159,
+        -187.225281
+      ],
+      "Other": {
+        "Action": {}
+      },
+      "Prefab": 400109,
+      "SID": 1220,
+      "Scale": [
+        0.7000004,
+        0.7000005,
+        0.7000005
+      ],
+      "Shape": 1,
+      "Size": [
+        0.973716,
+        0.8436659,
+        2.09802079
+      ],
+      "Source": 1
+    }
+  ],
+  "monsterarea": [],
+  "monsterconf": [],
+  "monsterelitepos": [
+    {
+      "Center": [
+        401.26,
+        21.18,
+        -190.81
+      ],
+      "CheckDropInfo": null,
+      "FixDropPos": null,
+      "HighLimit": 0.0,
+      "ID": 1
+    }
+  ],
+  "monstershowpos": [],
+  "monsterspawn": [],
+  "movebuildpos": null,
+  "phasechallengepos": {},
+  "posline": {},
+  "relifepos": [],
+  "scenenpc": {
+    "npc": [],
+    "transfer": []
+  },
+  "scenesummon": {
+    "Circle": []
+  },
+  "sightpos": {
+    "ReadyPos": null,
+    "StartPos": {}
+  },
+  "staticevt": [],
+  "summonarea": [],
+  "survivalData": null,
+  "thundercenterpos": null,
+  "thunderstormsafepos": null,
+  "transfernpc": {},
+  "transferpos": [],
+  "trapGroup": {},
+  "windsummonpos": null
+}

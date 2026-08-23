@@ -1,516 +1,409 @@
-# 刷怪机制与刷怪流程
+# 刷怪机制
 
-本文档梳理《枪火重生 / Gunfire》逻辑层（clientlogic，来自 `data1.fls`）的刷怪完整流程，
-以及关卡刷怪配置数据（来自 `mdataN.fls`）的结构。
+从关卡配置到怪物落地的完整链路。路径均相对 `decompiled_data1_full/clientlogic/`，
+配置字段对应 `extracted/levelconf/<mapid>/*.json`（怎么解出来见 `docs/levelconf_mechanism.md`）。
 
-> 路径均相对 `decompiled_data1_full/clientlogic/`。
-
----
-
-## 一、数据来源（两层）
-
-| 层 | 内容 | 位置 |
-|----|------|------|
-| **逻辑层** | 刷怪流程、属性计算、怪物属性模板 | `data1.fls` → clientlogic（Python 导表类） |
-| **数据层** | 关卡布点、刷怪规则、通关目标 | `mdataN.fls`（JSON），经 `data0` 的 `residx` 索引定位 |
-
-- 怪物属性模板：`cl_wardata/w30XX/monster.py` 的 `CMonsterData<SID>` 类。
-- 关卡线路 JSON：`mdataN` 内，含 `monsterconf` / `SpawnRule` / `linegoal` 等。
-- 加载入口：`cl_wardata/levelconf/load.py` → `cllib.lib_load.LoadResource(map, line, 'json')`。
+> 结论先行：**有两套刷怪路径**，按 `mapinfo.newconfig` 二选一（144 张地图里 110 张走新路径、
+> 28 张走旧路径、6 张没这个键→旧）。语料里 `func=12 AreaMonster` 用了 12168 次，
+> `func=2 Monster` 只有 828 次——新路径才是主力。
 
 ---
 
-## 二、刷怪流程（调用链）
+## 一、数据分两层
+
+| 层 | 内容 | 在哪 |
+|---|---|---|
+| 数据层 | 布点、刷怪规则、通关目标 | `mdataN.fls` 里的 json，经 `data0/residx` 索引 |
+| 逻辑层 | 刷怪流程、怪物模板、周目怪表、属性公式 | `data1.fls` → clientlogic（Python） |
+
+只有**逻辑层进程**读这些 json：`lib_flag.g_IsLogicLayer` 靠 `import C_logic` 成功置位，
+只有那个分支里 `SetResourcePath` 才会 `C_logic.SetResourcePackage(...)` 注册包表。
+谁跑逻辑层，谁的配置说了算。
+
+---
+
+## 二、调用链
 
 ```
-LevelCtrl(关卡控制) → LevelLine(线路) → CLineMonsterCtrl(刷怪控制)
+levelconf.arealine[area] = {line名: 权重}        决定这关加载哪几条 line
+        │  ChooseKey 按权重抽
+        ▼
+levelconf/load.py  LoadLineResource → CLineJsonUnit(json)   一次性做类型转换
         │
-        ├─ AddSpawnInfo()        抽取本波刷哪些怪、刷多少只（按 prefab 权重）
-        ├─ StartSpawn()          触发（可带延迟 Call_Out）
-        ├─ CreateMonsters()      按怪物 m_CreateDelayFrame 分组
-        ├─ DelayCreateMonsters() 播放出生特效 + 延迟回调
-        └─ TrueCreateMonsters()  真正建怪 → ResMgr.CreateMonster(..., iGrade, ...)
-                                          │
-                          CMonsterData.InitMonsterData()   ← 第一段：等级公式缩放（基础属性）
-                                          │
-                          CMonster.EnterScene() → DoneAllAttrAdjust() ← 第二段：难度/周目/玩家数二次缩放
+        ▼
+levellinenode.CreateMonsterCtrl()               看 mapinfo.newconfig 选控制器
+        │
+        ├─ LineInit()    遍历 SpawnRule，对 type ∈ {Monster, AreaMonster,
+        │                AreaMonsterChoose, SuperMonster, AreaNumberChoose}
+        │                调 AddSpawnInfo —— **这一步就把刷什么、刷几只全抽完了**
+        │                同时建初始 NPC / 召唤物 / 建筑 / 传送门 / 钩锁点
+        │
+        └─ LineStart()   把每条 SpawnRule 的 Cond 注册进 LevelTrigger
+                         把 linegoal.Cond 注册成通关判定
+                              │ 条件满足
+                              ▼
+                         DownSpawn(tAction)      按 Action.func 查 g_SpawnFunc 分发
+                              │ func=2/12 → StartSpawn
+                              ▼
+                         CreateMonsters()        按怪物 m_CreateDelayFrame 分组
+                         DelayCreateMonsters()   播出生特效 + Call_Out 延迟
+                         TrueCreateMonsters()    ResMgr.CreateMonster(...)
 ```
 
-### 关键文件 / 函数
+**关键**：怪物组成在 `LineInit` 就定死了，`Cond` 只负责"放行"。想改刷什么，改的是
+`SpawnRule[].Action[].param`，不是 `Cond`。
 
-| 作用 | 文件 | 符号 |
-|------|------|------|
-| 选怪/建怪流程 | `cl_warmgr/levelline/linemonsterctrl.py` | `AddSpawnInfo` `StartSpawn` `CreateMonsters` `TrueCreateMonsters` |
-| 关卡线路数据读取 | `cl_wardata/levelconf/mobject.py` | `GetCertainMonsterNo` `GetMonsterInfo` `GetLineSpawnRule` `GetLineSpawnGoal` |
-| 资源加载 | `cl_wardata/levelconf/load.py` → `clinterface/cllib/lib_load.py` | `LoadResource` |
-| 基础属性 + 等级公式 | `cl_resmgr/resdata.py` | `CMonsterData.InitMonsterData` |
-| 等级/玩家数公式 | `cl_formula.py` | `ResetGradeFormulaAttr` `GetFormulaResultByLV` `LVFunc10/11/12/13` |
-| 难度二次缩放 | `cl_monster/monsterattradjust.py` | `DoneAllAttrAdjust` `AddAttr` |
-| 通关目标判定 | `cl_warmgr/levelline/levellinenode.py` | `LineTargetGoal`（`m_GoalFlag`） |
+硬证据：`StartSpawn` 解包 param 时把 `dPrefab` / `dAmount` 直接丢掉了
+（`(iGroup, _, _, iDelay, iSpawnIdx)`），触发瞬间根本不看权重。
 
-### 流程细节
+### 两条路径的 Wait 池机制不同
 
-1. **选怪**（`AddSpawnInfo`，linemonsterctrl.py:62）
-   - 数量：随机表 `ChooseKey(dAmount)` / 按 prefab 点位数 / group 全部点位数。
-   - 指定 `dPrefab`（怪种权重表）时，用 `ChooseKey` 按权重逐只抽取（先 `ShufferList` 打乱）。
+| | 存 | 取 | `iSpawnIdx`（param[4]） |
+|---|---|---|---|
+| 旧 `linemonsterctrl` | `Wait[iSpawnIdx] = 这批` | `StartSpawn` 用 param[4] 定位 | **有用，重复会互相覆盖** |
+| 新 `linenewmonsterctrl` | `Wait[自增序号] = 这批`，`TotalWait += 1` | 取 `CurWait` 指针那批，指针 +1（FIFO） | **完全忽略** |
 
-2. **触发**（`StartSpawn`，:122）：无延迟立即建怪，有延迟 `Call_Out` 定时回调。
+语料印证：旧路径 132 条线路里 `(group, iSpawnIdx)` 重复的**一条都没有**；
+新路径 1191 条里 1014 条都有重复。所以**在旧路径上新增刷怪批次，必须给一个没被占用的
+`iSpawnIdx`**，否则会把前面那批挤掉。
 
-3. **建怪**（`TrueCreateMonsters`，:192），等级（难度）确定：
-   ```python
-   if 'Grade' in dInfo:
-       iGrade = dInfo['Grade']
-   else:
-       iGrade = self.m_LevelLine.m_CtrlMgr.m_LayerNum   # 默认=关卡层数
-   oMonster = oGame.m_ResMgr.CreateMonster(iScene, iMonsterSID, tPos, tFace, iSide, iGrade, dAI, ...)
-   ```
+相关文件：
+
+| 作用 | 文件 |
+|---|---|
+| json → 内存结构的类型转换 | `cl_wardata/levelconf/unitobj.py` |
+| 配置读取接口 | `cl_wardata/levelconf/mobject.py` |
+| 线路节点，驱动 LineInit / LineStart | `cl_warmgr/levelline/levellinenode.py` |
+| 关卡节点，驱动 level 级 SpawnRule | `cl_warmgr/levelline/baselevelnode.py` |
+| 条件触发器 | `cl_warmgr/levelline/leveltrigger.py` |
+| line 级 Action 分发表 | `cl_warmgr/levelline/linespawnaction.py` |
+| level 级 Action 分发表 | `cl_warmgr/levelline/levelspawnaction.py` |
+| **旧**刷怪控制器（monsterconf 点位） | `cl_warmgr/levelline/linemonsterctrl.py` |
+| **新**刷怪控制器（区域 + 周目怪表） | `cl_warmgr/levelline/linenewmonsterctrl.py` |
+| 幸存者模式控制器 | `cl_warmgr/levelline/survivormonsterctrl.py` |
+| 周目/幕 → 怪物 SID 表 | `cl_resmgr/roundmonsterconfig.py` |
 
 ---
 
-## 三、怪物属性调整（两段式缩放）
+## 三、SpawnRule 的形状
 
-### 第一段：等级公式（基础属性）
-`cl_resmgr/resdata.py` → `InitMonsterData`：
-- 选基础属性表（按周目 `m_Round`；无限模式用 `m_EndlessAttr`；妖化叠加 `m_DemonAttr`）。
-- 按 `iGrade` 跑公式 `ResetGradeFormulaAttr` → `GetFormulaResultByLV(obj, val, iGrade)`。
-
-公式（`cl_formula.py:653+`）：
-| 公式 | 实现 | 含义 |
-|------|------|------|
-| `LVFunc10` | `base * ratio^(grade-1) * coef + offset` | 指数成长 |
-| `LVFunc11` | `LVFunc10 × 玩家人数系数[1,2,3,4]` | 多人加成（`GetAllPlayerCnt()`） |
-| `LVFunc12` | `k*(grade-1) + b` | 线性 |
-| `LVFunc13` | `k*(grade-1) + 玩家数*p + b` | 线性 + 多人加成 |
-
-### 第二段：进场二次缩放
-`cl_monster/monsterattradjust.py` → `DoneAllAttrAdjust`：
-- 普通/精英分流（`MonsterAttAdjust` / `EliteAttAdjust`，来自 `LevelCtrlConf[iLayerNum]`，按层）。
-- 按周目 `Cycle`、关卡类型、关卡序号取调整组。
-- 叠加 `RoundElement` / `SurvivorElement` / Endless Boss / 妖化 等额外 `Factor`。
-
-核心公式（`AddAttr`，:133）：
-```
-新基础值 = (旧基础值 + Add) × (1 + Mul/10000) × (1 + Factor/10000)
-```
-（`MoveSpeed` 走浮点并乘 `CELL_SPACESIZE`。）`Add`/`Mul`/`Factor` 都先过 `cl_formula.GetFormulaResult` 求值。
-
-### 额外强化
-`cl_monster/mobject.py:MonsterSuper`：按 `iSuperLevel` 挂额外技能 `perform`（不改基础数值）。
-
----
-
-## 四、关卡刷怪配置数据结构（mdataN JSON）
-
-一条线路（line）一个 JSON，关键字段：
-
-### `monsterconf` —— 怪物布点
 ```jsonc
 {
-  "MonsterSID": 21013,   // → CMonsterData21013（属性模板）
-  "MonsterID":  915,     // 关卡内编号（GetCertainMonsterNo/GetMonsterInfo 索引）
-  "PrefabID":   2101,    // 怪种（AddSpawnInfo 按 prefab 权重抽取）
-  "GroupID":    1,       // 刷怪组
-  "Grade":      0,       // 0=用默认(关卡层数)，非0覆盖等级
-  "Pos":   [-32.1, 7.8, 32.2],
-  "Facing":[0.86, 0, -0.51],
-  "AIConfig": { ... }    // 该点位 AI 行为参数
+  "Cond":   {"rule": 1, "param": [6, 1]},
+  "Action": [ {"type": "Monster", "func": 2, "param": [...]},
+              {"type": "Effect",  "func": 5, "param": [...]} ]
 }
 ```
 
-### `SpawnRule` —— 刷怪规则（条件→动作）
+`Cond` 也可以是三元组 `[左条件, 逻辑, 右条件]`（`CMultiTrigger`），左右都能再嵌套。
+
+### Cond.rule
+
+`leveltrigger.g_RuleClass` 查表。`AttentionArgChange` 会**自动在 param 前面补一个参数**：
+`TRIGGER_TYPE_SCENE` 补 Scene、`TRIGGER_TYPE_LINE` 补 LineIdx、`TRIGGER_TYPE_DEFAULT` 不补。
+所以 json 里写的 param 是"去掉第一个"的。
+
+语料里的使用频次：
+
+| rule | 名字 | param（json 里写的部分） | 次数 |
+|---|---|---|---|
+| 5 | `TRIGGER_KILLMONSTER` | `[group, prefab, 数量]` | 2107 |
+| 0 | `TRIGGER_INIT` | `[]` 进线路即触发 | 1823 |
+| 1 | `TRIGGER_SCENEEVT` | `[场景事件ID, 1=进/2=离]` | 1596 |
+| — | 多条件 `[左, 逻辑, 右]` | | 1034 |
+| 3 | `TRIGGER_KILLGROUP` | `[group]` 整组清空 | 469 |
+| 18 | `TRIGGER_GROUPREST` | 组内剩余数阈值 | 159 |
+| 23 | `TRIGGER_JUDGECYCLE` | 周目判定 | 43 |
+| 20 | `TRIGGER_BUILDINTERACT` | 建筑交互 | 27 |
+
+完整常量表在 `cl_cscommondef/cs_other.py`（`TRIGGER_INIT=0` … `TRIGGER_JUDGECYCLE=23`）。
+
+### Action.func
+
+`linespawnaction.g_SpawnFunc` 查表（level 级的在 `levelspawnaction.py`，常量前缀
+`LEVEL_SPAWN_`）。语料里最常用：
+
+| func | type | 含义 | 次数 |
+|---|---|---|---|
+| 12 | `AreaMonster` | `SPAWN_CREATEAREAMONSTER` 区域刷怪 | 12168 |
+| 4 | `Npc` | `SPAWN_TIGGERREWARDNPC` 刷奖励 NPC | 870 |
+| 2 | `Monster` | `SPAWN_TRIGGERMONSTER` 点位刷怪 | 828 |
+| 1 | `Gate` | `SPAWN_TRIGGERGATE` 开关门 | 726 |
+| 7 | `Build` | `SPAWN_CRATEBUILD` 建物件 | 664 |
+| 13 | `TriggerBuild` | `SPAWN_TRIGGERBUILD` | 609 |
+| 25 | `EnterRoom` | `SPAWN_ENTERROOM` | 559 |
+| 17 | `AreaMonsterChoose` | 先随机选区域再刷 | 422 |
+| 9 | `GoalPos` | 目标点 | 292 |
+| 24 | `AreaNumberChoose` | 按区域分别配数量 | 247 |
+
+---
+
+## 四、旧路径：`monsterconf` 预置点位
+
+控制器 `linemonsterctrl.CLineMonsterCtrl`。`func=2` 的 param：
+
 ```jsonc
-{
-  "Cond": { "rule": 1, "param": [6, 1] },              // 触发条件
-  "Action": [
-    { "type": "Monster", "func": 2,
-      "param": [ 1, {"3901": 1}, {"1": 10}, 0, 0 ] },  // 刷 group1：prefab3901权重1，点1刷10只
-    { "type": "Effect", "func": 5, "param": [21, 0] }  // 播特效
-  ]
-}
+"param": [1, {"3901": 1}, {"1": 10}, 0, 0]
+//         │   └ dPrefab: PrefabID→权重   │  └ iSpawnIdx（本批编号）
+//         │        └ dAmount: 数量→权重  └ iDelay（秒）
+//         └ iGroup
 ```
 
-### `linegoal` —— 通关目标（条件→动作）
+`AddSpawnInfo` 干的事：
+
+1. 定数量：`dAmount` 非空 → `ChooseKey` 按权重随机；否则数 `dPrefab` 对应的点位数
+2. 从 `monsterconf` 里筛 `GroupID == iGroup && PrefabID == iPrefab` 的条目，`ShufferList` 打乱
+3. 按 `dPrefab` 权重逐只抽 prefab，抽满某 prefab 的点位数就把它从权重表里踢掉
+4. `iMaxCnt = min(len(点位), iAmount)` —— **点位有几个就最多刷几个**
+
+`monsterconf` 每条：
+
 ```jsonc
-{
-  "Cond":  { "rule": 5, "param": [1, 3901, 1] },        // 条件：清空 3901 组
-  "Action": [
-    { "type": "Gate", "func": 1, "param": [11400, 103, 0] }, // 开门
-    { "type": "Goal", "func": 6, "param": [] }               // 判定通关
-  ]
-}
+{ "MonsterID": 915,     // = MonsterNo，线路内唯一编号
+  "GroupID": 1, "PrefabID": 2101,
+  "MonsterSID": 21013,  // 真正的怪物 SID，必须在 cl_platformdata/*/monsterconfig/ 有类
+  "Pos": [...], "Facing": [...], "Grade": 0,
+  "AIConfig": { ... } }
 ```
-对应 `levellinenode.py:121` 的 `dLineGoalRule['Cond']` / `['Action']`，条件满足触发 `LineTargetGoal` → `m_GoalFlag=1`（通关）。
 
-其它字段：`bornpos`(出生点) `goalpos`(目标点) `monsterarea`/`monsterspawn`/`monstershowpos`(刷怪区域/点) `dynabuild`/`initbuild`(建筑) `Merge`(线路合并)。
+语料里 1645 条 line 只有 167 条带 `monsterconf`，有点位的平均 19.9 个、最多 61 个。
 
 ---
 
-## 五、改刷怪行为的入口对照
+## 五、新路径：区域 + 周目怪表
 
-| 想改的东西 | 改哪里 | 所在包 |
-|-----------|--------|--------|
-| 某关刷哪些怪 / 几只 / 几波 | line JSON 的 `monsterconf` `SpawnRule` | `mdataN`（FLS0） |
-| 通关条件 / 开门逻辑 | line JSON 的 `linegoal` | `mdataN`（FLS0） |
-| 怪本身有多强（基础属性公式） | `CMonsterData<SID>`（`w30XX/monster.py`） | `data1`（legacy） |
-| 全局难度系数（按层/精英/周目） | 战场 `MonsterAttAdjust`/`EliteAttAdjust`（`wm30XX.py`） | `data1`（legacy） |
-| 多人难度加成 | `LVFunc11/13` 玩家系数 + 公式配置 | `data1`（legacy） |
+控制器 `linenewmonsterctrl.CLineMonsterCtrl`（同名不同模块，别搞混）。`func=12` 的 param 与
+`func=2` 同形，但第 2 个字段是 **dSpawnArea（区域→权重）** 而不是 prefab。
 
-> 注意：`mdataN` 是 **FLS0** 模式封包，现有 `fls_repack_v1.py` 仅支持 legacy FLS，
-> 暂不能直接回写。改关卡刷怪数据建议改为外部加载（见下方第六节）。
+`ChooseMonsterInfo()` 的逻辑：
 
-### 5.1 改「怪本身多强」需要改造哪些（全部在 data1 / Python，legacy 可回包）
+1. `iAmount = ChooseKey(dAmount)`，再过一层 `cl_formula.GetLegacyFormulaResult`
+2. 加 `m_ExtAmount`（来自 `levelinfo.ExtAmount`），还会发 `MSG_LEVEL_LAYERMONSTERCNT`
+   让别的系统改数量；`iLimitExtAmount >= 0` 时封顶
+3. 对每个区域，从 `monsterspawn[area]` 取 `SpawnPos` 坐标池
+4. **怪种不在 json 里**：
 
-难度/强度不在关卡 json 里，改 json 无效，必须改 Python 层。按优先级：
+```python
+GetMonsterSID(周目, 幕, Classify, IsElite)
+  → roundmonsterconfig.g_RoundMonsterConfig[round][layer][classify]['Normal'|'Elite']
+  → {baseSID: power}
+```
 
-1. **基础属性公式** —— `cl_wardata/w30XX/monster.py` 的 `CMonsterData<SID>`：
-   - `m_BaseAttrInfo`（按周目 `m_Round` 分）/ `m_EndlessAttr`（无限模式）/ `m_DemonAttr`（妖化）。
-   - 每个属性是常量或等级公式，如 `'HPMax': (lambda *a: 409880*(Func10(*a)-1)+129600)`。
-   - 改这里 = 改这只怪的「裸属性曲线」（随等级/层数怎么长）。
+   json 的 `AssignSID = {"11": [2021]}` 只是**从那张表里挑**；没写 `AssignSID` 就取全表。
+   `Weight = {"11": 10}` 定分类权重。
+5. 数量按 power 折算：`fPower = max(1/power, 1)`，强怪一只占多个名额
+6. `CustomAI[baseSID].MonsterSID` 可以覆盖具体 SID；没有就 `GetBaseMonsterMap(baseSID)`
+7. 坐标从 `SpawnPos` 里随机取且**取走不放回**，用完报「刷怪区域%d过小」
 
-2. **全局二次缩放系数** —— `cl_wardata/wm30XX.py`（战场配置类，会注入 `LevelCtrl.m_LevelCtrlConf` 与各 element）：
-   - `MonsterAttAdjust` / `EliteAttAdjust`：按层 `iLayerNum`、关卡类型、关卡序号的 `(属性, Mul, Add)`。
-   - `m_MonsterAttrAdjust`（按 `iRound`）/ `m_CycleMonsterAttrAdjust`（按 `iCycle`）：进 `RoundElement`，提供 `Factor`。
-   - 这些是 `monsterattradjust.DoneAllAttrAdjust` 里 `(Mul/Add/Factor)` 的真实来源，
-     最终套公式 `新值 = (旧值+Add)×(1+Mul/10000)×(1+Factor/10000)`。
+`monsterspawn` 每条（`Index` 就是区域号）：
 
-3. **受伤倍率** —— `wm30XX.py` 的 `m_MonsterRecvDamAdjust`（按怪物分类 + 层数），即 `ComRecvDamAdjust`。
+```jsonc
+{ "Index": 1, "IsElite": 0, "Grade": 1,
+  "SpawnPos": [[x,y,z], ...],          // 坐标池
+  "Weight": {"11": 10},                 // 怪物分类权重
+  "AssignSID": {"11": [2021]},          // 限定从哪些 baseSID 里挑
+  "DefaultAI": {"11": {...}},           // 该分类的默认 AI
+  "CustomAI": {},                       // 按 baseSID 覆盖 AI / MonsterSID / DefCnt
+  "HateType": "Protege", "HatePrefab": 1121001, "HateValue": 1000 }
+```
 
-4. **多人加成** —— `cl_formula.py` 的 `LVFunc11/13` + 公式参数里的玩家系数表（`GetAllPlayerCnt()`）。
-
-> 提示：levelinfo json（mdataN 内）虽含 `MonsterAttrAdj` 字段，但当前反编译代码里**未见 Python 消费者**
-> （疑似遗留或由 native 处理），不要把它当作可靠的难度入口；以上 Python 层才是确定有效的。
-> 若想要「不重新回包就能整体调倍率」，可仿原 `GunfireCustomConfig.yaml` 的 `monster_attr_multiplier`
-> 思路，在 `monsterattradjust.AddAttr` 里加一层读外部配置的全局乘区。
-
-### 5.2 新增怪种需要改造哪些（同样在 data1 / Python）
-
-json `monsterconf` 只能引用**已注册**的 `MonsterSID`，新增怪种必须先在 Python 层登记：
-
-1. **定义怪物类** —— 在 `cl_wardata/w30XX/monster.py` 新增 `class CMonsterData<新SID>(baseconfig.CMonsterData)`，
-   配齐 `m_SID` `m_DataSID` `m_FightType` `m_BaseAttrInfo` `m_AIConfig` `m_Betree` 等（可复制现有怪改 SID/数值最快）。
-2. **注册到战场** —— 在 `cl_wardata/w30XX/__init__.py` 的 `m_MonsterData = { ... }` 字典里加一项
-   `新SID: CMonsterData<新SID>`。`GetMonsterData(iMonsterSID)` 就是查这张表，没登记会报「未配置怪物SID」。
-3. **资源依赖** —— 若用**现有** prefab / 行为树 / 模型，纯逻辑层即可；若要全新外观/AI，则还需对应美术资源与 `m_Betree` 行为树资源（不在逻辑层）。
-4. **使用** —— 完成 1–3 后，才能在关卡 json 的 `monsterconf` 里把某点位的 `MonsterSID` 填成新 SID。
-
-> 小结：**布点/数量/波次/通关 = 改 json；怪多强 / 新增怪种 = 改 data1 Python（w30XX + wm30XX）**。
-> 两者都在 legacy FLS（data1），可正常回包；只有关卡 json 在 FLS0（mdata），需走第六节的外部加载。
+`monsterarea` 是多边形区域（`vertices` + `center` + `group`），供 AI 巡逻/活动范围用。
 
 ---
 
-## 六、把关卡资源改成外部加载（绕开 mdata / FLS0 回包）
-
-### 背景
-
-关卡刷怪配置（`monsterconf` / `SpawnRule` / `linegoal`）是 JSON，封装在 `mdataN.fls` 里，
-经 `data0` 的 `residx` 索引定位。`mdataN` 是 **FLS0** 模式，现有 `fls_repack_v1.py` 只支持
-legacy FLS，**不能直接回写**。
-
-但所有资源最终都经过 **一个 Python 入口** 加载：
+## 六、怪物等级与属性
 
 ```
-cl_wardata/levelconf/load.py
-   └─ cllib.lib_load.LoadResource(sResource, sFile, sSuffix)
-         └─ C_frscene.ReadFile(sRealFile, sResource)   # native，从 mdata 包读
+iGrade 来源：monsterconf 里有 'Grade' 就用它，否则用 m_LayerNum（第几幕）
+             新路径走 LevelCtrl.GetMonsterBaseGrade(iLevel)
+             → m_LayerChoose.GetMonsterBaseGrade(levelType, levelNum)
+             → RandomMgr.ChooseKey('monstergrade', {Expect, Sigma})   正态抽样
+
+第一段缩放：cl_resmgr/resdata.py  CMonsterData.InitMonsterData
+            按等级公式算基础属性（cl_formula.ResetGradeFormulaAttr）
+第二段缩放：cl_monster/monsterattradjust.py  DoneAllAttrAdjust
+            周目 / 轮回 / 玩家数 / 模式 的二次调整，数据来自
+            cl_warmgr/roundelement.py 的 m_MonsterAdjust / m_CycleMonsterAdjust 等
+            （这些是 data1 里的 Python 导表，不是 json）
 ```
-
-`lib_load.py` 在 `data1.fls`（legacy，**可回包**）。因此只要改这一个文件，
-让它「外部目录优先、读不到再走原生」，就能把关卡数据全部外置成普通 json 文件，
-随意编辑、无需碰 FLS0。
-
-### 加载入口现状（`clinterface/cllib/lib_load.py`）
-
-逻辑层（服务端，`g_IsLogicLayer=True`，刷怪走这条）：
-```python
-def LoadResource(sResource, sFile, sSuffix):
-    if not g_TestResourcePath and sSuffix == 'json':
-        sRealFile = '%s.txt' % (sFile,)          # 逻辑层 json 实际存成 .txt
-    else:
-        sRealFile = '%s.%s' % (sFile, sSuffix)
-    sLoadRes = C_frscene.ReadFile(sRealFile, sResource)  # native 读 mdata
-    if sSuffix == 'json':
-        sLoadRes = lib_json.loads(sLoadRes)
-    return sLoadRes
-```
-- `sResource` = 资源子目录（一般是关卡/地图 id），`sFile` = 文件名（如 line 名），`sSuffix` = `json`。
-- 客户端层（`else` 分支）同名函数，逻辑相同；另有现成的 `LoadResource0` 就是从
-  `g_ResourcePath/sResource/sFile.sSuffix` 读普通文件——正是我们要的外部加载形态，可参考。
-
-### 改造方案：外部优先 + 首次自动落盘
-
-把逻辑层的 `LoadResource` 改成下面这版（客户端层 `else` 分支同样替换）：
-
-```python
-def LoadResource(sResource, sFile, sSuffix):
-    # ===== 外部资源根目录（魔改新增）=====
-    # 优先环境变量 GUNFIRE_EXT_RES，否则用固定路径（仿原 GunfireCustomConfig 习惯）
-    sExtRoot = os.environ.get('GUNFIRE_EXT_RES') or '/GunfireExtRes'
-    sExtPath = ''
-    if sExtRoot:
-        sRel = ('%s/%s' % (sResource, sFile)) if sResource else sFile
-        sExtPath = '%s/%s.%s' % (sExtRoot, sRel, sSuffix)
-        # 1) 外部文件存在 → 直接用（你改的就是它）
-        if os.path.isfile(sExtPath):
-            try:
-                with open(sExtPath, 'rb') as ofile:
-                    sRaw = ofile.read().decode('utf-8')
-                return lib_json.loads(sRaw) if sSuffix == 'json' else sRaw
-            except:
-                pass   # 外部文件坏了就回退原生
-
-    # ===== 原生加载（fallback，保持原行为）=====
-    if not g_TestResourcePath and sSuffix == 'json':
-        sRealFile = '%s.txt' % (sFile,)
-    else:
-        sRealFile = '%s.%s' % (sFile, sSuffix)
-    try:
-        sRaw = C_frscene.ReadFile(sRealFile, sResource)
-    except:
-        import cllib.lib_only
-        cllib.lib_only.PythonError()
-        raise Exception('resourcefail %s %s' % (sResource, sRealFile))
-
-    # 2) 首次自动把原始内容落盘到外部目录（自填充，供后续编辑）
-    if sExtRoot and sExtPath:
-        try:
-            sDir = os.path.dirname(sExtPath)
-            if not os.path.isdir(sDir):
-                os.makedirs(sDir)
-            with open(sExtPath, 'w') as ofile:
-                ofile.write(sRaw)
-        except:
-            pass
-
-    return lib_json.loads(sRaw) if sSuffix == 'json' else sRaw
-```
-
-要点：
-- 逻辑层已 `import os`、`from . import lib_json`，无需额外 import。
-- **自填充缓存**：外部目录里没有的资源，第一次仍走原生加载，并把原始 json 文本写到
-  `<ExtRoot>/<sResource>/<sFile>.json`。跑一遍要分析的关卡后，外部目录就齐了。
-- 之后任何已存在的外部文件优先生效——直接编辑它就能改刷怪配置，**完全不碰 mdata**。
-- 外部文件坏/缺失自动回退原生，安全。
-
-> 这样做同时解决了「mdata 解包出来是 hash 文件名、不知对应哪个 (sResource,sFile)」的问题：
-> 落盘用的就是加载时的真实参数命名，天然对得上。
-
-### 操作步骤
-
-1. 编辑 `decompiled_data1_full/clientlogic/clinterface/cllib/lib_load.py`，按上面替换两处 `LoadResource`。
-2. 回编译并回包进 data1（legacy，支持）：
-   ```bash
-   cd "/Users/caoguangpei/个人空间/04 Gunfire"
-   python3 tools/fls_repack_v1.py \
-     --fls fls/data1.fls \
-     --src decompiled_data1_full/clientlogic/clinterface/cllib/lib_load.py \
-     --source-root decompiled_data1_full \
-     --out-fls out/data1_repacked.fls
-   ```
-3. 部署：把 `out/data1_repacked.fls` 覆盖回游戏的 `data1.fls`；设置外部目录
-   （环境变量 `GUNFIRE_EXT_RES=<目录>`，或用代码里的固定默认路径）。
-4. 进一次要分析的关卡 → 外部目录自动填充该关卡的 json。
-5. 编辑外部 json 的 `monsterconf` / `SpawnRule` / `linegoal` → 重进关卡即生效，无需回包。
-
-### 备选方案（不改加载逻辑）
-
-如果不想动 `lib_load.py`，另一条路是 **给 `fls_repack_v1.py` 增加 FLS0 写支持**，
-直接回写 mdata。但 FLS0 的 central directory / hash 命名重建比 legacy 复杂，
-工作量大于上面的外部加载方案，仅在需要保持原打包形态时才考虑。
-
-### 6.1 资源文件名 hash 已破解（离线还原关卡 json）
-
-`mdataN` 是 FLS0 包，内部 entry 用 **文件名 hash** 标识（无明文名）。已逆向出该 hash 算法
-（IDA 分析 `m1logic4.dll`）：
-
-- 实现链：`C_frscene.ReadFile` → `sub_18020D350`（规范化：小写转大写、`\`→`/`）→ `sub_18020F760`（核心 hash）。
-- 验证：`(file_hash + 9581739) ^ 0x937F4912` 正好等于 FLS0 解包用的 xor_key，确认无误。
-- Python 复刻：`tools/fls_namehash.py`（用 unicorn 模拟 `sub_18020F760` 那段机器码，零误差）。
-  - 逻辑层资源名是 `<sFile>.txt`（内容是 json），如 `name_hash("1_0203001.txt") == 0x21DD1A03`。
-
-### 6.2 离线批量还原 + 按 hash 组织（推荐）
-
-游戏在包内**用 hash 作索引键**（`ReadFile` 把 `<sFile>.txt` 算 hash 再查包），所以外部加载也直接
-**按 hash 命名**最干净——无需把 hash 反推回 name（hash 单向不可逆，name 反推只能做到 ~97%）。
-
-- `tools/unpack_levelconf.py`：把所有 `mdataN`（json 类）解包到 `extracted/levelconf/<mapid>/`。
-- `tools/build_levelconf_manifest.py`：统一成 `<mapid>/0x<HASH>.json`（hash 命名），并生成归属清单
-  `manifest.csv` / `manifest.json`，标注每个文件：`mapid / hash / type(line|levelinfo|mapinfo) / name / area / levels(引用的关卡id)`。
-- 数据源：`data0` 的 `levelconf`（arealine→line 名、level→map）+ `residx`（`<mapid>/json`→`mdataN`）。
-- 当前结果：**139 个地图、1898 个文件**（1620 line + 139 levelinfo + 139 mapinfo），全部 hash 命名；
-  97.2% 附带可读 `name`，100% 有 `map + 类型` 归属。
-- 隐藏 line（area 为两位数、名字不在 `arealine`）无 name，但有 `map+area`，且**内容完整**——
-  按 hash 加载照样命中，不影响使用。
-
-> **闭环**：`extracted/levelconf/` 即「按 hash 加载」的现成外部资源目录，改 `<mapid>/0x<HASH>.json`
-> 里的 `monsterconf`/`SpawnRule`/`linegoal` 即可改刷怪，100% 覆盖，无需回包 mdata、无需 name 反推。
-
-### 6.3 lib_load 改造（hash 内联，单文件、不影响其他回包）
-
-思路：在 Python 层复刻同一套 hash，外部目录直接用解包的 hash 名——不依赖 dll、不需还原 name、
-100% 覆盖（含隐藏 line）。**hash 算法全部内联进 `lib_load.py`，不 import 任何外部模块**（回包只动一个文件）。
-改造只在「外部命中」时介入，未配置 / 未命中 / 异常一律走原生加载，**对代码及其他 json 等回包资源零影响**。
-
-> 已验证：内联实现对 1844 个真实资源名 + 8000 随机串与原 dll 机器码（unicorn 模拟）逐一一致，零误差。
-
-**第 1 步**：在 `clinterface/cllib/lib_load.py` 顶部（`import` 之后）加入这段（`os` / `lib_json` 该文件已 import）：
-
-```python
-# === 资源文件名 hash：逆向自 m1logic4.dll sub_18020F760，纯 Python 内联，无外部依赖 ===
-def _rh_rol(x, n):
-    x &= 0xFFFFFFFF
-    return ((x << n) | (x >> (32 - n))) & 0xFFFFFFFF
-
-def _rh_fa(p):
-    lo = p & 0xFFFFFFFF; hi = p >> 32
-    r = (1 if (hi & 0xFFFFFFFF) else 0) + lo + hi
-    return (r + (1 if (r & 0xFFFFFFFF00000000) else 0)) & 0xFFFFFFFF
-
-def _rh_fb(p):
-    lo = p & 0xFFFFFFFF; two = 2 * (p >> 32)
-    r = (1 if (two & 0xFFFFFFFF00000000) else 0) + (two & 0xFFFFFFFF) + lo
-    return ((r + 2) & 0xFFFFFFFF) if (r & 0xFFFFFFFF00000000) else (r & 0xFFFFFFFF)
-
-def _rh_mix(v5, v6, v7, w):
-    M = 0xFFFFFFFF
-    v8 = (w ^ v6) & M; v9 = (w ^ v5) & M
-    a = (((v7 + v8) & M) & 0xBDEB77DE) | 0x2040801
-    b = (((v7 + v9) & M) & 0x7D7EBBDE) | 0x804021
-    return _rh_fa((v9 * a) & 0xFFFFFFFFFFFFFFFF), _rh_fb((v8 * b) & 0xFFFFFFFFFFFFFFFF)
-
-def _rh_core(name):
-    M = 0xFFFFFFFF; K = 0x267B0B11
-    s = name.encode('latin-1') + b'\x00' * 8
-    v4 = _rh_rol((-184907480) & M, 1)
-    v5 = 0x37A8470E; v6 = 0x7758B42B; v7 = v4 ^ K
-    p = 0
-    if s[0]:
-        while True:
-            b0, b1, b2, b3 = s[p], s[p+1], s[p+2], s[p+3]
-            if b1 == 0: w = b0
-            elif b2 == 0: w = b0 | (b1 << 8)
-            elif b3 == 0: w = b0 | (b1 << 8) | (b2 << 16)
-            else: w = b0 | (b1 << 8) | (b2 << 16) | (b3 << 24)
-            v5, v6 = _rh_mix(v5, v6, v7, w)
-            v4 = _rh_rol(v4, 1); v7 = v4 ^ K
-            if b1 == 0 or b2 == 0 or b3 == 0: break
-            p += 4
-            if s[p] == 0: break
-    v18 = (v6 ^ 0x9BE74448) & M; v19 = (v5 ^ 0x9BE74448) & M
-    a = (((v7 + v18) & M) & 0xBDEB77DE) | 0x2040801
-    b = (((v7 + v19) & M) & 0x7D7EBBDE) | 0x804021
-    v26 = (_rh_fa((v19 * a) & 0xFFFFFFFFFFFFFFFF) ^ 0x66F42C48) & M
-    v24 = (_rh_fb((v18 * b) & 0xFFFFFFFFFFFFFFFF) ^ 0x66F42C48) & M
-    v25 = (_rh_rol(v4, 1) ^ K) & M
-    bf = (((v25 + v26) & M) & 0x7D7EBBDE) | 0x804021
-    v30 = _rh_fb((v24 * bf) & 0xFFFFFFFFFFFFFFFF)
-    af = (((v25 + v24) & M) & 0xBDEB77DE) | 0x2040801
-    v28 = _rh_fa((v26 * af) & 0xFFFFFFFFFFFFFFFF)
-    return (v28 ^ v30) & M
-
-def _rh_name_hash(filename):
-    return _rh_core(filename.upper().replace('\\', '/'))
-
-def _rh_ext_load(sResource, sRealFile, sSuffix):
-    """外部目录命中返回 (True, data)；未配置/空 resource/未命中/异常返回 (False, None) → 调用方走原生。"""
-    try:
-        root = os.environ.get('GUNFIRE_EXT_RES') or ''
-        if not root or not sResource:
-            return (False, None)
-        h = _rh_name_hash(sRealFile)
-        path = '%s/%s/0x%08X.%s' % (root, sResource, h, sSuffix)
-        if os.path.isfile(path):
-            with open(path, 'rb') as f:
-                raw = f.read().decode('utf-8')
-            return (True, lib_json.loads(raw) if sSuffix == 'json' else raw)
-    except Exception:
-        pass
-    return (False, None)
-```
-
-**第 2 步**：在**逻辑层** `LoadResource`（`g_IsLogicLayer` 分支那个）算出 `sRealFile` 之后、调 `C_frscene.ReadFile` 之前插入外部查找：
-
-```python
-def LoadResource(sResource, sFile, sSuffix):
-    if not g_TestResourcePath and sSuffix == 'json':
-        sRealFile = '%s.txt' % (sFile,)        # 逻辑层 json 资源实际后缀是 .txt
-    else:
-        sRealFile = '%s.%s' % (sFile, sSuffix)
-
-    # ↓↓↓ 新增：外部命中才介入，否则原样走下面的原生逻辑 ↓↓↓
-    _ok, _data = _rh_ext_load(sResource, sRealFile, sSuffix)
-    if _ok:
-        return _data
-    # ↑↑↑ 未命中：以下原逻辑完全不受影响 ↑↑↑
-
-    try:
-        sLoadRes = C_frscene.ReadFile(sRealFile, sResource)
-        if sSuffix == 'json':
-            sLoadRes = lib_json.loads(sLoadRes)
-    except:
-        import cllib.lib_only
-        cllib.lib_only.PythonError()
-        raise Exception('resourcefail %s %s' % (sResource, sRealFile))
-    return sLoadRes
-```
-
-要点：
-- **单文件改动**：hash 内联，无外部 import，回包只需重编 `lib_load.py`。
-- **零副作用**：未设 `GUNFIRE_EXT_RES`、`sResource` 为空、文件不存在、或任何异常 → 返回未命中 →
-  走原生 `ReadFile`，代码 / 其他 json / 全局资源（`levelconf`、`residx`）全部照旧。
-- **路径对应**：外部文件名后缀是 `.json`（内容），但 hash 对 `sRealFile`（`.txt`）算——与解包/命名规则一致；
-  `sResource` 即关卡 `mapid`，对应 `extracted/levelconf/<mapid>/`。
-- 关卡刷怪数据走**逻辑层**（服务端）加载，只改逻辑层即可；客户端层 `LoadResource`（后缀不转 txt）一般不读这些 json，无需改。
-- 外部目录 = `extracted/levelconf/`（`<mapid>/0x<HASH>.json`，6.2 已生成）；用 `manifest.csv` 查某 hash 是哪个关卡/line。改 json 即生效，**无需回包 mdata、无需还原 name**。
 
 ---
 
-## 七、怪物词条（Affix / 超级化）系统
+## 七、哪些字段真的被读
 
-刷怪时把部分普通怪随机「超级化」成带前缀的强化精英怪（如「不朽的XX」「烈焰的XX」）——
-给它提级 + 挂一个**词条 perform** + 一个**属性加成 perform**，词条名即显示成怪物前缀。
+grep 过 `GetLevelConfig` / `GetLineConfig` / `GetMapConfig` 的字面量，实测：
 
-### 核心
-| 项 | 位置 |
-|----|------|
-| 主模块 | `cl_warmgr/monsterspelement.py` 的 `CMonsterSuperElement` |
-| 触发 | 监听 `MSG_LEVEL_CREATEMONSTER` → `OnCreateMonster`（每只怪生成时，:118） |
-| 挂载 | `cl_monster/mobject.py` 的 `MonsterSuper(iSuperLv, iPlusPF, iAfPF)` |
+**level（levelinfo + levelconf 合并后）**：`arealine` `SpawnRule` `topology` `map`
+`ShowNotify` `ExtAmount` `EnterEffect` `Difficult` `goalpos`；
+`roundfilter` 走 `GetLevelBaseConf`（读的是 levelconf 而非 levelinfo）。
 
-### 词条清单（`cl_perform/monsteraf/p61XX`，共 22 个）
+> `levelinfo` 里的 `MonsterAttrAdj` / `TriEvt` 在逻辑层**没有任何读取点**——同名的
+> `m_MonsterAttrAdjust` 是 `roundelement` 从 Python 导表取的，不是这里。改它们大概率无效。
 
-| 类型 | 词条（SID） |
-|------|------|
-| 属性/防御类（前缀「…的」） | 烈焰的(6101) 腐蚀的 雷霆的 守护的 坚韧的 坚固的 **不朽的(6107)** 治愈的 流血的 披甲的 忠诚的 奉献的 指挥的 分裂的 传承的 分裂后的(6116) |
-| 攻击技能类 | 流星(6117) 落雷 剑气 星轨 电弧 飞剑(6122) |
+**line**：`SpawnRule` `roundspawnrule` `Merge` `monsterconf` `monsterspawn` `monsterarea`
+`monsterelitepos` `survivalData` `SurvivorSpawn` `lineob` `dynaob` `dynabuild` `initbuild`
+`posline` `scenenpc` `summonarea` `staticevt` `transferpos` `transfernpc` `windsummonpos`
+`thundercenterpos` `thunderstormsafepos` `trapGroup` `npc` `transfer`。
 
-> 幸存者玩法有平行的一套 `cl_perform/survivormonsteraf/p615X`（同名，6151 起）。
+**map**：`newconfig` `hideob` `hinderob` `regrouprelicpos` `seasonnpcpos` `campfirepos`
+`bendshoppos` `grapplinghookpos`；另外 `rewardpos` `shoppos` `eventpos` `bossrewardpos`
+在 `baselevelnode.InitSceneConfigPos()` 里按 area 读，**只取 `levelconf.arealine` 里出现过的 area**。
 
-### 赋予流程（`OnCreateMonster` → `SuperMonsterByRule`，:191）
+---
 
-1. **关卡过滤**：大厅 / Boss 关不强化；隐藏关 / 第 0 轮回 / 禁用关走预设 `SuperMonsterOffRule`，普通战斗关走随机规则。
-2. **数量上限**：按层 / 关卡的 `m_SuperConfig`（战场 `wm30XX` 配置）限制 `LevelLimit/LevelLive/RoomLimit/RoomLive`——每关 / 每房间最多几个、同时存活几个。
-3. **是否强化**（`IsCanMonsterSuper`，:87）：排除石化怪 / 宝箱怪 / 已是精英；按 `ChooseRatio` 概率 `Random(100)` 掷骰。
-4. **抽词条**（`RandomMonsterSuperInfo`，:144）：从词条库用 `ChooseKey` **加权随机**抽 1 个；排除同房间已用词条（避免重复）、怪物 `m_BanPF`（禁用词条）、满选时排除不朽 / 治愈(6107/6108)；`AdjustMonsterAf` 再按怪物 `FightType` 微调权重。同时随机一个属性加成 perform `iPlusPF`（来自 `m_AttrPlusPF`）。
-5. **挂上**：`oMonster.MonsterSuper(iSuperLv, iPlusPF, iAfPF)`。
+## 七点五、通关判定与奖励
 
-### 词条库配置（`cl_perform/load.py:277` `g_MonsterAfLibrary`）
+### 层级：line → room → level → war
 
-按 `周目+轮回` 分组，每条 `词条SID: (权重, 单关最大数量)`：
-```python
-1: { 6101:(15,0), ... 6107:(5,0), 6113:(0,0), 6116:(0,0) }
 ```
-- 权重决定概率（烈焰 15 > 不朽 5）；权重 `0`（指挥6113、分裂后6116）= 不参与随机（特殊途径获得，如分裂怪死后产生）；第二个数 = 单关该词条上限（0=不限）。
-- `cl_perform/monsteraf/__init__.py` 的 `g_MonsterAfAdjust` 再按 `(周目,轮回,赛季)` + 怪种 `FightType` 对权重加成。
+line   linegoal.Cond 满足 → LineTargetGoal() → m_GoalFlag=1
+                          → LevelNode.LineGoal(room 号)
+room   LineGoal(i)：本 room 里**每条** line 都 IsGoal 才继续
+                    → 逐条 LineTargetReward()（执行 linegoal.Action）
+                    → MSG_LEVEL_ROOMGOAL → LineStart(i+1)
+level  LineStart(i) 里 i >= len(m_RoomList) → TryTriggerLevelGoal()
+                    → LevelGoal()：状态置 LEVEL_STATUS_GOAL
+                    → MSG_WARMGR_TRANSFERENABLE（**开传送门，还没通关**）
+       玩家走进传送门 → TryTriggerPassLevel → CheckLevelPass()（要求状态==GOAL）
+                    → PassLevel() → OnPassLevel() → NextLevel() / OnFinishWar()
+```
 
-### 效果实现
+room 的划分：`topology[0]` 列出的 area 顺序，相邻 area 若 line 的 `Merge=1` 就并进同一个
+room（`CreateLineInfo`）。语料：252 关只有 1 个 area，其余 2~7 个；1645 条 line 里 228 条
+`Merge=1`。
 
-每个 `p61XX` 是一个 perform，挂 state / 被动。例：**不朽的(6107)** → `MAF_TYPE_IMMORTAL`、`m_DieDisable=1`，挂 state **7951「不朽被动-延迟死亡」**（受致命伤后延迟死亡的临死保护）。
+`LineGoal` 里有三道闸：`m_CurRoomPos != iRoomPos` 直接返回（只认当前 room）、
+`CheckLevelPass()` 已通关就返回、`IsLockRoom()` 锁房就返回。
 
-### 改词条行为的入口（均在 data1 / Python，legacy 可回包）
+### linegoal.Cond 实际长什么样
 
-| 想改 | 改哪里 |
-|------|--------|
-| 出现概率 / 每关数量 | `wm30XX.py` 的 `m_SuperConfig`（`ChooseRatio` / 各 `Limit`/`Live`） |
-| 词条权重 / 词条池 | `cl_perform/load.py` 的 `g_MonsterAfLibrary` + `monsteraf/__init__.py` 的 `g_MonsterAfAdjust` |
-| 某词条的效果 | `cl_perform/monsteraf/p61XX`（及其挂的 state） |
-| 新增词条 | 加一个 `p61XX` perform → 在 `g_MonsterAfLibrary` 给它配权重 |
+| rule | 含义 | 条数 |
+|---|---|---|
+| 3 `TRIGGER_KILLGROUP` | `param=[[组ID列表]]`，**列表里每个组都清空**才算 | 1306 |
+| （空 `{}` 或缺失） | `LineStart` 里直接 `LineTargetGoal(None)` —— **进线路即通关** | 186+147 |
+| 0 `TRIGGER_INIT` | 同上，立刻触发 | 54 |
+| 1 `TRIGGER_SCENEEVT` | 走到某个场景事件 | 25 |
+| — 多条件 | `[左, 逻辑, 右]` | 22 |
+| 15 `TRIGGER_ROOMCHALLENGE` | 房间挑战完成 | 20 |
+| 19 `TRIGGER_SCEVTTOPOLOGY` | | 17 |
+| 5 `TRIGGER_KILLMONSTER` | `param=[组, prefab, 数量]`，**按次数计数** | 9 |
+
+**`TRIGGER_KILLGROUP` 才是主流**，判定条件是 `IsGroupAllDie(group)`：
+`dGroup['Wait']`（抽好还没建出来的）和 `dGroup['Live']`（活着的）**都为空**。
+
+### linegoal.Action
+
+在**整个 room 都 goal 之后**统一执行，不是单条 line 的 Cond 触发时执行；执行完
+`m_Reward` 清空，不会重复发。
+
+| func | type | 干什么 | 次数 |
+|---|---|---|---|
+| 10 | Build | `SPAWN_REMOVEBUILD` 拆建筑（通常是封锁门） | 1219 |
+| 3 | Goal | `SpawnTriggerGoalOk` —— **空函数，什么都不做** | 652 |
+| 1 | Gate | 开门 | 169 |
+| 16 | ComNotify | 通知 | 136 |
+| 6 | Goal | `SpawnSceneMonsterAllDie` —— **清场：把场上剩余怪物全打死** | 117 |
+| 9 | GoalPos | `SpawnTriggerLineGoalPos` —— **也是空函数** | 87 |
+
+> `func=3` 和 `func=9` 在出货的 pyc 里就是 `LOAD_CONST None; RETURN_VALUE`（对着字节码确认过）。
+> 通关判定完全由 `Cond` 决定，`Action` 里写不写 `Goal` 无关紧要。
+
+`func=6` 的实现：`oScene.GetObjectsByType('Monster')` 全取出来，先
+`ClearPendSpawnMonster()` 清掉待刷的，再每帧 5 只调
+`HPModifyDam(0, [[当前HP, CStrReason('LineSpawnAction')]])` 打死。注意 **iAttack=0**，
+即没有击杀者。
+
+### 奖励
+
+**1. 怪物掉落**（`cl_monster/mobject.py OnMonsterDie`）
+
+```python
+dReward = oTarget.m_Reward[当前周目]        # 来自怪物模板（data1 的 Python 导表）
+RewardItemByMiniGame(oTarget, AID, dReward, 'MonsterReward%d' % AID, MG_SOURCE_KILLMONSTER, ...)
+```
+
+去重键 `'MonsterReward%d'` 是 `oOwner.Set(...)` 存在**被杀的那只怪身上**的，所以每只怪各掉各的。
+
+掉落位置 `_GetDropBasePos`：怪物身上有 `FixDropPos` 就用它（`CheckDropInfo` 是个 OBB 范围校验）；
+否则**如果是 BOSS**，用 `mapinfo.bossrewardpos` —— `GetSceneConfigPos('bossreward', 1, False)`，
+注意 `bMonopolize=False`，**取了不消耗**，每次都是从全表 `ShufferList` 随机挑一个。
+没配 bossrewardpos 会 `WarrewardLog.Alert` 并掉在某个活着的英雄脚下。普通怪就掉在自己位置。
+
+**2. 奖励 NPC**（SpawnRule 里的 `func=4 Npc`）
+
+用 `mapinfo.rewardpos`，走 `ChooseRewardNpcPos → GetLineConfigPos(..., 'reward', ...)`，
+这条路径**是消耗的**（`dPosInfo['Cur'] += iNew`），位置用一个少一个，而且只取
+`dPos['Area'] == 本 line 的 area` 的点。
+
+**3. 关卡结算**：`OnPassLevel` → `MSG_WARMGR_LEVELNODEFINISH` →
+`OnFinishLevel(SETTLE_FINISHWAR)`；`CheckFinishWar()` 为真则 `OnFinishWar()`。
+
+**4. boss 关特有**：`CBossLevelNode.OnLevelGoal` 给所有活着的英雄挂
+`PASS_BOSS_LEVEL_WUDI_PF`（无敌），`OnPassLevel` 时再移除。也就是**关卡目标达成后到走进
+传送门之前，玩家是无敌的**。
+
+---
+
+## 八、改配置
+
+改 json 文件本身不生效——加载只有一条路：`LoadResource → C_frscene.ReadFile → mdataN 里按
+`name_hash(名字.txt)` 找条目`，没有散文件回退。必须回包：
+
+```bash
+# 1) 解出来
+python3 tools/fls_unpacker_improved.py fls/data0.fls -o extracted/extracted_data0
+python3 tools/unpack_levelconf.py
+
+# 2) 改 extracted/levelconf/<mapid>/<line名>.json
+
+# 3) 查这张地图在哪个包（manifest.csv 的 package 列，或 residx）
+grep '^1010101,' extracted/levelconf/manifest.csv | head -1
+
+# 4) 回包（整目录按文件名匹配）
+python3 tools/fls0_repack.py pack fls/mdata1.fls \
+    --src extracted/levelconf/1010101 --out out/mdata1.fls
+
+# 或只替换单个资源
+python3 tools/fls0_repack.py pack fls/mdata1.fls \
+    --set 1_0203001.txt=my_line.json --out out/mdata1.fls
+```
+
+`fls0_repack.py` 会自动按扩展名决定加不加 XOR（`.json`/`.txt` 加，二进制资源不加），
+TOC 重新按 hash 排序并重算加密字段。写入端已用 **289 个 FLS0 包原样重打包逐字节比对**验证过。
+
+另一条路（免回包）：`lib_load.SetResourcePathTest(path)` 会让 `LoadResource` 改用
+`<name>.json` 并 `C_frscene.SetMapResPath(path)`，理论上能从普通目录读散文件。但出货流程里
+没人调它（`cli_init.ServerInit` 只调 `SetResourcePath('map')`），要用得改
+`clinterface/cl_interface.pyc`——正好是 data1 回包链路能做的事。
+
+---
+
+## 九、坑
+
+- **点位/坐标是硬上限**。旧路径 `min(len(点位), iAmount)`；新路径 `SpawnPos` 取走不放回。
+  想多刷必须加点位，光调 `dAmount` 没用。
+- **`MonsterSID` 必须在 `cl_platformdata/*/monsterconfig/cXXXX.py` 有类**，否则
+  `SendAlert('err', '战场%d 地图%d 线路%s 未配置怪物SID%d')` 并跳过这只。
+- **新路径的 `AssignSID` 必须在 `roundmonsterconfig` 对应 周目/幕/分类 里存在**，
+  否则报「配置的基础怪物%d不存在」。想加新怪种得同时改 data1 的那张表。
+- **`dAmount` 权重全 0** → 「怪物刷新数量配置有误（权重均为0）」且不刷。
+- **`arealine` 权重 0** 不是"删掉"，是"不参与随机"，line 仍会被加载。
+- **levelconf 会覆盖 levelinfo**：`GetLevelConfData` 用 `AddConfigData` 把
+  `levelconf[level]`（`map`/`arealine`/`topology`/`roundfilter`）合进 levelinfo 的
+  `CLevelJsonUnit`，走的是 `dict.__setitem__`，同名键直接覆盖。
+- **区域号是 int**：json 里写字符串 key，`TransferJsonDict` 会 `int()` 转换，写成
+  `"1"` 或 `1` 都行，但不能是非数字。
+- **往关卡里加第二只 boss**：
+  - 加进 `linegoal.Cond` 已经在等的那个 group → 安全，`IsGroupAllDie` 要求 `Wait` 和 `Live`
+    都空，两只都得死才通关，不会提前判定。
+  - 加进别的 group（或用 `rule=5` 且 `数量=1` 的条件）→ 原条件先满足就 goal 了，第二只还活着。
+    这时看 `linegoal.Action` 里有没有 `func=6`：有就被清场打死（AID=0，掉落归属存疑，值得实测）；
+    没有就一直站在那儿，玩家可以无视它直接走传送门——而且 boss 关这时候玩家已经无敌了。
+  - 多 room 关卡不会串：`LineGoal` 只认 `m_CurRoomPos`，后面 room 的 line 要等前一个 room
+    通关 `LineStart(i+1)` 才 spawn。
+  - 两只 boss 各掉各的（去重键在怪身上），但 `bossrewardpos` 是**不消耗**的随机点，
+    两份掉落可能叠在同一个位置。
+- 原版怪癖：`CLevelJsonUnit.m_TransferKeys = 'SpawnRule'` 是个**字符串**不是元组
+  （对着 pyc 字节码确认过），那里的 `key in self.m_TransferKeys` 实际是子串匹配。
+  现有键里没有别的子串会误命中，暂时没出事——但如果你往 levelinfo 里加名叫
+  `Rule` / `Spawn` / `awn` 这种键，会被当成 SpawnRule 走转换然后炸掉。

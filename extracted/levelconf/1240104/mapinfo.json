@@ -1,0 +1,76 @@
+{
+  "bendshoppos": {},
+  "bossrewardpos": {},
+  "campfirepos": {},
+  "eventpos": {},
+  "grapplinghookpos": {
+    "23": [
+      {
+        "Area": 23,
+        "Pos": [
+          -110.229996,
+          43.23,
+          -240.279984
+        ],
+        "SID": 1019
+      },
+      {
+        "Area": 23,
+        "Pos": [
+          -111.979996,
+          44.52,
+          -252.76
+        ],
+        "SID": 1020
+      },
+      {
+        "Area": 23,
+        "Pos": [
+          -124.664,
+          37.797,
+          -223.455
+        ],
+        "SID": 1021
+      },
+      {
+        "Area": 23,
+        "Pos": [
+          -129.42099,
+          39.47,
+          -243.702988
+        ],
+        "SID": 1022
+      },
+      {
+        "Area": 23,
+        "Pos": [
+          -110.229996,
+          47.22,
+          -240.279984
+        ],
+        "SID": 1017
+      },
+      {
+        "Area": 23,
+        "Pos": [
+          -111.979996,
+          44.52,
+          -252.76
+        ],
+        "SID": 1018
+      }
+    ]
+  },
+  "hideob": {},
+  "hinderob": {},
+  "intervalpos": {},
+  "newconfig": 1,
+  "regrouprelicpos": {},
+  "revivepos": {},
+  "rewardpos": {},
+  "seasonnpcpos": {},
+  "seasontasknpcpos": {},
+  "shoppos": {},
+  "staypos": {},
+  "supplypos": {}
+}
