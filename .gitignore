@@ -1,19 +1,35 @@
 # 游戏封包（大二进制，不入库）
 fls/
 
-# 解包 / 转换 / 反编译的中间产物（可由 fls 再生）
+# 解包 / 转换 / 反编译的中间产物（可由 fls + tools 再生）
 # 例外：extracted/levelconf（关卡配置 json，需入库）
 extracted/*
 !extracted/levelconf/
 converted/
 decompiled/
+decompiled_data*_full/
 
+# 打补丁输出与运行时抓取的结果
+out/
+hotfix_dump/
+
+# IDA 数据库 / IL2CPP dump —— 几百 MB 到 GB 级，靠工具再生，不入库
+reverse_bin/*.i64
+reverse_bin/*.$$$
+reverse_bin/GameAssembly.dll
+reverse_bin/m1logic4*.dll
+reverse_bin/il2cpp.h
+reverse_bin/script.json
+reverse_bin/stringliteral.json
 # IDA 打开数据库时生成的临时文件（关闭后会打包回 .i64）
 reverse_bin/*.id0
 reverse_bin/*.id1
 reverse_bin/*.id2
 reverse_bin/*.nam
 reverse_bin/*.til
+
+# 前端构建缓存
+level_editor_web/tsconfig.tsbuildinfo
 
 # 杂项
 .DS_Store
