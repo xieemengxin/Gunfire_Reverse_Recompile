@@ -15,9 +15,9 @@ hotfix_dump/
 
 # IDA 数据库 / IL2CPP dump —— 几百 MB 到 GB 级，靠工具再生，不入库
 reverse_bin/*.i64
+reverse_bin/*.dll
+reverse_bin/*.pdb
 reverse_bin/*.$$$
-reverse_bin/GameAssembly.dll
-reverse_bin/m1logic4*.dll
 reverse_bin/il2cpp.h
 reverse_bin/script.json
 reverse_bin/stringliteral.json
