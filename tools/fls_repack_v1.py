@@ -19,6 +19,7 @@ if str(SCRIPT_DIR) not in sys.path:
 from fls_unpacker_improved import LegacyFLSUnpacker
 from gunfire_pyc_convert import CustomCode, MarshalReader, _co_filename_to_relpath
 from m1logic_repack_v1 import build_manifest, run_compile
+from fls_entry_name import entry_name as fls_entry_name, fls_hash64
 
 
 @dataclass
@@ -183,6 +184,60 @@ def build_entry_map(records: list[dict]) -> dict[str, dict]:
     return mapping
 
 
+def _candidate_conventions(rel: str):
+    """(strip, prefix) 候选：包内 entry 名是相对某个挂载点的，挂载点未知就枚举。
+
+    见 docs/fls_entry_name.md：name = "%llx%llx" % (H(prefix_key), H(path_key))，
+    prefix 为空时 path_key 带前导 '/'，非空时 prefix_key = "/" + prefix。
+    """
+    parts = rel.replace("\\", "/").strip("/").split("/")
+    for strip in range(1, len(parts)):
+        yield strip, ""
+        if strip >= 2:
+            yield strip, "/".join(parts[1:strip]) + "/"
+
+
+def detect_name_conventions(records: list[dict]):
+    """反推每条已有 entry 用的是哪套 (strip, prefix)。
+
+    返回 (每个目录用哪套, 全包最常见的那套, 没对上的条数)。
+    新增文件必须跟同目录的邻居用同一套，否则游戏按 hash 查不到。
+    """
+    by_dir: dict[str, tuple[int, str]] = {}
+    tally: dict[tuple[int, str], int] = {}
+    unmatched = 0
+    for record in records:
+        rel = record.get("relative_pyc")
+        if not rel:
+            continue
+        actual = bytes(b ^ LegacyFLSUnpacker.TOC_NAME_XOR_KEY
+                       for b in record["encoded_name"]).decode("utf-8", "replace")
+        hit = None
+        for strip, prefix in _candidate_conventions(rel):
+            parts = rel.replace("\\", "/").strip("/").split("/")
+            if fls_entry_name("/".join(parts[strip:]), prefix) == actual:
+                hit = (strip, prefix)
+                break
+        if hit is None:
+            unmatched += 1
+            continue
+        tally[hit] = tally.get(hit, 0) + 1
+        by_dir.setdefault(rel.rsplit("/", 1)[0] if "/" in rel else "", hit)
+    dominant = max(tally, key=tally.get) if tally else (1, "")
+    return by_dir, dominant, unmatched, tally
+
+
+def convention_for(rel: str, by_dir: dict, dominant):
+    """新文件用哪套：先找同目录，再逐级往上找，都没有就用全包最常见的那套。"""
+    directory = rel.rsplit("/", 1)[0] if "/" in rel else ""
+    while True:
+        if directory in by_dir:
+            return by_dir[directory]
+        if not directory:
+            return dominant
+        directory = directory.rsplit("/", 1)[0] if "/" in directory else ""
+
+
 def choose_template_record(records: list[dict]) -> dict:
     for record in records:
         if record.get("relative_pyc"):
@@ -192,10 +247,17 @@ def choose_template_record(records: list[dict]) -> dict:
     raise ValueError("cannot add new entry to an empty legacy fls archive")
 
 
-def make_new_record(rel: str, plain: bytes, records: list[dict], template: dict | None = None) -> dict:
+def make_new_record(rel: str, plain: bytes, records: list[dict], template: dict | None = None,
+                    convention: tuple[int, str] | None = None) -> dict:
     if template is None:
         template = choose_template_record(records)
-    encoded_name = encode_legacy_toc_name(rel)
+    if convention is None:
+        by_dir, dominant, _unmatched, _tally = detect_name_conventions(records)
+        convention = convention_for(rel, by_dir, dominant)
+    strip, name_prefix = convention
+    parts = rel.replace("\\", "/").strip("/").split("/")
+    toc_name = fls_entry_name("/".join(parts[strip:]), name_prefix)
+    encoded_name = bytes(b ^ LegacyFLSUnpacker.TOC_NAME_XOR_KEY for b in toc_name.encode("utf-8"))
     payload = deflate_raw(plain) if template["compress"] else plain
     return {
         "index": len(records),
@@ -205,7 +267,7 @@ def make_new_record(rel: str, plain: bytes, records: list[dict], template: dict 
         "compressed_size": len(payload),
         "uncompressed_size": len(plain),
         "local_offset": 0,
-        "decoded_name": rel.replace("/", "\\"),
+        "decoded_name": toc_name,
         "encoded_name": encoded_name,
         "payload": payload,
         "plain": plain,
@@ -328,6 +390,10 @@ def main() -> int:
     matched = 0
     added = 0
     template_record = choose_template_record(records)
+    by_dir, dominant, unmatched, tally = detect_name_conventions(records)
+    if not args.quiet:
+        print("[name] entry 名约定: %s；未对上 %d 条"
+              % ({"strip=%d prefix=%r" % k: v for k, v in tally.items()}, unmatched))
 
     try:
         for item in manifest:
@@ -336,7 +402,11 @@ def main() -> int:
             if rel not in entry_map:
                 if args.allow_add:
                     plain = out_pyc.read_bytes()
-                    record = make_new_record(rel, plain, records, template_record)
+                    convention = convention_for(rel, by_dir, dominant)
+                    record = make_new_record(rel, plain, records, template_record, convention)
+                    if not args.quiet:
+                        print("[add] %s -> entry %s (strip=%d prefix=%r)"
+                              % (rel, record["decoded_name"], convention[0], convention[1]))
                     records.append(record)
                     entry_map[rel] = record
                     compiled_plain[rel] = plain

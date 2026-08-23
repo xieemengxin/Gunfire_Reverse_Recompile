@@ -38,6 +38,21 @@ python3 tools/fls_unpacker_improved.py fls/data1.fls -o extracted/data1 --use-to
 - `--limit` 适合先抽样验证格式
 - `--progress-every` 可以调节进度打印频率
 
+## 1.5 包内 entry 名（fls_entry_name.py）
+
+`data0~data3` 里 entry 名不是路径，是 `"%llx%llx" % (H(prefix_key), H(path_key))`。
+算法逆向自 m1logic4.dll 改过的 `zipimport.c`，细节见 `docs/fls_entry_name.md`。
+
+```bash
+python3 tools/fls_entry_name.py selftest                     # 自检
+python3 tools/fls_entry_name.py name cl_formula.pyc          # 算 entry 名
+python3 tools/fls_entry_name.py list fls/data1.fls --limit 5 # 看中央目录
+python3 tools/fls_entry_name.py verify fls/data3.fls --names n3.txt --strip 1
+```
+
+注意：这套算法和 FLS0/`mdataN` 用的 `namehash_pure.py` 完全不同（后者会转大写、
+只返回 32 位），别混用。
+
 ## 2. 还原 pyc opcode
 
 批量还原并按 `co_filename` 组织目录：
@@ -101,6 +116,39 @@ bash scripts/restore_all_pyc.sh
 - 如果你想手动指定解释器，可以传环境变量 `PYTHON_BIN=python3.6`
 - 这两个脚本都支持传参覆盖默认目录，直接执行 `--help` 可以看到说明
 
+## 3.2 批量反编译（pycdc_decompile_dir.py）
+
+把一棵 `converted_*` 树整个喂给 pycdc，多进程跑，按包结构落 `.py`，并汇总失败/告警：
+
+```bash
+python3 tools/pycdc_decompile_dir.py \
+  --in-dir converted/converted_data3 --out-dir decompiled_data3_full
+
+# 可选：--jobs N（默认 CPU 数）--timeout 秒 --pycdc <路径> --progress-every N
+```
+
+结尾会打印 `{'ok': N, 'warn': N, 'exit-11': N}` 这样的分类计数，
+`warn` 是 pycdc 往 stderr 吐了东西，`exit-<n>` 是 pycdc 自己崩了（输出会是空文件）。
+文件头的 `# Path:` / `# RelativePath:` 由 pycdc 自己输出，本脚本不重复加。
+
+三个包的当前基线见 `WORKFLOW.md` 第 3 步。
+
+## 3.5 反编译质量回归（pycdc_roundtrip_check.py）
+
+改完 `pycdc` 之后跑这个，确认「反编译出来的源码编回去还是同一份逻辑」：
+
+```bash
+cmake --build pycdc/build -j8
+python3 tools/pycdc_roundtrip_check.py --in-dir converted/converted_data1
+```
+
+它会走完 `pyc → pycdc → py → 回编译 → convert`，然后逐条指令比对原始 pyc 与重编 pyc，
+并把两遍反编译的源码互相 diff，输出 `decompile warnings / recompile failures /
+bytecode diff / source instability` 四个数字。基线和已修 bug 见 `docs/pycdc_fixes.md`。
+
+常用选项：`--work <dir> --keep` 保留中间产物、`--report <json>` 导出完整报告、
+`--top N` 控制打印多少个差异签名。
+
 ## 4. macOS 编译源码到魔改 pyc
 
 仓库里已经放了一份本地编出来的 macOS 解释器：
@@ -131,6 +179,10 @@ python3 tools/m1logic_compile_custom_pyc.py \
 - `--keep-going` 可以在批量编译时跳过失败文件，最后统一汇总
 
 ## 5. 版本1回包：按原路径回编译 pyc
+
+> legacy FLS（data1~data3）现在支持 `--allow-add` 新增条目：工具会从已有条目反推每个目录
+> 用的是哪套 entry 名约定（data1 实测 25533 条零误差），再给新文件套用同目录的约定。
+> 算法见 `docs/fls_entry_name.md`，速查见 `docs/modding_guide.md`。
 
 如果你的反编译源码头部已经有：
 
@@ -192,3 +244,72 @@ python3 tools/fls_repack_v1.py \
 - 脚本会先用本地 `m1logic_python3.6_macos` 把源码编译回魔改 pyc
 - 然后按 `RelativePath` / `source-root` 相对路径匹配原 FLS entry
 - 最后重建 central directory，并同步更新每个替换文件的明文 `CRC32`、压缩大小、解压大小和本地偏移
+
+## 7. 关卡配置（data0 + mdataN）
+
+```bash
+python3 tools/fls_unpacker_improved.py fls/data0.fls -o extracted/extracted_data0
+python3 tools/unpack_levelconf.py             # -> extracted/levelconf/<mapid>/<name>.json
+python3 tools/unpack_levelconf.py --verify    # 只看命中率
+```
+
+包内 entry 名 = `name_hash("<mapinfo|levelinfo|line名>.txt")`，非 json 资源 =
+`name_hash("<mapid>.<后缀>")`。完整链路见 `docs/levelconf_mechanism.md`。
+`tools/levelconf_extra_lines.txt` 是 levelconf 没引用、靠 hash 反推回来的孤儿 line 名。
+
+## 8. FLS0 回包（fls0_repack.py）
+
+改完 `extracted/levelconf/<mapid>/*.json` 之后塞回 mdataN：
+
+```bash
+python3 tools/fls0_repack.py list fls/mdata1.fls
+
+# 通用解包/回包（不需要知道资源名，按 hash 命名，往返逐字节一致）
+python3 tools/fls0_repack.py dump fls/mdata1.fls --out work/mdata1
+python3 tools/fls0_repack.py pack fls/mdata1.fls --src work/mdata1 --out out/mdata1.fls
+
+# 按真实名字回包（配合 unpack_levelconf.py 的产物）
+python3 tools/fls0_repack.py pack fls/mdata1.fls --src extracted/levelconf/1010101 --out out/mdata1.fls
+python3 tools/fls0_repack.py pack fls/mdata1.fls --set 1_0203001.txt=my.json --out out/mdata1.fls
+
+python3 tools/fls0_repack.py verify fls/data0.fls fls/mdata*.fls   # 原样重打包逐字节自检
+```
+
+会自动按扩展名决定加不加 XOR（`.json`/`.txt` 加，navmesh/pxsc/hidepos 这类二进制不加），
+TOC 重新按 hash 升序并重算加密字段。`--allow-new` 允许新增原包没有的资源。
+刷怪机制和字段含义见 `docs/spawn_mechanism.md`。
+
+---
+
+## 9. 内嵌模块（dump_frozen_modules.py / runtime_probe/gfprobe.py）
+
+C 实现的模块没有字节码，frozen 模块有。完整说明见 `docs/embedded_modules.md`。
+
+```bash
+# 从 DLL 里抠 frozen 模块的字节码（自动定位 _PyImport_FrozenModules 表）
+python3 tools/dump_frozen_modules.py reverse_bin/m1logic4_dump.dll -o out/frozen
+
+# 产物是补好 3.6 头的 pyc，直接进流水线
+python3.6 tools/gunfire_pyc_convert.py convert-dir \
+  --in-dir out/frozen --out-dir converted/frozen --map-json tools/opcode_map.json
+python3 tools/pycdc_decompile_dir.py --in-dir converted/frozen --out-dir decompiled/frozen
+```
+
+`tools/runtime_probe/gfprobe.py` 是塞进游戏进程里跑的探针，转储 frozen 字节码、
+C 模块 API 存根、以及已加载 Python 模块里每个函数的 `__code__`。注入方式见文档。
+
+---
+
+## 10. Duoyi 配置表解码（dy_config_decode.py）
+
+`Res/Configs/EncryptedJson/` 下的表名字叫 Encrypted，实际只是 **gzip**，无密钥。
+
+```bash
+# 已导出的 TextAsset 原始字节
+python3 tools/dy_config_decode.py decode scanruledata.bytes -o scanruledata.json
+
+# 直接在 assets/bundle 二进制里扫 gzip 块（整包 LZ4/LZMA 压缩时无效）
+python3 tools/dy_config_decode.py scan "<游戏目录>/Gunfire Reborn_Data" -o out/dyconfig
+```
+
+反外挂扫描规则表 `scanruledata` 就在这里，格式与用途见 `docs/anticheat.md`。
