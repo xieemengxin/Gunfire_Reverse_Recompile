@@ -3,6 +3,10 @@
 #include <stdexcept>
 #include <cstdint>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
 
 #ifdef _MSC_VER
 #define snprintf _snprintf
@@ -113,6 +117,58 @@ int Pyc::ByteToOpcode(int maj, int min, int opcode)
         break;
     }
     return PYC_INVALID_OPCODE;
+}
+
+
+/* Format a double the way CPython's repr() does: the shortest decimal string
+   that round-trips back to the exact same value, and always recognizable as a
+   float literal (so 1.0 never degrades into the integer 1).
+   The previous "%g" formatting silently truncated to 6 significant digits and
+   turned integral floats into ints, which changes both value and type after
+   recompilation. */
+std::string format_double_literal(double value)
+{
+    if (std::isnan(value))
+        return std::signbit(value) ? "float('-nan')" : "float('nan')";
+    if (std::isinf(value))
+        return std::signbit(value) ? "float('-inf')" : "float('inf')";
+    if (value == 0.0)
+        return std::signbit(value) ? "-0.0" : "0.0";
+
+    char buf[64];
+
+    /* Fewest significant digits that still round-trip exactly. */
+    int prec = 17;
+    for (int p = 1; p <= 17; ++p) {
+        snprintf(buf, sizeof(buf), "%.*e", p - 1, value);
+        if (strtod(buf, nullptr) == value) {
+            prec = p;
+            break;
+        }
+    }
+
+    /* Decimal exponent of the value, read back from the %e form. */
+    snprintf(buf, sizeof(buf), "%.*e", prec - 1, value);
+    int exp = 0;
+    if (const char* epos = strchr(buf, 'e'))
+        exp = atoi(epos + 1);
+
+    std::string out;
+    if (exp < -4 || exp >= 16) {
+        /* repr() switches to exponent notation outside this range. */
+        out = buf;
+    } else {
+        /* %g picks exponent notation once exp >= precision, so widen the
+           precision enough to keep the plain decimal form. */
+        int gprec = prec > exp + 1 ? prec : exp + 1;
+        snprintf(buf, sizeof(buf), "%.*g", gprec, value);
+        out = buf;
+    }
+
+    /* Make sure the literal still reads as a float. */
+    if (out.find_first_of(".eEnN") == std::string::npos)
+        out += ".0";
+    return out;
 }
 
 void print_const(std::ostream& pyc_output, PycRef<PycObject> obj, PycModule* mod,
@@ -235,7 +291,12 @@ void print_const(std::ostream& pyc_output, PycRef<PycObject> obj, PycModule* mod
         formatted_print(pyc_output, "%s", obj.cast<PycLong>()->repr(mod).c_str());
         break;
     case PycObject::TYPE_FLOAT:
-        formatted_print(pyc_output, "%s", obj.cast<PycFloat>()->value());
+        {
+            std::string fval = obj.cast<PycFloat>()->value();
+            if (fval.find_first_of(".eEnNiI") == std::string::npos)
+                fval += ".0";
+            pyc_output << fval;
+        }
         break;
     case PycObject::TYPE_COMPLEX:
         formatted_print(pyc_output, "(%s+%sj)", obj.cast<PycComplex>()->value(),
@@ -259,13 +320,18 @@ void print_const(std::ostream& pyc_output, PycRef<PycObject> obj, PycModule* mod
                     pyc_output << "float('inf')";
                 }
             } else {
-                formatted_print(pyc_output, "%g", value);
+                pyc_output << format_double_literal(value);
             }
         }
         break;
     case PycObject::TYPE_BINARY_COMPLEX:
-        formatted_print(pyc_output, "(%g+%gj)", obj.cast<PycCComplex>()->value(),
-                                        obj.cast<PycCComplex>()->imag());
+        {
+            std::string imag = format_double_literal(obj.cast<PycCComplex>()->imag());
+            pyc_output << "(" << format_double_literal(obj.cast<PycCComplex>()->value());
+            if (imag.empty() || imag[0] != '-')
+                pyc_output << "+";
+            pyc_output << imag << "j)";
+        }
         break;
     case PycObject::TYPE_CODE:
     case PycObject::TYPE_CODE2:

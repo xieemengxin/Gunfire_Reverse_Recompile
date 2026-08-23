@@ -121,6 +121,37 @@ static PycRef<ASTNode> maybe_make_class(
         ASTClass::kwparam_t(kwparams.begin(), kwparams.end()));
 }
 
+/* Wrap a condition in `not` (folding away a double negation). Used when two
+   short-circuit tests jump with opposite polarity and the accumulated
+   condition has to be inverted before it can be combined. */
+static PycRef<ASTNode> negate_condition(const PycRef<ASTNode>& node, bool negate)
+{
+    if (!negate || node == nullptr)
+        return node;
+    if (node.type() == ASTNode::NODE_UNARY
+            && node.cast<ASTUnary>()->op() == ASTUnary::UN_NOT)
+        return node.cast<ASTUnary>()->operand();
+    return new ASTUnary(node, ASTUnary::UN_NOT);
+}
+
+/* True when this if/elif/else block has run out at a JUMP_FORWARD: either it
+   lands on the jump's target, or (for an else, which can never take another
+   else) it ends right at the jump. */
+static bool block_ends_at_jump(const PycRef<ASTBlock>& blk, int jump_target, int pos)
+{
+    if (blk == nullptr)
+        return false;
+    switch (blk->blktype()) {
+    case ASTBlock::BLK_IF:
+    case ASTBlock::BLK_ELIF:
+        return blk->end() == jump_target && blk->end() != pos;
+    case ASTBlock::BLK_ELSE:
+        return blk->end() == jump_target || blk->end() == pos;
+    default:
+        return false;
+    }
+}
+
 static void rewrite_named_function_args(ASTCall::pparam_t& params, const PycRef<ASTBlock>& curblock)
 {
     for (auto it = params.begin(); it != params.end(); ++it) {
@@ -138,6 +169,61 @@ static void rewrite_named_function_args(ASTCall::pparam_t& params, const PycRef<
         curblock->append(new ASTStore(param, decor_name));
         *it = decor_name;
     }
+}
+
+/* rewrite_named_function_args() hoists an inline named function out of a call
+   as `name = <function>` so the call can reference it. For a decorator the
+   call result is then stored back into that very name, which is the shape
+   `@deco def name(...)` compiles to. Undo the hoist in that case so the
+   decorator can be printed as `@deco` again: re-binding the name before the
+   decorator expression runs is not equivalent (it breaks `@prop.setter`) and
+   it changes the emitted bytecode. */
+static PycRef<ASTNode> substitute_hoisted_function(const PycRef<ASTNode>& node,
+        const char* name, const PycRef<ASTNode>& fnNode)
+{
+    if (node == nullptr)
+        return nullptr;
+    if (node.type() == ASTNode::NODE_NAME) {
+        return strcmp(node.cast<ASTName>()->name()->value(), name) == 0 ? fnNode : nullptr;
+    }
+    if (node.type() != ASTNode::NODE_CALL)
+        return nullptr;
+    PycRef<ASTCall> call = node.cast<ASTCall>();
+    if (call->pparams().size() != 1 || !call->kwparams().empty())
+        return nullptr;
+    PycRef<ASTNode> inner = substitute_hoisted_function(call->pparams().front(), name, fnNode);
+    if (inner == nullptr)
+        return nullptr;
+    ASTCall::pparam_t pparams;
+    pparams.push_back(inner);
+    return new ASTCall(call->func(), pparams, ASTCall::kwparam_t());
+}
+
+static void merge_decorated_function_store(const PycRef<ASTBlock>& curblock,
+        PycRef<ASTNode>& value, const PycRef<ASTNode>& name)
+{
+    if (value == nullptr || value.type() != ASTNode::NODE_CALL)
+        return;
+    if (name == nullptr || name.type() != ASTNode::NODE_NAME)
+        return;
+    if (curblock == nullptr || curblock->size() == 0)
+        return;
+
+    PycRef<ASTStore> last = curblock->nodes().back().try_cast<ASTStore>();
+    if (last == nullptr || last->src().type() != ASTNode::NODE_FUNCTION
+            || last->dest().type() != ASTNode::NODE_NAME)
+        return;
+
+    const char* target = name.cast<ASTName>()->name()->value();
+    if (strcmp(last->dest().cast<ASTName>()->name()->value(), target) != 0)
+        return;
+
+    PycRef<ASTNode> merged = substitute_hoisted_function(value, target, last->src());
+    if (merged == nullptr)
+        return;
+
+    curblock->removeLast();
+    value = merged;
 }
 
 static int import_level_from_node(const PycRef<ASTNode>& level_node)
@@ -778,13 +864,19 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
         case Pyc::BUILD_MAP_A:
             if (mod->verCompare(3, 5) >= 0) {
                 auto map = new ASTMap;
+                /* Entries come off the stack in reverse source order; a dict
+                   literal keeps insertion order in 3.6+, so restore it. */
+                std::vector<std::pair<PycRef<ASTNode>, PycRef<ASTNode>>> entries;
+                entries.reserve(operand);
                 for (int i=0; i<operand; ++i) {
                     PycRef<ASTNode> value = stack.top();
                     stack.pop();
                     PycRef<ASTNode> key = stack.top();
                     stack.pop();
-                    map->add(key, value);
+                    entries.emplace_back(key, value);
                 }
+                for (auto it = entries.rbegin(); it != entries.rend(); ++it)
+                    map->add(it->first, it->second);
                 stack.push(map);
             } else {
                 if (stack.top().type() == ASTNode::NODE_CHAINSTORE) {
@@ -1714,10 +1806,27 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
 
                     /* We don't store the stack for loops! Pop it! */
                     stack_hist.pop();
-                } else if (curblock->size() == 0 && curblock->end() <= offs
+                /* Two conditional jumps in a row only form a short-circuit
+                   `and`/`or` in these shapes:
+                     - both bail out to the same target        -> and / not(or)
+                     - the first lands on the second jump      -> JUMP_IF_*_OR_POP chain
+                     - the first lands just past the second    -> or
+                   Anything else (the first jump aims somewhere further ahead)
+                   was a nested `if` in the source, and merging it into a
+                   boolean op silently inverts the logic.
+                   Note the `or` shape has to be checked independently of where
+                   the *second* jump goes: inside a loop its false branch is a
+                   backward `continue`, so offs < end(). */
+                } else if (curblock->size() == 0
                            && (curblock->blktype() == ASTBlock::BLK_IF
                            || curblock->blktype() == ASTBlock::BLK_ELIF
-                           || curblock->blktype() == ASTBlock::BLK_WHILE)) {
+                           || curblock->blktype() == ASTBlock::BLK_WHILE)
+                           && (curblock->end() == offs
+                               || curblock->end() == curpos
+                               || curblock->end() == pos
+                               || (curblock->end() < curpos && offs > curpos
+                                   && !curblock.cast<ASTCondBlock>()->negative()
+                                   && !neg))) {
                     PycRef<ASTNode> newcond;
                     PycRef<ASTCondBlock> top = curblock.cast<ASTCondBlock>();
                     PycRef<ASTNode> cond1 = top->cond();
@@ -1732,9 +1841,38 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
                         stack_hist.push(s_top);
                     }
 
-                    if (curblock->end() == offs && top->negative() && neg) {
-                        /* if blah or blah */
-                        newcond = new ASTBinary(cond1, cond, ASTBinary::BIN_LOG_OR);
+                    /* How the two tests combine depends on where the first
+                       one jumps AND on the polarity of both jumps. Mixing the
+                       polarities up drops the negation of the first operand
+                       and silently flips the condition. */
+                    bool newneg = neg;
+                    if (curblock->end() == offs) {
+                        /* Both tests bail out to the same target. */
+                        if (top->negative() && neg) {
+                            /* if not (blah or blah) */
+                            newcond = new ASTBinary(cond1, cond, ASTBinary::BIN_LOG_OR);
+                            newneg = true;
+                        } else {
+                            /* if <a> and <b>, each negated as its jump demands */
+                            newcond = new ASTBinary(negate_condition(cond1, top->negative()),
+                                                    negate_condition(cond, neg),
+                                                    ASTBinary::BIN_LOG_AND);
+                            newneg = false;
+                        }
+                    } else if (curblock->end() == curpos) {
+                        /* JUMP_IF_*_OR_POP: the first test feeds its value
+                           into the second one, so they form one expression. */
+                        newcond = new ASTBinary(cond1, cond,
+                                top->negative() ? ASTBinary::BIN_LOG_OR
+                                                : ASTBinary::BIN_LOG_AND);
+                        newneg = neg;
+                    } else if (curblock->end() == pos) {
+                        /* The first test jumps straight into the body: taking
+                           that jump, or passing the second test, runs it. */
+                        newcond = new ASTBinary(negate_condition(cond1, !top->negative()),
+                                                negate_condition(cond, neg),
+                                                ASTBinary::BIN_LOG_OR);
+                        newneg = false;
                     } else if (curblock->end() < curpos && offs > curpos
                             && !top->negative() && !neg) {
                         /*
@@ -1746,15 +1884,11 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
                          * Preserve the guard semantics with a conservative "and".
                          */
                         newcond = new ASTBinary(cond1, cond, ASTBinary::BIN_LOG_AND);
-                    } else if (curblock->end() == offs
-                            || (curblock->end() == curpos && !top->negative())) {
-                        /* if blah and blah */
-                        newcond = new ASTBinary(cond1, cond, ASTBinary::BIN_LOG_AND);
                     } else {
                         /* if blah or blah */
                         newcond = new ASTBinary(cond1, cond, ASTBinary::BIN_LOG_OR);
                     }
-                    ifblk = new ASTCondBlock(top->blktype(), offs, newcond, neg);
+                    ifblk = new ASTCondBlock(top->blktype(), offs, newcond, newneg);
                 } else if (curblock->blktype() == ASTBlock::BLK_FOR
                             && curblock.cast<ASTIterBlock>()->isComprehension()
                             && mod->verCompare(2, 7) >= 0
@@ -1995,15 +2129,41 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
         case Pyc::JUMP_FORWARD_A:
         case Pyc::INSTRUMENTED_JUMP_FORWARD_A:
             {
-                if (prev_terminal_flow) {
-                    break;
-                }
                 int offs = operand;
                 if (mod->verCompare(3, 10) >= 0)
                     offs *= sizeof(uint16_t); // // BPO-27129
 
-                bool collapse_loop_common_tail = false;
                 int jump_target = pos + offs;
+
+                /* Does this jump close out finished if/else blocks and hand an
+                   else to an enclosing if that ends right here? */
+                bool closes_finished_ifs = false;
+                if (blocks.size() > 1 && curblock->end() != pos
+                        && block_ends_at_jump(curblock, jump_target, pos)) {
+                    std::stack<PycRef<ASTBlock> > probe = blocks;
+                    while (probe.size() > 1
+                            && block_ends_at_jump(probe.top(), jump_target, pos)) {
+                        probe.pop();
+                    }
+                    PycRef<ASTBlock> outer = probe.empty() ? nullptr : probe.top();
+                    closes_finished_ifs = outer != nullptr
+                            && (outer->blktype() == ASTBlock::BLK_IF
+                                || outer->blktype() == ASTBlock::BLK_ELIF)
+                            && outer->end() == pos;
+                }
+
+                /* A jump right after a return is usually dead code - unless it
+                   is the "skip the else" jump of an if whose body happened to
+                   end in a return; dropping it there loses the whole else. */
+                const bool introduces_else = closes_finished_ifs
+                        || (offs != 0 && curblock->end() == pos
+                            && (curblock->blktype() == ASTBlock::BLK_IF
+                                || curblock->blktype() == ASTBlock::BLK_ELIF));
+                if (prev_terminal_flow && !introduces_else) {
+                    break;
+                }
+
+                bool collapse_loop_common_tail = false;
                 if ((curblock->blktype() == ASTBlock::BLK_IF
                         || curblock->blktype() == ASTBlock::BLK_ELIF
                         || curblock->blktype() == ASTBlock::BLK_ELSE)
@@ -2075,6 +2235,27 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
                         curblock = blocks.top();
                     }
                     break;
+                }
+
+                /* A JUMP_FORWARD can sit at the end of several nested
+                   blocks at once: the inner if/else chains simply run out
+                   here (they land on the jump target), while the `else` this
+                   jump introduces belongs to the enclosing if that ends at
+                   this very instruction. Close the finished ones first, or the
+                   else gets hung off the innermost block and the branch bodies
+                   end up under the wrong condition. */
+                if (closes_finished_ifs) {
+                    while (blocks.size() > 1
+                            && block_ends_at_jump(curblock, jump_target, pos)) {
+                        if (!stack_hist.empty()) {
+                            stack = stack_hist.top();
+                            stack_hist.pop();
+                        }
+                        PycRef<ASTBlock> done = curblock;
+                        blocks.pop();
+                        curblock = blocks.top();
+                        curblock->append(done.cast<ASTNode>());
+                    }
                 }
 
                 if (!stack_hist.empty()) {
@@ -2212,10 +2393,21 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
         case Pyc::MAP_ADD_A:
             {
                 collapse_empty_comprehension_condition_blocks();
-                PycRef<ASTNode> value = stack.top();
-                stack.pop();
-                PycRef<ASTNode> key = stack.top();
-                stack.pop();
+                /* Before 3.8 MAP_ADD takes the key on TOS and the value below
+                   it; 3.8 swapped them when dict comprehensions started
+                   evaluating the key first. */
+                PycRef<ASTNode> key, value;
+                if (mod->verCompare(3, 8) >= 0) {
+                    value = stack.top();
+                    stack.pop();
+                    key = stack.top();
+                    stack.pop();
+                } else {
+                    key = stack.top();
+                    stack.pop();
+                    value = stack.top();
+                    stack.pop();
+                }
 
                 PycRef<ASTNode> map = stack.top();
 
@@ -2403,8 +2595,11 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
                                     kwDefArgs.push_back(entry.second);
                             }
                         } else if (kwdefaults.type() == ASTNode::NODE_CONST_MAP) {
-                            for (const auto& value : kwdefaults.cast<ASTConstMap>()->values())
-                                kwDefArgs.push_back(value);
+                            /* ASTConstMap keeps the values in stack (reverse)
+                               order; the keyword tuple is in source order. */
+                            const auto& kwvalues = kwdefaults.cast<ASTConstMap>()->values();
+                            for (auto it = kwvalues.rbegin(); it != kwvalues.rend(); ++it)
+                                kwDefArgs.push_back(*it);
                         }
                     }
                     if (operand & 0x01) {
@@ -2490,7 +2685,12 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
                         && curblock->blktype() != ASTBlock::BLK_EXCEPT
                         && curblock->blktype() != ASTBlock::BLK_FINALLY
                         && curblock->nodes().size()
-                        && curblock->nodes().back().type() == ASTNode::NODE_KEYWORD) {
+                        && curblock->nodes().back().type() == ASTNode::NODE_KEYWORD
+                        /* A trailing `continue`/`pass` here is the synthesized
+                           loop-back and can go, but a trailing `break` is real
+                           code - dropping it changes what the loop does. */
+                        && curblock->nodes().back().cast<ASTKeyword>()->key()
+                               != ASTKeyword::KW_BREAK) {
                     curblock->removeLast();
                 }
 
@@ -3116,6 +3316,7 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
                     } else if (value.type() == ASTNode::NODE_CHAINSTORE) {
                         append_to_chain_store(value, name, stack, curblock);
                     } else {
+                        merge_decorated_function_store(curblock, value, name);
                         curblock->append(new ASTStore(value, name));
                     }
                 }
@@ -3164,6 +3365,7 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
                     if (value.type() == ASTNode::NODE_CHAINSTORE) {
                         append_to_chain_store(value, name, stack, curblock);
                     } else {
+                        merge_decorated_function_store(curblock, value, name);
                         curblock->append(new ASTStore(value, name));
                     }
                 }
@@ -3241,6 +3443,7 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
                     } else if (value.type() == ASTNode::NODE_CHAINSTORE) {
                         append_to_chain_store(value, name, stack, curblock);
                     } else {
+                        merge_decorated_function_store(curblock, value, name);
                         curblock->append(new ASTStore(value, name));
 
                         if (value.type() == ASTNode::NODE_INVALID)
@@ -3682,6 +3885,33 @@ static void append_to_chain_store(const PycRef<ASTNode> &chainStore,
     }
 }
 
+static int bin_prec(int op)
+{
+    /* Python operator precedence, tightest first. The ASTBinary enum order is
+       close but not exact (e.g. `%` sits below `//`, `@` sits at the end), and
+       comparing raw enum values mis-parenthesizes same-level operators. */
+    switch (op) {
+    case ASTBinary::BIN_ATTR:           return 0;
+    case ASTBinary::BIN_POWER:          return 1;
+    case ASTBinary::BIN_MULTIPLY:
+    case ASTBinary::BIN_MAT_MULTIPLY:
+    case ASTBinary::BIN_DIVIDE:
+    case ASTBinary::BIN_FLOOR_DIVIDE:
+    case ASTBinary::BIN_MODULO:         return 2;
+    case ASTBinary::BIN_ADD:
+    case ASTBinary::BIN_SUBTRACT:       return 3;
+    case ASTBinary::BIN_LSHIFT:
+    case ASTBinary::BIN_RSHIFT:         return 4;
+    case ASTBinary::BIN_AND:            return 5;
+    case ASTBinary::BIN_XOR:            return 6;
+    case ASTBinary::BIN_OR:             return 7;
+    /* 8 is reserved for comparisons, which are their own node type. */
+    case ASTBinary::BIN_LOG_AND:        return 9;
+    case ASTBinary::BIN_LOG_OR:         return 10;
+    default:                            return 11;  /* in-place ops etc. */
+    }
+}
+
 static int cmp_prec(PycRef<ASTNode> parent, PycRef<ASTNode> child)
 {
     /* Determine whether the parent has higher precedence than therefore
@@ -3689,21 +3919,28 @@ static int cmp_prec(PycRef<ASTNode> parent, PycRef<ASTNode> child)
        Else we'd have expressions like (((a + b) + c) + d) when therefore
        equivalent, a + b + c + d would suffice. */
 
-    if (parent.type() == ASTNode::NODE_UNARY && parent.cast<ASTUnary>()->op() == ASTUnary::UN_NOT)
-        return 1;   // Always parenthesize not(x)
+    if (parent.type() == ASTNode::NODE_UNARY && parent.cast<ASTUnary>()->op() == ASTUnary::UN_NOT) {
+        // Always parenthesize not(x), except for attribute access which binds
+        // tighter than anything and only gets noisy: not (a.b) -> not a.b
+        if (child.type() == ASTNode::NODE_BINARY
+                && child.cast<ASTBinary>()->op() == ASTBinary::BIN_ATTR)
+            return -1;
+        return 1;
+    }
     if (child.type() == ASTNode::NODE_BINARY) {
         PycRef<ASTBinary> binChild = child.cast<ASTBinary>();
         if (parent.type() == ASTNode::NODE_BINARY) {
             PycRef<ASTBinary> binParent = parent.cast<ASTBinary>();
-            if (binParent->right() == child) {
-                if (binParent->op() == ASTBinary::BIN_SUBTRACT &&
-                    binChild->op() == ASTBinary::BIN_ADD)
-                    return 1;
-                else if (binParent->op() == ASTBinary::BIN_DIVIDE &&
-                         binChild->op() == ASTBinary::BIN_MULTIPLY)
-                    return 1;
-            }
-            return binChild->op() - binParent->op();
+            const int childPrec = bin_prec(binChild->op());
+            const int parentPrec = bin_prec(binParent->op());
+            if (childPrec != parentPrec)
+                return childPrec > parentPrec ? 1 : -1;
+            /* Same precedence level: everything except ** is left-associative,
+               so a right operand has to be parenthesized to survive a
+               round-trip (`a * (b * c)` is not `a * b * c` for floats). */
+            if (binParent->op() == ASTBinary::BIN_POWER)
+                return (binParent->right() == child) ? -1 : 1;
+            return (binParent->right() == child) ? 1 : -1;
         }
         else if (parent.type() == ASTNode::NODE_COMPARE)
             return (binChild->op() == ASTBinary::BIN_LOG_AND ||
@@ -3743,9 +3980,43 @@ static int cmp_prec(PycRef<ASTNode> parent, PycRef<ASTNode> child)
     return -1;
 }
 
+static bool is_negative_literal(const PycRef<ASTNode>& node)
+{
+    PycRef<ASTObject> obj = node.try_cast<ASTObject>();
+    if (obj == nullptr)
+        return false;
+    PycRef<PycObject> value = obj->object();
+    if (value == nullptr)
+        return false;
+    switch (value.type()) {
+    case PycObject::TYPE_INT:
+    case PycObject::TYPE_INT64:
+        return value.cast<PycInt>()->value() < 0;
+    case PycObject::TYPE_BINARY_FLOAT:
+        return value.cast<PycCFloat>()->value() < 0.0;
+    case PycObject::TYPE_FLOAT:
+        return value.cast<PycFloat>()->value()[0] == '-';
+    case PycObject::TYPE_LONG:
+        return value.cast<PycLong>()->size() < 0;
+    default:
+        return false;
+    }
+}
+
 static void print_ordered(PycRef<ASTNode> parent, PycRef<ASTNode> child,
                           PycModule* mod, std::ostream& pyc_output)
 {
+    /* `**` binds tighter than unary minus, so a negative literal base has to
+       keep its parentheses: `-1 ** i` means `-(1 ** i)`. */
+    if (parent.type() == ASTNode::NODE_BINARY
+            && parent.cast<ASTBinary>()->op() == ASTBinary::BIN_POWER
+            && parent.cast<ASTBinary>()->left() == child
+            && is_negative_literal(child)) {
+        pyc_output << "(";
+        print_src(child, mod, pyc_output);
+        pyc_output << ")";
+        return;
+    }
     if (child.type() == ASTNode::NODE_BINARY ||
         child.type() == ASTNode::NODE_COMPARE) {
         if (cmp_prec(parent, child) > 0) {
@@ -3786,6 +4057,34 @@ static bool needs_attr_parens(const PycRef<ASTNode>& node)
         || type == PycObject::TYPE_BINARY_FLOAT
         || type == PycObject::TYPE_COMPLEX
         || type == PycObject::TYPE_BINARY_COMPLEX;
+}
+
+static bool negation_needs_parens(const PycRef<ASTNode>& node)
+{
+    /* `not` binds tighter than `and`/`or` and than a conditional expression,
+       so a negated short-circuit condition has to be parenthesized or the
+       meaning flips: `not (a or b)` is not `not a or b`. */
+    if (node == nullptr)
+        return false;
+    if (node.type() == ASTNode::NODE_TERNARY)
+        return true;
+    if (node.type() == ASTNode::NODE_BINARY) {
+        int op = node.cast<ASTBinary>()->op();
+        return op == ASTBinary::BIN_LOG_AND || op == ASTBinary::BIN_LOG_OR;
+    }
+    return false;
+}
+
+static void print_negated_condition(const PycRef<ASTNode>& cond, PycModule* mod,
+                                    std::ostream& pyc_output)
+{
+    if (negation_needs_parens(cond)) {
+        pyc_output << "(";
+        print_src(cond, mod, pyc_output);
+        pyc_output << ")";
+    } else {
+        print_src(cond, mod, pyc_output);
+    }
 }
 
 static void start_line(int indent, std::ostream& pyc_output)
@@ -4470,6 +4769,58 @@ static void print_class_definition(
     print_src(code, mod, pyc_output);
 }
 
+/* A decorated function shows up as `name = deco(<function name>)`. Printing it
+   back that way is not equivalent: the def rebinds the name before the
+   decorator expression is evaluated, which breaks idioms like `@prop.setter`,
+   and it loses the original bytecode shape. Peel the decorator calls off and
+   report them so they can be printed as `@deco` lines instead. */
+static bool extract_decorated_function(PycRef<ASTNode>& src,
+        const PycRef<ASTNode>& dest, std::list<PycRef<ASTNode>>& decorators)
+{
+    if (dest == nullptr || dest.type() != ASTNode::NODE_NAME)
+        return false;
+
+    PycRef<ASTNode> probe = src;
+    while (probe.type() == ASTNode::NODE_CALL) {
+        PycRef<ASTCall> call = probe.cast<ASTCall>();
+        if (call->pparams().size() != 1 || !call->kwparams().empty())
+            return false;
+        PycRef<ASTNode> inner = call->pparams().front();
+        if (inner.type() != ASTNode::NODE_CALL && inner.type() != ASTNode::NODE_FUNCTION)
+            return false;
+        decorators.push_back(call->func());
+        probe = inner;
+    }
+
+    if (decorators.empty() || probe.type() != ASTNode::NODE_FUNCTION)
+        return false;
+
+    PycRef<ASTObject> codeObj = probe.cast<ASTFunction>()->code().try_cast<ASTObject>();
+    if (codeObj == nullptr)
+        return false;
+    PycRef<PycCode> fnCode = codeObj->object().try_cast<PycCode>();
+    if (fnCode == nullptr || fnCode->name() == nullptr)
+        return false;
+
+    /* Only a decorator if the function keeps its own name. */
+    if (strcmp(fnCode->name()->value(), dest.cast<ASTName>()->name()->value()) != 0)
+        return false;
+
+    src = probe;
+    return true;
+}
+
+static void print_function_decorators(const std::list<PycRef<ASTNode>>& decorators,
+        PycModule* mod, std::ostream& pyc_output)
+{
+    for (const auto& decorator : decorators) {
+        pyc_output << "\n";
+        start_line(cur_indent, pyc_output);
+        pyc_output << "@";
+        print_src(decorator, mod, pyc_output);
+    }
+}
+
 void print_src(PycRef<ASTNode> node, PycModule* mod, std::ostream& pyc_output)
 {
     if (node == NULL) {
@@ -4489,6 +4840,12 @@ void print_src(PycRef<ASTNode> node, PycModule* mod, std::ostream& pyc_output)
     case ASTNode::NODE_COMPARE:
         {
             PycRef<ASTBinary> bin = node.cast<ASTBinary>();
+            if (bin->op() == ASTBinary::BIN_ATTR && bin->left() == nullptr) {
+                /* `None.attr` is never real source - the value stack was
+                   mis-tracked and the emitted code would crash at runtime. */
+                fputs("Warning: missing object for attribute access, emitting None.<attr>\n", stderr);
+                cleanBuild = false;
+            }
             if (bin->op() == ASTBinary::BIN_ATTR && needs_attr_parens(bin->left())) {
                 pyc_output << "(";
                 print_src(bin->left(), mod, pyc_output);
@@ -4510,6 +4867,10 @@ void print_src(PycRef<ASTNode> node, PycModule* mod, std::ostream& pyc_output)
     case ASTNode::NODE_CALL:
         {
             PycRef<ASTCall> call = node.cast<ASTCall>();
+            if (call->func() == nullptr) {
+                fputs("Warning: missing callee, emitting None(...)\n", stderr);
+                cleanBuild = false;
+            }
             if (try_print_inline_comprehension_call(call, mod, pyc_output))
                 break;
             print_src(call->func(), mod, pyc_output);
@@ -4790,12 +5151,13 @@ void print_src(PycRef<ASTNode> node, PycModule* mod, std::ostream& pyc_output)
                 if (blk->blktype() == ASTBlock::BLK_WHILE && cond == nullptr) {
                     pyc_output << " True";
                 } else {
-                    if (blk.cast<ASTCondBlock>()->negative())
+                    if (blk.cast<ASTCondBlock>()->negative()) {
                         pyc_output << " not ";
-                    else
+                        print_negated_condition(cond, mod, pyc_output);
+                    } else {
                         pyc_output << " ";
-
-                    print_src(cond, mod, pyc_output);
+                        print_src(cond, mod, pyc_output);
+                    }
                 }
             } else if (blk->blktype() == ASTBlock::BLK_FOR || blk->blktype() == ASTBlock::BLK_ASYNCFOR) {
                 pyc_output << " ";
@@ -5037,9 +5399,12 @@ void print_src(PycRef<ASTNode> node, PycModule* mod, std::ostream& pyc_output)
             PycRef<ASTNode> dest = node.cast<ASTStore>()->dest();
             PycRef<ASTClass> klass;
             std::list<PycRef<ASTNode>> decorators;
+            std::list<PycRef<ASTNode>> fnDecorators;
+            extract_decorated_function(src, dest, fnDecorators);
             if (extract_decorated_class(src, klass, decorators)) {
                 print_class_definition(dest, klass, decorators, mod, pyc_output);
             } else if (src.type() == ASTNode::NODE_FUNCTION) {
+                print_function_decorators(fnDecorators, mod, pyc_output);
                 PycRef<ASTNode> code = src.cast<ASTFunction>()->code();
                 PycRef<PycCode> code_src = code.cast<ASTObject>()->object().cast<PycCode>();
                 bool isLambda = false;
@@ -5121,6 +5486,8 @@ void print_src(PycRef<ASTNode> node, PycModule* mod, std::ostream& pyc_output)
                     PycRef<PycObject> fromlist = import->fromlist().cast<ASTObject>()->object();
                     if (fromlist != Pyc_None) {
                         pyc_output << "from ";
+                        for (int i = 0; i < import->level(); ++i)
+                            pyc_output << ".";
                         if (import->name().type() == ASTNode::NODE_IMPORT)
                             print_src(import->name().cast<ASTImport>()->name(), mod, pyc_output);
                         else
@@ -5231,9 +5598,12 @@ void print_src(PycRef<ASTNode> node, PycModule* mod, std::ostream& pyc_output)
             print_src(ternary->if_expr(), mod, pyc_output);
             const auto if_block = ternary->if_block().cast<ASTCondBlock>();
             pyc_output << " if ";
-            if (if_block->negative())
+            if (if_block->negative()) {
                 pyc_output << "not ";
-            print_src(if_block->cond(), mod, pyc_output);
+                print_negated_condition(if_block->cond(), mod, pyc_output);
+            } else {
+                print_src(if_block->cond(), mod, pyc_output);
+            }
             pyc_output << " else ";
             print_src(ternary->else_expr(), mod, pyc_output);
             //pyc_output << ")";

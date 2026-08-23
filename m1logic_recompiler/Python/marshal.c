@@ -242,8 +242,9 @@ m1_std_to_custom(int std_op)
         case 4: return 34;
         case 5: return 103;
         case 11: return 44;
+        case 10: return 24;
         case 12: return 2;
-        case 15: return 24;
+        case 15: return 73;
         case 16: return 65;
         case 17: return 109;
         case 19: return 36;

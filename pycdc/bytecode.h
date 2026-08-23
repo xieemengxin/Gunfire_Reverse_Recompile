@@ -1,6 +1,7 @@
 #include "pyc_code.h"
 #include "pyc_module.h"
 #include "data.h"
+#include <string>
 
 namespace Pyc {
 
@@ -26,6 +27,8 @@ const char* OpcodeName(int opcode);
 int ByteToOpcode(int maj, int min, int opcode);
 
 }
+
+std::string format_double_literal(double value);
 
 void print_const(std::ostream& pyc_output, PycRef<PycObject> obj, PycModule* mod,
                  const char* parent_f_string_quote = nullptr);
