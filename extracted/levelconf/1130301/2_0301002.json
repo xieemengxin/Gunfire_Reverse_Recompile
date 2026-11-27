@@ -15,7 +15,7 @@
       ],
       "Center": [
         -2.45886517,
-        0.0,
+        1.52653885,
         0.50000155
       ],
       "GlobalArea": 1,
@@ -38,7 +38,7 @@
       "Shape": 1,
       "Size": [
         14.0871067,
-        13.0,
+        16.0530777,
         1.8
       ],
       "Source": 0,
@@ -80,6 +80,8 @@
       }
     }
   ],
+  "floorobstacle": null,
+  "grapplinghookpos": null,
   "hookropenpc": {},
   "initbuild": [],
   "linegoal": {
@@ -996,6 +998,7 @@
     }
   ],
   "monsterspawn": [],
+  "movebuildpos": null,
   "phasechallengepos": {},
   "posline": {},
   "relifepos": [],

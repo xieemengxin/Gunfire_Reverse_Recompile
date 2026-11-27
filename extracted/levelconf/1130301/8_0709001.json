@@ -64,6 +64,8 @@
   "bornpos": [],
   "dynabuild": [],
   "dynaob": [],
+  "floorobstacle": null,
+  "grapplinghookpos": null,
   "hookropenpc": {},
   "initbuild": [],
   "linegoal": {
@@ -94,8 +96,8 @@
         0.0
       ],
       "Center": [
-        0.262858629,
-        0.0,
+        0.2628584,
+        1.707077,
         0.4999994
       ],
       "GlobalArea": 1,
@@ -118,7 +120,7 @@
       "Shape": 1,
       "Size": [
         11.0445766,
-        13.0,
+        16.4141541,
         1.8
       ],
       "Source": 0,
@@ -1121,9 +1123,11 @@
           "DefCnt": 0,
           "DodgeCD": 600,
           "DodgeMaxTimes": 1,
+          "FunctionPoint": [],
           "GroupHateDelay": 0,
           "GuardDis": 99.0,
           "GuardTime": 120,
+          "LiftHeigh": 15,
           "MonsterSID": 0,
           "NearDis": 4.0,
           "NewPatrolPos": [],
@@ -1162,9 +1166,11 @@
           "DefCnt": 0,
           "DodgeCD": 600,
           "DodgeMaxTimes": 1,
+          "FunctionPoint": [],
           "GroupHateDelay": 0,
           "GuardDis": 99.0,
           "GuardTime": 120,
+          "LiftHeigh": 15,
           "MonsterSID": 0,
           "NearDis": 4.0,
           "NewPatrolPos": [],
@@ -1257,6 +1263,7 @@
       }
     }
   ],
+  "movebuildpos": null,
   "phasechallengepos": {},
   "posline": {},
   "relifepos": [],

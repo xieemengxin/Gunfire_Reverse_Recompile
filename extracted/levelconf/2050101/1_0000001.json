@@ -1,0 +1,142 @@
+{
+  "GamePlayPoint": null,
+  "LineLoc": 2,
+  "Merge": 0,
+  "SpawnRule": [],
+  "area": 1,
+  "bornpos": [
+    {
+      "Facing": [
+        -0.9980101,
+        0.0,
+        0.0630571246
+      ],
+      "Pos": [
+        44.1518059,
+        0.8269167,
+        -20.2313957
+      ],
+      "SID": 1001
+    },
+    {
+      "Facing": [
+        -0.9983401,
+        0.0,
+        -0.0575969219
+      ],
+      "Pos": [
+        43.7677231,
+        0.7629185,
+        -17.9611626
+      ],
+      "SID": 1001
+    },
+    {
+      "Facing": [
+        -0.9177813,
+        0.0,
+        -0.397086382
+      ],
+      "Pos": [
+        42.85406,
+        0.7629185,
+        -15.56702
+      ],
+      "SID": 1001
+    },
+    {
+      "Facing": [
+        -0.9658072,
+        0.0,
+        0.2592615
+      ],
+      "Pos": [
+        43.49499,
+        0.7629185,
+        -22.72585
+      ],
+      "SID": 1001
+    }
+  ],
+  "dynabuild": [],
+  "dynaob": [],
+  "grapplinghookpos": null,
+  "hookropenpc": {},
+  "initbuild": [],
+  "linegoal": {
+    "Action": [],
+    "Cond": {}
+  },
+  "lineob": [],
+  "monsterarea": [],
+  "monsterconf": [],
+  "monsterelitepos": [],
+  "monstershowpos": [],
+  "monsterspawn": [],
+  "movebuildpos": null,
+  "phasechallengepos": {},
+  "posline": {},
+  "relifepos": [],
+  "scenenpc": {
+    "npc": [
+      {
+        "Facing": [
+          0.722016037,
+          0.0,
+          0.6918763
+        ],
+        "GlobalPrefab": 1203001,
+        "Paths": [],
+        "Pos": [
+          29.7,
+          1.37,
+          -22.04
+        ],
+        "SID": 1203,
+        "Scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    ],
+    "transfer": [
+      {
+        "Facing": [
+          0.9969543,
+          0.005830696,
+          -0.0777694
+        ],
+        "GlobalPrefab": 1402001,
+        "Paths": [],
+        "Pos": [
+          9.5475,
+          3.24704432,
+          -25.5057964
+        ],
+        "SID": 1402,
+        "Scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    ]
+  },
+  "scenesummon": {
+    "Circle": []
+  },
+  "sightpos": {
+    "ReadyPos": null,
+    "StartPos": {}
+  },
+  "staticevt": [],
+  "summonarea": [],
+  "survivalData": null,
+  "thundercenterpos": null,
+  "thunderstormsafepos": null,
+  "transfernpc": {},
+  "transferpos": [],
+  "trapGroup": {},
+  "windsummonpos": null
+}

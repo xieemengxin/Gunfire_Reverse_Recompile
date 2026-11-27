@@ -1,4 +1,5 @@
 {
+  "GamePlayPoint": null,
   "LineLoc": 2,
   "Merge": 0,
   "SpawnRule": [
@@ -243,6 +244,7 @@
     }
   ],
   "dynaob": [],
+  "grapplinghookpos": null,
   "hookropenpc": {},
   "initbuild": [
     {
@@ -357,9 +359,11 @@
           "DefCnt": 0,
           "DodgeCD": 0,
           "DodgeMaxTimes": 0,
+          "FunctionPoint": [],
           "GroupHateDelay": 0,
           "GuardDis": 50.0,
           "GuardTime": 120,
+          "LiftHeigh": 15,
           "MonsterSID": 0,
           "NearDis": 2.0,
           "NewPatrolPos": [],
@@ -416,6 +420,7 @@
       }
     }
   ],
+  "movebuildpos": null,
   "phasechallengepos": {},
   "posline": {},
   "relifepos": [
@@ -628,6 +633,26 @@
           1278.02
         ],
         "SID": 1408,
+        "Scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {
+        "Facing": [
+          0.07489987,
+          0.0,
+          -0.9971912
+        ],
+        "GlobalPrefab": 1410001,
+        "Paths": [],
+        "Pos": [
+          1604.23,
+          501.84,
+          1293.39
+        ],
+        "SID": 1410,
         "Scale": [
           1.0,
           1.0,

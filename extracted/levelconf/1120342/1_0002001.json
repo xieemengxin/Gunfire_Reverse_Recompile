@@ -644,6 +644,8 @@
     }
   ],
   "dynaob": [],
+  "floorobstacle": null,
+  "grapplinghookpos": null,
   "hookropenpc": {},
   "initbuild": [],
   "linegoal": {
@@ -683,9 +685,9 @@
         0.0
       ],
       "Center": [
-        -0.19,
-        3.8,
-        -0.03
+        -0.190000057,
+        9.701912,
+        -0.0300000012
       ],
       "GlobalArea": 1,
       "NextArea": 2,
@@ -707,7 +709,7 @@
       "Shape": 1,
       "Size": [
         9.2,
-        8.5,
+        20.3038254,
         0.89
       ],
       "Source": 0,
@@ -827,9 +829,9 @@
         0.0
       ],
       "Center": [
-        -0.19,
-        3.8,
-        -0.03
+        1.071928,
+        12.13702,
+        -0.0299997
       ],
       "GlobalArea": 1,
       "NextArea": 2,
@@ -850,8 +852,8 @@
       ],
       "Shape": 1,
       "Size": [
-        9.2,
-        8.5,
+        11.7238617,
+        25.1740379,
         0.89
       ],
       "Source": 0,
@@ -2135,6 +2137,126 @@
           177.498886
         ]
       ]
+    },
+    {
+      "center": [
+        70.9518051,
+        9.386916,
+        186.7586
+      ],
+      "group": 4,
+      "vertices": [
+        [
+          71.65387,
+          9.386916,
+          186.8429
+        ],
+        [
+          71.0361,
+          9.386916,
+          186.056534
+        ],
+        [
+          70.24974,
+          9.386916,
+          186.6743
+        ],
+        [
+          70.86751,
+          9.386916,
+          187.460663
+        ]
+      ]
+    },
+    {
+      "center": [
+        72.46181,
+        9.386916,
+        185.5686
+      ],
+      "group": 4,
+      "vertices": [
+        [
+          73.16387,
+          9.386916,
+          185.6529
+        ],
+        [
+          72.5461044,
+          9.386916,
+          184.866531
+        ],
+        [
+          71.75974,
+          9.386916,
+          185.4843
+        ],
+        [
+          72.37751,
+          9.386916,
+          186.27066
+        ]
+      ]
+    },
+    {
+      "center": [
+        65.92181,
+        9.386916,
+        190.7086
+      ],
+      "group": 4,
+      "vertices": [
+        [
+          66.62387,
+          9.386916,
+          190.792908
+        ],
+        [
+          66.0061,
+          9.386916,
+          190.006546
+        ],
+        [
+          65.21974,
+          9.386916,
+          190.6243
+        ],
+        [
+          65.8375,
+          9.386916,
+          191.41066
+        ]
+      ]
+    },
+    {
+      "center": [
+        72.241806,
+        9.386916,
+        182.7086
+      ],
+      "group": 4,
+      "vertices": [
+        [
+          72.94387,
+          9.386916,
+          182.792908
+        ],
+        [
+          72.3261,
+          9.386916,
+          182.006546
+        ],
+        [
+          71.53974,
+          9.386916,
+          182.624313
+        ],
+        [
+          72.15751,
+          9.386916,
+          183.410675
+        ]
+      ]
     }
   ],
   "monsterconf": [],
@@ -2384,9 +2506,11 @@
           "DefCnt": 0,
           "DodgeCD": 300,
           "DodgeMaxTimes": 1,
+          "FunctionPoint": [],
           "GroupHateDelay": 0,
           "GuardDis": 8.0,
           "GuardTime": 120,
+          "LiftHeigh": 15,
           "MonsterSID": 21421,
           "NearDis": 2.0,
           "NewPatrolPos": [
@@ -2454,9 +2578,11 @@
           "DefCnt": 0,
           "DodgeCD": 300,
           "DodgeMaxTimes": 1,
+          "FunctionPoint": [],
           "GroupHateDelay": 0,
           "GuardDis": 8.0,
           "GuardTime": 120,
+          "LiftHeigh": 15,
           "MonsterSID": 21421,
           "NearDis": 2.0,
           "NewPatrolPos": [
@@ -2574,7 +2700,7 @@
         ],
         [
           63.5878448,
-          7.96175432,
+          7.961755,
           120.69474
         ],
         [
@@ -2614,7 +2740,7 @@
         ],
         [
           60.433712,
-          7.95364237,
+          7.95364332,
           120.921547
         ],
         [
@@ -2624,12 +2750,12 @@
         ],
         [
           60.92845,
-          8.056812,
+          8.056811,
           118.9837
         ],
         [
           59.46479,
-          8.008676,
+          8.008675,
           120.674179
         ],
         [
@@ -2644,12 +2770,12 @@
         ],
         [
           58.49587,
-          8.043462,
+          8.043463,
           120.4268
         ],
         [
           58.74324,
-          8.172325,
+          8.172326,
           119.457886
         ],
         [
@@ -2659,27 +2785,27 @@
         ],
         [
           57.526947,
-          8.078249,
+          8.078248,
           120.179436
         ],
         [
           57.77432,
-          8.214502,
+          8.214503,
           119.210518
         ],
         [
           58.02169,
-          8.298531,
+          8.298532,
           118.241592
         ],
         [
           56.5580254,
-          8.113034,
+          8.113035,
           119.932068
         ],
         [
           56.805397,
-          8.24929,
+          8.24928951,
           118.963142
         ],
         [
@@ -2720,9 +2846,11 @@
           "DefCnt": 0,
           "DodgeCD": 0,
           "DodgeMaxTimes": 0,
+          "FunctionPoint": [],
           "GroupHateDelay": 0,
           "GuardDis": 30.0,
           "GuardTime": 120,
+          "LiftHeigh": 15,
           "MonsterSID": 0,
           "NearDis": 2.0,
           "NewPatrolPos": [],
@@ -2759,9 +2887,11 @@
           "DefCnt": 0,
           "DodgeCD": 0,
           "DodgeMaxTimes": 0,
+          "FunctionPoint": [],
           "GroupHateDelay": 0,
           "GuardDis": 22.0,
           "GuardTime": 120,
+          "LiftHeigh": 15,
           "MonsterSID": 0,
           "NearDis": 2.0,
           "NewPatrolPos": [],
@@ -2831,9 +2961,11 @@
           "DefCnt": 0,
           "DodgeCD": 500,
           "DodgeMaxTimes": 2,
+          "FunctionPoint": [],
           "GroupHateDelay": 0,
           "GuardDis": 99.0,
           "GuardTime": 120,
+          "LiftHeigh": 15,
           "MonsterSID": 21631,
           "NearDis": 4.0,
           "NewPatrolPos": [],
@@ -2902,9 +3034,11 @@
           "DefCnt": 0,
           "DodgeCD": 500,
           "DodgeMaxTimes": 2,
+          "FunctionPoint": [],
           "GroupHateDelay": 0,
           "GuardDis": 99.0,
           "GuardTime": 120,
+          "LiftHeigh": 15,
           "MonsterSID": 21631,
           "NearDis": 4.0,
           "NewPatrolPos": [],
@@ -2939,7 +3073,7 @@
       "SpawnPos": [
         [
           60.73989,
-          9.170265,
+          9.170266,
           144.249573
         ]
       ],
@@ -2993,9 +3127,11 @@
           "DefCnt": 0,
           "DodgeCD": 0,
           "DodgeMaxTimes": 0,
+          "FunctionPoint": [],
           "GroupHateDelay": 0,
           "GuardDis": 30.0,
           "GuardTime": 120,
+          "LiftHeigh": 15,
           "MonsterSID": 0,
           "NearDis": 2.0,
           "NewPatrolPos": [],
@@ -3032,9 +3168,11 @@
           "DefCnt": 0,
           "DodgeCD": 0,
           "DodgeMaxTimes": 0,
+          "FunctionPoint": [],
           "GroupHateDelay": 0,
           "GuardDis": 30.0,
           "GuardTime": 120,
+          "LiftHeigh": 15,
           "MonsterSID": 0,
           "NearDis": 2.0,
           "NewPatrolPos": [],
@@ -3131,9 +3269,11 @@
           "DefCnt": 0,
           "DodgeCD": 0,
           "DodgeMaxTimes": 0,
+          "FunctionPoint": [],
           "GroupHateDelay": 0,
           "GuardDis": 30.0,
           "GuardTime": 120,
+          "LiftHeigh": 15,
           "MonsterSID": 0,
           "NearDis": 2.0,
           "NewPatrolPos": [],
@@ -3170,9 +3310,11 @@
           "DefCnt": 0,
           "DodgeCD": 0,
           "DodgeMaxTimes": 0,
+          "FunctionPoint": [],
           "GroupHateDelay": 0,
           "GuardDis": 30.0,
           "GuardTime": 120,
+          "LiftHeigh": 15,
           "MonsterSID": 0,
           "NearDis": 2.0,
           "NewPatrolPos": [],
@@ -3213,43 +3355,43 @@
       "IsFixedFace": 0,
       "SpawnPos": [
         [
-          42.85028,
+          42.8502846,
           14.6330013,
           146.4923
         ],
         [
-          42.83362,
+          42.833622,
           14.6330013,
           145.492569
         ],
         [
-          42.8169556,
+          42.81696,
           14.6330013,
           144.492859
         ],
         [
-          42.8002968,
+          42.8003,
           14.6330013,
           143.493134
         ],
         [
-          42.7889481,
+          42.78895,
           14.6478291,
           142.486084
         ],
         [
-          42.7889481,
+          42.78895,
           14.693284,
           141.486084
         ],
         [
-          42.7889481,
+          42.78895,
           14.7330008,
           140.6123
         ],
         [
           42.223,
-          14.6805687,
+          14.68057,
           146.486084
         ],
         [
@@ -3264,7 +3406,7 @@
         ],
         [
           42.223,
-          14.6774,
+          14.6774006,
           143.486084
         ],
         [
@@ -3279,7 +3421,7 @@
         ],
         [
           42.26132,
-          14.833005,
+          14.8330059,
           140.6202
         ]
       ],
@@ -3316,9 +3458,11 @@
           "DefCnt": 0,
           "DodgeCD": 500,
           "DodgeMaxTimes": 2,
+          "FunctionPoint": [],
           "GroupHateDelay": 0,
           "GuardDis": 75.0,
           "GuardTime": 120,
+          "LiftHeigh": 15,
           "MonsterSID": 22421,
           "NearDis": 2.0,
           "NewPatrolPos": [],
@@ -3352,9 +3496,11 @@
           "DefCnt": 0,
           "DodgeCD": 500,
           "DodgeMaxTimes": 2,
+          "FunctionPoint": [],
           "GroupHateDelay": 0,
           "GuardDis": 75.0,
           "GuardTime": 120,
+          "LiftHeigh": 15,
           "MonsterSID": 22421,
           "NearDis": 2.0,
           "NewPatrolPos": [],
@@ -3428,9 +3574,11 @@
           "DefCnt": 0,
           "DodgeCD": 500,
           "DodgeMaxTimes": 2,
+          "FunctionPoint": [],
           "GroupHateDelay": 0,
           "GuardDis": 50.0,
           "GuardTime": 120,
+          "LiftHeigh": 15,
           "MonsterSID": 20021,
           "NearDis": 2.0,
           "NewPatrolPos": [],
@@ -3463,9 +3611,11 @@
           "DefCnt": 0,
           "DodgeCD": 500,
           "DodgeMaxTimes": 2,
+          "FunctionPoint": [],
           "GroupHateDelay": 0,
           "GuardDis": 50.0,
           "GuardTime": 120,
+          "LiftHeigh": 15,
           "MonsterSID": 20021,
           "NearDis": 2.0,
           "NewPatrolPos": [],
@@ -3499,9 +3649,11 @@
           "DefCnt": 0,
           "DodgeCD": 500,
           "DodgeMaxTimes": 2,
+          "FunctionPoint": [],
           "GroupHateDelay": 0,
           "GuardDis": 50.0,
           "GuardTime": 120,
+          "LiftHeigh": 15,
           "MonsterSID": 20021,
           "NearDis": 2.0,
           "NewPatrolPos": [],
@@ -3590,9 +3742,11 @@
           "DefCnt": 0,
           "DodgeCD": 500,
           "DodgeMaxTimes": 3,
+          "FunctionPoint": [],
           "GroupHateDelay": 0,
           "GuardDis": 99.0,
           "GuardTime": 120,
+          "LiftHeigh": 15,
           "MonsterSID": 21421,
           "NearDis": 4.0,
           "NewPatrolPos": [],
@@ -3630,9 +3784,11 @@
           "DefCnt": 0,
           "DodgeCD": 500,
           "DodgeMaxTimes": 3,
+          "FunctionPoint": [],
           "GroupHateDelay": 0,
           "GuardDis": 99.0,
           "GuardTime": 120,
+          "LiftHeigh": 15,
           "MonsterSID": 21421,
           "NearDis": 4.0,
           "NewPatrolPos": [],
@@ -3672,7 +3828,7 @@
       "IsFixedFace": 0,
       "SpawnPos": [
         [
-          82.78437,
+          82.78438,
           16.2011948,
           181.057632
         ]
@@ -3728,9 +3884,11 @@
           "DefCnt": 0,
           "DodgeCD": 300,
           "DodgeMaxTimes": 3,
+          "FunctionPoint": [],
           "GroupHateDelay": 0,
           "GuardDis": 99.0,
           "GuardTime": 120,
+          "LiftHeigh": 15,
           "MonsterSID": 20021,
           "NearDis": 4.0,
           "NewPatrolPos": [],
@@ -3770,9 +3928,11 @@
           "DefCnt": 0,
           "DodgeCD": 300,
           "DodgeMaxTimes": 3,
+          "FunctionPoint": [],
           "GroupHateDelay": 0,
           "GuardDis": 99.0,
           "GuardTime": 120,
+          "LiftHeigh": 15,
           "MonsterSID": 20021,
           "NearDis": 4.0,
           "NewPatrolPos": [],
@@ -3810,9 +3970,11 @@
           "DefCnt": 0,
           "DodgeCD": 300,
           "DodgeMaxTimes": 3,
+          "FunctionPoint": [],
           "GroupHateDelay": 0,
           "GuardDis": 99.0,
           "GuardTime": 120,
+          "LiftHeigh": 15,
           "MonsterSID": 20021,
           "NearDis": 4.0,
           "NewPatrolPos": [],
@@ -3852,7 +4014,7 @@
       "IsFixedFace": 0,
       "SpawnPos": [
         [
-          53.6007233,
+          53.6007271,
           16.4330025,
           185.559387
         ]
@@ -3864,6 +4026,7 @@
       }
     }
   ],
+  "movebuildpos": null,
   "phasechallengepos": {},
   "posline": {},
   "relifepos": [],

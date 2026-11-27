@@ -60,7 +60,8 @@
   ],
   "dynabuild": [],
   "dynaob": [],
-  "grapplinghookpos": [],
+  "floorobstacle": null,
+  "grapplinghookpos": null,
   "hookropenpc": {},
   "initbuild": [],
   "linegoal": {

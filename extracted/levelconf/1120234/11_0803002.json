@@ -31,7 +31,9 @@
   "bornpos": [],
   "dynabuild": [],
   "dynaob": [],
+  "floorobstacle": null,
   "geyser": {},
+  "grapplinghookpos": null,
   "hookropenpc": {},
   "initbuild": [],
   "linegoal": {
@@ -55,9 +57,9 @@
         357.874146
       ],
       "Center": [
-        -0.19,
-        3.8,
-        -0.03
+        -0.1900001,
+        14.08135,
+        -0.030002309
       ],
       "GlobalArea": 1,
       "NextArea": 3,
@@ -79,16 +81,16 @@
       "Shape": 1,
       "Size": [
         9.2,
-        8.5,
+        29.0627365,
         0.89
       ],
       "Source": 0,
       "Transfer": {
         "Transfer": {
           "Center": [
-            157.45639,
-            8.936871,
-            76.12956
+            157.4647,
+            9.308474,
+            76.13604
           ],
           "Facing": [
             0.997989058,
@@ -97,15 +99,15 @@
           ],
           "HalfExt": [
             2.50000024,
-            3.18752718,
+            3.77894735,
             2.50000048
           ]
         },
         "Trigger": {
           "Center": [
-            150.534653,
-            9.045475,
-            75.41162
+            150.542969,
+            9.417078,
+            75.4181
           ],
           "Facing": [
             0.997989058,
@@ -114,7 +116,7 @@
           ],
           "HalfExt": [
             2.50000024,
-            3.18752718,
+            3.77894735,
             2.50000048
           ]
         }
@@ -174,6 +176,7 @@
   ],
   "monstershowpos": [],
   "monsterspawn": [],
+  "movebuildpos": null,
   "phasechallengepos": {},
   "posline": {},
   "relifepos": [],

@@ -31,6 +31,8 @@
   "bornpos": [],
   "dynabuild": [],
   "dynaob": [],
+  "floorobstacle": null,
+  "grapplinghookpos": null,
   "hookropenpc": {},
   "initbuild": [],
   "linegoal": {
@@ -278,6 +280,7 @@
   ],
   "monstershowpos": [],
   "monsterspawn": [],
+  "movebuildpos": null,
   "phasechallengepos": {},
   "posline": {},
   "relifepos": [],

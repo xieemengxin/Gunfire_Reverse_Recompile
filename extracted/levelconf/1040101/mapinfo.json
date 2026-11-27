@@ -1,4 +1,5 @@
 {
+  "bendshoppos": {},
   "bossrewardpos": {
     "1": [
       {
@@ -18,6 +19,7 @@
       }
     ]
   },
+  "campfirepos": {},
   "eventpos": {
     "1": [
       {
@@ -51,7 +53,10 @@
       1268.08
     ]
   },
+  "revivepos": {},
   "rewardpos": {},
+  "seasonnpcpos": {},
+  "seasontasknpcpos": {},
   "shoppos": {},
   "staypos": {},
   "supplypos": {}

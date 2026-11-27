@@ -336,6 +336,8 @@
     }
   ],
   "dynaob": [],
+  "floorobstacle": null,
+  "grapplinghookpos": null,
   "hookropenpc": {},
   "initbuild": [],
   "linegoal": {
@@ -1378,9 +1380,11 @@
           "DefCnt": 0,
           "DodgeCD": 600,
           "DodgeMaxTimes": 3,
+          "FunctionPoint": [],
           "GroupHateDelay": 0,
           "GuardDis": 10.0,
           "GuardTime": 120,
+          "LiftHeigh": 15,
           "MonsterSID": 0,
           "NearDis": 4.0,
           "NewPatrolPos": [
@@ -1439,27 +1443,27 @@
         [
           -43.1278648,
           10.0796719,
-          -127.319916
+          -127.3199
         ],
         [
           -44.1278648,
           10.0796719,
-          -127.319916
+          -127.3199
         ],
         [
           -45.1278648,
           10.0796719,
-          -127.319916
+          -127.3199
         ],
         [
           -46.1278648,
           10.0796719,
-          -127.319916
+          -127.3199
         ],
         [
           -47.1278648,
           10.0796719,
-          -127.319916
+          -127.3199
         ]
       ],
       "Weight": {
@@ -1489,9 +1493,11 @@
           "DefCnt": 0,
           "DodgeCD": 600,
           "DodgeMaxTimes": 3,
+          "FunctionPoint": [],
           "GroupHateDelay": 0,
           "GuardDis": 10.0,
           "GuardTime": 120,
+          "LiftHeigh": 15,
           "MonsterSID": 0,
           "NearDis": 4.0,
           "NewPatrolPos": [
@@ -1545,22 +1551,22 @@
         [
           -42.1317444,
           10.0796719,
-          -108.194649
+          -108.194633
         ],
         [
-          -43.13077,
+          -43.1307678,
           10.0796719,
-          -108.163429
+          -108.163414
         ],
         [
           -44.1297951,
           10.0796719,
-          -108.13221
+          -108.132195
         ],
         [
           -45.12882,
           10.0796719,
-          -108.10099
+          -108.100975
         ],
         [
           -46.1278648,
@@ -1601,9 +1607,11 @@
           "DefCnt": 0,
           "DodgeCD": 600,
           "DodgeMaxTimes": 3,
+          "FunctionPoint": [],
           "GroupHateDelay": 0,
           "GuardDis": 10.0,
           "GuardTime": 120,
+          "LiftHeigh": 15,
           "MonsterSID": 0,
           "NearDis": 4.0,
           "NewPatrolPos": [
@@ -1657,9 +1665,11 @@
           "DefCnt": 0,
           "DodgeCD": 600,
           "DodgeMaxTimes": 3,
+          "FunctionPoint": [],
           "GroupHateDelay": 0,
           "GuardDis": 10.0,
           "GuardTime": 120,
+          "LiftHeigh": 15,
           "MonsterSID": 0,
           "NearDis": 4.0,
           "NewPatrolPos": [
@@ -1713,7 +1723,7 @@
         [
           -39.82284,
           8.47967148,
-          -105.478683
+          -105.478661
         ],
         [
           -39.8568649,
@@ -1723,7 +1733,7 @@
         [
           -40.80919,
           8.47967148,
-          -105.594727
+          -105.5947
         ],
         [
           -40.8568649,
@@ -1733,7 +1743,7 @@
         [
           -41.87814,
           8.47967148,
-          -105.572418
+          -105.5724
         ],
         [
           -41.8568649,
@@ -1743,7 +1753,7 @@
         [
           -42.87506,
           8.47967148,
-          -105.517036
+          -105.517021
         ],
         [
           -42.8568649,
@@ -1753,7 +1763,7 @@
         [
           -43.8719864,
           8.47967148,
-          -105.461647
+          -105.461632
         ],
         [
           -43.8568649,
@@ -1763,7 +1773,7 @@
         [
           -44.8689079,
           8.47967148,
-          -105.406265
+          -105.40625
         ],
         [
           -44.8568649,
@@ -1800,9 +1810,11 @@
           "DefCnt": 0,
           "DodgeCD": 600,
           "DodgeMaxTimes": 3,
+          "FunctionPoint": [],
           "GroupHateDelay": 0,
           "GuardDis": 15.0,
           "GuardTime": 120,
+          "LiftHeigh": 15,
           "MonsterSID": 0,
           "NearDis": 4.0,
           "NewPatrolPos": [
@@ -1920,9 +1932,11 @@
           "DefCnt": 0,
           "DodgeCD": 600,
           "DodgeMaxTimes": 3,
+          "FunctionPoint": [],
           "GroupHateDelay": 0,
           "GuardDis": 15.0,
           "GuardTime": 120,
+          "LiftHeigh": 15,
           "MonsterSID": 0,
           "NearDis": 4.0,
           "NewPatrolPos": [
@@ -1991,27 +2005,27 @@
         ],
         [
           -47.7034454,
-          14.6697588,
+          14.6697626,
           -117.844872
         ],
         [
           -47.7034454,
-          14.6369724,
+          14.6369762,
           -118.844872
         ],
         [
           -48.7034454,
-          14.6629629,
+          14.662962,
           -116.844872
         ],
         [
           -48.7034454,
-          14.6475782,
+          14.6475773,
           -117.844872
         ],
         [
           -48.7034454,
-          14.6321936,
+          14.6321926,
           -118.844872
         ]
       ],
@@ -2043,9 +2057,11 @@
           "DefCnt": 0,
           "DodgeCD": 600,
           "DodgeMaxTimes": 3,
+          "FunctionPoint": [],
           "GroupHateDelay": 0,
           "GuardDis": 15.0,
           "GuardTime": 120,
+          "LiftHeigh": 15,
           "MonsterSID": 0,
           "NearDis": 4.0,
           "NewPatrolPos": [
@@ -2100,9 +2116,11 @@
           "DefCnt": 0,
           "DodgeCD": 600,
           "DodgeMaxTimes": 3,
+          "FunctionPoint": [],
           "GroupHateDelay": 0,
           "GuardDis": 15.0,
           "GuardTime": 120,
+          "LiftHeigh": 15,
           "MonsterSID": 0,
           "NearDis": 4.0,
           "NewPatrolPos": [
@@ -2155,23 +2173,23 @@
       "SpawnPos": [
         [
           -43.8892021,
-          11.6077318,
+          11.6077328,
           -125.070045
         ],
         [
           -44.8836441,
           11.5796719,
-          -125.225647
+          -125.225632
         ],
         [
           -45.88237,
           11.5796719,
-          -125.261314
+          -125.2613
         ],
         [
-          -46.8810959,
+          -46.8811,
           11.5796719,
-          -125.296982
+          -125.296967
         ]
       ],
       "Weight": {

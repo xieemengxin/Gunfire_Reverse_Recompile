@@ -297,6 +297,8 @@
       }
     }
   ],
+  "floorobstacle": null,
+  "grapplinghookpos": null,
   "hookropenpc": {},
   "initbuild": [],
   "linegoal": {
@@ -1506,9 +1508,11 @@
           "DefCnt": 0,
           "DodgeCD": 0,
           "DodgeMaxTimes": 0,
+          "FunctionPoint": [],
           "GroupHateDelay": 0,
           "GuardDis": 99.0,
           "GuardTime": 0,
+          "LiftHeigh": 15,
           "MonsterSID": 0,
           "NearDis": 99.0,
           "NewPatrolPos": [],
@@ -1547,6 +1551,7 @@
       }
     }
   ],
+  "movebuildpos": null,
   "phasechallengepos": {},
   "posline": {},
   "relifepos": [
@@ -1719,6 +1724,26 @@
           33.94
         ],
         "SID": 1117,
+        "Scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {
+        "Facing": [
+          -0.702563167,
+          0.0,
+          -0.7116214
+        ],
+        "GlobalPrefab": 1410002,
+        "Paths": [],
+        "Pos": [
+          60.62,
+          3.82,
+          25.97
+        ],
+        "SID": 1410,
         "Scale": [
           1.0,
           1.0,

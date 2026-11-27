@@ -14,9 +14,9 @@
         0.0
       ],
       "Center": [
-        -0.19,
-        3.8,
-        -0.03
+        -0.190000057,
+        11.5084858,
+        -0.0300000031
       ],
       "GlobalArea": 1,
       "NextArea": 4,
@@ -38,7 +38,7 @@
       "Shape": 1,
       "Size": [
         9.2,
-        8.5,
+        23.9169769,
         0.89
       ],
       "Source": 0,
@@ -80,6 +80,8 @@
       }
     }
   ],
+  "floorobstacle": null,
+  "grapplinghookpos": null,
   "hookropenpc": {},
   "initbuild": [],
   "linegoal": {
@@ -97,9 +99,9 @@
         0.0
       ],
       "Center": [
-        -0.19,
-        3.8,
-        -0.03
+        -0.190000057,
+        11.6289291,
+        -0.0300000031
       ],
       "GlobalArea": 1,
       "NextArea": 4,
@@ -121,8 +123,8 @@
       "Shape": 1,
       "Size": [
         9.2,
-        8.5,
-        0.89
+        24.157856,
+        0.890001237
       ],
       "Source": 0,
       "Transfer": {
@@ -456,6 +458,7 @@
   "monsterelitepos": [],
   "monstershowpos": [],
   "monsterspawn": [],
+  "movebuildpos": null,
   "phasechallengepos": {},
   "posline": {},
   "relifepos": [],

@@ -411,7 +411,8 @@
     }
   ],
   "dynaob": [],
-  "grapplinghookpos": [],
+  "floorobstacle": null,
+  "grapplinghookpos": null,
   "hookropenpc": {},
   "initbuild": [],
   "linegoal": {
@@ -1005,7 +1006,7 @@
       "CheckDropInfo": {
         "Euler": [
           0.0,
-          89.81574,
+          0.0,
           0.0
         ],
         "Pos": [
@@ -1014,9 +1015,9 @@
           -23.55
         ],
         "Size": [
-          12.1859541,
-          5.954093,
-          12.9638777
+          5.993248,
+          12.96388,
+          12.20504
         ]
       },
       "CustomAI": {},

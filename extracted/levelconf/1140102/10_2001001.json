@@ -7,7 +7,8 @@
   "bornpos": [],
   "dynabuild": [],
   "dynaob": [],
-  "grapplinghookpos": [],
+  "floorobstacle": null,
+  "grapplinghookpos": null,
   "hookropenpc": {},
   "initbuild": [],
   "linegoal": {
@@ -31,9 +32,9 @@
         0.0
       ],
       "Center": [
-        0.12,
-        9.0,
-        0.0376649164
+        0.120000772,
+        11.6066914,
+        0.03766493
       ],
       "GlobalArea": 1,
       "NextArea": 1,
@@ -55,7 +56,7 @@
       "Shape": 1,
       "Size": [
         40.0,
-        27.6,
+        32.81338,
         0.764196336
       ],
       "Source": 0,

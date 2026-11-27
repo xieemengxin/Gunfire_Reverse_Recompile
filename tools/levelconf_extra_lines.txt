@@ -1,6 +1,6 @@
 # levelconf 的 arealine 里没有引用、但 mdataN 包里确实存在的 line 名。
 # 由 name_hash 暴力反推得到（格式 <area>_<7 位数字>），供 unpack_levelconf.py 补名用。
-# 生成方式见 docs/levelconf_mechanism.md。
+# 反推方法：按格式枚举候选名，用 tools/namehash_pure.py 算 hash，与 mdataN 里未命名的 entry 比对。
 1_0000009
 1_0000201
 1_0000202

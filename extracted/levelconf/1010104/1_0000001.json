@@ -8,9 +8,9 @@
           -0.6996633
         ],
         "Pos": [
-          -28.13,
+          -32.95,
           2.5,
-          5.8
+          28.63
         ],
         "Scale": [
           1.00000012,
@@ -25,9 +25,9 @@
           -0.8110639
         ],
         "Pos": [
-          14.74,
+          17.0,
           2.5,
-          4.37
+          28.63
         ],
         "Scale": [
           1.00000024,
@@ -138,6 +138,14 @@
           "func": 7,
           "param": [
             1162001,
+            50
+          ],
+          "type": "Build"
+        },
+        {
+          "func": 7,
+          "param": [
+            1161002,
             50
           ],
           "type": "Build"
@@ -270,6 +278,8 @@
     }
   ],
   "dynaob": [],
+  "floorobstacle": null,
+  "grapplinghookpos": null,
   "hookropenpc": {},
   "initbuild": [],
   "linegoal": {
@@ -283,6 +293,14 @@
         "func": 10,
         "param": [
           1161001,
+          0
+        ],
+        "type": "Build"
+      },
+      {
+        "func": 10,
+        "param": [
+          1161002,
           0
         ],
         "type": "Build"
@@ -1176,9 +1194,11 @@
           "DefCnt": 1,
           "DodgeCD": 0,
           "DodgeMaxTimes": 0,
+          "FunctionPoint": [],
           "GroupHateDelay": 0,
           "GuardDis": 99.0,
           "GuardTime": 120,
+          "LiftHeigh": 15,
           "MonsterSID": 39131,
           "NearDis": 2.0,
           "NewPatrolPos": [],
@@ -1224,6 +1244,7 @@
       }
     }
   ],
+  "movebuildpos": null,
   "phasechallengepos": {},
   "posline": {
     "bossfire": [
@@ -1396,6 +1417,26 @@
           47.7086029
         ],
         "SID": 1115,
+        "Scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {
+        "Facing": [
+          0.952464938,
+          0.0,
+          0.304648161
+        ],
+        "GlobalPrefab": 1410002,
+        "Paths": [],
+        "Pos": [
+          -23.0281944,
+          0.363832474,
+          39.918602
+        ],
+        "SID": 1410,
         "Scale": [
           1.0,
           1.0,

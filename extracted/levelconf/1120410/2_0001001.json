@@ -266,6 +266,8 @@
     }
   ],
   "dynaob": [],
+  "floorobstacle": null,
+  "grapplinghookpos": null,
   "hookropenpc": {},
   "initbuild": [],
   "linegoal": {
@@ -1047,6 +1049,126 @@
           70.77861
         ]
       ]
+    },
+    {
+      "center": [
+        176.91,
+        14.55,
+        60.86
+      ],
+      "group": 1,
+      "vertices": [
+        [
+          177.91,
+          14.55,
+          61.8817978
+        ],
+        [
+          177.91,
+          14.55,
+          61.7878075
+        ],
+        [
+          175.91,
+          14.55,
+          61.7878075
+        ],
+        [
+          175.91,
+          14.55,
+          61.8817978
+        ]
+      ]
+    },
+    {
+      "center": [
+        181.46,
+        15.27,
+        60.24
+      ],
+      "group": 1,
+      "vertices": [
+        [
+          182.46,
+          15.27,
+          61.2618
+        ],
+        [
+          182.46,
+          15.27,
+          61.16781
+        ],
+        [
+          180.46,
+          15.27,
+          61.16781
+        ],
+        [
+          180.46,
+          15.27,
+          61.2618
+        ]
+      ]
+    },
+    {
+      "center": [
+        171.81,
+        11.53,
+        71.42
+      ],
+      "group": 2,
+      "vertices": [
+        [
+          172.81,
+          11.53,
+          72.80861
+        ],
+        [
+          172.81,
+          11.53,
+          71.54129
+        ],
+        [
+          170.81,
+          11.53,
+          71.54129
+        ],
+        [
+          170.81,
+          11.53,
+          72.80861
+        ]
+      ]
+    },
+    {
+      "center": [
+        175.12,
+        11.04,
+        72.02
+      ],
+      "group": 2,
+      "vertices": [
+        [
+          176.12,
+          11.04,
+          73.40861
+        ],
+        [
+          176.12,
+          11.04,
+          72.1413
+        ],
+        [
+          174.12,
+          11.04,
+          72.1413
+        ],
+        [
+          174.12,
+          11.04,
+          73.40861
+        ]
+      ]
     }
   ],
   "monsterconf": [],
@@ -1113,9 +1235,11 @@
           "DefCnt": 0,
           "DodgeCD": 600,
           "DodgeMaxTimes": 2,
+          "FunctionPoint": [],
           "GroupHateDelay": 0,
           "GuardDis": 18.0,
           "GuardTime": 120,
+          "LiftHeigh": 15,
           "MonsterSID": 0,
           "NearDis": 4.0,
           "NewPatrolPos": [
@@ -1174,9 +1298,11 @@
           "DefCnt": 0,
           "DodgeCD": 600,
           "DodgeMaxTimes": 2,
+          "FunctionPoint": [],
           "GroupHateDelay": 0,
           "GuardDis": 18.0,
           "GuardTime": 120,
+          "LiftHeigh": 15,
           "MonsterSID": 0,
           "NearDis": 4.0,
           "NewPatrolPos": [
@@ -1303,9 +1429,11 @@
           "DefCnt": 0,
           "DodgeCD": 600,
           "DodgeMaxTimes": 2,
+          "FunctionPoint": [],
           "GroupHateDelay": 0,
           "GuardDis": 18.0,
           "GuardTime": 120,
+          "LiftHeigh": 15,
           "MonsterSID": 0,
           "NearDis": 4.0,
           "NewPatrolPos": [
@@ -1363,9 +1491,11 @@
           "DefCnt": 0,
           "DodgeCD": 600,
           "DodgeMaxTimes": 2,
+          "FunctionPoint": [],
           "GroupHateDelay": 0,
           "GuardDis": 18.0,
           "GuardTime": 120,
+          "LiftHeigh": 15,
           "MonsterSID": 0,
           "NearDis": 4.0,
           "NewPatrolPos": [
@@ -1503,9 +1633,11 @@
           "DefCnt": 0,
           "DodgeCD": 600,
           "DodgeMaxTimes": 2,
+          "FunctionPoint": [],
           "GroupHateDelay": 0,
           "GuardDis": 15.0,
           "GuardTime": 120,
+          "LiftHeigh": 15,
           "MonsterSID": 0,
           "NearDis": 4.0,
           "NewPatrolPos": [
@@ -1620,9 +1752,11 @@
           "DefCnt": 0,
           "DodgeCD": 600,
           "DodgeMaxTimes": 2,
+          "FunctionPoint": [],
           "GroupHateDelay": 0,
           "GuardDis": 25.0,
           "GuardTime": 120,
+          "LiftHeigh": 15,
           "MonsterSID": 0,
           "NearDis": 4.0,
           "NewPatrolPos": [
@@ -1716,6 +1850,7 @@
       }
     }
   ],
+  "movebuildpos": null,
   "phasechallengepos": {},
   "posline": {},
   "relifepos": [],
