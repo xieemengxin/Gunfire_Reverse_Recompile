@@ -1,4 +1,6 @@
 #include "pyc_code.h"
+#include <algorithm>
+#include <iterator>
 #include "pyc_module.h"
 #include "data.h"
 
@@ -168,4 +170,52 @@ std::vector<PycExceptionTableEntry> PycCode::exceptionTableEntries() const
     }
     
     return entries;
+}
+
+int PycCode::lineForOffset(int offset, PycModule* mod) const
+{
+    if (mod->verCompare(3, 6) < 0 || mod->verCompare(3, 10) >= 0)
+        return 0;
+    if (!m_lineStartsBuilt) {
+        m_lineStartsBuilt = true;
+        if (m_lnTable != nullptr) {
+            const unsigned char* t = (const unsigned char*)m_lnTable->value();
+            int len = m_lnTable->length();
+            int addr = 0;
+            int line = m_firstLine;
+            m_lineStarts.emplace_back(0, line);
+            for (int i = 0; i + 1 < len; i += 2) {
+                addr += t[i];
+                line += (signed char)t[i + 1];
+                /* (255, 0) only splits a long address step; it is no entry */
+                bool chunk = t[i] == 255 && t[i + 1] == 0;
+                if (!chunk && (m_lnotabOffsets.empty() || m_lnotabOffsets.back() != addr))
+                    m_lnotabOffsets.push_back(addr);
+                if (!chunk)
+                    m_entryLines[addr].push_back(line);
+                if (!m_lineStarts.empty() && m_lineStarts.back().first == addr)
+                    m_lineStarts.back().second = line;
+                else
+                    m_lineStarts.emplace_back(addr, line);
+            }
+        }
+    }
+    auto it = std::upper_bound(m_lineStarts.begin(), m_lineStarts.end(), offset,
+            [](int off, const std::pair<int, int>& ls) { return off < ls.first; });
+    if (it == m_lineStarts.begin())
+        return 0;
+    return std::prev(it)->second;
+}
+
+bool PycCode::startsLine(int offset, PycModule* mod) const
+{
+    lineForOffset(0, mod);  // builds the tables
+    return std::binary_search(m_lnotabOffsets.begin(), m_lnotabOffsets.end(), offset);
+}
+
+std::vector<int> PycCode::linesAt(int offset, PycModule* mod) const
+{
+    lineForOffset(0, mod);  // builds the tables
+    auto it = m_entryLines.find(offset);
+    return it == m_entryLines.end() ? std::vector<int>() : it->second;
 }

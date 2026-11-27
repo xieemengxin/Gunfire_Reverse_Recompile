@@ -210,6 +210,12 @@ w_short_pstring(const char *s, Py_ssize_t n, WFILE *p)
 } while(0)
 
 #define M1_MARKER_OPCODE 118
+/* 官方产物的两条固定约定（data1~3 与服务器热更新全量统计，无一例外）：
+ * 1) 每个 code object 的 op 流末尾多一个不配参数字节的 custom 106（NOP），split 计入它；
+ * 2) 无参 opcode（std < HAVE_ARGUMENT）在参数流里占的那个字节恒为 1。
+ * evalframe 都不读它们的值，但不照做就做不到与官方产物逐字节一致。 */
+#define M1_TRAILER_OPCODE 106
+#define M1_NOARG_FILLER 1
 #define M1_MODE_DIRECT 0
 #define M1_MODE_MARKER_DEFAULT 1
 #define M1_MODE_MARKER_SPECIAL 2
@@ -241,6 +247,7 @@ m1_std_to_custom(int std_op)
         case 3: return 45;
         case 4: return 34;
         case 5: return 103;
+        case 9: return 106;    /* NOP；下面 7 条是 IDA 核对 evalframe 后补齐的 */
         case 11: return 44;
         case 10: return 24;
         case 12: return 2;
@@ -257,6 +264,9 @@ m1_std_to_custom(int std_op)
         case 27: return 86;
         case 28: return 63;
         case 29: return 93;
+        case 50: return 11;    /* GET_AITER */
+        case 51: return 5;     /* GET_ANEXT */
+        case 52: return 69;    /* BEFORE_ASYNC_WITH */
         case 55: return 23;
         case 56: return 20;
         case 57: return 60;
@@ -271,6 +281,7 @@ m1_std_to_custom(int std_op)
         case 67: return 9;
         case 68: return 98;
         case 69: return 59;
+        case 70: return 78;    /* PRINT_EXPR */
         case 71: return 47;
         case 72: return 3;
         case 73: return 107;
@@ -284,6 +295,7 @@ m1_std_to_custom(int std_op)
         case 82: return 40;
         case 83: return 19;
         case 84: return 72;
+        case 85: return 57;    /* SETUP_ANNOTATIONS, first seen in cl_container/statecon */
         case 86: return 4;
         case 87: return 100;
         case 88: return 18;
@@ -321,6 +333,7 @@ m1_std_to_custom(int std_op)
         case 124: return 127;
         case 125: return 250;
         case 126: return 112;
+        case 127: return 121;  /* STORE_ANNOTATION */
         case 130: return 232;
         case 131: return 149;
         case 132: return 183;
@@ -341,6 +354,8 @@ m1_std_to_custom(int std_op)
         case 150: return 215;
         case 151: return 114;
         case 152: return 113;
+        case 153: return 211;  /* BUILD_SET_UNPACK */
+        case 154: return 136;  /* SETUP_ASYNC_WITH */
         case 155: return 242;
         case 156: return 249;
         case 157: return 166;
@@ -376,6 +391,7 @@ m1_is_std_jrel(int op)
         case SETUP_EXCEPT:
         case SETUP_FINALLY:
         case SETUP_WITH:
+        case SETUP_ASYNC_WITH:
             return 1;
         default:
             return 0;
@@ -589,245 +605,544 @@ error:
     return 0;
 }
 
+#include "m1_peephole.h"
+
+/* 官方编译器的流水线（对 data1 全量逐字节核对得出）：
+ *
+ *   CPython 3.6 compile.c  ->  汇编：在「单元模型」里求跳转坐标
+ *                          ->  peephole：同一单元模型（m1_peephole.h）
+ *                          ->  拆成 op 流 / 参数流
+ *
+ * 单元模型里每个单元对应最终参数流里的一个字节，所以一条指令占几个单元就决定了它
+ * 是直接编码还是 marker 编码：普通指令 1/3，跳转 2/4。跳转参数和 lnotab 的偏移也都
+ * 以单元计（照 CPython 惯例再乘 2）。
+ *
+ * 我们这边 compile.c 在 M1LOGIC_CUSTOM_MARSHAL 下不跑标准 peephole，到这里再按单元
+ * 模型重走一遍汇编 + peephole。这样「折叠后放不下就放弃」「跳转变长就整段放弃」
+ * 「lnotab 出现 255 就放弃」「跳转缩短后保留原尺寸（marker 里高字节为 0）」这些
+ * 取决于指令尺寸的行为都和官方一致。 */
+
 static int
-m1_encode_code_bytes(PyCodeObject *co, PyObject **out_code, int *out_split)
+m1_lnotab_emit(unsigned char **buf, Py_ssize_t *len, Py_ssize_t *cap, int a, int l)
 {
-    m1_instr *ins;
-    Py_ssize_t ins_count;
+    if (*len + 2 > *cap) {
+        Py_ssize_t ncap = (*cap < 32) ? 64 : *cap * 2;
+        unsigned char *nb = (unsigned char *)PyMem_REALLOC(*buf, ncap);
+        if (nb == NULL) {
+            PyErr_NoMemory();
+            return 0;
+        }
+        *buf = nb;
+        *cap = ncap;
+    }
+    (*buf)[(*len)++] = (unsigned char)a;
+    (*buf)[(*len)++] = (unsigned char)(l & 0xFF);
+    return 1;
+}
+
+/* 单元偏移 -> op 流位置：落在第 k 条指令的第 j 个单元上就是 op_pos[k] + min(j, op_len[k]-1)。 */
+static int
+m1_unit_to_op_pos(const m1_instr *ins, Py_ssize_t n, int op_total, int units)
+{
+    Py_ssize_t lo = 0, hi = n - 1;
+    int j;
+
+    if (n == 0 || units >= ins[n - 1].arg_pos + ins[n - 1].arg_len) {
+        return op_total;
+    }
+    while (lo < hi) {
+        Py_ssize_t mid = (lo + hi + 1) / 2;
+        if (ins[mid].arg_pos <= units) {
+            lo = mid;
+        }
+        else {
+            hi = mid - 1;
+        }
+    }
+    j = units - ins[lo].arg_pos;
+    if (j > ins[lo].op_len - 1) {
+        j = ins[lo].op_len - 1;
+    }
+    return ins[lo].op_pos + j;
+}
+
+/* 每条指令的长度（op 字节 / 参数字节）由 mode 决定；按顺序排出位置。 */
+static void
+m1_layout_positions(m1_instr *ins, Py_ssize_t n, int *op_total, int *arg_total)
+{
     Py_ssize_t i;
-    int iter;
-    int converged;
-    int op_total;
-    int arg_total;
-    PyObject *encoded;
-    unsigned char *raw;
-    unsigned char *op_stream;
-    unsigned char *arg_stream;
-    int op_i;
-    int arg_i;
+    int op_pos = 0, arg_pos = 0;
 
-    ins = NULL;
-    ins_count = 0;
-    converged = 0;
-    op_total = 0;
-    arg_total = 0;
-    encoded = NULL;
-    raw = NULL;
-    op_stream = NULL;
-    arg_stream = NULL;
-    op_i = 0;
-    arg_i = 0;
+    for (i = 0; i < n; i++) {
+        int is_dual = m1_custom_is_dual(ins[i].custom_op);
+        ins[i].op_pos = op_pos;
+        ins[i].arg_pos = arg_pos;
+        if (ins[i].mode == M1_MODE_MARKER_DEFAULT) {
+            ins[i].op_len = 2;
+            ins[i].arg_len = 3;
+        }
+        else if (ins[i].mode == M1_MODE_MARKER_SPECIAL) {
+            ins[i].op_len = 2;
+            ins[i].arg_len = 4;
+        }
+        else {
+            ins[i].op_len = 1;
+            ins[i].arg_len = is_dual ? 2 : 1;
+        }
+        op_pos += ins[i].op_len;
+        arg_pos += ins[i].arg_len;
+    }
+    *op_total = op_pos;
+    *arg_total = arg_pos;
+}
 
-    *out_code = NULL;
-    *out_split = 0;
+/* 双参数跳转的两个坐标（op 流 / 参数流）。 */
+static int
+m1_dual_args(const m1_instr *ins, Py_ssize_t n, Py_ssize_t i,
+             unsigned int *arg1, unsigned int *arg2)
+{
+    const m1_instr *target;
 
-    if (!m1_parse_std_instructions(co, &ins, &ins_count)) {
+    if (ins[i].target_index < 0 || ins[i].target_index >= (int)n) {
+        PyErr_SetString(PyExc_ValueError, "invalid jump target index");
         return 0;
     }
-
-    for (i = 0; i < ins_count; i++) {
-        int mapped;
-
-        mapped = m1_std_to_custom(ins[i].std_op);
-        if (mapped < 0) {
-            PyErr_Format(PyExc_ValueError,
-                         "unmapped opcode %d in code object",
-                         ins[i].std_op);
-            goto error;
-        }
-        ins[i].custom_op = mapped;
-
-        if (m1_custom_is_dual(mapped)) {
-            if (ins[i].target_index < 0) {
-                PyErr_Format(PyExc_ValueError,
-                             "dual opcode %d has no jump target",
-                             mapped);
-                goto error;
-            }
-        }
-    }
-
-    if (ins_count == 0) {
-        encoded = PyBytes_FromStringAndSize("", 0);
-        if (encoded == NULL) {
-            goto error;
-        }
-        *out_code = encoded;
-        *out_split = 0;
-        PyMem_FREE(ins);
+    target = &ins[ins[i].target_index];
+    if (m1_custom_is_dual_abs(ins[i].custom_op)) {
+        *arg1 = (unsigned int)target->op_pos;
+        *arg2 = (unsigned int)target->arg_pos;
         return 1;
     }
-
-    for (iter = 0; iter < 64; iter++) {
-        int changed;
-        int op_pos;
-        int arg_pos;
-
-        changed = 0;
-        op_pos = 0;
-        arg_pos = 0;
-
-        for (i = 0; i < ins_count; i++) {
-            int is_dual;
-
-            is_dual = m1_custom_is_dual(ins[i].custom_op);
-            ins[i].op_pos = op_pos;
-            ins[i].arg_pos = arg_pos;
-
-            if (ins[i].mode == M1_MODE_MARKER_DEFAULT) {
-                ins[i].op_len = 2;
-                ins[i].arg_len = 3;
-            }
-            else if (ins[i].mode == M1_MODE_MARKER_SPECIAL) {
-                ins[i].op_len = 2;
-                ins[i].arg_len = 4;
-            }
-            else {
-                ins[i].op_len = 1;
-                ins[i].arg_len = is_dual ? 2 : 1;
-            }
-
-            op_pos += ins[i].op_len;
-            arg_pos += ins[i].arg_len;
+    if (m1_custom_is_dual_rel(ins[i].custom_op)) {
+        int rel_op = target->op_pos - (ins[i].op_pos + ins[i].op_len);
+        int rel_arg = target->arg_pos - (ins[i].arg_pos + ins[i].arg_len);
+        if (rel_op < 0 || rel_arg < 0) {
+            PyErr_SetString(PyExc_ValueError,
+                            "negative relative dual jump is not supported");
+            return 0;
         }
+        *arg1 = (unsigned int)rel_op;
+        *arg2 = (unsigned int)rel_arg;
+        return 1;
+    }
+    PyErr_SetString(PyExc_ValueError, "unknown dual jump type");
+    return 0;
+}
 
-        for (i = 0; i < ins_count; i++) {
+/* 官方汇编器（CPython assemble_jump_offsets 的单元模型版）：从全部直接编码出发，
+ * 每轮按当前尺寸排位置、重算参数，尺寸有变就再来一轮，直到稳定。 */
+static int
+m1_solve_layout(m1_instr *ins, Py_ssize_t n)
+{
+    int iter, op_total, arg_total;
+    Py_ssize_t i;
+
+    for (i = 0; i < n; i++) {
+        ins[i].mode = M1_MODE_DIRECT;
+    }
+    for (iter = 0; iter < 64; iter++) {
+        int changed = 0;
+
+        m1_layout_positions(ins, n, &op_total, &arg_total);
+        for (i = 0; i < n; i++) {
             int new_mode;
-            unsigned int arg1;
-            unsigned int arg2;
-
-            new_mode = M1_MODE_DIRECT;
-            arg1 = 0;
-            arg2 = 0;
+            unsigned int arg1 = 0, arg2 = 0;
 
             if (m1_custom_is_dual(ins[i].custom_op)) {
-                m1_instr *target;
-
-                if (ins[i].target_index < 0 || ins[i].target_index >= (int)ins_count) {
-                    PyErr_SetString(PyExc_ValueError, "invalid jump target index");
-                    goto error;
+                if (!m1_dual_args(ins, n, i, &arg1, &arg2)) {
+                    return 0;
                 }
-                target = &ins[ins[i].target_index];
-
-                if (m1_custom_is_dual_abs(ins[i].custom_op)) {
-                    arg1 = (unsigned int)target->op_pos;
-                    arg2 = (unsigned int)target->arg_pos;
-                }
-                else if (m1_custom_is_dual_rel(ins[i].custom_op)) {
-                    int rel_op;
-                    int rel_arg;
-
-                    rel_op = target->op_pos - (ins[i].op_pos + ins[i].op_len);
-                    rel_arg = target->arg_pos - (ins[i].arg_pos + ins[i].arg_len);
-                    if (rel_op < 0 || rel_arg < 0) {
-                        PyErr_SetString(PyExc_ValueError,
-                                        "negative relative dual jump is not supported");
-                        goto error;
-                    }
-                    arg1 = (unsigned int)rel_op;
-                    arg2 = (unsigned int)rel_arg;
-                }
-                else {
-                    PyErr_SetString(PyExc_ValueError, "unknown dual jump type");
-                    goto error;
-                }
-
-                if (arg1 <= 0xFFU && arg2 <= 0xFFU) {
-                    new_mode = M1_MODE_DIRECT;
-                }
-                else if (arg1 <= 0xFFFFU && arg2 <= 0xFFFFU) {
-                    new_mode = M1_MODE_MARKER_SPECIAL;
-                }
-                else {
+                if (arg1 > 0xFFFFU || arg2 > 0xFFFFU) {
                     PyErr_SetString(PyExc_ValueError, "dual argument exceeds 16-bit");
-                    goto error;
+                    return 0;
                 }
+                new_mode = (arg1 <= 0xFFU && arg2 <= M1_JUMP_DIRECT_MAX(ins[i].std_op))
+                    ? M1_MODE_DIRECT : M1_MODE_MARKER_SPECIAL;
             }
             else {
                 arg1 = ins[i].raw_arg;
-                if (arg1 <= 0xFFU) {
-                    new_mode = M1_MODE_DIRECT;
-                }
-                else if (arg1 <= 0xFFFFU) {
-                    new_mode = M1_MODE_MARKER_DEFAULT;
-                }
-                else {
+                if (arg1 > 0xFFFFU) {
                     PyErr_SetString(PyExc_ValueError, "opcode argument exceeds 16-bit");
-                    goto error;
+                    return 0;
                 }
+                new_mode = (arg1 <= 0xFFU) ? M1_MODE_DIRECT : M1_MODE_MARKER_DEFAULT;
             }
-
-            ins[i].arg1 = arg1;
-            ins[i].arg2 = arg2;
             if (new_mode != ins[i].mode) {
                 ins[i].mode = new_mode;
                 changed = 1;
             }
         }
-
         if (!changed) {
-            op_total = op_pos;
-            arg_total = arg_pos;
-            converged = 1;
-            break;
+            m1_layout_positions(ins, n, &op_total, &arg_total);
+            return 1;
+        }
+    }
+    PyErr_SetString(PyExc_RuntimeError, "m1logic coordinate solver did not converge");
+    return 0;
+}
+
+/* 布局好的指令 -> 单元模型 wordcode（跳转参数 = 单元坐标 × 2）。 */
+static PyObject *
+m1_unit_code(const m1_instr *ins, Py_ssize_t n)
+{
+    Py_ssize_t i;
+    int units = n ? ins[n - 1].arg_pos + ins[n - 1].arg_len : 0;
+    PyObject *code = PyBytes_FromStringAndSize(NULL, (Py_ssize_t)units * sizeof(_Py_CODEUNIT));
+    _Py_CODEUNIT *cu;
+
+    if (code == NULL) {
+        return NULL;
+    }
+    cu = (_Py_CODEUNIT *)PyBytes_AS_STRING(code);
+    for (i = 0; i < n; i++) {
+        unsigned int arg;
+        if (m1_custom_is_dual(ins[i].custom_op)) {
+            const m1_instr *t = &ins[ins[i].target_index];
+            if (m1_custom_is_dual_abs(ins[i].custom_op)) {
+                arg = (unsigned int)t->arg_pos;
+            }
+            else {
+                arg = (unsigned int)(t->arg_pos - (ins[i].arg_pos + ins[i].arg_len));
+            }
+            arg *= sizeof(_Py_CODEUNIT);
+        }
+        else {
+            arg = (ins[i].std_op < HAVE_ARGUMENT) ? 0 : ins[i].raw_arg;
+        }
+        write_op_arg(cu + ins[i].arg_pos, (unsigned char)ins[i].std_op, arg, ins[i].arg_len);
+    }
+    return code;
+}
+
+/* 编译器给的标准 lnotab（标准字节偏移）-> 单元模型 lnotab。逐条目：(255,0) 是按
+ * 标准偏移拆出来的地址块，到新空间要重拆；其余条目（含行差拆分块，以及 peephole
+ * 删掉死代码后塌缩成的 (0,d)）保留行差，只换地址。 */
+static PyObject *
+m1_unit_lnotab(PyCodeObject *co, const m1_instr *ins, Py_ssize_t n)
+{
+    const unsigned char *t;
+    Py_ssize_t tl, i;
+    unsigned char *buf = NULL;
+    Py_ssize_t blen = 0, bcap = 0;
+    int cum_off = 0, a_off = 0;
+    PyObject *res;
+
+    if (!PyBytes_Check(co->co_lnotab)) {
+        PyErr_SetString(PyExc_TypeError, "co_lnotab is not bytes");
+        return NULL;
+    }
+    t = (const unsigned char *)PyBytes_AS_STRING(co->co_lnotab);
+    tl = PyBytes_GET_SIZE(co->co_lnotab);
+    for (i = 0; i + 1 < tl && n > 0; i += 2) {
+        Py_ssize_t lo = 0, hi = n - 1;
+        int off, d_b;
+
+        cum_off += t[i];
+        if (t[i] == 255 && t[i + 1] == 0) {
+            continue;
+        }
+        while (lo < hi) {
+            Py_ssize_t mid = (lo + hi + 1) / 2;
+            if (ins[mid].start_off <= cum_off) {
+                lo = mid;
+            }
+            else {
+                hi = mid - 1;
+            }
+        }
+        off = 2 * ins[lo].arg_pos;
+        d_b = off - a_off;
+        if (d_b < 0) {
+            PyMem_FREE(buf);
+            PyErr_SetString(PyExc_ValueError, "lnotab entries out of order");
+            return NULL;
+        }
+        while (d_b > 255) {
+            if (!m1_lnotab_emit(&buf, &blen, &bcap, 255, 0)) {
+                PyMem_FREE(buf);
+                return NULL;
+            }
+            d_b -= 255;
+        }
+        if (!m1_lnotab_emit(&buf, &blen, &bcap, d_b, (signed char)t[i + 1])) {
+            PyMem_FREE(buf);
+            return NULL;
+        }
+        a_off = off;
+    }
+    res = PyBytes_FromStringAndSize((const char *)buf, blen);
+    PyMem_FREE(buf);
+    return res;
+}
+
+/* peephole 之后的单元模型 wordcode -> 指令表；每条指令占的单元数就是它的编码方式。 */
+static int
+m1_parse_unit_code(PyObject *code, m1_instr **out_ins, Py_ssize_t *out_n)
+{
+    const _Py_CODEUNIT *cu = (const _Py_CODEUNIT *)PyBytes_AS_STRING(code);
+    Py_ssize_t units = PyBytes_GET_SIZE(code) / sizeof(_Py_CODEUNIT);
+    m1_instr *ins = NULL;
+    int *unit_to_index = NULL;
+    Py_ssize_t i, n = 0, start = 0;
+
+    ins = (m1_instr *)PyMem_MALLOC(sizeof(m1_instr) * (units ? units : 1));
+    unit_to_index = (int *)PyMem_MALLOC(sizeof(int) * (units + 1));
+    if (ins == NULL || unit_to_index == NULL) {
+        PyErr_NoMemory();
+        goto error;
+    }
+    for (i = 0; i <= units; i++) {
+        unit_to_index[i] = -1;
+    }
+    for (i = 0; i < units; i++) {
+        unsigned int arg = _Py_OPARG(cu[i]);
+        int op = _Py_OPCODE(cu[i]);
+        int ilen;
+        m1_instr *cur;
+
+        while (op == EXTENDED_ARG && i + 1 < units) {
+            i++;
+            arg = (arg << 8) | _Py_OPARG(cu[i]);
+            op = _Py_OPCODE(cu[i]);
+        }
+        ilen = (int)(i + 1 - start);
+        cur = &ins[n];
+        memset(cur, 0, sizeof(*cur));
+        cur->std_op = op;
+        cur->raw_arg = (op >= HAVE_ARGUMENT) ? arg : 0;
+        cur->start_off = (int)start;
+        cur->target_index = -1;
+        cur->custom_op = m1_std_to_custom(op);
+        if (cur->custom_op < 0) {
+            PyErr_Format(PyExc_ValueError, "unmapped opcode %d in code object", op);
+            goto error;
+        }
+        if (m1_custom_is_dual(cur->custom_op)) {
+            if (ilen != 2 && ilen != 4) {
+                PyErr_Format(PyExc_ValueError, "jump occupies %d units", ilen);
+                goto error;
+            }
+            cur->mode = (ilen == 4) ? M1_MODE_MARKER_SPECIAL : M1_MODE_DIRECT;
+            /* 暂存目标单元，下面换成指令序号 */
+            if (m1_is_std_jabs(op)) {
+                cur->target_index = (int)(arg / sizeof(_Py_CODEUNIT));
+            }
+            else {
+                cur->target_index = (int)(i + 1 + arg / sizeof(_Py_CODEUNIT));
+            }
+        }
+        else {
+            if (ilen != 1 && ilen != 3) {
+                PyErr_Format(PyExc_ValueError, "opcode %d occupies %d units", op, ilen);
+                goto error;
+            }
+            cur->mode = (ilen == 3) ? M1_MODE_MARKER_DEFAULT : M1_MODE_DIRECT;
+        }
+        unit_to_index[start] = (int)n;
+        n++;
+        start = i + 1;
+    }
+    for (i = 0; i < n; i++) {
+        if (ins[i].target_index >= 0) {
+            int u = ins[i].target_index;
+            if (u > units || unit_to_index[u] < 0) {
+                PyErr_SetString(PyExc_ValueError, "jump target is not an instruction start");
+                goto error;
+            }
+            ins[i].target_index = unit_to_index[u];
+        }
+    }
+    PyMem_FREE(unit_to_index);
+    *out_ins = ins;
+    *out_n = n;
+    return 1;
+
+error:
+    PyMem_FREE(ins);
+    PyMem_FREE(unit_to_index);
+    return 0;
+}
+
+/* 单元模型 lnotab -> 官方格式：逐条目把累计单元偏移映射回 op 流位置。 */
+static PyObject *
+m1_custom_lnotab(PyObject *unit_lnotab, const m1_instr *ins, Py_ssize_t n, int op_total)
+{
+    const unsigned char *t = (const unsigned char *)PyBytes_AS_STRING(unit_lnotab);
+    Py_ssize_t tl = PyBytes_GET_SIZE(unit_lnotab), i;
+    unsigned char *buf = NULL;
+    Py_ssize_t blen = 0, bcap = 0;
+    int cum = 0, prev = 0;
+    PyObject *res;
+
+    for (i = 0; i + 1 < tl; i += 2) {
+        int pos;
+        cum += t[i];
+        pos = m1_unit_to_op_pos(ins, n, op_total, cum / 2);
+        if (!m1_lnotab_emit(&buf, &blen, &bcap, pos - prev, (signed char)t[i + 1])) {
+            PyMem_FREE(buf);
+            return NULL;
+        }
+        prev = pos;
+    }
+    res = PyBytes_FromStringAndSize((const char *)buf, blen);
+    PyMem_FREE(buf);
+    return res;
+}
+
+/* 产出 co_code（op 流 + 末尾 106 + 参数流）、split、官方格式 lnotab；peephole 往常量表
+ * 里追加了折叠出来的常量时，*out_consts 是新的常量元组（否则为 NULL）。 */
+static int
+m1_encode_code_bytes(PyCodeObject *co, PyObject **out_code, int *out_split,
+                     PyObject **out_lnotab, PyObject **out_consts)
+{
+    m1_instr *ins = NULL, *fin = NULL;
+    Py_ssize_t ins_count = 0, fin_count = 0, i;
+    int op_total = 0, arg_total = 0, op_i = 0, arg_i = 0;
+    PyObject *unit_code = NULL, *unit_lnotab = NULL, *opt = NULL, *consts = NULL;
+    PyObject *encoded = NULL;
+    unsigned char *op_stream, *arg_stream;
+
+    *out_code = NULL;
+    *out_split = 0;
+    *out_lnotab = NULL;
+    *out_consts = NULL;
+
+    if (!m1_parse_std_instructions(co, &ins, &ins_count)) {
+        return 0;
+    }
+    for (i = 0; i < ins_count; i++) {
+        int mapped = m1_std_to_custom(ins[i].std_op);
+        if (mapped < 0) {
+            PyErr_Format(PyExc_ValueError, "unmapped opcode %d in code object",
+                         ins[i].std_op);
+            goto error;
+        }
+        ins[i].custom_op = mapped;
+        if (m1_custom_is_dual(mapped) && ins[i].target_index < 0) {
+            PyErr_Format(PyExc_ValueError, "dual opcode %d has no jump target", mapped);
+            goto error;
         }
     }
 
-    if (!converged) {
-        PyErr_SetString(PyExc_RuntimeError, "m1logic coordinate solver did not converge");
+    if (ins_count == 0) {
+        *out_code = PyBytes_FromStringAndSize("", 0);
+        *out_lnotab = PyBytes_FromStringAndSize(NULL, 0);
+        PyMem_FREE(ins);
+        if (*out_code == NULL || *out_lnotab == NULL) {
+            Py_CLEAR(*out_code);
+            Py_CLEAR(*out_lnotab);
+            return 0;
+        }
+        return 1;
+    }
+
+    /* 1. 汇编：单元模型里的布局 */
+    if (!m1_solve_layout(ins, ins_count)) {
+        goto error;
+    }
+    unit_code = m1_unit_code(ins, ins_count);
+    unit_lnotab = m1_unit_lnotab(co, ins, ins_count);
+    consts = PySequence_List(co->co_consts);
+    if (unit_code == NULL || unit_lnotab == NULL || consts == NULL) {
         goto error;
     }
 
-    encoded = PyBytes_FromStringAndSize(NULL, (Py_ssize_t)(op_total + arg_total));
+    /* 2. peephole（单元模型） */
+    opt = m1_code_optimize(unit_code, consts, co->co_names, unit_lnotab);
+    if (opt == NULL) {
+        if (!PyErr_Occurred()) {
+            PyErr_SetString(PyExc_RuntimeError, "m1logic peephole failed");
+        }
+        goto error;
+    }
+
+    /* 3. 结果里每条指令的单元数就是最终编码方式 */
+    if (!m1_parse_unit_code(opt, &fin, &fin_count)) {
+        goto error;
+    }
+    m1_layout_positions(fin, fin_count, &op_total, &arg_total);
+    for (i = 0; i < fin_count; i++) {
+        if (m1_custom_is_dual(fin[i].custom_op)) {
+            if (!m1_dual_args(fin, fin_count, i, &fin[i].arg1, &fin[i].arg2)) {
+                goto error;
+            }
+            if (fin[i].mode == M1_MODE_DIRECT && (fin[i].arg1 > 0xFFU || fin[i].arg2 > 0xFFU)) {
+                PyErr_SetString(PyExc_RuntimeError, "m1logic jump does not fit its slot");
+                goto error;
+            }
+        }
+        else {
+            fin[i].arg1 = (fin[i].std_op < HAVE_ARGUMENT) ? M1_NOARG_FILLER : fin[i].raw_arg;
+        }
+    }
+
+    /* 4. 拆流 */
+    encoded = PyBytes_FromStringAndSize(NULL, (Py_ssize_t)(op_total + 1 + arg_total));
     if (encoded == NULL) {
         goto error;
     }
-    raw = (unsigned char *)PyBytes_AS_STRING(encoded);
-    op_stream = raw;
-    arg_stream = raw + op_total;
-
-    op_i = 0;
-    arg_i = 0;
-    for (i = 0; i < ins_count; i++) {
-        if (ins[i].mode == M1_MODE_MARKER_DEFAULT) {
+    op_stream = (unsigned char *)PyBytes_AS_STRING(encoded);
+    arg_stream = op_stream + op_total + 1;
+    for (i = 0; i < fin_count; i++) {
+        if (fin[i].mode == M1_MODE_MARKER_DEFAULT) {
             op_stream[op_i++] = (unsigned char)M1_MARKER_OPCODE;
-            op_stream[op_i++] = (unsigned char)ins[i].custom_op;
-
-            arg_stream[arg_i++] = (unsigned char)((ins[i].arg1 >> 8) & 0xFFU);
+            op_stream[op_i++] = (unsigned char)fin[i].custom_op;
+            arg_stream[arg_i++] = (unsigned char)((fin[i].arg1 >> 8) & 0xFFU);
             arg_stream[arg_i++] = 0;
-            arg_stream[arg_i++] = (unsigned char)(ins[i].arg1 & 0xFFU);
+            arg_stream[arg_i++] = (unsigned char)(fin[i].arg1 & 0xFFU);
         }
-        else if (ins[i].mode == M1_MODE_MARKER_SPECIAL) {
+        else if (fin[i].mode == M1_MODE_MARKER_SPECIAL) {
             op_stream[op_i++] = (unsigned char)M1_MARKER_OPCODE;
-            op_stream[op_i++] = (unsigned char)ins[i].custom_op;
-
-            arg_stream[arg_i++] = (unsigned char)((ins[i].arg1 >> 8) & 0xFFU);
-            arg_stream[arg_i++] = (unsigned char)((ins[i].arg2 >> 8) & 0xFFU);
-            arg_stream[arg_i++] = (unsigned char)(ins[i].arg1 & 0xFFU);
-            arg_stream[arg_i++] = (unsigned char)(ins[i].arg2 & 0xFFU);
+            op_stream[op_i++] = (unsigned char)fin[i].custom_op;
+            arg_stream[arg_i++] = (unsigned char)((fin[i].arg1 >> 8) & 0xFFU);
+            arg_stream[arg_i++] = (unsigned char)((fin[i].arg2 >> 8) & 0xFFU);
+            arg_stream[arg_i++] = (unsigned char)(fin[i].arg1 & 0xFFU);
+            arg_stream[arg_i++] = (unsigned char)(fin[i].arg2 & 0xFFU);
         }
         else {
-            op_stream[op_i++] = (unsigned char)ins[i].custom_op;
-            arg_stream[arg_i++] = (unsigned char)(ins[i].arg1 & 0xFFU);
-            if (m1_custom_is_dual(ins[i].custom_op)) {
-                arg_stream[arg_i++] = (unsigned char)(ins[i].arg2 & 0xFFU);
+            op_stream[op_i++] = (unsigned char)fin[i].custom_op;
+            arg_stream[arg_i++] = (unsigned char)(fin[i].arg1 & 0xFFU);
+            if (m1_custom_is_dual(fin[i].custom_op)) {
+                arg_stream[arg_i++] = (unsigned char)(fin[i].arg2 & 0xFFU);
             }
         }
     }
-
-    if (op_i != op_total || arg_i != arg_total) {
+    op_stream[op_i++] = (unsigned char)M1_TRAILER_OPCODE;
+    if (op_i != op_total + 1 || arg_i != arg_total) {
         PyErr_SetString(PyExc_RuntimeError, "m1logic encoder length mismatch");
         goto error;
     }
 
+    /* 5. lnotab、常量 */
+    *out_lnotab = m1_custom_lnotab(unit_lnotab, fin, fin_count, op_total);
+    if (*out_lnotab == NULL) {
+        goto error;
+    }
+    if (PyList_GET_SIZE(consts) != PyTuple_GET_SIZE(co->co_consts)) {
+        *out_consts = PyList_AsTuple(consts);
+        if (*out_consts == NULL) {
+            Py_CLEAR(*out_lnotab);
+            goto error;
+        }
+    }
     *out_code = encoded;
-    *out_split = op_total;
+    *out_split = op_total + 1;
+    Py_DECREF(unit_code);
+    Py_DECREF(unit_lnotab);
+    Py_DECREF(opt);
+    Py_DECREF(consts);
     PyMem_FREE(ins);
+    PyMem_FREE(fin);
     return 1;
 
 error:
     Py_XDECREF(encoded);
+    Py_XDECREF(unit_code);
+    Py_XDECREF(unit_lnotab);
+    Py_XDECREF(opt);
+    Py_XDECREF(consts);
     PyMem_FREE(ins);
+    PyMem_FREE(fin);
     return 0;
 }
 
@@ -1175,6 +1490,8 @@ w_complex_object(PyObject *v, char flag, WFILE *p)
     else if (PyCode_Check(v)) {
         PyCodeObject *co = (PyCodeObject *)v;
         PyObject *m1_code = NULL;
+        PyObject *m1_lnotab = NULL;
+        PyObject *m1_consts = NULL;
         int m1_split = 0;
 
         W_TYPE(TYPE_CODE, p);
@@ -1185,7 +1502,7 @@ w_complex_object(PyObject *v, char flag, WFILE *p)
         w_long(co->co_flags, p);
 
         if (m1_custom_marshal_enabled()) {
-            if (!m1_encode_code_bytes(co, &m1_code, &m1_split)) {
+            if (!m1_encode_code_bytes(co, &m1_code, &m1_split, &m1_lnotab, &m1_consts)) {
                 p->depth--;
                 if (PyErr_ExceptionMatches(PyExc_MemoryError)) {
                     p->error = WFERR_NOMEMORY;
@@ -1199,6 +1516,11 @@ w_complex_object(PyObject *v, char flag, WFILE *p)
             w_long(m1_split, p);
             w_object(m1_code, p);
             Py_DECREF(m1_code);
+            if (m1_consts != NULL) {
+                /* peephole 折叠出的新常量：换掉 code 对象自己的常量表，而不是另外拿一份去写，
+                 * 这样各常量的引用计数和官方一致，marshal 的 FLAG_REF 才对得上。 */
+                Py_SETREF(co->co_consts, m1_consts);
+            }
         }
         else {
             w_object(co->co_code, p);
@@ -1212,7 +1534,16 @@ w_complex_object(PyObject *v, char flag, WFILE *p)
         w_object(co->co_filename, p);
         w_object(co->co_name, p);
         w_long(co->co_firstlineno, p);
-        w_object(co->co_lnotab, p);
+        if (m1_lnotab != NULL) {
+            /* 官方产物里 lnotab 从不带引用标记（每个都是新对象），这里直接内联写出，
+             * 免得空表命中 b'' 单例被打上 FLAG_REF。 */
+            w_byte(TYPE_STRING, p);
+            w_pstring(PyBytes_AS_STRING(m1_lnotab), PyBytes_GET_SIZE(m1_lnotab), p);
+            Py_DECREF(m1_lnotab);
+        }
+        else {
+            w_object(co->co_lnotab, p);
+        }
     }
     else if (PyObject_CheckBuffer(v)) {
         /* Write unknown bytes-like objects as a bytes object */

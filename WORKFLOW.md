@@ -1,6 +1,9 @@
 # Gunfire 逆向工作流（解包 → convert → 反编译 → 回编译）
 
-> **只想改东西不想读全文** → `docs/modding_guide.md`（改刷怪/通关/掉落 + 两种封包的解包回包）
+> **只想改东西不想读全文** → `docs/modding_guide.md`（改掉落 + 两种封包的解包回包）
+>
+> 关卡/地图的旧工具（关卡编辑器、levelmod、地图导入）和关卡机制文档已于 2026-11-27 删除，
+> 关卡机制待重新逆向。FLS0 包的解包/回包底层（第 5 步）保留。
 
 本仓库是对游戏《枪火重生 / Gunfire》逻辑层（魔改 CPython 3.6）的逆向与魔改工程。
 完整链路分四步：**解包 FLS → 还原乱序 opcode（convert）→ 反编译成 .py → 改完回编译并回包进 FLS**。
@@ -16,9 +19,9 @@
 | 包 | 格式 | 条目 | 内容 |
 |----|------|------|------|
 | `data0.fls` | FLS0 | — | 资源索引（levelconf + residx），配合 `mdataN` 使用 |
-| `data1.fls` | legacy | 23941 个 pyc | **clientlogic 主逻辑**（约 29MB）：怪物属性、战场规则、构筑、道具等，`decompiled_data1_full/clientlogic` 即来自此包 |
+| `data1.fls` | legacy | 24930 个 pyc | **clientlogic 主逻辑**（约 29MB）：怪物属性、战场规则、构筑、道具等，`decompiled_data1_full/clientlogic` 即来自此包 |
 | `data2.fls` | legacy | 814 个 pyc | **Python 3.6 标准库**（`packfls/python36_lib/StableLib/**`，asyncio/json/re…） |
-| `data3.fls` | legacy | 778 个 pyc | **scriptclient 客户端脚本**（emotion / season / achievement / unlock 等） |
+| `data3.fls` | legacy | 795 个 pyc | **scriptclient 客户端脚本**（emotion / season / achievement / unlock 等） |
 
 > data1~data3 里全是 pyc，没有 JSON。包内 entry 名不是路径，而是两个 64 位哈希
 > 拼成的十六进制串，算法见 `docs/fls_entry_name.md`，工具 `tools/fls_entry_name.py`。
@@ -41,7 +44,7 @@
 **`-OO` 编译**的（docstring 全被剥掉）。要替换 data2 里的模块，编译时也得带上，
 否则字节码结构对不上原包。
 
-> 关卡的怪物布点、刷怪规则、通关目标是 JSON 资源（line/level/map json），由 `lib_load.LoadResource` 读取，封在 `data0`（索引）+ `mdataN`（FLS0 包），见第 5 步。
+> 关卡配置是 JSON 资源（mapinfo / levelinfo / line json），由 `lib_load.LoadResource` 读取，封在 `data0`（索引）+ `mdataN`（FLS0 包），见第 5 步。
 > 怪物属性模板、战场规则、各类挑战定义是 Python 导表类（`cl_wardata/wm30XX.py`、`w30XX/*.py`），在 `data1`。
 
 ---
@@ -63,7 +66,6 @@
 | `tools/m1logic_python3.6_macos` | 编好的魔改解释器（产 custom marshal pyc） | 第 4 步工具 |
 | `scripts/` | 批量自动化脚本 | 各步 |
 | `tools/` | 全套单步工具脚本 | 各步 |
-| `level_editor_web/` | 关卡编辑器（React，浏览器内解包/预览/改刷怪/回包） | 第 5 步 |
 
 ---
 
@@ -127,7 +129,7 @@ pycdc/build/pycdc converted/converted_data1/clientlogic/cl_formula.pyc > out.py
 
 # 路线 A：整棵目录树（多进程，按包结构输出，并汇总失败/告警）
 python3 tools/pycdc_decompile_dir.py \
-  --in-dir converted/converted_data2 --out-dir decompiled_data2_full
+  --in-dir converted/converted_data1 --out-dir decompiled_data1_full
 
 # 路线 B：uncompyle6（脚本自动 pip 装到 .cache，需 3.6）
 bash scripts/decompile_all_pyc.sh converted/converted_data1 decompiled
@@ -148,27 +150,42 @@ data2 的 42 个问题文件全部卡在 `with` 语句（pycdc 的 `WITH_CLEANUP
 四个甚至递归爆栈）。这些都是原版标准库，不影响改游戏——真要看源码，
 `m1logic_recompiler/Lib/` 下就是对应的原版 `.py`。
 
-### 3.5 反编译质量回归（改 pycdc 后必跑）
+### 3.5 反编译质量回归（改 pycdc / recompiler 后跑，不是日常流程的一环）
 
-`tools/pycdc_roundtrip_check.py` 跑一条闭环：`pyc → pycdc → py → 回编译 → convert → 字节码比对`，
-再把两遍反编译的源码互相 diff。用来确认「反编译出来的源码编回去还是同一份逻辑」。
+要求只有一条：**反编译出的源码编回去，语义和控制流与原件一致**。行号、常量表布局、指令的
+具体编码都不比，也不追求和官方产物逐字节相同——那些取决于源码排版和 peephole 做没做，
+为它们加的任何「对着官方产物再判一次」的步骤都会绑死在某个游戏版本上。
 
 ```bash
 cmake --build pycdc/build -j8
-python3 tools/pycdc_roundtrip_check.py --in-dir converted/converted_data1
+python3.6 tools/pycdc_samples/run.py                      # 几秒：修过的各类 bug 的最小复现
+python3 tools/pycdc_roundtrip_check.py --in-dir converted/converted_data1   # 约 1.5 分钟
 ```
 
-输出三个指标，data1（23940 个 pyc）的当前基线：
+`pycdc_roundtrip_check.py` 走 `pyc → pycdc → py → 回编译 → convert`，然后对**每个文件**用
+`tools/pyc_semantic_diff.py` 比：两边各自强制优化到底、跳转换成「最终落到哪条指令」、删掉
+执行不到的指令之后，指令流（常量按值、名字按名）必须相同。
 
-```
-decompile warnings : 5        # pycdc 报出的可疑文件，见 docs/pycdc_fixes.md 第四节
-recompile failures : 0
-bytecode diff      : 892      # 其余为编译器等价编码差异（peephole/死代码）
-source instability : 344
+当前基线（2026-11-27）：
+
+| | data1（24930） | data3（795） | data2（814，原版标准库） |
+|---|---|---|---|
+| decompile warnings | 0 | 0 | 0 |
+| recompile failures | 0 | 0 | 0 |
+| **semantic diff** | **0** | **0** | 71 |
+
+游戏脚本（data1 / data3）全部一致。data2 的 71 个是 pycdc 对标准库写法（`with`、`try` 套
+`with`、async for / with）的还原问题，游戏脚本里没有这些写法；标准库的源码本来就在
+`m1logic_recompiler/Lib/`，不需要反编译。
+
+改了某个模块、想单独确认时：
+
+```bash
+python3.6 tools/pyc_semantic_diff.py 原始.pyc 重编.pyc   # 退出码 0 = 语义一致
 ```
 
-pycdc 已修的语义 bug（浮点精度、字典顺序、and/or 极性、else 归属、丢 break、装饰器还原等）
-和 recompiler 的 `UNARY_INVERT` opcode 映射修复，见 `docs/pycdc_fixes.md`。
+pycdc 修过的语义 bug 见 `docs/pycdc_fixes.md`；custom pyc 格式和 recompiler 的编码实现见
+`docs/custom_pyc_format.md`。
 
 ---
 
@@ -185,15 +202,16 @@ python3 tools/m1logic_repack_v1.py \
   --src decompiled_data1_full/clientlogic/cl_formula.py --use-header-paths
 
 # 4c. 一键回包进 FLS（编译 + 替换 entry + 重建 central dir + 更新 CRC/大小/偏移）
+#     改了哪个文件就传哪个文件；--src 也可以是一个目录
 python3 tools/fls_repack_v1.py \
   --fls fls/data1.fls \
-  --src decompiled_data1_full \
+  --src decompiled_data1_full/clientlogic/cl_formula.py \
   --source-root decompiled_data1_full \
-  --out-fls out/data1_repacked.fls \
-  --manifest-out out/data1_repacked_manifest.json
+  --out-fls out/data1_repacked.fls
 ```
 
-- 只回包单文件：`fls_repack_v1.py --src .../cl_formula.py`（其余参数同上）
+- `--src` 给的文件都会编译，编出来与包里原件不同的就整个文件替换；没给的条目原封不动。
+  回包不做「改没改」的判定，也不需要 pycdc / 标准 Python
 - 当前仅支持 legacy FLS，不支持 `FLS0`
 - 回包输出建议放 `out/`，避免污染 `fls/` 源包
 
@@ -220,22 +238,19 @@ python3 tools/unpack_levelconf.py --with-binary
 - `<mapid>/mapinfo.json`、`<mapid>/levelinfo.json`、`<mapid>/<line名>.json`
 - `manifest.json` / `manifest.csv` —— 每个文件在哪个 mdata 包、包内 hash、被哪些关卡的哪个 area 引用
 
-当前命中：1934 条 json entry 还原 1933 条（1 条孤儿数据未反推出名字）。
+当前命中（2026-11-27 版）：1982 条 json entry 还原 1981 条（1 条孤儿数据未反推出名字）。
 
 说明：
-- 完整机制（FLS0 格式、TOC 解密、`SetResourcePath` → `residx` → 包表 → `LoadResource` →
-  `ReadFile` 的定位链路、各类资源的命名规则）见 `docs/levelconf_mechanism.md`。
+- FLS0 二进制格式与 TOC 加密见 `tools/fls0_repack.py` 文件头；资源定位链路（`residx` → 包表 →
+  `LoadResource` → `ReadFile`）与命名规则见 `tools/unpack_levelconf.py` 文件头。
 - 文件名 hash 逆向自 `m1logic4.dll`，纯 Python 实现见 `tools/namehash_pure.py`
   （unicorn 版 `tools/fls_namehash.py` 为对拍基准）。**这套和 data1~data3 的
   entry 名算法不是一回事**，后者见 `docs/fls_entry_name.md`。
-- 改 `<line>.json` 的 `SpawnRule` / `monsterconf` 即可改刷怪；改 `linegoal` 改通关条件；
-  改 `levelconf.txt` 的 `arealine` 权重即可换线路。
-- 改完 json 回包用 `tools/fls0_repack.py`（FLS0 写入端已用 289 个包原样重打包逐字节验证）：
+- 改完 json 回包用 `tools/fls0_repack.py`（FLS0 写入端已用 301 个包原样重打包逐字节验证）：
   ```bash
   python3 tools/fls0_repack.py pack fls/mdata1.fls \
       --src extracted/levelconf/1010101 --out out/mdata1.fls
   ```
-- 刷怪流程、Cond/Action 参数、字段谁读谁不读、改配置的坑，见 `docs/spawn_mechanism.md`。
 - `tools/build_levelconf_manifest.py` 是旧流程（把文件改回 hash 命名再出清单），
   名字已经能还原之后不再需要。
 
@@ -266,14 +281,11 @@ out/dataN_repacked.fls   →   覆盖回游戏
 
 | 文档 | 内容 |
 |---|---|
-| `docs/modding_guide.md` | **改装速查**：改刷怪、改通关条件、改掉落、data0/mdata 与 data1 的解包回包 |
-| `docs/spawn_mechanism.md` | 刷怪机制、通关判定、奖励发放的完整调用链 |
-| `docs/levelconf_mechanism.md` | FLS0 格式、TOC 解密、资源定位链路、关卡配置结构 |
+| `docs/modding_guide.md` | **改装速查**：改掉落、data0/mdata 与 data1 的解包回包 |
 | `docs/fls_entry_name.md` | legacy FLS（data1~3）包内 entry 名的哈希算法 |
 | `docs/pycdc_fixes.md` | pycdc 修了哪些反编译 bug、回归怎么跑、已知残留 |
 | `docs/embedded_modules.md` | 内嵌模块（frozen / C 扩展）能不能拿字节码、怎么拿、运行时探针 |
 | `docs/anticheat.md` | 反外挂链路：BepInEx 检测、规则表格式、上报、处罚、杀进程 |
-| `level_editor_web/README.md` | 关卡编辑器（web）：浏览/预览/改刷怪配置，直接导出 mdataN.fls |
 
 ---
 

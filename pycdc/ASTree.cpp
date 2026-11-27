@@ -2,6 +2,9 @@
 #include <cstdint>
 #include <stdexcept>
 #include <unordered_set>
+#include <map>
+#include <set>
+#include <functional>
 #include "ASTree.h"
 #include "FastStack.h"
 #include "pyc_numeric.h"
@@ -88,6 +91,121 @@ static void append_map_unpack_item(ASTMap* map, const PycRef<ASTNode>& item)
     map->add_unpack(item);
 }
 
+/* A string constant usable as a keyword argument name. */
+static bool is_identifier_const(const PycRef<PycObject>& k)
+{
+    if (k == nullptr)
+        return false;
+    switch (k.type()) {
+    case PycObject::TYPE_STRING: case PycObject::TYPE_UNICODE:
+    case PycObject::TYPE_INTERNED: case PycObject::TYPE_ASCII:
+    case PycObject::TYPE_ASCII_INTERNED: case PycObject::TYPE_SHORT_ASCII:
+    case PycObject::TYPE_SHORT_ASCII_INTERNED:
+        break;
+    default:
+        return false;
+    }
+    std::string s = k.cast<PycString>()->strValue();
+    if (s.empty())
+        return false;
+    for (size_t i = 0; i < s.size(); ++i) {
+        unsigned char c = (unsigned char)s[i];
+        bool ok = c == '_' || c >= 0x80 || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+               || (i > 0 && c >= '0' && c <= '9');
+        if (!ok)
+            return false;
+    }
+    static const char* const kw[] = {
+        "False", "None", "True", "and", "as", "assert", "async", "await", "break",
+        "class", "continue", "def", "del", "elif", "else", "except", "finally",
+        "for", "from", "global", "if", "import", "in", "is", "lambda", "nonlocal",
+        "not", "or", "pass", "raise", "return", "try", "while", "with", "yield" };
+    for (const char* w : kw)
+        if (s == w)
+            return false;
+    return true;
+}
+
+/* `f(a, k=v, **x, j=w)` reaches CALL_FUNCTION_EX as one merged mapping
+   (BUILD_MAP_UNPACK_WITH_CALL over const-key maps and the `**` operands).
+   Spread it back into keyword arguments - a null key is a `**` operand -
+   instead of printing `f(a, **{'k': v, **x, 'j': w})`, which isn't even
+   valid when x is `a or b`.  False (and `out` untouched) if some key isn't
+   an identifier. */
+static bool expand_call_kwargs(const PycRef<ASTNode>& kw, ASTCall::kwparam_t& out)
+{
+    ASTCall::kwparam_t tmp;
+    std::function<bool(const PycRef<ASTNode>&)> walk = [&](const PycRef<ASTNode>& n) -> bool {
+        if (n == nullptr)
+            return false;
+        if (n.type() == ASTNode::NODE_CONST_MAP) {
+            PycRef<ASTConstMap> cm = n.cast<ASTConstMap>();
+            PycRef<ASTObject> ko = cm->keys().try_cast<ASTObject>();
+            if (ko == nullptr || (ko->object().type() != PycObject::TYPE_TUPLE
+                                  && ko->object().type() != PycObject::TYPE_SMALL_TUPLE))
+                return false;
+            PycTuple::value_t keys = ko->object().cast<PycTuple>()->values();
+            ASTConstMap::values_t values = cm->values();   /* reversed */
+            for (const auto& key : keys) {
+                if (!is_identifier_const(key) || values.empty())
+                    return false;
+                tmp.emplace_back(new ASTObject(key), values.back());
+                values.pop_back();
+            }
+            return true;
+        }
+        if (n.type() == ASTNode::NODE_MAP) {
+            for (const auto& entry : n.cast<ASTMap>()->values()) {
+                if (entry.first == nullptr) {
+                    if (entry.second != nullptr
+                            && (entry.second.type() == ASTNode::NODE_MAP
+                                || entry.second.type() == ASTNode::NODE_CONST_MAP)) {
+                        if (!walk(entry.second))
+                            return false;
+                    } else {
+                        tmp.emplace_back(nullptr, entry.second);
+                    }
+                    continue;
+                }
+                PycRef<ASTObject> ko = entry.first.try_cast<ASTObject>();
+                if (ko == nullptr || !is_identifier_const(ko->object()))
+                    return false;
+                tmp.emplace_back(entry.first, entry.second);
+            }
+            return true;
+        }
+        return false;
+    };
+    /* the operands of BUILD_MAP_UNPACK_WITH_CALL, each spread on its own:
+       a dict with identifier keys becomes keywords, anything else stays a
+       `**operand` (`f(**{'class': 1}, **x)`) */
+    if (kw != nullptr && kw.type() == ASTNode::NODE_MAP) {
+        bool all_unpack = true;
+        for (const auto& entry : kw.cast<ASTMap>()->values())
+            if (entry.first != nullptr)
+                all_unpack = false;
+        if (all_unpack) {
+            for (const auto& entry : kw.cast<ASTMap>()->values()) {
+                PycRef<ASTNode> v = entry.second;
+                tmp.clear();
+                if (v != nullptr && (v.type() == ASTNode::NODE_MAP
+                                     || v.type() == ASTNode::NODE_CONST_MAP)
+                        && walk(v)) {
+                    for (const auto& p : tmp)
+                        out.push_back(p);
+                } else {
+                    out.emplace_back(nullptr, v);
+                }
+            }
+            return true;
+        }
+    }
+    /* A lone mapping operand (no BUILD_MAP_UNPACK_WITH_CALL) is a literal
+       `**{...}`: `f(**{'k': 1})` is CALL_FUNCTION_EX, `f(k=1)` is not. */
+    (void)walk;
+    return false;
+}
+
 static void append_call_ex_args(ASTCall::pparam_t& params, const PycRef<ASTNode>& args)
 {
     if (args != nullptr && args.type() == ASTNode::NODE_TUPLE) {
@@ -124,6 +242,88 @@ static PycRef<ASTNode> maybe_make_class(
 /* Wrap a condition in `not` (folding away a double negation). Used when two
    short-circuit tests jump with opposite polarity and the accumulated
    condition has to be inverted before it can be combined. */
+/* Number of scalar leaves in a (nested) constant tuple; -1 if it holds
+   anything else that is a container. */
+static int const_tuple_leaves(PycRef<PycObject> obj)
+{
+    if (obj.type() != PycObject::TYPE_TUPLE && obj.type() != PycObject::TYPE_SMALL_TUPLE)
+        return -1;
+    int n = 0;
+    for (const auto& v : obj.cast<PycTuple>()->values()) {
+        if (v.type() == PycObject::TYPE_TUPLE || v.type() == PycObject::TYPE_SMALL_TUPLE) {
+            int k = const_tuple_leaves(v);
+            if (k < 0)
+                return -1;
+            n += k;
+        } else if (v.type() == PycObject::TYPE_FROZENSET || v.type() == PycObject::TYPE_SET
+                || v.type() == PycObject::TYPE_LIST || v.type() == PycObject::TYPE_DICT
+                || v.type() == PycObject::TYPE_CODE) {
+            return -1;
+        } else {
+            ++n;
+        }
+    }
+    return n;
+}
+
+/* top(i) as an element of a display or an argument.  LOAD_CONST None pushes
+   a null node; spell it out as the constant, on the line it was loaded on. */
+static PycRef<ASTNode> stack_value(const FastStack& stack, int i = 1)
+{
+    PycRef<ASTNode> v = stack.top(i);
+    if (v == nullptr) {
+        v = new ASTObject(Pyc_None);
+        if (stack.nullLine(i) > 0)
+            v->setLine(stack.nullLine(i));
+    }
+    return v;
+}
+
+static bool is_return_node(const PycRef<ASTNode>& node)
+{
+    PycRef<ASTReturn> ret = node.try_cast<ASTReturn>();
+    return ret != nullptr && ret->rettype() == ASTReturn::RETURN;
+}
+
+/* `list` ends in a return; put everything after its last if/elif whose body
+   ends in a return into an `else:` of that if.  With such an if the code is
+   the same either way, except for the label at the end of the if statement
+   (the target of the dead jump over the else), which survives peephole and
+   keeps the code after it from being dropped as unreachable.  Works on any
+   node container (ASTNodeList, ASTBlock). */
+template <class List>
+static bool wrap_else_after_returning_if(const PycRef<List>& list)
+{
+    if (list->nodes().size() < 2 || !is_return_node(list->nodes().back()))
+        return false;
+    std::vector<PycRef<ASTNode>> nodes(list->nodes().begin(), list->nodes().end());
+    int at_if = -1;
+    for (int i = (int)nodes.size() - 2; i >= 0; --i) {
+        PycRef<ASTBlock> b = nodes[i].template try_cast<ASTBlock>();
+        if (b == nullptr || (b->blktype() != ASTBlock::BLK_IF
+                             && b->blktype() != ASTBlock::BLK_ELIF))
+            continue;
+        PycRef<ASTBlock> nb = nodes[i + 1].template try_cast<ASTBlock>();
+        if (nb != nullptr && (nb->blktype() == ASTBlock::BLK_ELIF
+                              || nb->blktype() == ASTBlock::BLK_ELSE))
+            continue;       /* not the last branch of its chain */
+        if (b->size() > 0 && is_return_node(b->nodes().back())) {
+            at_if = i;
+            break;
+        }
+    }
+    if (at_if < 0)
+        return false;
+    PycRef<ASTBlock> els = new ASTBlock(ASTBlock::BLK_ELSE);
+    els->setLine(0);
+    for (size_t i = at_if + 1; i < nodes.size(); ++i)
+        els->append(nodes[i]);
+    while (list->nodes().size() > (size_t)at_if + 1)
+        list->removeLast();
+    list->append(els.template cast<ASTNode>());
+    return true;
+}
+
 static PycRef<ASTNode> negate_condition(const PycRef<ASTNode>& node, bool negate)
 {
     if (!negate || node == nullptr)
@@ -379,6 +579,16 @@ static void TrimCollapsedIfExprHistory(FastStack& stack, stackhist_t& stack_hist
 
 PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
 {
+    /* Nodes pick up g_ast_cur_line when constructed (see ASTNode).  Nested
+       builds happen while printing, so put back whatever was there before. */
+    struct LineGuard {
+        int saved, saved_pos;
+        LineGuard() : saved(g_ast_cur_line), saved_pos(g_ast_cur_pos) { }
+        ~LineGuard() { g_ast_cur_line = saved; g_ast_cur_pos = saved_pos; }
+    } line_guard;
+    g_ast_cur_line = code->lineForOffset(0, mod);
+    g_ast_cur_pos = 0;
+
     PycBuffer source(code->code()->value(), code->code()->length());
 
     FastStack stack((mod->majorVer() == 1) ? 20 : code->stackSize());
@@ -414,6 +624,957 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
     bool variable_annotations = false;
     int prev_opcode = Pyc::NOP;
     bool prev_terminal_flow = false;
+
+    /* CPython 3.6's peephole rewrites `a, b = x, y` (BUILD_TUPLE 2 +
+       UNPACK_SEQUENCE 2) into ROT_TWO, and the 3-element form into
+       ROT_THREE ROT_TWO.  Treating those as plain stack shuffles turns
+       `a, b = b, a` into `a = b; b = a`, which is wrong.  The compiler emits
+       ROT_TWO/ROT_THREE in only two other places, both recognisable here:
+         - chained comparison:  DUP_TOP ROT_THREE COMPARE_OP ... ROT_TWO POP_TOP
+         - augmented assignment to attr/subscript: the value on top is the
+           INPLACE_* result (ROT_TWO STORE_ATTR / ROT_THREE STORE_SUBSCR)
+       Everything else is a tuple assignment: rebuild the source tuple and
+       enter the same unpack state UNPACK_SEQUENCE would, so the following
+       stores (names, attributes, subscripts) collect into the target tuple. */
+    bool rot_tuple_skip_rot_two = false;
+    auto peek_opcode = [&]() -> int {
+        PycBuffer next_source = source;
+        int next_opcode = Pyc::NOP, next_operand = 0, next_pos = pos;
+        if (!next_source.atEof())
+            bc_next(next_source, mod, next_opcode, next_operand, next_pos);
+        return next_opcode;
+    };
+    auto start_rot_tuple_assign = [&](int n) -> bool {
+        if (!unpack_frames.empty())
+            return false;
+        std::vector<PycRef<ASTNode>> vals;      /* top of stack first */
+        for (int i = 0; i < n; ++i) {
+            PycRef<ASTNode> v = stack.top(i + 1);
+            if (v == NULL || v.type() == ASTNode::NODE_CHAINSTORE)
+                return false;
+            if (v.type() == ASTNode::NODE_BINARY
+                    && v.cast<ASTBinary>()->is_inplace())
+                return false;
+            vals.push_back(v);
+        }
+        for (int i = 0; i < n; ++i)
+            stack.pop();
+        ASTTuple::value_t src(vals.rbegin(), vals.rend());   /* source order */
+        PycRef<ASTTuple> srcTuple = new ASTTuple(src);
+        srcTuple->setRequireParens(false);
+        stack.push(srcTuple.cast<ASTNode>());
+        ASTTuple::value_t none;
+        stack.push(new ASTTuple(none));
+        unpack_frames.push_back({ n, -1 });
+        sync_unpack();
+        return true;
+    };
+
+    /* Chained comparisons (3.6 - 3.9 layout):
+           <a> <b> DUP_TOP ROT_THREE COMPARE_OP op1 JUMP_IF_FALSE_OR_POP L
+               <c> DUP_TOP ROT_THREE COMPARE_OP op2 JUMP_IF_FALSE_OR_POP L
+               <d> COMPARE_OP op3
+               JUMP_FORWARD end            (peephole turns this into
+           L:  ROT_TWO                      RETURN_VALUE when `end` is one;
+               POP_TOP                      then L is followed by another
+           end:                             RETURN_VALUE)
+       Without help this comes out as `a < b and b < c ...`, evaluating the
+       middle operands twice.  Find the pattern up front, by position:
+         - each DUP_TOP step folds (left, b) into a chain link and the
+           ROT_THREE / COMPARE_OP / JUMP_IF_FALSE_OR_POP after it are skipped
+         - the final COMPARE_OP becomes a link too, and the cleanup tail
+           (JUMP_FORWARD, ROT_TWO, POP_TOP or ROT_TWO, POP_TOP, RETURN_VALUE)
+           is skipped as if it did not exist. */
+    /* `while <cond>` blocks (3.x) whose condition exits at their POP_BLOCK:
+       block -> SETUP_LOOP's end, used for while-else and to let POP_BLOCK
+       close the loop itself. */
+    std::map<ASTBlock*, int> while_loop_end;
+    /* Where the jump that opened an else really went (before its end was
+       clamped to the enclosing block). */
+    std::map<ASTBlock*, int> else_jump_target;
+    /* (3.6) if blocks whose test is a folded `not (a or b)` group: such a test
+       is always the whole condition of its if, so they never merge with a
+       neighbouring test into and/or. */
+    std::set<ASTBlock*> folded_not_blocks;
+
+    /* Value-context and/or (see the scan below): jump pos -> (op, end), and
+       the operands waiting for their right-hand side, innermost last. */
+    std::map<int, std::pair<int, int>> value_boolop;
+    struct PendingBool { int end; PycRef<ASTNode> left; int op; ASTBlock* block; };
+    std::vector<PendingBool> pending_bool;
+
+    /* Multi-operand conditions (see the scan below).  A region is a run of
+       conditional jumps forming one boolean test; its shape is solved up
+       front, the operand values are collected as the jumps go by, and the
+       last jump is handed to the normal block logic as a single test. */
+    /* 0 leaf, 1 and, 2 or, 3 negated group: the values of jumps [leaf, l)
+       joined by r (BIN_LOG_AND / BIN_LOG_OR) form one operand */
+    struct CondNode { int kind; int leaf; bool neg; int l, r; };
+    struct CondRegion {
+        std::vector<int> jumps;
+        std::vector<CondNode> nodes;
+        int root;
+        bool last_true;
+        int synth_target;
+        std::vector<PycRef<ASTNode>> vals;
+    };
+    std::vector<CondRegion> cond_regions;
+    std::map<int, int> cond_member;         /* jump pos -> region index */
+
+    std::map<int, int> chain_step;          /* DUP_TOP pos -> compare op */
+    std::set<int> chain_end;                /* final COMPARE_OP pos */
+    std::set<int> chain_skip;               /* positions to treat as absent */
+
+    /* One decoding pass up front, so handlers can ask what sits at a jump
+       target (op_at) and pattern scans can look ahead freely. */
+    struct ScanIns { int pos, op, arg, next; };
+    std::vector<ScanIns> scan;
+    std::map<int, size_t> at;
+    {
+        PycBuffer scan_src(code->code()->value(), code->code()->length());
+        int scan_pos = 0;
+        while (!scan_src.atEof()) {
+            ScanIns s;
+            s.pos = scan_pos;
+            bc_next(scan_src, mod, s.op, s.arg, scan_pos);
+            s.next = scan_pos;
+            at[s.pos] = scan.size();
+            scan.push_back(s);
+        }
+    }
+    /* 3.6: `return a if c else b`.  Peephole turns the true arm's
+       JUMP_FORWARD onto the RETURN_VALUE into a RETURN_VALUE of its own,
+       which is exactly the code of `if c: return a` + `return b` - except
+       for the line table: there `return a` is a statement and starts an
+       entry right after the test, while an arm of an expression doesn't.
+       Put the jump back (in the scan and, below, in the main loop) and the
+       ternary comes out as one.  Later tests first, so a ternary nested in
+       an else arm is resolved before the one around it. */
+    std::map<int, int> ret_as_jump;         /* RETURN_VALUE pos -> its target */
+    if (mod->verCompare(3, 6) == 0 && code->lnTable() != nullptr) {
+        /* jumps in a true arm that peephole threaded through its (then still
+           JUMP_FORWARD) end onto the final RETURN_VALUE: jump pos -> arm end */
+        std::map<int, int> unthread;
+        std::vector<int> arm_threaded;
+        auto arm_ok = [&](size_t from, int end, int lo, int hi, int thru = -1) -> bool {
+            for (size_t m = from; m < scan.size() && scan[m].pos < end; ++m) {
+                const ScanIns& s = scan[m];
+                const char* n = Pyc::OpcodeName(s.op);
+                if (s.op == Pyc::RETURN_VALUE) {
+                    if (!ret_as_jump.count(s.pos))
+                        return false;
+                    continue;
+                }
+                if (!strncmp(n, "STORE_", 6) || !strncmp(n, "DELETE_", 7)
+                        || !strncmp(n, "SETUP_", 6) || !strncmp(n, "IMPORT_", 7)
+                        || !strncmp(n, "RAISE_", 6) || !strncmp(n, "YIELD_", 6)
+                        || s.op == Pyc::FOR_ITER_A || s.op == Pyc::POP_BLOCK
+                        || s.op == Pyc::POP_EXCEPT || s.op == Pyc::END_FINALLY
+                        || s.op == Pyc::BREAK_LOOP || s.op == Pyc::CONTINUE_LOOP_A
+                        || s.op == Pyc::JUMP_ABSOLUTE_A)
+                    return false;
+                int t = -1;
+                if (s.op == Pyc::POP_JUMP_IF_FALSE_A || s.op == Pyc::POP_JUMP_IF_TRUE_A
+                        || s.op == Pyc::JUMP_IF_FALSE_OR_POP_A
+                        || s.op == Pyc::JUMP_IF_TRUE_OR_POP_A)
+                    t = s.arg;
+                else if (s.op == Pyc::JUMP_FORWARD_A)
+                    t = s.next + s.arg;
+                if (t >= 0 && thru >= 0 && t == thru
+                        && (s.op == Pyc::JUMP_IF_FALSE_OR_POP_A
+                            || s.op == Pyc::JUMP_IF_TRUE_OR_POP_A)) {
+                    arm_threaded.push_back(s.pos);
+                    continue;
+                }
+                if (t >= 0 && (t < lo || t > hi))
+                    return false;
+            }
+            return true;
+        };
+        for (size_t k = scan.size(); k-- > 0; ) {
+            const ScanIns& j = scan[k];
+            if (j.op != Pyc::POP_JUMP_IF_FALSE_A && j.op != Pyc::POP_JUMP_IF_TRUE_A)
+                continue;
+            if (j.arg <= j.next || code->startsLine(j.next, mod))
+                continue;
+            auto li = at.find(j.arg);
+            if (li == at.end() || li->second <= k + 1)
+                continue;
+            const ScanIns& r1 = scan[li->second - 1];
+            if (r1.op != Pyc::RETURN_VALUE || ret_as_jump.count(r1.pos))
+                continue;
+            int r2 = -1;
+            for (size_t m = li->second; m < scan.size(); ++m) {
+                if (scan[m].op == Pyc::RETURN_VALUE && !ret_as_jump.count(scan[m].pos)) {
+                    r2 = scan[m].pos;
+                    break;
+                }
+            }
+            arm_threaded.clear();
+            if (r2 < 0 || !arm_ok(k + 1, r1.pos, j.next, r1.pos, r2)
+                    || !arm_ok(li->second, r2, j.arg, r2))
+                continue;
+            ret_as_jump[r1.pos] = r2;
+            for (int p : arm_threaded)
+                unthread[p] = r1.pos;
+        }
+        for (auto& rj : ret_as_jump) {
+            ScanIns& s = scan[at[rj.first]];
+            s.op = Pyc::JUMP_FORWARD_A;
+            s.arg = rj.second - s.next;
+        }
+        for (auto& u : unthread) {
+            scan[at[u.first]].arg = u.second;
+            ret_as_jump[u.first] = -u.second - 1;   /* see the main loop */
+        }
+    }
+
+    auto op_at = [&](int target) -> int {
+        auto it = at.find(target);
+        return it == at.end() ? -1 : scan[it->second].op;
+    };
+    /* `assert` compiles to <test>; POP_JUMP_IF_TRUE past; LOAD_GLOBAL
+       AssertionError; ... - the body right after the test tells them apart
+       from an `if`, whose test jumps away when false. */
+    auto is_assert_body = [&](int p) -> bool {
+        auto it = at.find(p);
+        if (it == at.end() || scan[it->second].op != Pyc::LOAD_GLOBAL_A)
+            return false;
+        PycRef<PycString> nm = code->getName(scan[it->second].arg);
+        return nm != nullptr && strcmp(nm->value(), "AssertionError") == 0;
+    };
+    /* Where control ends up from `t`, following unconditional jumps. */
+    auto follow_uncond = [&](int t) -> int {
+        for (int g = 0; g < 32; ++g) {
+            auto it = at.find(t);
+            if (it == at.end())
+                break;
+            const ScanIns& s = scan[it->second];
+            if (s.op == Pyc::JUMP_FORWARD_A)
+                t = s.next + s.arg;
+            else if (s.op == Pyc::JUMP_ABSOLUTE_A)
+                t = s.arg;
+            else
+                break;
+        }
+        return t;
+    };
+    /* Just past the END_FINALLY that closes the handlers starting at or
+       before `from` (skipping nested try/with blocks), or -1. */
+    auto handlers_end = [&](int from) -> int {
+        int depth = 0;
+        for (auto it = at.lower_bound(from); it != at.end(); ++it) {
+            const ScanIns& s = scan[it->second];
+            if (s.op == Pyc::SETUP_EXCEPT_A || s.op == Pyc::SETUP_FINALLY_A
+                    || s.op == Pyc::SETUP_WITH_A || s.op == Pyc::SETUP_ASYNC_WITH_A) {
+                ++depth;
+            } else if (s.op == Pyc::END_FINALLY) {
+                if (depth == 0)
+                    return s.next;
+                --depth;
+            }
+        }
+        return -1;
+    };
+
+    /* Every position some instruction can jump to (exception handlers and
+       loop exits included). */
+    std::set<int> any_jump_target;
+    for (const ScanIns& s : scan) {
+        switch (s.op) {
+        case Pyc::POP_JUMP_IF_FALSE_A: case Pyc::POP_JUMP_IF_TRUE_A:
+        case Pyc::JUMP_IF_FALSE_OR_POP_A: case Pyc::JUMP_IF_TRUE_OR_POP_A:
+        case Pyc::JUMP_ABSOLUTE_A: case Pyc::CONTINUE_LOOP_A:
+            any_jump_target.insert(s.arg);
+            break;
+        case Pyc::JUMP_FORWARD_A: case Pyc::FOR_ITER_A: case Pyc::SETUP_LOOP_A:
+        case Pyc::SETUP_EXCEPT_A: case Pyc::SETUP_FINALLY_A: case Pyc::SETUP_WITH_A:
+        case Pyc::SETUP_ASYNC_WITH_A:
+            any_jump_target.insert(s.next + s.arg);
+            break;
+        default:
+            break;
+        }
+    }
+
+    /* An else block sits in its parent right after the block it belongs
+       to: an if/elif for if-else, a for/while for a loop's else clause. */
+    auto else_of_if = [](const PycRef<ASTBlock>& parent) -> bool {
+        if (parent == nullptr || parent->size() == 0)
+            return false;
+        PycRef<ASTBlock> sib = parent->nodes().back().try_cast<ASTBlock>();
+        return sib != nullptr && (sib->blktype() == ASTBlock::BLK_IF
+                                  || sib->blktype() == ASTBlock::BLK_ELIF);
+    };
+
+    /* SETUP_LOOP's target is threaded like any jump: when the code right
+       after the loop's POP_BLOCK is an unconditional jump, SETUP_LOOP points
+       at that jump's destination instead of just past POP_BLOCK, which reads
+       as an else clause that isn't there. */
+    auto loop_end_threaded = [&](int after_pop_block, int loop_end) -> bool {
+        auto it = at.find(after_pop_block);
+        if (it == at.end() || loop_end == after_pop_block)
+            return false;
+        const ScanIns& s = scan[it->second];
+        if (s.op != Pyc::JUMP_FORWARD_A && s.op != Pyc::JUMP_ABSOLUTE_A)
+            return false;
+        return follow_uncond(after_pop_block) == follow_uncond(loop_end);
+    };
+
+    /* CPython 3.6's peephole threads a jump that lands on an unconditional
+       jump straight to that jump's target.  An `if` whose block runs to the
+       end of a loop body ends on the loop's back-edge (JUMP_ABSOLUTE head),
+       so its false branch comes out as a *backward* jump to the loop head:
+
+           for o in x:                 FOR_ITER exit
+               if o:                   ...; POP_JUMP_IF_FALSE head   <- was "end of if"
+                   if o.a(): g()       ...
+                   h(o)                ...
+                                       JUMP_ABSOLUTE head            <- back-edge
+                                   exit: POP_BLOCK
+
+       Read literally, the if block "ends" before it starts, the rest of the
+       body falls out of it, and the next test gets glued on as `and`/`or`.
+       Jumping to the back-edge is the same as jumping where it goes, so map
+       the target back onto the back-edge: that is the unoptimized layout the
+       block logic understands.  Returns -1 when `target` isn't the head of
+       the innermost (non-comprehension) loop. */
+    auto loop_backedge = [&](int target, int from) -> int {
+        if (mod->majorVer() != 3 || mod->minorVer() < 6 || mod->minorVer() > 7)
+            return -1;
+        std::stack<PycRef<ASTBlock> > probe = blocks;
+        PycRef<ASTBlock> loop;
+        while (!probe.empty()) {
+            PycRef<ASTBlock> b = probe.top();
+            probe.pop();
+            if (b->blktype() == ASTBlock::BLK_FOR || b->blktype() == ASTBlock::BLK_ASYNCFOR
+                    || b->blktype() == ASTBlock::BLK_WHILE) {
+                loop = b;
+                break;
+            }
+        }
+        if (loop == nullptr)
+            return -1;
+        int exit_pos = -1;
+        if (loop->blktype() == ASTBlock::BLK_WHILE) {
+            if (while_loop_end.count((ASTBlock*)loop))
+                exit_pos = loop->end();                 /* its POP_BLOCK */
+            else if (op_at(loop->end() - 2) == Pyc::POP_BLOCK)
+                exit_pos = loop->end() - 2;             /* while True */
+        } else {
+            PycRef<ASTIterBlock> it = loop.cast<ASTIterBlock>();
+            if (it->isComprehension() || it->start() != target)
+                return -1;
+            auto fi = at.find(target);
+            if (fi == at.end() || scan[fi->second].op != Pyc::FOR_ITER_A)
+                return -1;
+            exit_pos = scan[fi->second].next + scan[fi->second].arg;
+        }
+        auto ei = at.find(exit_pos);
+        auto fi = at.find(from);
+        if (ei == at.end() || ei->second == 0 || fi == at.end())
+            return -1;
+        const ScanIns& back = scan[ei->second - 1];
+        if (back.op != Pyc::JUMP_ABSOLUTE_A || back.arg != target || back.pos <= from)
+            return -1;
+
+        /* The jump was threaded from *some* unconditional jump that ends up
+           at the loop head - not necessarily the final back-edge:
+             if o: g(o)            the false branch went to `else: continue`
+             else: continue        (dead after threading), not the loop end
+           The original target is the first such jump X after `from` for which
+           (from, X) is a well-formed if body: every jump inside lands inside,
+           or goes back to the head, and only the last one may leap past X
+           (the jump over an else). */
+        auto dest_of = [&](const ScanIns& s) -> int {
+            switch (s.op) {
+            case Pyc::JUMP_ABSOLUTE_A: case Pyc::POP_JUMP_IF_FALSE_A:
+            case Pyc::POP_JUMP_IF_TRUE_A: case Pyc::JUMP_IF_FALSE_OR_POP_A:
+            case Pyc::JUMP_IF_TRUE_OR_POP_A: case Pyc::CONTINUE_LOOP_A:
+                return s.arg;
+            case Pyc::JUMP_FORWARD_A: case Pyc::FOR_ITER_A: case Pyc::SETUP_LOOP_A:
+            case Pyc::SETUP_EXCEPT_A: case Pyc::SETUP_FINALLY_A: case Pyc::SETUP_WITH_A:
+                return s.next + s.arg;
+            default:
+                return -1;
+            }
+        };
+        auto leads_to_head = [&](int t) {
+            for (int g = 0; g < 32; ++g) {
+                if (t == target)
+                    return true;
+                auto it = at.find(t);
+                if (it == at.end())
+                    return false;
+                const ScanIns& s = scan[it->second];
+                if (s.op == Pyc::JUMP_FORWARD_A)
+                    t = s.next + s.arg;
+                else if (s.op == Pyc::JUMP_ABSOLUTE_A)
+                    t = s.arg;
+                else
+                    return false;
+            }
+            return false;
+        };
+        for (size_t x = fi->second + 1; x + 1 < ei->second + 1; ++x) {
+            const ScanIns& cand = scan[x];
+            bool to_head = (cand.op == Pyc::JUMP_ABSOLUTE_A && cand.arg == target)
+                        || (cand.op == Pyc::JUMP_FORWARD_A && leads_to_head(cand.next + cand.arg));
+            if (!to_head)
+                continue;
+            /* When the body ends in its own unconditional jump (the jump
+               over the else that X starts), a test whose false exit is the
+               end of the body lands on that jump - and peephole sends it on
+               to where the jump goes.  Such a target is still "inside". */
+            int tail_dest = -1;
+            if (x > fi->second + 1) {
+                const ScanIns& tail = scan[x - 1];
+                if (tail.op == Pyc::JUMP_FORWARD_A
+                        || (tail.op == Pyc::JUMP_ABSOLUTE_A && tail.arg > tail.pos))
+                    tail_dest = dest_of(tail);
+            }
+            bool ok = true;
+            for (size_t k = fi->second + 1; k < x && ok; ++k) {
+                int t = dest_of(scan[k]);
+                if (t < 0)
+                    continue;
+                if ((t > from && t <= cand.pos) || leads_to_head(t))
+                    continue;
+                /* only a test: an unconditional jump there is the end of an
+                   earlier branch of a chain that goes on past this body */
+                if (t == tail_dest && (scan[k].op == Pyc::POP_JUMP_IF_FALSE_A
+                                       || scan[k].op == Pyc::POP_JUMP_IF_TRUE_A))
+                    continue;
+                bool last = (k + 1 == x);
+                if (last && (scan[k].op == Pyc::JUMP_FORWARD_A
+                             || scan[k].op == Pyc::JUMP_ABSOLUTE_A))
+                    continue;
+                ok = false;
+            }
+            if (ok)
+                return cand.pos;
+        }
+        return back.pos;
+    };
+
+    /* Instructions that only appear at statement level - none of them can
+       sit inside an expression such as a ternary arm or a condition. */
+    auto is_statement_op = [](int op) -> bool {
+        const char* n = Pyc::OpcodeName(op);
+        static const char* const prefixes[] = {
+            "STORE_", "DELETE_", "SETUP_", "IMPORT_", "RAISE_", "RETURN_",
+            "YIELD_", "WITH_", "UNPACK_", "POP_TOP", "POP_BLOCK", "POP_EXCEPT",
+            "BREAK_LOOP", "CONTINUE_LOOP", "FOR_ITER", "END_FINALLY",
+            "PRINT_EXPR", "JUMP_ABSOLUTE", "LIST_APPEND", "SET_ADD", "MAP_ADD",
+            "GET_ITER", "LOAD_BUILD_CLASS",
+        };
+        for (const char* p : prefixes) {
+            if (strncmp(n, p, strlen(p)) == 0)
+                return true;
+        }
+        return false;
+    };
+
+    /* Is [from, target) the true arm of a ternary `a if c else b`?  Shape:
+           c; POP_JUMP_IF_FALSE target; <a>; JUMP_FORWARD end; target: <b>; end:
+       with both arms pure expressions.  Nested ternaries are allowed as long
+       as their jumps stay inside the arm. */
+    auto is_ternary_from = [&](int from, int target) -> bool {
+        auto ki = at.find(from), ti = at.find(target);
+        if (ki == at.end() || ti == at.end() || ti->second <= ki->second + 1)
+            return false;
+        /* forward JUMP_ABSOLUTE = peephole's rewrite of a JUMP_FORWARD */
+        auto fwd_dest = [](const ScanIns& s) -> int {
+            if (s.op == Pyc::JUMP_FORWARD_A)
+                return s.next + s.arg;
+            if (s.op == Pyc::JUMP_ABSOLUTE_A && s.arg >= s.next)
+                return s.arg;
+            return -1;
+        };
+        const ScanIns& jf = scan[ti->second - 1];
+        int end = fwd_dest(jf);
+        if (end < 0)
+            return false;
+        auto ei = at.find(end);
+        if (ei == at.end() || end <= target)
+            return false;
+        auto pure = [&](size_t lo, size_t hi, int lo_pos, int hi_pos) -> bool {
+            for (size_t k = lo; k < hi; ++k) {
+                const ScanIns& s = scan[k];
+                if (chain_skip.count(s.pos))
+                    continue;
+                if (fwd_dest(s) >= 0) {
+                    int t = fwd_dest(s);
+                    if ((t <= lo_pos || t > hi_pos) && t != end)
+                        return false;
+                    continue;
+                }
+                if (s.op == Pyc::POP_JUMP_IF_FALSE_A || s.op == Pyc::POP_JUMP_IF_TRUE_A
+                        || s.op == Pyc::JUMP_IF_FALSE_OR_POP_A
+                        || s.op == Pyc::JUMP_IF_TRUE_OR_POP_A) {
+                    /* an `or`/`and` may be threaded to the ternary's end */
+                    if ((s.arg <= lo_pos || s.arg > hi_pos) && s.arg != end)
+                        return false;
+                    continue;
+                }
+                if (is_statement_op(s.op))
+                    return false;
+            }
+            return true;
+        };
+        return pure(ki->second, ti->second - 1, from, jf.pos)
+            && pure(ti->second, ei->second, target, end);
+    };
+
+    if (mod->majorVer() == 3 && mod->minorVer() >= 6 && mod->minorVer() <= 9) {
+        for (size_t k = 0; k + 3 < scan.size(); ++k) {
+            if (scan[k].op != Pyc::DUP_TOP || scan[k + 1].op != Pyc::ROT_THREE
+                    || scan[k + 2].op != Pyc::COMPARE_OP_A
+                    || scan[k + 3].op != Pyc::JUMP_IF_FALSE_OR_POP_A)
+                continue;
+            auto li = at.find(scan[k + 3].arg);
+            if (li == at.end())
+                continue;
+            size_t l = li->second;
+            if (l < 2 || l + 1 >= scan.size() || scan[l].op != Pyc::ROT_TWO
+                    || scan[l + 1].op != Pyc::POP_TOP
+                    || scan[l - 2].op != Pyc::COMPARE_OP_A)
+                continue;
+            if (scan[l - 1].op == Pyc::JUMP_FORWARD_A) {
+                if (scan[l - 1].next + scan[l - 1].arg != scan[l + 1].next)
+                    continue;
+                chain_skip.insert({ scan[l - 1].pos, scan[l].pos, scan[l + 1].pos });
+            } else if (scan[l - 1].op == Pyc::RETURN_VALUE) {
+                if (l + 2 >= scan.size() || scan[l + 2].op != Pyc::RETURN_VALUE)
+                    continue;
+                chain_skip.insert({ scan[l].pos, scan[l + 1].pos, scan[l + 2].pos });
+            } else {
+                continue;
+            }
+            chain_step[scan[k].pos] = scan[k + 2].arg;
+            chain_skip.insert({ scan[k + 1].pos, scan[k + 2].pos, scan[k + 3].pos });
+            chain_end.insert(scan[l - 2].pos);
+        }
+
+        /* Short-circuit `and`/`or` used as a *value* (x = a or b, f(a and b),
+           not (a or b), (a or b) == c ...):
+               <a> JUMP_IF_TRUE_OR_POP T  <b>  T: <consumer>
+           The block logic below only knows the *condition* shape, where T
+           holds the conditional jump of an if/while; for a value it turns
+           out `if not a: pass` followed by the bare `b`.  A JUMP_IF_*_OR_POP
+           is a value op when following its target through further
+           JUMP_IF_*_OR_POPs ends somewhere that isn't a conditional jump.
+           Peephole also rewrites `JUMP_IF_FALSE_OR_POP L` with L holding an
+           opposite-sense JUMP_IF_TRUE_OR_POP into POP_JUMP_IF_FALSE L+1
+           (the falsy value can't take the `or` jump, so skip the test).  A
+           statement-level jump never lands in the middle of an expression,
+           so a POP_JUMP whose target directly follows an opposite-sense
+           JUMP_IF_*_OR_POP is exactly that rewrite: undo it, ending the
+           operand at L instead. */
+        auto is_or_pop = [](int op) {
+            return op == Pyc::JUMP_IF_TRUE_OR_POP_A || op == Pyc::JUMP_IF_FALSE_OR_POP_A;
+        };
+        for (size_t k = 0; k < scan.size(); ++k) {
+            const ScanIns& s = scan[k];
+            if (chain_skip.count(s.pos))
+                continue;
+            int binop, end;
+            if (is_or_pop(s.op)) {
+                binop = (s.op == Pyc::JUMP_IF_TRUE_OR_POP_A) ? ASTBinary::BIN_LOG_OR
+                                                             : ASTBinary::BIN_LOG_AND;
+                end = s.arg;
+            } else if (s.op == Pyc::POP_JUMP_IF_FALSE_A || s.op == Pyc::POP_JUMP_IF_TRUE_A) {
+                auto ti = at.find(s.arg);
+                if (ti == at.end() || ti->second == 0)
+                    continue;
+                const ScanIns& prev = scan[ti->second - 1];
+                bool undo = (s.op == Pyc::POP_JUMP_IF_FALSE_A
+                             && prev.op == Pyc::JUMP_IF_TRUE_OR_POP_A)
+                         || (s.op == Pyc::POP_JUMP_IF_TRUE_A
+                             && prev.op == Pyc::JUMP_IF_FALSE_OR_POP_A);
+                if (!undo || prev.pos <= s.pos)
+                    continue;
+                binop = (s.op == Pyc::POP_JUMP_IF_FALSE_A) ? ASTBinary::BIN_LOG_AND
+                                                           : ASTBinary::BIN_LOG_OR;
+                end = prev.pos;
+            } else {
+                continue;
+            }
+            if (end <= s.pos)
+                continue;
+            int t = end, guard = 0;
+            while (is_or_pop(op_at(t)) && !chain_skip.count(t) && guard++ < 64) {
+                int nt = scan[at[t]].arg;
+                if (nt <= t)
+                    break;
+                t = nt;
+            }
+            int top = op_at(t);
+            if (top < 0 || top == Pyc::POP_JUMP_IF_FALSE_A || top == Pyc::POP_JUMP_IF_TRUE_A
+                    || top == Pyc::JUMP_IF_FALSE_A || top == Pyc::JUMP_IF_TRUE_A
+                    || is_or_pop(top))
+                continue;
+            value_boolop[s.pos] = { binop, end };
+        }
+
+        /* Peephole also follows same-sense chains: `JUMP_IF_TRUE_OR_POP L`
+           with L holding another JUMP_IF_TRUE_OR_POP M becomes a jump to M.
+           For a flat `b or a or c` that's harmless, but inside an enclosing
+           value op that ends at L (`p and (b or a) or c`: the `and` ends at
+           the outer `or`'s test) the inner op now outlives the outer one and
+           the operands get mis-nested.  When the innermost op around this one
+           ends at a same-sense test whose chain reaches this op's target,
+           that test is where this op really ended. */
+        for (auto& vb : value_boolop) {
+            int s = vb.first;
+            int enc_end = -1, enc_pos = -1;
+            for (const auto& ob : value_boolop) {
+                if (ob.first >= s)
+                    break;
+                if (ob.second.second > s && ob.first > enc_pos) {
+                    enc_pos = ob.first;
+                    enc_end = ob.second.second;
+                }
+            }
+            if (enc_end < 0 || enc_end >= vb.second.second)
+                continue;
+            int same = (vb.second.first == ASTBinary::BIN_LOG_OR)
+                    ? Pyc::JUMP_IF_TRUE_OR_POP_A : Pyc::JUMP_IF_FALSE_OR_POP_A;
+            int t = enc_end, guard = 0;
+            bool reaches = false;
+            while (op_at(t) == same && guard++ < 64) {
+                int nt = scan[at[t]].arg;
+                if (nt == vb.second.second) {
+                    reaches = true;
+                    break;
+                }
+                if (nt <= t)
+                    break;
+                t = nt;
+            }
+            if (reaches)
+                vb.second.second = enc_end;
+        }
+
+        /* Multi-operand conditions.  pycdc's block logic merges conditional
+           jumps pairwise, left to right, which can't express a grouping on
+           the right (`a and (b or c)`, `not r or r.x > 3 and r.y`): it gets
+           nested ifs or a `while True` with the exits in the wrong place.
+           Solve the whole test here instead:
+             - a region is a run of conditional jumps with only expression
+               code between them (nothing jumps into the middle from
+               outside), all landing on the operand starts, on B (just past
+               the last jump) or on one external target F
+             - JUMP_IF_*_OR_POP feeding another test is read the way
+               peephole would rewrite it; targets are followed through
+               unconditional jumps so threaded and unthreaded exits agree
+             - the tree is found by splitting the operands into a left group
+               that exits to T/F directly or falls into the right group:
+               `or` if its true exit is T, `and` if its false exit is F. */
+        auto thread_uncond = [&](int t) -> int {
+            for (int guard = 0; guard < 32; ++guard) {
+                auto it = at.find(t);
+                if (it == at.end())
+                    break;
+                const ScanIns& s = scan[it->second];
+                if (chain_skip.count(s.pos))
+                    break;
+                if (s.op == Pyc::JUMP_FORWARD_A)
+                    t = s.next + s.arg;
+                else if (s.op == Pyc::JUMP_ABSOLUTE_A)
+                    t = s.arg;
+                else
+                    break;
+            }
+            return t;
+        };
+        std::function<int(int, bool, int)> or_pop_dest = [&](int L, bool sense, int depth) -> int {
+            auto it = at.find(L);
+            if (it == at.end() || depth > 32)
+                return -1;
+            const ScanIns& s = scan[it->second];
+            bool pj = s.op == Pyc::POP_JUMP_IF_FALSE_A || s.op == Pyc::POP_JUMP_IF_TRUE_A;
+            if (!pj && !is_or_pop(s.op))
+                return -1;
+            bool s_sense = s.op == Pyc::POP_JUMP_IF_TRUE_A || s.op == Pyc::JUMP_IF_TRUE_OR_POP_A;
+            if (s_sense != sense)
+                return s.next;                  /* can't take it: falls past */
+            return pj ? s.arg : or_pop_dest(s.arg, sense, depth + 1);
+        };
+
+        std::map<int, std::vector<int>> jump_sources;
+        for (const ScanIns& s : scan) {
+            switch (s.op) {
+            case Pyc::POP_JUMP_IF_FALSE_A: case Pyc::POP_JUMP_IF_TRUE_A:
+            case Pyc::JUMP_IF_FALSE_OR_POP_A: case Pyc::JUMP_IF_TRUE_OR_POP_A:
+            case Pyc::JUMP_ABSOLUTE_A: case Pyc::CONTINUE_LOOP_A:
+                jump_sources[s.arg].push_back(s.pos);
+                break;
+            case Pyc::JUMP_FORWARD_A: case Pyc::FOR_ITER_A: case Pyc::SETUP_LOOP_A:
+            case Pyc::SETUP_EXCEPT_A: case Pyc::SETUP_FINALLY_A: case Pyc::SETUP_WITH_A:
+                jump_sources[s.next + s.arg].push_back(s.pos);
+                break;
+            default:
+                break;
+            }
+        }
+
+        /* raw: where the jump lands; target: followed through unconditional
+           jumps (used unless raw is one of the region's own labels) */
+        struct CJ { size_t k; bool sense; int raw; int target; };
+        std::vector<CJ> cands;
+        for (size_t k = 0; k < scan.size(); ++k) {
+            const ScanIns& s = scan[k];
+            if (chain_skip.count(s.pos) || value_boolop.count(s.pos))
+                continue;
+            if (s.op == Pyc::POP_JUMP_IF_FALSE_A || s.op == Pyc::POP_JUMP_IF_TRUE_A) {
+                cands.push_back({ k, s.op == Pyc::POP_JUMP_IF_TRUE_A, s.arg, thread_uncond(s.arg) });
+            } else if (is_or_pop(s.op)) {
+                bool sense = s.op == Pyc::JUMP_IF_TRUE_OR_POP_A;
+                int t = or_pop_dest(s.arg, sense, 0);
+                if (t >= 0)
+                    cands.push_back({ k, sense, t, thread_uncond(t) });
+            }
+        }
+
+        auto expr_between = [&](size_t k1, size_t k2) -> bool {
+            for (size_t k = k1 + 1; k < k2; ++k) {
+                const ScanIns& s = scan[k];
+                if (chain_skip.count(s.pos) || value_boolop.count(s.pos)
+                        || chain_step.count(s.pos))
+                    continue;
+                if (s.op == Pyc::POP_JUMP_IF_FALSE_A || s.op == Pyc::POP_JUMP_IF_TRUE_A
+                        || is_or_pop(s.op) || s.op == Pyc::JUMP_FORWARD_A
+                        || s.op == Pyc::DUP_TOP || s.op == Pyc::DUP_TOP_TWO
+                        || s.op == Pyc::ROT_TWO || s.op == Pyc::ROT_THREE
+                        || is_statement_op(s.op))
+                    return false;
+            }
+            return true;
+        };
+
+        auto try_region = [&](const std::vector<size_t>& grp) -> bool {
+            const int n = (int)grp.size();
+            if (n < 2 || n > 12)
+                return false;
+            std::vector<int> start(n), tgt(n), nxt(n);
+            std::vector<bool> sense(n);
+            std::set<int> members;
+            for (int i = 0; i < n; ++i) {
+                const ScanIns& s = scan[cands[grp[i]].k];
+                nxt[i] = s.next;
+                sense[i] = cands[grp[i]].sense;
+                start[i] = (i == 0) ? -1 : nxt[i - 1];
+                members.insert(s.pos);
+            }
+            const int B = nxt[n - 1];
+            {
+                std::set<int> labels(start.begin() + 1, start.end());
+                labels.insert(B);
+                for (int i = 0; i < n; ++i)
+                    tgt[i] = labels.count(cands[grp[i]].raw) ? cands[grp[i]].raw
+                                                              : cands[grp[i]].target;
+                /* When B itself is an unconditional jump (`if ...: continue`),
+                   peephole sends "go to B" straight to B's destination.
+                   Only a jump whose sense matches what B is can mean that
+                   (jump-if-true into B as the true exit, jump-if-false into B
+                   as the false exit); otherwise it is an enclosing `if` whose
+                   block runs to the end of the loop body (f2-style nesting). */
+                const int tB = thread_uncond(B);
+                const bool b_is_true = !sense[n - 1];
+                if (tB != B) {
+                    for (int i = 0; i < n; ++i)
+                        if (tgt[i] == tB && sense[i] == b_is_true)
+                            tgt[i] = B;
+                }
+            }
+            for (int i = 1; i < n; ++i) {
+                auto js = jump_sources.find(start[i]);
+                if (js == jump_sources.end())
+                    continue;
+                for (int src : js->second)
+                    if (!members.count(src))
+                        return false;
+            }
+            /* An or-pop hands its value to the jump it lands on; when that is
+               a conditional jump, the two belong to the same test (a folded
+               `not (a or b)` split across two regions reads as
+               `... and not a` + `if not b:`). */
+            for (int i = 0; i < n; ++i) {
+                const ScanIns& s = scan[cands[grp[i]].k];
+                if (!is_or_pop(s.op))
+                    continue;
+                int t_op = op_at(s.arg);
+                if ((t_op == Pyc::POP_JUMP_IF_FALSE_A || t_op == Pyc::POP_JUMP_IF_TRUE_A)
+                        && !members.count(s.arg))
+                    return false;
+            }
+            std::set<int> internal(start.begin() + 1, start.end());
+            internal.insert(B);
+            std::set<int> ext;
+            for (int i = 0; i < n; ++i)
+                if (!internal.count(tgt[i]))
+                    ext.insert(tgt[i]);
+            if (ext.size() != 1 || tgt[n - 1] != *ext.begin())
+                return false;
+            const int F = *ext.begin();
+            const bool last_true = sense[n - 1];
+
+            CondRegion R;
+            auto label = [&](int i) { return i < n ? start[i] : B; };
+            /* `not (a or b)` / `not (a and b)`: CPython 3.6 compiles the inner
+               chain with JUMP_IF_*_OR_POP to the UNARY_NOT, then folds that
+               UNARY_NOT into the final jump, which becomes POP_JUMP_IF_TRUE.
+               The or-pops were visited while their target was still the
+               UNARY_NOT, so they stay or-pops pointing at it.  Read back as
+               separate leaves that is `not a and not b` - equivalent, but it
+               recompiles to UNARY_NOT/POP_JUMP_IF_FALSE pairs. */
+            static const int NOT_GROUP_MIXED = 1000;
+            auto not_group = [&](int lo, int hi) -> int {
+                if (hi - lo < 2)
+                    return -1;
+                const ScanIns& lj = scan[cands[grp[hi - 1]].k];
+                if (lj.op != Pyc::POP_JUMP_IF_TRUE_A)
+                    return -1;
+                const int op0 = scan[cands[grp[lo]].k].op;
+                if (!is_or_pop(op0))
+                    return -1;
+                bool mixed = false;
+                for (int i = lo; i < hi - 1; ++i) {
+                    const ScanIns& s = scan[cands[grp[i]].k];
+                    if (!is_or_pop(s.op) || s.arg != lj.pos)
+                        return -1;
+                    if (s.op != op0)
+                        mixed = true;
+                }
+                /* Mixed or-pops all landing on the same end are a right-nested
+                   chain: `a or b and c` is a; JIFTOP end; b; JIFOP end; c. */
+                if (mixed)
+                    return NOT_GROUP_MIXED;
+                return op0 == Pyc::JUMP_IF_TRUE_OR_POP_A ? ASTBinary::BIN_LOG_OR
+                                                         : ASTBinary::BIN_LOG_AND;
+            };
+            std::function<int(int, int, int, int)> build = [&](int lo, int hi, int T, int Fl) -> int {
+                const int group_op = not_group(lo, hi);
+                /* 3.6 folds that UNARY_NOT only when `not (...)` is the whole
+                   test of an if; one combined with other operands is a
+                   nested if instead. */
+                if (group_op >= 0 && mod->verCompare(3, 6) == 0
+                        && (lo != 0 || hi != n) && !is_assert_body(B))
+                    return -1;
+                if (group_op >= 0) {
+                    /* the whole chain is one operand, tested by the last jump */
+                    int other = label(hi);
+                    const int last = hi - 1;
+                    if (tgt[last] == other)
+                        return -1;
+                    bool jump_to_true;
+                    if (tgt[last] == T && other == Fl)
+                        jump_to_true = true;
+                    else if (tgt[last] == Fl && other == T)
+                        jump_to_true = false;
+                    else
+                        return -1;
+                    bool neg = jump_to_true ? !sense[last] : (bool)sense[last];
+                    R.nodes.push_back({ 3, lo, neg, hi, group_op });
+                    return (int)R.nodes.size() - 1;
+                }
+                if (hi - lo == 1) {
+                    int other = label(lo + 1);
+                    if (tgt[lo] == other)
+                        return -1;
+                    bool jump_to_true;
+                    if (tgt[lo] == T && other == Fl)
+                        jump_to_true = true;
+                    else if (tgt[lo] == Fl && other == T)
+                        jump_to_true = false;
+                    else
+                        return -1;
+                    /* 3.6 only folds `not x` into POP_JUMP_IF_TRUE when x is the
+                       whole test of an `if`; inside and/or a label sits between
+                       the UNARY_NOT and its jump.  A POP_JUMP_IF_TRUE that exits
+                       the test is therefore a nested `if not x:`. */
+                    if (mod->verCompare(3, 6) == 0 && !jump_to_true
+                            && scan[cands[grp[lo]].k].op == Pyc::POP_JUMP_IF_TRUE_A
+                            && !is_assert_body(B))
+                        return -1;
+                    /* the jump fires when the value's truth == sense */
+                    bool neg = jump_to_true ? !sense[lo] : (bool)sense[lo];
+                    R.nodes.push_back({ 0, lo, neg, -1, -1 });
+                    return (int)R.nodes.size() - 1;
+                }
+                for (int m = lo + 1; m < hi; ++m) {
+                    int mid = start[m];
+                    int l = build(lo, m, T, mid);
+                    if (l >= 0) {
+                        int r = build(m, hi, T, Fl);
+                        if (r >= 0) {
+                            R.nodes.push_back({ 2, -1, false, l, r });
+                            return (int)R.nodes.size() - 1;
+                        }
+                    }
+                    l = build(lo, m, mid, Fl);
+                    if (l >= 0) {
+                        int r = build(m, hi, T, Fl);
+                        if (r >= 0) {
+                            R.nodes.push_back({ 1, -1, false, l, r });
+                            return (int)R.nodes.size() - 1;
+                        }
+                    }
+                }
+                return -1;
+            };
+            /* Build the condition for entering B, the way CPython compiles
+               `if <cond>:` (value, then POP_JUMP_IF_FALSE to F); the final
+               jump is replaced by that single POP_JUMP_IF_FALSE.  Leaf
+               negations then sit where 3.6 folds them (`not x` before a
+               jump-if-false), and the text reads like the source did. */
+            const int T = B;
+            const int Fl = F;
+            R.root = build(0, n, T, Fl);
+            if (R.root < 0)
+                return false;
+            const ScanIns& last = scan[cands[grp[n - 1]].k];
+            bool last_pj = last.op == Pyc::POP_JUMP_IF_FALSE_A || last.op == Pyc::POP_JUMP_IF_TRUE_A;
+            R.synth_target = last_pj ? last.arg : F;
+            R.last_true = last_true;
+            for (int i = 0; i < n; ++i)
+                R.jumps.push_back(scan[cands[grp[i]].k].pos);
+            int idx = (int)cond_regions.size();
+            for (int p : R.jumps)
+                cond_member[p] = idx;
+            cond_regions.push_back(std::move(R));
+            return true;
+        };
+
+        /* Jumps that aren't part of the test make the whole run unsolvable:
+           a leading one (an empty `if a:` right before it) or trailing ones
+           (the body opens with `if c:` - only expression code in between).
+           Try the longest contiguous run first, at each length the one
+           nearest the end first, then solve what's left on either side. */
+        std::function<void(std::vector<size_t>)> try_suffixes = [&](std::vector<size_t> g) {
+            const int n = (int)g.size();
+            for (int len = std::min(n, 12); len >= 2; --len) {
+                for (int i = n - len; i >= 0; --i) {
+                    std::vector<size_t> sub(g.begin() + i, g.begin() + i + len);
+                    if (try_region(sub)) {
+                        try_suffixes(std::vector<size_t>(g.begin(), g.begin() + i));
+                        try_suffixes(std::vector<size_t>(g.begin() + i + len, g.end()));
+                        return;
+                    }
+                }
+            }
+        };
+        std::vector<size_t> grp;
+        for (size_t c = 0; c < cands.size(); ++c) {
+            if (!grp.empty() && !expr_between(cands[grp.back()].k, cands[c].k)) {
+                try_suffixes(grp);
+                grp.clear();
+            }
+            grp.push_back(c);
+        }
+        try_suffixes(grp);
+    }
     auto collapse_empty_comprehension_condition_blocks = [&]() {
         bool has_comprehension_parent = false;
         std::stack<PycRef<ASTBlock> > probe = blocks;
@@ -458,6 +1619,159 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
 
         curpos = pos;
         bc_next(source, mod, opcode, operand, pos);
+        g_ast_cur_line = code->lineForOffset(curpos, mod);
+        g_ast_cur_pos = curpos;
+        {
+            auto rj = ret_as_jump.find(curpos);
+            if (rj != ret_as_jump.end()) {
+                if (rj->second < 0) {           /* an or-pop to un-thread */
+                    operand = -rj->second - 1;
+                } else {
+                    opcode = Pyc::JUMP_FORWARD_A;
+                    operand = rj->second - pos;
+                }
+            }
+        }
+
+        /* try/except as the last statement of an if branch (or anything
+           followed by an unconditional jump): the try body's jump past the
+           handlers and each handler's jump to the end are threaded through
+           that jump.  Put back the JUMP_FORWARD to just past the handlers'
+           END_FINALLY, which is where they went before threading - read as
+           a plain jump elsewhere they lose the enclosing if's else. */
+        if (opcode == Pyc::JUMP_ABSOLUTE_A && mod->majorVer() == 3
+                && mod->minorVer() >= 6 && mod->minorVer() <= 9 && operand >= pos
+                && ((prev_opcode == Pyc::POP_BLOCK
+                     && curblock->blktype() == ASTBlock::BLK_CONTAINER
+                     && curblock.cast<ASTContainerBlock>()->hasExcept()
+                     && curblock.cast<ASTContainerBlock>()->except() == pos)
+                    || (prev_opcode == Pyc::POP_EXCEPT
+                        && curblock->blktype() == ASTBlock::BLK_EXCEPT))) {
+            int t_end = handlers_end(pos);
+            if (t_end > pos && t_end < operand
+                    && follow_uncond(t_end) == follow_uncond(operand)) {
+                opcode = Pyc::JUMP_FORWARD_A;
+                operand = t_end - pos;
+            }
+        }
+
+        /* `return (a if c2 else b) if c1 else d`: peephole turns the outer
+           true arm's jump to the RETURN_VALUE into a RETURN_VALUE, and the
+           inner true arm (threaded first) jumps straight to the final one.
+           Taken at face value, b's RETURN_VALUE returns b and drops a.  A
+           statement-level if arm can't jump onto a RETURN_VALUE (the value
+           has to be loaded first), so an else opened by a jump to one is a
+           value arm: put the jump peephole removed back. */
+        if (opcode == Pyc::RETURN_VALUE && mod->majorVer() == 3
+                && mod->minorVer() >= 6 && mod->minorVer() <= 9
+                && curblock->blktype() == ASTBlock::BLK_ELSE
+                && curblock->size() == 0 && !stack_hist.empty()
+                && stack.size() > stack_hist.top().size()) {
+            auto ej = else_jump_target.find((ASTBlock*)curblock);
+            if (ej != else_jump_target.end() && ej->second > curpos
+                    && op_at(ej->second) == Pyc::RETURN_VALUE) {
+                opcode = Pyc::JUMP_FORWARD_A;
+                operand = ej->second - pos;
+            }
+        }
+
+        /* A forward JUMP_ABSOLUTE is peephole's rewrite of a JUMP_FORWARD
+           whose target was an unconditional jump: handle it as the
+           JUMP_FORWARD it was.  (The JUMP_ABSOLUTE path only knows loop
+           back-edges; it rewinds the stack, dropping the value a ternary's
+           true arm left there, and never opens the else this jump skips.) */
+        if (opcode == Pyc::JUMP_ABSOLUTE_A && mod->majorVer() == 3
+                && mod->minorVer() >= 6 && mod->minorVer() <= 9 && operand >= pos
+                /* only as the end of an if/elif/else branch: inside try/except
+                   the JUMP_ABSOLUTE path is what pairs the handlers up */
+                && (curblock->blktype() == ASTBlock::BLK_IF
+                    || curblock->blktype() == ASTBlock::BLK_ELIF
+                    || curblock->blktype() == ASTBlock::BLK_ELSE)) {
+            opcode = Pyc::JUMP_FORWARD_A;
+            operand -= pos;
+        }
+
+        /* `if a: (if b: X else: Y) elif c: Z` as the last statement of a loop
+           body: the jump ending Y is a's "skip the elif" jump, threaded to the
+           loop head.  Read as a plain back-edge it closes Y's else and leaves
+           a's if without its elif, so c gets tested after Y as well.  When it
+           isn't the loop's last back-edge, an inner else finishes here and an
+           enclosing if/elif ends here too, it's the JUMP_FORWARD to that last
+           back-edge it was. */
+        if (opcode == Pyc::JUMP_ABSOLUTE_A && mod->majorVer() == 3
+                && mod->minorVer() >= 6 && mod->minorVer() <= 9 && operand < pos
+                && curblock->blktype() == ASTBlock::BLK_ELSE
+                && curblock->size() > 0 && curblock->end() >= pos
+                && blocks.size() > 2) {
+            /* A for/while's else clause ending in `continue` is just that -
+               unless the loop statement itself ends here: SETUP_LOOP's target
+               threaded through this very jump runs past the enclosing if
+               (`if a: for ...: ... / else: ... / elif b: ...`). */
+            std::stack<PycRef<ASTBlock> > probe = blocks;
+            probe.pop();
+            bool if_elses = else_of_if(probe.top())
+                    ? curblock->end() == pos
+                    : curblock->end() > pos;
+            while (if_elses && probe.size() > 1
+                    && probe.top()->blktype() == ASTBlock::BLK_ELSE
+                    && probe.top()->end() == pos) {
+                probe.pop();
+                if_elses = else_of_if(probe.top());
+            }
+            PycRef<ASTBlock> outer = probe.top();
+            if (if_elses
+                    && (outer->blktype() == ASTBlock::BLK_IF
+                        || outer->blktype() == ASTBlock::BLK_ELIF)
+                    && outer->end() == pos) {
+                int be = loop_backedge(operand, curpos);
+                if (be > pos) {
+                    opcode = Pyc::JUMP_FORWARD_A;
+                    operand = be - pos;
+                }
+            }
+        }
+
+        /* Peephole threads a JUMP_IF_*_OR_POP that lands on an unconditional
+           jump to that jump's target: in `(a or b) if c else d` the `or`
+           jumps straight past the else branch.  When the true branch's own
+           JUMP_FORWARD/JUMP_ABSOLUTE heads for the same place, the operand
+           opened inside this block ends here. */
+        if (!pending_bool.empty()
+                && (opcode == Pyc::JUMP_FORWARD_A || opcode == Pyc::JUMP_ABSOLUTE_A)
+                && mod->majorVer() == 3 && mod->minorVer() <= 9) {
+            int target = (opcode == Pyc::JUMP_FORWARD_A) ? pos + operand : operand;
+            while (!pending_bool.empty() && pending_bool.back().end == target
+                    && pending_bool.back().block == (ASTBlock*)curblock
+                    && pending_bool.back().end != curpos
+                    && !stack.empty()) {
+                PycRef<ASTNode> right = stack.top();
+                stack.pop();
+                PendingBool pb = pending_bool.back();
+                pending_bool.pop_back();
+                stack.push(new ASTBinary(pb.left, right, pb.op));
+            }
+        }
+
+        /* Close value-context and/or whose right operand ends here, before
+           any block bookkeeping looks at the stack. */
+        while (!pending_bool.empty() && pending_bool.back().end == curpos
+                && !stack.empty()) {
+            PycRef<ASTNode> right = stack.top();
+            stack.pop();
+            PendingBool pb = pending_bool.back();
+            pending_bool.pop_back();
+            stack.push(new ASTBinary(pb.left, right, pb.op));
+        }
+
+        if (chain_skip.count(curpos)) {
+            /* Part of a chained comparison's plumbing: act as if it isn't
+               there, but keep the if/else end bookkeeping in step with pos. */
+            else_pop = ( (curblock->blktype() == ASTBlock::BLK_ELSE)
+                         || (curblock->blktype() == ASTBlock::BLK_IF)
+                         || (curblock->blktype() == ASTBlock::BLK_ELIF) )
+                    && (curblock->end() == pos);
+            continue;
+        }
 
         bool except_cleanup_or_handler =
             opcode == Pyc::LOAD_CONST_A
@@ -478,13 +1792,25 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
             prev_opcode == Pyc::JUMP_BACKWARD_A ||
             prev_opcode == Pyc::JUMP_BACKWARD_NO_INTERRUPT_A;
 
+        /* A handler that ends in return/break/continue loses its dead
+           POP_EXCEPT tail, so the next code is past the handler - but only if
+           that statement sits in the handler itself.  When it closed a nested
+           block (`except: if c: return`), the code after it is still the
+           handler's: the nested if's false exit lands there. */
+        auto handler_ends_here = [&]() {
+            if (curblock->size() == 0)
+                return true;
+            PycRef<ASTNode> last = curblock->nodes().back();
+            return last == nullptr || last->type() != ASTNode::NODE_BLOCK;
+        };
         while (curblock->blktype() == ASTBlock::BLK_EXCEPT
                 && curblock->end() != 0
                 && (curblock->end() < curpos
                     || (curblock->end() == curpos && prev_except_end_flow)
                     || (prev_except_end_flow
                         && curblock->end() > curpos
-                        && !except_cleanup_or_handler))
+                        && !except_cleanup_or_handler
+                        && handler_ends_here()))
                 && blocks.size() > 1) {
             if (!stack_hist.empty()) {
                 bool preserve_current_stack = !stack.empty()
@@ -502,6 +1828,11 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
         while (curblock->blktype() == ASTBlock::BLK_WHILE
                 && curblock->end() != 0
                 && curblock->end() <= curpos
+                /* A `while <cond>` block ends at its own POP_BLOCK; leave it
+                   to that handler (it trims the synthesized trailing
+                   `continue` and opens a while-else). */
+                && !(curblock->end() == curpos && opcode == Pyc::POP_BLOCK
+                     && while_loop_end.count((ASTBlock*)curblock))
                 && blocks.size() > 1) {
             if (!stack_hist.empty()) {
                 stack = stack_hist.top();
@@ -517,7 +1848,12 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
                 && curblock->end() != 0
                 && curblock->end() <= curpos
                 && blocks.size() > 1) {
-            if (!stack_hist.empty()) {
+            /* (a try statement that ends with its else clause has no entry
+               left: the else clause took it and popped it when it closed) */
+            bool else_took_it = curblock->size() > 0
+                    && curblock->nodes().back().try_cast<ASTBlock>() != nullptr
+                    && curblock->nodes().back().cast<ASTBlock>()->blktype() == ASTBlock::BLK_ELSE;
+            if (!stack_hist.empty() && !else_took_it) {
                 stack = stack_hist.top();
                 stack_hist.pop();
             }
@@ -595,6 +1931,13 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
             curblock->append(done.cast<ASTNode>());
             if (!CollapseIfExprChain(stack, curblock))
                 break;
+            /* The else's own history entry was taken with the true arm's
+               value on the stack, so it is exactly as deep as the stack is
+               after folding and the trim below never drops it.  Left over,
+               it is what a later POP_BLOCK pops instead of the try's own
+               entry, and the except handler starts on a stale stack. */
+            if (!stack_hist.empty() && stack_hist.top().size() >= stack.size())
+                stack_hist.pop();
             TrimCollapsedIfExprHistory(stack, stack_hist);
         }
 
@@ -648,7 +1991,13 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
             }
         }
 
-        if (need_try && opcode != Pyc::SETUP_EXCEPT_A) {
+        /* SETUP_FINALLY always opens a try of its own, also when the first
+           thing in it is a SETUP_EXCEPT: `try: A except: B finally: D` is by
+           definition `try: (try: A except: B) finally: D`, and treating the
+           two SETUPs as one statement loses the finally whenever more
+           statements follow the inner try.  The printer folds the two back
+           into one statement when the inner try is all there is. */
+        if (need_try) {
             need_try = false;
 
             /* Store the current stack for the except/finally statement(s) */
@@ -672,6 +2021,8 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
                 && curblock->end() == curpos
                 && curblock->size() > 0
                 && blocks.size() > 1) {
+          for (bool closed_container = true; closed_container; ) {
+            closed_container = false;
             while ((curblock->blktype() == ASTBlock::BLK_IF
                     || curblock->blktype() == ASTBlock::BLK_ELIF
                     || curblock->blktype() == ASTBlock::BLK_ELSE)
@@ -690,6 +2041,22 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
                 curblock->append(prev.cast<ASTNode>());
                 CheckIfExpr(stack, curblock);
             }
+            /* A try statement whose else clause ended with these blocks
+               ends here too (the container check above ran while they
+               were still open).  Its stack history entry went to the else
+               clause, which has just popped it.  Blocks around it may end
+               here as well: go round again. */
+            while (curblock->blktype() == ASTBlock::BLK_CONTAINER
+                    && curblock->end() != 0 && curblock->end() <= curpos
+                    && !curblock.cast<ASTContainerBlock>()->hasFinally()
+                    && blocks.size() > 1) {
+                PycRef<ASTBlock> done = curblock;
+                blocks.pop();
+                curblock = blocks.top();
+                curblock->append(done.cast<ASTNode>());
+                closed_container = true;
+            }
+          }
         } else if (else_pop
                 && opcode != Pyc::POP_BLOCK
                 && opcode != Pyc::JUMP_FORWARD_A
@@ -728,6 +2095,50 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
                 prev = curblock;
 
                 CheckIfExpr(stack, curblock);
+            }
+        }
+
+        /* 3.6: an if/elif chain that ends a loop body.  Each branch's jump
+           past the rest of the chain lands on the loop's back-edge, and
+           peephole threads it straight to the loop head - the same code as
+           `if a: X; continue`.  Only the line table tells them apart: a
+           written `continue` is a statement and starts a co_lnotab entry, the
+           compiler's jump doesn't.  Put that jump back the way it was, a
+           JUMP_FORWARD to where it went before threading, and the chain
+           comes out as if/elif/else. */
+        /* 3.6: a jump back to the loop head that starts a line, right before
+           the loop's own back-edge: a `continue` written as the last
+           statement of the body (the compiler's jumps never start a line). */
+        auto written_last_continue = [&](int target) -> bool {
+            if (mod->verCompare(3, 6) != 0 || !code->startsLine(curpos, mod))
+                return false;
+            auto nx = at.find(pos);
+            return nx != at.end() && scan[nx->second].op == Pyc::JUMP_ABSOLUTE_A
+                    && scan[nx->second].arg == target;
+        };
+        /* (The same jump right after a return, when that return has already
+           closed the if: the JUMP_FORWARD handler reopens it.) */
+        auto closed_returning_if = [&]() -> bool {
+            if (prev_opcode != Pyc::RETURN_VALUE || curblock->size() == 0
+                    || any_jump_target.count(curpos))
+                return false;
+            PycRef<ASTBlock> last = curblock->nodes().back().try_cast<ASTBlock>();
+            return last != nullptr && (last->blktype() == ASTBlock::BLK_IF
+                                       || last->blktype() == ASTBlock::BLK_ELIF)
+                    && last->end() == pos && last->size() > 0
+                    && is_return_node(last->nodes().back());
+        };
+        if (opcode == Pyc::JUMP_ABSOLUTE_A && mod->verCompare(3, 6) == 0
+                && operand < curpos && prev_opcode != Pyc::RAISE_VARARGS_A
+                && (((curblock->blktype() == ASTBlock::BLK_IF
+                      || curblock->blktype() == ASTBlock::BLK_ELIF)
+                     && curblock->end() == pos)
+                    || closed_returning_if())
+                && !code->startsLine(curpos, mod)) {
+            int back = loop_backedge(operand, curpos);
+            if (back > pos) {
+                opcode = Pyc::JUMP_FORWARD_A;
+                operand = back - pos;
             }
         }
 
@@ -817,7 +2228,7 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
             {
                 ASTList::value_t values;
                 for (int i=0; i<operand; i++) {
-                    values.push_front(stack.top());
+                    values.push_front(stack_value(stack));
                     stack.pop();
                 }
                 stack.push(new ASTList(values));
@@ -841,7 +2252,7 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
             {
                 ASTSet::value_t values;
                 for (int i=0; i<operand; i++) {
-                    values.push_front(stack.top());
+                    values.push_front(stack_value(stack));
                     stack.pop();
                 }
                 stack.push(new ASTSet(values));
@@ -869,9 +2280,12 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
                 std::vector<std::pair<PycRef<ASTNode>, PycRef<ASTNode>>> entries;
                 entries.reserve(operand);
                 for (int i=0; i<operand; ++i) {
-                    PycRef<ASTNode> value = stack.top();
+                    /* LOAD_CONST None pushes a null node, which the printer
+                       reads as a `**` unpack ({None: v} came out {**v});
+                       `**` items come from BUILD_MAP_UNPACK, never here. */
+                    PycRef<ASTNode> value = stack_value(stack);
                     stack.pop();
-                    PycRef<ASTNode> key = stack.top();
+                    PycRef<ASTNode> key = stack_value(stack);
                     stack.pop();
                     entries.emplace_back(key, value);
                 }
@@ -898,8 +2312,14 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
                     items.emplace_back(stack.top());
                     stack.pop();
                 }
-                for (auto it = items.rbegin(); it != items.rend(); ++it)
-                    append_map_unpack_item(map, *it);
+                for (auto it = items.rbegin(); it != items.rend(); ++it) {
+                    /* keep a call's `**` operands apart: CALL_FUNCTION_EX
+                       turns them back into keywords / `**operand` each */
+                    if (opcode == Pyc::BUILD_MAP_UNPACK_WITH_CALL_A)
+                        map->add_unpack(*it);
+                    else
+                        append_map_unpack_item(map, *it);
+                }
                 stack.push(map);
             }
             break;
@@ -913,7 +2333,7 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
                 ASTConstMap::values_t values;
                 values.reserve(operand);
                 for (int i = 0; i < operand; ++i) {
-                    PycRef<ASTNode> value = stack.top();
+                    PycRef<ASTNode> value = stack_value(stack);
                     stack.pop();
                     values.push_back(value);
                 }
@@ -1027,7 +2447,7 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
                 ASTTuple::value_t values;
                 values.resize(operand);
                 for (int i=0; i<operand; i++) {
-                    values[operand-i-1] = stack.top();
+                    values[operand-i-1] = stack_value(stack);
                     stack.pop();
                 }
                 stack.push(new ASTTuple(values));
@@ -1089,7 +2509,7 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
                 }
                 else {
                     for (int i = 0; i < kwparams; i++) {
-                        PycRef<ASTNode> val = stack.top();
+                        PycRef<ASTNode> val = stack_value(stack);
                         stack.pop();
                         PycRef<ASTNode> key = stack.top();
                         stack.pop();
@@ -1097,7 +2517,7 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
                     }
                 }
                 for (int i=0; i<pparams; i++) {
-                    pparamList.push_front(stack.top());
+                    pparamList.push_front(stack_value(stack));
                     stack.pop();
                 }
                 PycRef<ASTNode> func = stack.top();
@@ -1159,26 +2579,26 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
                     int pparams = operand - kwparams;
 
                     for (int i = 0; i < kwparams; i++) {
-                        PycRef<ASTNode> val = stack.top();
+                        PycRef<ASTNode> val = stack_value(stack);
                         stack.pop();
                         kwparamList.push_front(std::make_pair(new ASTObject(names->get(kwparams - i - 1)), val));
                     }
                     for (int i = 0; i < pparams; i++) {
-                        pparamList.push_front(stack.top());
+                        pparamList.push_front(stack_value(stack));
                         stack.pop();
                     }
                 } else {
                     int kwparams = (operand & 0xFF00) >> 8;
                     int pparams = (operand & 0xFF);
                     for (int i=0; i<kwparams; i++) {
-                        PycRef<ASTNode> val = stack.top();
+                        PycRef<ASTNode> val = stack_value(stack);
                         stack.pop();
                         PycRef<ASTNode> key = stack.top();
                         stack.pop();
                         kwparamList.push_front(std::make_pair(key, val));
                     }
                     for (int i=0; i<pparams; i++) {
-                        pparamList.push_front(stack.top());
+                        pparamList.push_front(stack_value(stack));
                         stack.pop();
                     }
                 }
@@ -1249,7 +2669,10 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
                 }
 
                 rewrite_named_function_args(pparamList, curblock);
-                PycRef<ASTNode> call = new ASTCall(func, pparamList, ASTCall::kwparam_t());
+                ASTCall::kwparam_t kwList;
+                if (kw != nullptr && expand_call_kwargs(kw, kwList))
+                    kw = nullptr;
+                PycRef<ASTNode> call = new ASTCall(func, pparamList, kwList);
                 if (kw != nullptr)
                     call.cast<ASTCall>()->setKW(kw);
                 stack.push(call);
@@ -1259,7 +2682,7 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
             {
                 ASTCall::pparam_t pparamList;
                 for (int i = 0; i < operand; i++) {
-                    PycRef<ASTNode> param = stack.top();
+                    PycRef<ASTNode> param = stack_value(stack);
                     stack.pop();
                     if (param.type() == ASTNode::NODE_FUNCTION) {
                         PycRef<ASTNode> fun_code = param.cast<ASTFunction>()->code();
@@ -1297,7 +2720,10 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
                     arg >>= 4; // changed under GH-100923
                 else if (mod->verCompare(3, 13) >= 0)
                     arg >>= 5;
-                stack.push(new ASTCompare(left, right, arg));
+                PycRef<ASTCompare> cmp = new ASTCompare(left, right, arg);
+                if (chain_end.count(curpos))
+                    cmp->setChainLink(true);
+                stack.push(cmp.cast<ASTNode>());
             }
             break;
         case Pyc::CONTAINS_OP_A:
@@ -1352,6 +2778,10 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
                 curblock->append(new ASTDelete(name));
             }
             break;
+        case Pyc::DELETE_DEREF_A:
+            /* `del x` where x is a cell (closed over by an inner function) */
+            curblock->append(new ASTDelete(new ASTName(code->getCellVar(mod, operand))));
+            break;
         case Pyc::DELETE_SLICE_0:
             {
                 PycRef<ASTNode> name = stack.top();
@@ -1404,6 +2834,17 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
             break;
         case Pyc::DUP_TOP:
             {
+                auto step = chain_step.find(curpos);
+                if (step != chain_step.end()) {
+                    PycRef<ASTNode> right = stack.top();
+                    stack.pop();
+                    PycRef<ASTNode> left = stack.top();
+                    stack.pop();
+                    PycRef<ASTCompare> link = new ASTCompare(left, right, step->second);
+                    link->setChainLink(true);
+                    stack.push(link.cast<ASTNode>());
+                    break;
+                }
                 if (stack.empty() && curblock->blktype() == ASTBlock::BLK_EXCEPT) {
                     stack.push(new ASTObject(Pyc_None));
                     stack.push(new ASTObject(Pyc_None));
@@ -1415,6 +2856,27 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
                     bc_next(next_source, mod, next_opcode, next_operand, next_pos);
 
                 if (next_opcode == Pyc::ROT_THREE) {
+                    stack.push(stack.top());
+                    break;
+                }
+
+                /* `a = b = None`: the null node is LOAD_CONST None, a real
+                   value - chain it like any other (it came out as two
+                   separate `= None` statements) */
+                if (stack.top() == nullptr && prev_opcode == Pyc::LOAD_CONST_A) {
+                    stack.pop();
+                    stack.push(new ASTObject(Pyc_None));
+                }
+
+                /* `x.a op= v`: <x> DUP_TOP LOAD_ATTR a <v> INPLACE_op ROT_TWO
+                   STORE_ATTR a.  A plain copy - the chained-assignment marker
+                   pushed below is never consumed here and left `x` on the
+                   stack, which an except handler further down then started
+                   with (a stray `self` statement).  A chained assignment
+                   follows DUP_TOP with a store or with loading a target,
+                   never with LOAD_ATTR. */
+                if (next_opcode == Pyc::LOAD_ATTR_A && stack.top() != nullptr
+                        && stack.top().type() != ASTNode::NODE_CHAINSTORE) {
                     stack.push(stack.top());
                     break;
                 }
@@ -1469,6 +2931,12 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
             break;
         case Pyc::END_FINALLY:
             {
+                /* the tail of a `with` statement's cleanup
+                   (WITH_CLEANUP_START / WITH_CLEANUP_FINISH / END_FINALLY):
+                   the with block is already closed, and whatever encloses it
+                   (an except handler, a try body) doesn't end here */
+                if (prev_opcode == Pyc::WITH_CLEANUP_FINISH)
+                    break;
                 bool isFinally = false;
                 if (curblock->blktype() == ASTBlock::BLK_FINALLY) {
                     PycRef<ASTBlock> final = curblock;
@@ -1514,8 +2982,23 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
                         }
 
                         curblock = blocks.top();
+                        /* try/except/else: the try body jumps just past this
+                           END_FINALLY (the container's end), the handlers jump
+                           further (the except block's end) - the else clause
+                           lies in between. */
+                        const bool try_else = curblock->end() == pos
+                                && prev->blktype() == ASTBlock::BLK_EXCEPT
+                                && prev->end() > pos;
                         /* Turn it into an else statement. */
-                        if (curblock->end() != pos || curblock.cast<ASTContainerBlock>()->hasFinally()) {
+                        /* (end 0: the try body never jumped past the
+                           handlers - it ended in return/raise - so there is
+                           no else clause to place) */
+                        if ((curblock->end() != pos && curblock->end() != 0) || try_else
+                                || curblock.cast<ASTContainerBlock>()->hasFinally()) {
+                            /* the container lasts as long as its else clause,
+                               or it stays open past it */
+                            if (try_else)
+                                curblock->setEnd(prev->end());
                             PycRef<ASTBlock> elseblk = new ASTBlock(ASTBlock::BLK_ELSE, prev->end());
                             elseblk->init();
                             blocks.push(elseblk);
@@ -1711,6 +3194,58 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
         case Pyc::INSTRUMENTED_POP_JUMP_IF_FALSE_A:
         case Pyc::INSTRUMENTED_POP_JUMP_IF_TRUE_A:
             {
+                auto vb = value_boolop.find(curpos);
+                if (vb != value_boolop.end() && !stack.empty()) {
+                    PycRef<ASTNode> left = stack.top();
+                    stack.pop();
+                    pending_bool.push_back({ vb->second.second, left, vb->second.first,
+                                             (ASTBlock*)curblock });
+                    break;
+                }
+                bool region_folded_not = false;
+                auto cm = cond_member.find(curpos);
+                if (cm != cond_member.end() && !stack.empty()) {
+                    CondRegion& R = cond_regions[cm->second];
+                    R.vals.push_back(stack.top());
+                    stack.pop();
+                    if (curpos != R.jumps.back())
+                        break;
+                    if (R.vals.size() == R.jumps.size()) {
+                        std::function<PycRef<ASTNode>(int)> mk = [&](int ni) -> PycRef<ASTNode> {
+                            const CondNode& nd = R.nodes[ni];
+                            if (nd.kind == 0)
+                                return negate_condition(R.vals[nd.leaf], nd.neg);
+                            if (nd.kind == 3) {
+                                PycRef<ASTNode> chain;
+                                if (nd.r == 1000 /* NOT_GROUP_MIXED */) {
+                                    chain = R.vals[nd.l - 1];
+                                    for (int v = nd.l - 2; v >= nd.leaf; --v) {
+                                        int op = scan[at[R.jumps[v]]].op;
+                                        chain = new ASTBinary(R.vals[v], chain,
+                                                op == Pyc::JUMP_IF_TRUE_OR_POP_A
+                                                        ? ASTBinary::BIN_LOG_OR
+                                                        : ASTBinary::BIN_LOG_AND);
+                                    }
+                                } else {
+                                    chain = R.vals[nd.leaf];
+                                    for (int v = nd.leaf + 1; v < nd.l; ++v)
+                                        chain = new ASTBinary(chain, R.vals[v], nd.r);
+                                }
+                                return negate_condition(chain, nd.neg);
+                            }
+                            return new ASTBinary(mk(nd.l), mk(nd.r),
+                                    nd.kind == 1 ? ASTBinary::BIN_LOG_AND : ASTBinary::BIN_LOG_OR);
+                        };
+                        stack.push(mk(R.root));
+                    } else {
+                        stack.push(R.vals.back());
+                    }
+                    /* From here on it is one plain test. */
+                    opcode = Pyc::POP_JUMP_IF_FALSE_A;
+                    operand = R.synth_target;
+                    region_folded_not = R.vals.size() == R.jumps.size()
+                            && R.nodes[R.root].kind == 3;
+                }
                 PycRef<ASTNode> cond = stack.top();
                 PycRef<ASTCondBlock> ifblk;
                 int popped = ASTCondBlock::UNINITED;
@@ -1756,6 +3291,82 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
                     offs += pos;
                 }
 
+                {
+                    /* A test exiting to the loop head - directly (backward) or
+                       via an unconditional jump that goes there (forward, e.g.
+                       the final back-edge) - left the end of some if body that
+                       peephole threaded away: find which one. */
+                    int head = offs;
+                    for (int g = 0; g < 32 && head >= curpos; ++g) {
+                        auto it = at.find(head);
+                        if (it == at.end())
+                            break;
+                        const ScanIns& s = scan[it->second];
+                        if (s.op == Pyc::JUMP_FORWARD_A)
+                            head = s.next + s.arg;
+                        else if (s.op == Pyc::JUMP_ABSOLUTE_A)
+                            head = s.arg;
+                        else
+                            break;
+                    }
+                    if (head < curpos) {
+                        int backedge = loop_backedge(head, curpos);
+                        if (backedge > 0 && (offs < curpos || backedge <= offs))
+                            offs = backedge;
+                    }
+                }
+
+                /* A test can't skip past the end of the if/elif/else it sits
+                   in except through the jump that ends that block, so a target
+                   beyond it was threaded through that jump.  Jump targets are
+                   never short of the real end, so stopping at the enclosing
+                   end is always safe - and when that end is preceded by a
+                   forward jump, the jump is the enclosing branch's own "skip
+                   the else" and the child stops before it (ending exactly at
+                   the parent's end would make the child claim that jump and
+                   grow a bogus else).  Not clamping lets the child outlive its
+                   parent; when peephole could not thread the parent's own
+                   closing jump (EXTENDED_ARG wouldn't fit), nothing closes the
+                   child there and the parent's elif lands inside it.
+                   An if with no statements yet may be the first half of an
+                   `a or b` / `a and b` test, which the merge below recognises
+                   by comparing targets: leave the target alone when it has
+                   that shape (same test as the merge). */
+                const bool merge_shape = curblock->size() == 0
+                        && (curblock->blktype() == ASTBlock::BLK_IF
+                            || curblock->blktype() == ASTBlock::BLK_ELIF
+                            || curblock->blktype() == ASTBlock::BLK_WHILE)
+                        && (curblock->end() == offs
+                            || curblock->end() == curpos
+                            || curblock->end() == pos
+                            || (curblock->end() < curpos && offs > curpos
+                                && !curblock.cast<ASTCondBlock>()->negative()
+                                && !neg));
+                auto clamp_to_parent = [&](int target, const PycRef<ASTBlock>& parent) -> int {
+                    if (!(mod->majorVer() == 3 && mod->minorVer() >= 6 && mod->minorVer() <= 9)
+                            || target <= curpos || parent == nullptr
+                            || !(parent->blktype() == ASTBlock::BLK_IF
+                                 || parent->blktype() == ASTBlock::BLK_ELIF
+                                 || parent->blktype() == ASTBlock::BLK_ELSE)
+                            || parent->end() <= curpos || target <= parent->end())
+                        return target;
+                    int lim = parent->end();
+                    auto li = at.find(lim);
+                    if (li != at.end() && li->second > 0) {
+                        const ScanIns& pv = scan[li->second - 1];
+                        int d = -1;
+                        if (pv.op == Pyc::JUMP_FORWARD_A)
+                            d = pv.next + pv.arg;
+                        else if (pv.op == Pyc::JUMP_ABSOLUTE_A && pv.arg >= pv.next)
+                            d = pv.arg;
+                        if (d >= lim && pv.pos > curpos)
+                            lim = pv.pos;
+                    }
+                    return lim;
+                };
+                if (!merge_shape)
+                    offs = clamp_to_parent(offs, curblock);
+
                 if (cond.type() == ASTNode::NODE_COMPARE
                         && cond.cast<ASTCompare>()->op() == ASTCompare::CMP_EXCEPTION) {
                     if (curblock->blktype() == ASTBlock::BLK_EXCEPT
@@ -1786,6 +3397,76 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
                     }
                     if (building_outer_else_value_chain)
                         can_collapse_to_elif = false;
+                    /* `else: x = a if c else b` starts exactly like an elif
+                       (empty else block, empty stack, then a test).  Only
+                       a ternary has pure expressions in both arms. */
+                    if (can_collapse_to_elif && is_ternary_from(pos, offs))
+                        can_collapse_to_elif = false;
+                    /* `else: if c: return` followed by more statements of the
+                       same else is not an elif: collapsing moves those
+                       statements out of the else, so they run for the if
+                       branch too.  It is an elif only when the inner test
+                       exits straight to the else's end, or its body jumps
+                       there (an elif with its own else). */
+                    if (can_collapse_to_elif && mod->majorVer() == 3
+                            && mod->minorVer() >= 6 && mod->minorVer() <= 9
+                            && curblock->end() > 0 && offs != curblock->end()) {
+                        auto follow = [&](int t) {
+                            for (int g = 0; g < 32; ++g) {
+                                auto it = at.find(t);
+                                if (it == at.end())
+                                    break;
+                                const ScanIns& s = scan[it->second];
+                                if (s.op == Pyc::JUMP_FORWARD_A)
+                                    t = s.next + s.arg;
+                                else if (s.op == Pyc::JUMP_ABSOLUTE_A)
+                                    t = s.arg;
+                                else
+                                    break;
+                            }
+                            return t;
+                        };
+                        auto jump_dest = [&](int p) -> int {
+                            auto it = at.find(p);
+                            if (it == at.end() || it->second == 0)
+                                return -1;
+                            const ScanIns& pv = scan[it->second - 1];
+                            if (pv.op == Pyc::JUMP_FORWARD_A)
+                                return pv.next + pv.arg;
+                            if (pv.op == Pyc::JUMP_ABSOLUTE_A)
+                                return pv.arg;
+                            return -1;
+                        };
+                        /* Where "the end of this else" is reached: its end
+                           position, or - when the enclosing branch closes
+                           with a jump right there - that jump's destination
+                           (pycdc may give the else the parent's end). */
+                        std::set<int> else_end = { follow(curblock->end()) };
+                        int pe = jump_dest(curblock->end());
+                        if (pe >= 0)
+                            else_end.insert(follow(pe));
+                        int body_end = jump_dest(offs);
+                        bool body_jumps_to_end = body_end >= 0 && else_end.count(follow(body_end));
+                        /* ...but not when that jump goes back to the loop
+                           head: as the elif's own "skip the else" it reads as
+                           a `continue`, which closes the elif and drops its
+                           else (the code before this else's end) after the
+                           whole chain.  `else: if c: ... continue` + the rest
+                           stays correct. */
+                        if (body_end >= 0 && body_end < curpos) {
+                            /* (on 3.6 a jump without a line of its own is
+                               put back as the forward jump it was - see the
+                               rewrite before the opcode switch) */
+                            auto bj = at.find(offs);
+                            bool restored = mod->verCompare(3, 6) == 0
+                                    && bj != at.end() && bj->second > 0
+                                    && !code->startsLine(scan[bj->second - 1].pos, mod);
+                            if (!restored)
+                                body_jumps_to_end = false;
+                        }
+                        if (!body_jumps_to_end && !else_end.count(follow(offs)))
+                            can_collapse_to_elif = false;
+                    }
 
                     if (can_collapse_to_elif) {
                         /* Collapse into elif statement */
@@ -1798,11 +3479,19 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
                     }
                 } else if (curblock->size() == 0 && !curblock->inited()
                            && curblock->blktype() == ASTBlock::BLK_WHILE
-                           && offs >= curblock->end()) {
+                           && (offs >= curblock->end()
+                               /* 3.x: the false branch lands on the loop's
+                                  POP_BLOCK, just inside SETUP_LOOP's end.
+                                  The first `if` in a `while True:` body
+                                  never jumps there - its false branch goes
+                                  back to the loop head. */
+                               || op_at(offs) == Pyc::POP_BLOCK)) {
                     /* The condition for a while loop */
                     PycRef<ASTBlock> top = blocks.top();
                     blocks.pop();
                     ifblk = new ASTCondBlock(top->blktype(), offs, cond, neg);
+                    if (offs < top->end())
+                        while_loop_end[(ASTBlock*)ifblk] = top->end();
 
                     /* We don't store the stack for loops! Pop it! */
                     stack_hist.pop();
@@ -1821,12 +3510,29 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
                            && (curblock->blktype() == ASTBlock::BLK_IF
                            || curblock->blktype() == ASTBlock::BLK_ELIF
                            || curblock->blktype() == ASTBlock::BLK_WHILE)
+                           /* 3.6: two tests leaving through the same exit with a
+                              folded `not` (POP_JUMP_IF_TRUE) on either one were
+                              nested ifs - `a and not b` keeps its UNARY_NOT. */
+                           && !(mod->verCompare(3, 6) == 0 && curblock->end() == offs
+                                && (curblock.cast<ASTCondBlock>()->negative() || neg
+                                    || region_folded_not
+                                    || folded_not_blocks.count((ASTBlock*)curblock))
+                                && !is_assert_body(pos))
                            && (curblock->end() == offs
                                || curblock->end() == curpos
                                || curblock->end() == pos
+                               /* The first test leaves backwards (to the
+                                  loop head) and this one forwards: the same
+                                  exit only if the forward jump ends up at
+                                  that loop head too (it lands on a jump back
+                                  that peephole did not thread it through).
+                                  Going anywhere else it is a nested if - with
+                                  an else on the outer one the two readings
+                                  even differ in what they do. */
                                || (curblock->end() < curpos && offs > curpos
                                    && !curblock.cast<ASTCondBlock>()->negative()
-                                   && !neg))) {
+                                   && !neg
+                                   && follow_uncond(offs) == follow_uncond(curblock->end())))) {
                     PycRef<ASTNode> newcond;
                     PycRef<ASTCondBlock> top = curblock.cast<ASTCondBlock>();
                     PycRef<ASTNode> cond1 = top->cond();
@@ -1888,13 +3594,27 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
                         /* if blah or blah */
                         newcond = new ASTBinary(cond1, cond, ASTBinary::BIN_LOG_OR);
                     }
+                    /* the merged test answers to the block around it now */
+                    if (top->blktype() != ASTBlock::BLK_WHILE)
+                        offs = clamp_to_parent(offs, blocks.top());
                     ifblk = new ASTCondBlock(top->blktype(), offs, newcond, newneg);
+                    auto wle = while_loop_end.find((ASTBlock*)top);
+                    if (wle != while_loop_end.end())
+                        while_loop_end[(ASTBlock*)ifblk] = wle->second;
                 } else if (curblock->blktype() == ASTBlock::BLK_FOR
                             && curblock.cast<ASTIterBlock>()->isComprehension()
                             && mod->verCompare(2, 7) >= 0
                             && offs <= curpos) {
-                    /* Comprehension condition */
-                    curblock.cast<ASTIterBlock>()->setCondition(cond);
+                    /* Comprehension condition.  A POP_JUMP_IF_TRUE back to the
+                       loop means `if not <cond>` (peephole folds the
+                       UNARY_NOT into the jump), and several `if` clauses -
+                       or one `if a and b` - arrive as one jump each: AND
+                       them together instead of keeping only the last. */
+                    PycRef<ASTIterBlock> comp = curblock.cast<ASTIterBlock>();
+                    PycRef<ASTNode> test = negate_condition(cond, neg);
+                    if (comp->condition() != nullptr)
+                        test = new ASTBinary(comp->condition(), test, ASTBinary::BIN_LOG_AND);
+                    comp->setCondition(test);
                     stack_hist.pop();
                     // TODO: Handle older python versions, where condition
                     // is laid out a little differently.
@@ -1907,6 +3627,8 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
                 if (popped)
                     ifblk->init(popped);
 
+                if (region_folded_not)
+                    folded_not_blocks.insert((ASTBlock*)ifblk);
                 blocks.push(ifblk.cast<ASTBlock>());
                 curblock = blocks.top();
             }
@@ -1924,14 +3646,110 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
                     offs *= sizeof(uint16_t); // // BPO-27129 
 
                 if (offs < pos) {
+                    /* Up to 3.7 a `continue` inside an except handler is
+                       CONTINUE_LOOP (the handler body runs under a
+                       FINALLY_TRY frame).  POP_EXCEPT followed by a jump back
+                       to the loop head is the handler falling off its end,
+                       threaded through the jump past the try statement when
+                       that statement ends the loop body - not a `continue`.
+                       Same after the END_FINALLY of the implicit cleanup an
+                       `except X as e:` handler ends with. */
+                    if (mod->majorVer() == 3 && mod->minorVer() <= 7
+                            && (prev_opcode == Pyc::POP_EXCEPT
+                                || prev_opcode == Pyc::END_FINALLY)
+                            && curblock->blktype() == ASTBlock::BLK_EXCEPT) {
+                        /* Finish this handler the way the unthreaded
+                           JUMP_FORWARD past the other handlers does: file it
+                           (even with an empty body - `except: pass`) and open
+                           a placeholder for a following handler; END_FINALLY
+                           drops the placeholder if none comes. */
+                        PycRef<ASTBlock> handler = curblock;
+                        if (!stack_hist.empty()) {
+                            if (stack.empty())
+                                stack = stack_hist.top();
+                            stack_hist.pop();
+                        }
+                        blocks.pop();
+                        blocks.top()->append(handler.cast<ASTNode>());
+                        stack_hist.push(stack);
+                        int hend = handlers_end(pos);
+                        PycRef<ASTBlock> next = new ASTCondBlock(ASTBlock::BLK_EXCEPT,
+                                                                 hend > pos ? hend : handler->end(),
+                                                                 NULL, false);
+                        next->init();
+                        blocks.push(next);
+                        curblock = blocks.top();
+                        break;
+                    }
+                    /* `if c: ... else: continue` (the if body's JUMP_FORWARD
+                       opened this else) or `for ...: ... else: continue` (the
+                       loop's POP_BLOCK did): the else starts by going back to
+                       the enclosing loop's head.  loop_backedge() is -1 when
+                       this jump is that loop's own final back-edge. */
+                    if (curblock->blktype() == ASTBlock::BLK_ELSE
+                            && curblock->size() == 0 && curblock->end() >= pos
+                            && loop_backedge(offs, curpos) > 0) {
+                        curblock->append(new ASTKeyword(ASTKeyword::KW_CONTINUE));
+                        break;
+                    }
+                    /* `if c: continue / else: ...`: the jump skipping the
+                       else follows the `continue` and nothing reaches it, but
+                       read as a second `continue` it closes the enclosing if
+                       early.  It is that if's own jump when the if (just
+                       closed by the `continue`) ends right after it.  Other
+                       unreachable jumps are kept: after `if c: return` a
+                       threaded-away `continue` is still the next statement,
+                       and an `else: continue` (case above) is what its
+                       block ends at. */
+                    if (mod->majorVer() == 3 && mod->minorVer() >= 6 && mod->minorVer() <= 9
+                            && (prev_opcode == Pyc::JUMP_ABSOLUTE_A
+                                || prev_opcode == Pyc::JUMP_FORWARD_A
+                                || prev_opcode == Pyc::CONTINUE_LOOP_A)
+                            && !any_jump_target.count(curpos)
+                            && curblock->size() > 0) {
+                        PycRef<ASTBlock> last = curblock->nodes().back().try_cast<ASTBlock>();
+                        if (last != nullptr
+                                && (last->blktype() == ASTBlock::BLK_IF
+                                    || last->blktype() == ASTBlock::BLK_ELIF)
+                                && last->end() == pos)
+                            break;
+                    }
                     if (prev_opcode == Pyc::JUMP_FORWARD_A
                             || prev_opcode == Pyc::INSTRUMENTED_JUMP_FORWARD_A) {
                         break;
+                    }
+                    /* The try body's jump past the handlers, threaded back to
+                       the loop head (the try statement ends the loop body).
+                       As a JUMP_FORWARD it would open the except block for a
+                       bare `except:` (typed ones open from their test); do
+                       that here, ending it past the handlers' END_FINALLY,
+                       which is where the jump went before threading. */
+                    if (curblock->blktype() == ASTBlock::BLK_CONTAINER
+                            && mod->majorVer() == 3 && mod->minorVer() >= 6
+                            && mod->minorVer() <= 9
+                            && prev_opcode == Pyc::POP_BLOCK) {
+                        PycRef<ASTContainerBlock> cont = curblock.cast<ASTContainerBlock>();
+                        if (cont->hasExcept() && cont->except() == pos
+                                && op_at(pos) != Pyc::DUP_TOP) {
+                            int end = handlers_end(pos);
+                            if (end > pos) {
+                                stack_hist.push(stack);
+                                curblock->setEnd(end);
+                                PycRef<ASTBlock> except = new ASTCondBlock(ASTBlock::BLK_EXCEPT, end, NULL, false);
+                                except->init();
+                                blocks.push(except);
+                                curblock = blocks.top();
+                                break;
+                            }
+                        }
                     }
                     if (curblock->blktype() == ASTBlock::BLK_CONTAINER) {
                         break;
                     } else if (curblock->blktype() == ASTBlock::BLK_FOR) {
                         bool is_jump_to_start = offs == curblock.cast<ASTIterBlock>()->start();
+                        if (is_jump_to_start && !curblock.cast<ASTIterBlock>()->isComprehension()
+                                && written_last_continue(offs))
+                            curblock->append(new ASTKeyword(ASTKeyword::KW_CONTINUE));
                         bool should_pop_for_block = curblock.cast<ASTIterBlock>()->isComprehension();
                         // in v3.8, SETUP_LOOP is deprecated and for blocks aren't terminated by POP_BLOCK, so we add them here
                         bool should_add_for_block = mod->majorVer() == 3 && mod->minorVer() >= 8 && is_jump_to_start && !curblock.cast<ASTIterBlock>()->isComprehension();
@@ -1953,6 +3771,16 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
                             }
                         }
                     } else if (curblock->blktype() == ASTBlock::BLK_ELSE) {
+                        /* An else that ends by going back to the loop head
+                           before the loop's last back-edge ends in `continue`
+                           (the case where an enclosing if/elif also ends here
+                           was turned into a JUMP_FORWARD above). */
+                        if (mod->majorVer() == 3 && mod->minorVer() >= 6
+                                && mod->minorVer() <= 9
+                                && curblock->end() == pos && curblock->size() > 0
+                                && loop_backedge(offs, curpos) > 0) {
+                            curblock->append(new ASTKeyword(ASTKeyword::KW_CONTINUE));
+                        }
                         stack = stack_hist.top();
                         stack_hist.pop();
 
@@ -1992,6 +3820,8 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
                         }
 
                         if (collapse_loop_filter) {
+                            if (written_last_continue(offs))
+                                curblock->append(new ASTKeyword(ASTKeyword::KW_CONTINUE));
                             while ((curblock->blktype() == ASTBlock::BLK_IF
                                     || curblock->blktype() == ASTBlock::BLK_ELIF
                                     || curblock->blktype() == ASTBlock::BLK_ELSE)
@@ -2021,7 +3851,38 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
                             }
                         }
 
-                        if (!skip_dead_continue) {
+                        /* `if a: ... continue / else: ...`: the if's own
+                           jump past the else still follows the `continue`
+                           (dead, but it's what opens the else).  Leave the
+                           if open for it instead of closing it here, or the
+                           else's statements land after the whole if. */
+                        bool skip_jump_follows = false;
+                        if (mod->majorVer() == 3 && mod->minorVer() >= 6
+                                && mod->minorVer() <= 9
+                                && (curblock->blktype() == ASTBlock::BLK_IF
+                                    || curblock->blktype() == ASTBlock::BLK_ELIF)
+                                && curblock->end() > pos) {
+                            auto ni = at.find(pos);
+                            if (ni != at.end()) {
+                                const ScanIns& nx = scan[ni->second];
+                                bool fwd = nx.op == Pyc::JUMP_FORWARD_A
+                                        || (nx.op == Pyc::JUMP_ABSOLUTE_A && nx.arg > nx.pos);
+                                /* 3.6: or that jump threaded back to this loop's
+                                   head (the if/elif ends the loop body).  With no
+                                   line of its own it is no `continue`; the rewrite
+                                   before the opcode switch puts it back. */
+                                bool threaded = mod->verCompare(3, 6) == 0
+                                        && nx.op == Pyc::JUMP_ABSOLUTE_A && nx.arg == offs
+                                        && !code->startsLine(nx.pos, mod)
+                                        && !any_jump_target.count(nx.pos)
+                                        && loop_backedge(nx.arg, nx.pos) > nx.next;
+                                skip_jump_follows = (fwd || threaded) && nx.next == curblock->end();
+                            }
+                        }
+
+                        if (!skip_dead_continue && skip_jump_follows) {
+                            curblock->append(new ASTKeyword(ASTKeyword::KW_CONTINUE));
+                        } else if (!skip_dead_continue) {
                             curblock->append(new ASTKeyword(ASTKeyword::KW_CONTINUE));
 
                             while ((curblock->blktype() == ASTBlock::BLK_IF
@@ -2039,10 +3900,19 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
                                 }
 
                                 curblock = parent;
+                                /* The enclosing if ending at the same place only
+                                   "continues" too if that place goes straight
+                                   back to the loop head; otherwise more of the
+                                   loop body follows it (`if fMaxDis: ...` then
+                                   `lstHero.append(...)` - a cascaded continue
+                                   would skip the append). */
                                 if ((curblock->blktype() == ASTBlock::BLK_IF
                                         || curblock->blktype() == ASTBlock::BLK_ELIF
                                         || curblock->blktype() == ASTBlock::BLK_ELSE)
-                                        && curblock->end() == child->end()) {
+                                        && curblock->end() == child->end()
+                                        && (mod->majorVer() != 3 || mod->minorVer() < 6
+                                            || mod->minorVer() > 9
+                                            || follow_uncond(child->end()) == offs)) {
                                     curblock->append(new ASTKeyword(ASTKeyword::KW_CONTINUE));
                                     continue;
                                 }
@@ -2135,14 +4005,98 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
 
                 int jump_target = pos + offs;
 
+                /* 3.6: `if a: <if/elif chain, every branch returning> else: ...`.
+                   The inner chain's end label is this very jump, the outer
+                   if's jump over its else - dead after the return, but kept
+                   because it starts a block.  The return has already closed
+                   the outer if: reopen it, and give the inner chain the else
+                   that put the label there. */
+                if (mod->verCompare(3, 6) == 0 && prev_terminal_flow && offs >= 0
+                        && curblock->size() > 0 && !any_jump_target.count(curpos)
+                        && !code->startsLine(curpos, mod)) {
+                    PycRef<ASTBlock> last = curblock->nodes().back().try_cast<ASTBlock>();
+                    /* compile.c only ever puts a JUMP_FORWARD after an if body
+                       to skip that if's else: the jump being there means the
+                       else is there, whether the body ended in a return or a
+                       raise, and even when the else is just `pass`
+                       (offs == 0). */
+                    if (last != nullptr
+                            && (last->blktype() == ASTBlock::BLK_IF
+                                || last->blktype() == ASTBlock::BLK_ELIF)
+                            && last->end() == pos && last->size() > 0
+                            && (is_return_node(last->nodes().back())
+                                || last->nodes().back().type() == ASTNode::NODE_RAISE)) {
+                        curblock->removeLast();
+                        wrap_else_after_returning_if(last);
+                        stack_hist.push(stack);
+                        blocks.push(last);
+                        curblock = last;
+                    }
+                }
+
+                /* A finished else can't take another else.  When the else
+                   ending here sits in an if/elif that ends here as well, this
+                   jump is that if's "skip the else" (`if a: (if b: X else: Y)
+                   elif c: ...`): close the else(s), as the loop top would at
+                   `pos`, and handle the jump for the if. */
+                if (offs != 0 && curblock->blktype() == ASTBlock::BLK_ELSE
+                        && curblock->end() == pos && curblock->size() > 0
+                        && blocks.size() > 2) {
+                    std::stack<PycRef<ASTBlock> > probe = blocks;
+                    bool if_elses = true;
+                    while (probe.size() > 1
+                            && probe.top()->blktype() == ASTBlock::BLK_ELSE
+                            && probe.top()->end() == pos) {
+                        probe.pop();
+                        if (!else_of_if(probe.top()))
+                            if_elses = false;
+                    }
+                    PycRef<ASTBlock> owner = probe.top();
+                    if (if_elses
+                            && (owner->blktype() == ASTBlock::BLK_IF
+                                || owner->blktype() == ASTBlock::BLK_ELIF)
+                            && owner->end() == pos) {
+                        while (curblock != owner && blocks.size() > 1) {
+                            if (!stack_hist.empty()) {
+                                stack = stack_hist.top();
+                                stack_hist.pop();
+                            }
+                            PycRef<ASTBlock> done = curblock;
+                            blocks.pop();
+                            curblock = blocks.top();
+                            curblock->append(done.cast<ASTNode>());
+                        }
+                    }
+                }
+
+                /* block_ends_at_jump(), but also when peephole threaded this
+                   jump: an if whose false exit is an unconditional jump X
+                   ending up where this one ends up (X was this jump's real
+                   target) is finished here too. */
+                const bool threading_era = mod->majorVer() == 3
+                        && mod->minorVer() >= 6 && mod->minorVer() <= 9;
+                const int jt_final = threading_era ? follow_uncond(jump_target) : jump_target;
+                auto ends_here = [&](const PycRef<ASTBlock>& blk) -> bool {
+                    if (block_ends_at_jump(blk, jump_target, pos))
+                        return true;
+                    if (!threading_era || blk == nullptr)
+                        return false;
+                    if ((blk->blktype() == ASTBlock::BLK_IF
+                            || blk->blktype() == ASTBlock::BLK_ELIF)
+                            && blk->end() > pos
+                            && follow_uncond(blk->end()) == jt_final)
+                        return true;
+                    return false;
+                };
+
                 /* Does this jump close out finished if/else blocks and hand an
                    else to an enclosing if that ends right here? */
                 bool closes_finished_ifs = false;
                 if (blocks.size() > 1 && curblock->end() != pos
-                        && block_ends_at_jump(curblock, jump_target, pos)) {
+                        && ends_here(curblock)) {
                     std::stack<PycRef<ASTBlock> > probe = blocks;
                     while (probe.size() > 1
-                            && block_ends_at_jump(probe.top(), jump_target, pos)) {
+                            && ends_here(probe.top())) {
                         probe.pop();
                     }
                     PycRef<ASTBlock> outer = probe.empty() ? nullptr : probe.top();
@@ -2159,14 +4113,19 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
                         || (offs != 0 && curblock->end() == pos
                             && (curblock->blktype() == ASTBlock::BLK_IF
                                 || curblock->blktype() == ASTBlock::BLK_ELIF));
-                if (prev_terminal_flow && !introduces_else) {
-                    break;
-                }
+                (void)introduces_else;
 
                 bool collapse_loop_common_tail = false;
+                /* Not while an expression is being built (a ternary chain in
+                   `for x in range(0, a if c else b)` sits between SETUP_LOOP
+                   and FOR_ITER, inside the provisional loop block): closing
+                   the arms here throws their values away. */
+                const bool value_in_flight = !stack_hist.empty()
+                        && stack.size() > stack_hist.top().size();
                 if ((curblock->blktype() == ASTBlock::BLK_IF
                         || curblock->blktype() == ASTBlock::BLK_ELIF
                         || curblock->blktype() == ASTBlock::BLK_ELSE)
+                        && !value_in_flight
                         && blocks.size() > 1) {
                     std::stack<PycRef<ASTBlock> > probe = blocks;
                     PycRef<ASTBlock> child = probe.top();
@@ -2246,15 +4205,20 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
                    end up under the wrong condition. */
                 if (closes_finished_ifs) {
                     while (blocks.size() > 1
-                            && block_ends_at_jump(curblock, jump_target, pos)) {
+                            && ends_here(curblock)) {
+                        PycRef<ASTBlock> done = curblock;
                         if (!stack_hist.empty()) {
-                            stack = stack_hist.top();
+                            /* An empty arm holding a value is a ternary arm
+                               (`(a if c2 else b) if c1 else d`): keep the
+                               value and let CheckIfExpr fold the pair. */
+                            if (done->size() > 0 || stack.empty())
+                                stack = stack_hist.top();
                             stack_hist.pop();
                         }
-                        PycRef<ASTBlock> done = curblock;
                         blocks.pop();
                         curblock = blocks.top();
                         curblock->append(done.cast<ASTNode>());
+                        CheckIfExpr(stack, curblock);
                     }
                 }
 
@@ -2277,6 +4241,17 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
                     if (prev->blktype() == ASTBlock::BLK_IF
                             || prev->blktype() == ASTBlock::BLK_ELIF) {
                         if (offs == 0) {
+                            /* A jump over nothing is still the jump over an
+                               else: `else: pass`.  (Not while a value is
+                               being built - there it is an empty ternary /
+                               boolean arm.) */
+                            if (mod->verCompare(3, 6) == 0 && !blocks.empty()
+                                    && prev->size() > 0 && stack.empty()) {
+                                PycRef<ASTBlock> empty_else = new ASTBlock(ASTBlock::BLK_ELSE, pos);
+                                empty_else->init();
+                                empty_else->append(new ASTKeyword(ASTKeyword::KW_PASS));
+                                blocks.top()->append(empty_else.cast<ASTNode>());
+                            }
                             prev = nil;
                             continue;
                         }
@@ -2284,7 +4259,23 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
                         if (push) {
                             stack_hist.push(stack);
                         }
-                        PycRef<ASTBlock> next = new ASTBlock(ASTBlock::BLK_ELSE, pos+offs);
+                        /* An else can't outlive the block around it.  Peephole
+                           threads the jump at the end of a nested if/ternary
+                           that lands on the enclosing branch's own closing jump
+                           straight to that jump's target, e.g.
+                               x = (a if c2 else b) if c1 else d
+                           sends a's jump past d.  Clamp to the enclosing end. */
+                        int else_end = pos + offs;
+                        if (!blocks.empty()) {
+                            PycRef<ASTBlock> outer = blocks.top();
+                            if ((outer->blktype() == ASTBlock::BLK_IF
+                                    || outer->blktype() == ASTBlock::BLK_ELIF
+                                    || outer->blktype() == ASTBlock::BLK_ELSE)
+                                    && outer->end() > pos && outer->end() < else_end)
+                                else_end = outer->end();
+                        }
+                        PycRef<ASTBlock> next = new ASTBlock(ASTBlock::BLK_ELSE, else_end);
+                        else_jump_target[(ASTBlock*)next] = pos + offs;
                         if (prev->inited() == ASTCondBlock::PRE_POPPED) {
                             next->init(ASTCondBlock::PRE_POPPED);
                         }
@@ -2307,9 +4298,19 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
                         prev = nil;
                     } else if (prev->blktype() == ASTBlock::BLK_ELSE) {
                         /* Special case */
+                        /* The else just finished may be the false arm of a
+                           ternary nested in the enclosing if's true arm
+                           (`(a if c2 else b) if c1 else d`): fold that pair
+                           now, before the enclosing if grows its own else. */
+                        size_t nodes_before = blocks.top()->size();
+                        CheckIfExpr(stack, blocks.top());
+                        bool folded = blocks.top()->size() < nodes_before;
                         prev = blocks.top();
                         if (!push) {
-                            stack = stack_hist.top();
+                            /* ...and don't throw the folded value away by
+                               rewinding to the stack the if started with. */
+                            if (!folded)
+                                stack = stack_hist.top();
                             stack_hist.pop();
                         }
                         push = false;
@@ -2479,6 +4480,13 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
         case Pyc::LOAD_ATTR_A:
             {
                 PycRef<ASTNode> name = stack.top();
+                /* LOAD_CONST None pushes a null node; `None.__new__` is real
+                   source (enum.py), not a lost object. */
+                if (name == nullptr && prev_opcode == Pyc::LOAD_CONST_A) {
+                    stack.pop();
+                    name = new ASTObject(Pyc_None);
+                    stack.push(name);
+                }
                 if (name.type() != ASTNode::NODE_IMPORT) {
                     stack.pop();
 
@@ -2514,6 +4522,18 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
                 } else if (t_ob->object().type() == PycObject::TYPE_NONE) {
                     stack.push(NULL);
                 } else {
+                    /* A tuple folded from a display written one element per
+                       line: the elements' line entries all end up here. */
+                    if ((t_ob->object().type() == PycObject::TYPE_TUPLE
+                            || t_ob->object().type() == PycObject::TYPE_SMALL_TUPLE)
+                            && mod->verCompare(3, 6) >= 0 && mod->verCompare(3, 10) < 0) {
+                        std::vector<int> lines = code->linesAt(curpos, mod);
+                        if (lines.size() >= 2
+                                && const_tuple_leaves(t_ob->object()) == (int)lines.size()) {
+                            t_ob->setLine(lines.front());
+                            t_ob->setLeafLines(std::move(lines));
+                        }
+                    }
                     stack.push(t_ob.cast<ASTNode>());
                 }
             }
@@ -2577,14 +4597,51 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
                 }
 
                 ASTFunction::defarg_t defArgs, kwDefArgs;
+                ASTFunction::annot_t annotations;
                 if (mod->verCompare(3, 6) >= 0) {
                     if (operand & 0x08) {
                         // Closure tuple.
                         stack.pop();
                     }
                     if (operand & 0x04) {
-                        // Annotations tuple/dict.
+                        /* Annotations dict {param: expr, 'return': expr}, built
+                           by BUILD_CONST_KEY_MAP (values kept in reverse
+                           stack order) or a plain BUILD_MAP.  Dropping it
+                           loses `-> T` / `x: T` from the def line. */
+                        PycRef<ASTNode> ann = stack.top();
                         stack.pop();
+                        if (ann.type() == ASTNode::NODE_CONST_MAP) {
+                            PycRef<ASTConstMap> cm = ann.cast<ASTConstMap>();
+                            PycRef<ASTNode> keys = cm->keys();
+                            const auto& vals = cm->values();
+                            if (keys.type() == ASTNode::NODE_OBJECT) {
+                                PycRef<PycObject> kobj = keys.cast<ASTObject>()->object();
+                                if (kobj.type() == PycObject::TYPE_TUPLE
+                                        || kobj.type() == PycObject::TYPE_SMALL_TUPLE) {
+                                    const auto& kv = kobj.cast<PycTuple>()->values();
+                                    size_t nk = kv.size();
+                                    if (nk == vals.size()) {
+                                        for (size_t i = 0; i < nk; ++i)
+                                            annotations[kv[i].cast<PycString>()->strValue()]
+                                                = vals[nk - 1 - i];
+                                    }
+                                }
+                            }
+                        } else if (ann.type() == ASTNode::NODE_MAP) {
+                            for (const auto& entry : ann.cast<ASTMap>()->values()) {
+                                if (entry.first != nullptr && entry.first.type() == ASTNode::NODE_OBJECT) {
+                                    PycRef<PycObject> k = entry.first.cast<ASTObject>()->object();
+                                    if (k.type() == PycObject::TYPE_STRING
+                                            || k.type() == PycObject::TYPE_UNICODE
+                                            || k.type() == PycObject::TYPE_INTERNED
+                                            || k.type() == PycObject::TYPE_ASCII
+                                            || k.type() == PycObject::TYPE_ASCII_INTERNED
+                                            || k.type() == PycObject::TYPE_SHORT_ASCII
+                                            || k.type() == PycObject::TYPE_SHORT_ASCII_INTERNED)
+                                        annotations[k.cast<PycString>()->strValue()] = entry.second;
+                                }
+                            }
+                        }
                     }
                     if (operand & 0x02) {
                         PycRef<ASTNode> kwdefaults = stack.top();
@@ -2631,7 +4688,10 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
                         stack.pop();
                     }
                 }
-                stack.push(new ASTFunction(fun_code, defArgs, kwDefArgs));
+                PycRef<ASTFunction> fn = new ASTFunction(fun_code, defArgs, kwDefArgs);
+                if (!annotations.empty())
+                    fn->setAnnotations(std::move(annotations));
+                stack.push(fn.cast<ASTNode>());
             }
             break;
         case Pyc::NOP:
@@ -2690,7 +4750,14 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
                            loop-back and can go, but a trailing `break` is real
                            code - dropping it changes what the loop does. */
                         && curblock->nodes().back().cast<ASTKeyword>()->key()
-                               != ASTKeyword::KW_BREAK) {
+                               != ASTKeyword::KW_BREAK
+                        /* (3.6: a `continue` whose jump starts a line was
+                           written in the source - keep it) */
+                        && !(mod->verCompare(3, 6) == 0
+                             && curblock->nodes().back().cast<ASTKeyword>()->key()
+                                    == ASTKeyword::KW_CONTINUE
+                             && curblock->nodes().back()->pos() > 0
+                             && code->startsLine(curblock->nodes().back()->pos(), mod))) {
                     curblock->removeLast();
                 }
 
@@ -2718,12 +4785,37 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
                     curblock->append(tmp.cast<ASTNode>());
                 }
 
-                if (tmp->blktype() == ASTBlock::BLK_FOR && tmp->end() >= pos) {
+                /* (end == pos: the else range is empty, there's no else
+                   clause - an empty one left here gets popped by the next
+                   POP_BLOCK in place of the block that POP_BLOCK belongs to,
+                   e.g. a `with` around the loop) */
+                if (tmp->blktype() == ASTBlock::BLK_FOR && tmp->end() > pos
+                        && !(mod->majorVer() == 3 && loop_end_threaded(pos, tmp->end()))) {
                     stack_hist.push(stack);
 
-                    PycRef<ASTBlock> blkelse = new ASTBlock(ASTBlock::BLK_ELSE, tmp->end());
+                    /* A loop's else clause has no leading POP_TOP to "init" it
+                       (that is Python 2's conditional-jump leftover); left
+                       uninited, its first expression statement is swallowed
+                       as that POP_TOP - `for ...: else: g()` lost the g(). */
+                    PycRef<ASTBlock> blkelse = new ASTBlock(ASTBlock::BLK_ELSE, tmp->end(),
+                                                            mod->majorVer() >= 3);
                     blocks.push(blkelse);
                     curblock = blocks.top();
+                }
+
+                /* while <cond>: ... else: ... - the condition's false branch
+                   lands on POP_BLOCK and the else clause runs up to
+                   SETUP_LOOP's end. */
+                if (tmp->blktype() == ASTBlock::BLK_WHILE) {
+                    auto wle = while_loop_end.find((ASTBlock*)tmp);
+                    if (wle != while_loop_end.end() && wle->second > pos
+                            && !loop_end_threaded(pos, wle->second)) {
+                        stack_hist.push(stack);
+
+                        PycRef<ASTBlock> blkelse = new ASTBlock(ASTBlock::BLK_ELSE, wle->second, true);
+                        blocks.push(blkelse);
+                        curblock = blocks.top();
+                    }
                 }
 
                 if (curblock->blktype() == ASTBlock::BLK_TRY
@@ -2914,8 +5006,22 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
                 }
                 curblock->append(new ASTRaise(paramList));
 
+                /* Peephole drops dead code after a return but not after a
+                   raise: `if c: raise E / return None` keeps the return
+                   inside the if.  Closing the if here puts it at the outer
+                   level, where it hides everything after it.  If the next
+                   instruction isn't a jump and nothing jumps to it, it is
+                   still this block's - leave the closing to the block end. */
+                const bool dead_tail = mod->majorVer() == 3
+                        && mod->minorVer() >= 6 && mod->minorVer() <= 9
+                        && curblock->end() > pos
+                        && !any_jump_target.count(pos)
+                        && op_at(pos) != Pyc::JUMP_FORWARD_A
+                        && op_at(pos) != Pyc::JUMP_ABSOLUTE_A
+                        && op_at(pos) >= 0;
                 if ((curblock->blktype() == ASTBlock::BLK_IF
                         || curblock->blktype() == ASTBlock::BLK_ELSE)
+                        && !dead_tail
                         && stack_hist.size()
                         && blocks.size() > 1
                         && (mod->verCompare(2, 6) >= 0)) {
@@ -2947,6 +5053,23 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
                     value = stack.top();
                     stack.pop();
                 }
+                /* The code object's last two instructions being a
+                   `LOAD_CONST None; RETURN_VALUE` without a line of its own
+                   is the return compile.c appends to every body.  At the top
+                   level BuildFromCode's caller strips it; when the last
+                   statement is a block that runs to the very end (an except
+                   handler, say) it lands inside that block instead. */
+                if (mod->verCompare(3, 6) == 0 && value == nullptr
+                        && source.atEof() && prev_opcode == Pyc::LOAD_CONST_A
+                        && curblock->blktype() != ASTBlock::BLK_MAIN
+                        && curpos >= 2) {
+                    const unsigned char* bc = (const unsigned char*)code->code()->value();
+                    int p = curpos - 2;
+                    if (p >= 2 && bc[p - 2] == 144 /* EXTENDED_ARG */)
+                        p -= 2;
+                    if (!code->startsLine(p, mod) && !any_jump_target.count(p))
+                        break;
+                }
                 curblock->append(new ASTReturn(value));
 
                 if ((curblock->blktype() == ASTBlock::BLK_IF
@@ -2973,6 +5096,13 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
             break;
         case Pyc::ROT_TWO:
             {
+                if (rot_tuple_skip_rot_two) {
+                    /* second half of ROT_THREE ROT_TWO, already handled */
+                    rot_tuple_skip_rot_two = false;
+                    break;
+                }
+                if (peek_opcode() != Pyc::POP_TOP && start_rot_tuple_assign(2))
+                    break;
                 PycRef<ASTNode> one = stack.top();
                 stack.pop();
                 if (stack.top().type() == ASTNode::NODE_CHAINSTORE) {
@@ -2987,6 +5117,10 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
             break;
         case Pyc::ROT_THREE:
             {
+                if (peek_opcode() == Pyc::ROT_TWO && start_rot_tuple_assign(3)) {
+                    rot_tuple_skip_rot_two = true;
+                    break;
+                }
                 PycRef<ASTNode> one = stack.top();
                 stack.pop();
                 PycRef<ASTNode> two = stack.top();
@@ -3364,6 +5498,13 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
                     stack.pop();
                     if (value.type() == ASTNode::NODE_CHAINSTORE) {
                         append_to_chain_store(value, name, stack, curblock);
+                    } else if (!stack.empty() && stack.top() != nullptr
+                               && stack.top().type() == ASTNode::NODE_IMPORT) {
+                        /* `from m import a, g` after `global g`: the IMPORT_FROM
+                           value goes into g with STORE_GLOBAL, same as the
+                           STORE_NAME entries - keep it in the import list
+                           instead of a stray `g = g` ahead of the import. */
+                        stack.top().cast<ASTImport>()->add_store(new ASTStore(value, name));
                     } else {
                         merge_decorated_function_store(curblock, value, name);
                         curblock->append(new ASTStore(value, name));
@@ -3676,6 +5817,27 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
                 stack.pop();
                 // TODO: Support yielding into a non-null destination
                 PycRef<ASTNode> value = stack.top();
+                /* The result of `await x` / `yield from x` is an expression.
+                   A POP_TOP after it makes it a statement (below); the async
+                   with / for protocols consume it themselves; anything else
+                   uses the value. */
+                {
+                    int two_back = -1;
+                    auto here = at.find(curpos);
+                    if (here != at.end() && here->second >= 2)
+                        two_back = scan[here->second - 2].op;
+                    int next_op = peek_opcode();
+                    if (mod->verCompare(3, 6) == 0 && value != nullptr
+                            && (two_back == Pyc::GET_AWAITABLE || two_back == Pyc::GET_YIELD_FROM_ITER)
+                            && next_op != Pyc::POP_TOP && next_op != Pyc::SETUP_ASYNC_WITH_A
+                            && next_op != Pyc::WITH_CLEANUP_FINISH) {
+                        stack.pop();
+                        PycRef<ASTReturn> expr = new ASTReturn(value, ASTReturn::YIELD_FROM);
+                        expr->setAsExpression(true);
+                        stack.push(expr.cast<ASTNode>());
+                        break;
+                    }
+                }
                 if (value) {
                     value->setProcessed();
                     curblock->append(new ASTReturn(value, ASTReturn::YIELD_FROM));
@@ -3698,6 +5860,38 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
             break;
         case Pyc::SETUP_ANNOTATIONS:
             variable_annotations = true;
+            break;
+        case Pyc::STORE_ANNOTATION_A:
+            {
+                /* Python 3.6 only (3.7 lowered it to __annotations__[...] = T,
+                   handled in STORE_SUBSCR above).  `x: T` compiles to
+                   `T; STORE_ANNOTATION x`, and `x: T = v` to
+                   `v; STORE_NAME x; T; STORE_ANNOTATION x` -- so a preceding
+                   plain store to the same name folds into one annotated
+                   assignment.  Either spelling recompiles to the same bytes. */
+                PycRef<ASTNode> annotation = stack.top();
+                stack.pop();
+
+                PycRef<PycString> varname = code->getName(operand);
+                const std::string class_prefix = std::string("_") + code->name()->strValue();
+                if (varname->startsWith(class_prefix + std::string("__")))
+                    varname->setValue(varname->strValue().substr(class_prefix.size()));
+                PycRef<ASTNode> target = new ASTObject(varname.cast<PycObject>());
+
+                if (!curblock->nodes().empty()
+                        && curblock->nodes().back().type() == ASTNode::NODE_STORE) {
+                    PycRef<ASTStore> store = curblock->nodes().back().cast<ASTStore>();
+                    PycRef<ASTNode> dest = store->dest();
+                    if (dest.type() == ASTNode::NODE_NAME
+                            && dest.cast<ASTName>()->name()->isEqual(varname->strValue())) {
+                        curblock->removeLast();
+                        curblock->append(new ASTStore(store->src(),
+                                                      new ASTAnnotatedVar(target, annotation)));
+                        break;
+                    }
+                }
+                curblock->append(new ASTAnnotatedVar(target, annotation));
+            }
             break;
         case Pyc::PRECALL_A:
         case Pyc::RESUME_A:
@@ -3940,6 +6134,11 @@ static int cmp_prec(PycRef<ASTNode> parent, PycRef<ASTNode> child)
                round-trip (`a * (b * c)` is not `a * b * c` for floats). */
             if (binParent->op() == ASTBinary::BIN_POWER)
                 return (binParent->right() == child) ? -1 : 1;
+            /* `a or (b or c)` compiles exactly like `a or b or c`. */
+            if ((binParent->op() == ASTBinary::BIN_LOG_AND
+                    || binParent->op() == ASTBinary::BIN_LOG_OR)
+                    && binChild->op() == binParent->op())
+                return -1;
             return (binParent->right() == child) ? 1 : -1;
         }
         else if (parent.type() == ASTNode::NODE_COMPARE)
@@ -3971,7 +6170,11 @@ static int cmp_prec(PycRef<ASTNode> parent, PycRef<ASTNode> child)
             return (parent.cast<ASTBinary>()->op() == ASTBinary::BIN_LOG_AND ||
                     parent.cast<ASTBinary>()->op() == ASTBinary::BIN_LOG_OR) ? -1 : 1;
         else if (parent.type() == ASTNode::NODE_COMPARE)
-            return cmpChild->op() - parent.cast<ASTCompare>()->op();
+            /* Comparisons don't nest in Python source: `a < b < c` is a
+               chain, not `(a < b) < c`.  Chain links print their left link
+               themselves (see NODE_COMPARE in print_src); every other nested
+               compare needs parentheses. */
+            return 1;
         else if (parent.type() == ASTNode::NODE_UNARY)
             return (parent.cast<ASTUnary>()->op() == ASTUnary::UN_NOT) ? -1 : 1;
     }
@@ -4059,6 +6262,35 @@ static bool needs_attr_parens(const PycRef<ASTNode>& node)
         || type == PycObject::TYPE_BINARY_COMPLEX;
 }
 
+/* The object of a subscript or call binds tighter than any operator:
+   `(a + b)[0]`, `(x or y)()`, `(f if c else g)(x)` lose their meaning
+   without the parentheses. */
+static void print_postfix_operand(const PycRef<ASTNode>& node, PycModule* mod,
+                                  std::ostream& pyc_output)
+{
+    bool paren = false;
+    if (node != nullptr) {
+        switch (node.type()) {
+        case ASTNode::NODE_BINARY:
+            paren = node.cast<ASTBinary>()->op() != ASTBinary::BIN_ATTR;
+            break;
+        case ASTNode::NODE_COMPARE:
+        case ASTNode::NODE_UNARY:
+        case ASTNode::NODE_TERNARY:
+        case ASTNode::NODE_FUNCTION:
+            paren = true;
+            break;
+        default:
+            break;
+        }
+    }
+    if (paren)
+        pyc_output << "(";
+    print_src(node, mod, pyc_output);
+    if (paren)
+        pyc_output << ")";
+}
+
 static bool negation_needs_parens(const PycRef<ASTNode>& node)
 {
     /* `not` binds tighter than `and`/`or` and than a conditional expression,
@@ -4085,6 +6317,63 @@ static void print_negated_condition(const PycRef<ASTNode>& cond, PycModule* mod,
     } else {
         print_src(cond, mod, pyc_output);
     }
+}
+
+/* Line markers: in-band "\x01<kind><line>\x02" tags written in front of
+   leaf expressions and statement headers.  shape_source_lines() (see
+   lineshape.cpp) turns them into a layout where every statement lands on the
+   line the original source had it on, which is what makes co_lnotab - and with
+   it the peephole optimizer's behaviour - come out identical on recompile.
+     B  first token of an expression; may force a line break before it
+     A  only anchors the statement's line (store targets, block headers, def) */
+bool g_line_markers = false;
+static int g_marker_mode = 0;   // 0: as given, 1: demote B to A, 2: no markers
+
+static void emit_line_marker(std::ostream& out, char kind, int line)
+{
+    if (!g_line_markers || line <= 0 || g_marker_mode >= 2)
+        return;
+    if (kind == 'B' && g_marker_mode == 1)
+        kind = 'A';
+    out << '\x01' << kind << line << '\x02';
+}
+
+/* print_const() for a constant tuple, with each leaf on its source line. */
+static void print_const_tuple_lines(std::ostream& out, PycRef<PycObject> obj, PycModule* mod,
+                                    const std::vector<int>& lines, size_t& li)
+{
+    if (obj.type() != PycObject::TYPE_TUPLE && obj.type() != PycObject::TYPE_SMALL_TUPLE) {
+        if (li < lines.size())
+            emit_line_marker(out, 'B', lines[li++]);
+        print_const(out, obj, mod);
+        return;
+    }
+    const PycTuple::value_t& values = obj.cast<PycTuple>()->values();
+    out << "(";
+    for (size_t i = 0; i < values.size(); ++i) {
+        if (i > 0)
+            out << ", ";
+        print_const_tuple_lines(out, values[i], mod, lines, li);
+    }
+    out << (values.size() == 1 ? ",)" : ")");
+}
+
+struct MarkerMode {
+    int saved;
+    explicit MarkerMode(int mode) : saved(g_marker_mode)
+    {
+        if (mode > g_marker_mode)
+            g_marker_mode = mode;
+    }
+    ~MarkerMode() { g_marker_mode = saved; }
+};
+
+/* Assignment targets are evaluated after the value, so their nodes carry the
+   value's last line: they may anchor the statement but never break it. */
+static void print_target(PycRef<ASTNode> node, PycModule* mod, std::ostream& pyc_output)
+{
+    MarkerMode mm(1);
+    print_src(node, mod, pyc_output);
 }
 
 static void start_line(int indent, std::ostream& pyc_output)
@@ -4156,7 +6445,7 @@ static bool is_cleanup_for_name(const PycRef<ASTNode>& node, const char* alias_n
         && is_none_like_node(cleanup_store->src());
 }
 
-static ExceptRenderInfo normalize_except_block(const PycRef<ASTBlock>& blk)
+static ExceptRenderInfo normalize_except_block(const PycRef<ASTBlock>& blk, PycModule* mod)
 {
     ExceptRenderInfo info;
     info.lines = blk->nodes();
@@ -4176,13 +6465,44 @@ static ExceptRenderInfo normalize_except_block(const PycRef<ASTBlock>& blk)
 
     if (!trimmed.empty()) {
         PycRef<ASTStore> bind = trimmed.front().try_cast<ASTStore>();
-        if (bind != nullptr && bind->dest().type() == ASTNode::NODE_NAME && is_none_like_node(bind->src())) {
+        /* In 3.x `except X as e:` is always followed by its implicit
+           `try: ... finally: e = None; del e`.  Without that it is a plain
+           first statement that happens to store None (`except X: d = None`)
+           - taking it for the binding printed `except X as d: pass`. */
+        bool has_cleanup = true;
+        if (bind != nullptr && mod != nullptr && mod->majorVer() >= 3
+                && bind->dest().type() == ASTNode::NODE_NAME) {
+            const char* nm = bind->dest().cast<ASTName>()->name()->value();
+            has_cleanup = false;
+            auto it = std::next(trimmed.begin());
+            while (it != trimmed.end() && is_none_like_node(*it))
+                ++it;
+            PycRef<ASTBlock> cont = it != trimmed.end() ? (*it).try_cast<ASTBlock>() : nullptr;
+            if (cont != nullptr && cont->blktype() == ASTBlock::BLK_CONTAINER) {
+                for (const auto& inner : cont->nodes()) {
+                    PycRef<ASTBlock> fin = inner.try_cast<ASTBlock>();
+                    if (fin == nullptr || fin->blktype() != ASTBlock::BLK_FINALLY)
+                        continue;
+                    for (const auto& ln : fin->nodes())
+                        if (is_cleanup_for_name(ln, nm))
+                            has_cleanup = true;
+                }
+            }
+        }
+        if (bind != nullptr && has_cleanup
+                && bind->dest().type() == ASTNode::NODE_NAME && is_none_like_node(bind->src())) {
             alias = bind->dest().cast<ASTName>();
             alias_name = alias->name()->value();
             trimmed.pop_front();
             removed_cleanup = true;
         }
     }
+
+    /* 3.x binds with POP_TOP / STORE name / POP_TOP: the second POP_TOP
+       leaves a None placeholder between the binding and the implicit
+       `try: ... finally: name = None; del name` it guards. */
+    while (alias_name != nullptr && !trimmed.empty() && is_none_like_node(trimmed.front()))
+        trimmed.pop_front();
 
     if (!trimmed.empty()) {
         PycRef<ASTBlock> cleanup_container = trimmed.front().try_cast<ASTBlock>();
@@ -4280,6 +6600,12 @@ static bool try_print_collapsed_compare_chain(ASTBlock::list_t::const_iterator& 
                                               PycModule* mod,
                                               std::ostream& pyc_output)
 {
+    /* Disabled: it printed `if a: pass / elif b: X` as `if a and b: X`,
+       which is a different condition (it stood in for chained comparisons,
+       which are now recognised from the bytecode up front). */
+    (void)mod; (void)pyc_output; (void)lines;
+    if (it == lines.end() || true)
+        return false;
     PycRef<ASTBlock> first = (*it).try_cast<ASTBlock>();
     if (first == nullptr
             || (first->blktype() != ASTBlock::BLK_IF && first->blktype() != ASTBlock::BLK_ELIF)
@@ -4397,8 +6723,9 @@ static void print_block_lines(const ASTBlock::list_t& lines, PycModule* mod,
             start_line(cur_indent, pyc_output);
         if (!try_print_collapsed_compare_chain(ln, lines, mod, pyc_output))
             print_src(*ln, mod, pyc_output);
-        if (is_terminal_statement(*ln))
-            break;
+        /* Statements after a return / break / continue are unreachable, but
+           they are in the bytecode (peephole only removes them when it runs
+           and only up to the next jump target), so they belong in the source. */
         if (++ln != lines.end())
             end_line(pyc_output);
     }
@@ -4408,7 +6735,7 @@ static void print_block(PycRef<ASTBlock> blk, PycModule* mod,
                         std::ostream& pyc_output)
 {
     ASTBlock::list_t lines = blk->blktype() == ASTBlock::BLK_EXCEPT
-        ? normalize_except_block(blk).lines
+        ? normalize_except_block(blk, mod).lines
         : blk->nodes();
 
     if (blk->blktype() == ASTBlock::BLK_EXCEPT) {
@@ -4555,7 +6882,7 @@ static void print_block(PycRef<ASTBlock> blk, PycModule* mod,
                 PycRef<ASTBlock> exblk = (*it).try_cast<ASTBlock>();
                 PycRef<ASTCondBlock> excond = exblk.try_cast<ASTCondBlock>();
                 if (excond != nullptr && excond->cond() == nullptr && std::next(it) != excepts.end()) {
-                    ASTBlock::list_t ex_lines = normalize_except_block(exblk).lines;
+                    ASTBlock::list_t ex_lines = normalize_except_block(exblk, mod).lines;
                     if (ex_lines.size() == 1) {
                         PycRef<ASTNode> only = ex_lines.front();
                         PycRef<ASTReturn> ret = only.try_cast<ASTReturn>();
@@ -4733,8 +7060,12 @@ static void print_class_definition(
 
     pyc_output << "\n";
     start_line(cur_indent, pyc_output);
+    {
+        PycRef<ASTNode> body = klass->code().cast<ASTCall>()->func().cast<ASTFunction>()->code();
+        emit_line_marker(pyc_output, 'A', body.cast<ASTObject>()->object().cast<PycCode>()->firstLine());
+    }
     pyc_output << "class ";
-    print_src(dest, mod, pyc_output);
+    print_target(dest, mod, pyc_output);
 
     PycRef<ASTTuple> bases = klass->bases().cast<ASTTuple>();
     const auto& keywords = klass->kwparams();
@@ -4835,6 +7166,16 @@ void print_src(PycRef<ASTNode> node, PycModule* mod, std::ostream& pyc_output)
     }
     node_seen.insert((ASTNode *)node);
 
+    if (node->type() == ASTNode::NODE_NAME
+            || (node->type() == ASTNode::NODE_OBJECT
+                && node.cast<ASTObject>()->object().type() != PycObject::TYPE_CODE)
+            /* an empty display is built by its own (first) instruction */
+            || (node->type() == ASTNode::NODE_MAP && node.cast<ASTMap>()->values().empty())
+            || (node->type() == ASTNode::NODE_LIST && node.cast<ASTList>()->values().empty())
+            || (node->type() == ASTNode::NODE_SET && node.cast<ASTSet>()->values().empty())
+            || (node->type() == ASTNode::NODE_TUPLE && node.cast<ASTTuple>()->values().empty()))
+        emit_line_marker(pyc_output, 'B', node->line());
+
     switch (node->type()) {
     case ASTNode::NODE_BINARY:
     case ASTNode::NODE_COMPARE:
@@ -4850,6 +7191,11 @@ void print_src(PycRef<ASTNode> node, PycModule* mod, std::ostream& pyc_output)
                 pyc_output << "(";
                 print_src(bin->left(), mod, pyc_output);
                 pyc_output << ")";
+            } else if (node->type() == ASTNode::NODE_COMPARE
+                    && node.cast<ASTCompare>()->chainLink()
+                    && bin->left().type() == ASTNode::NODE_COMPARE
+                    && bin->left().cast<ASTCompare>()->chainLink()) {
+                print_src(bin->left(), mod, pyc_output);
             } else {
                 print_ordered(node, bin->left(), mod, pyc_output);
             }
@@ -4873,7 +7219,7 @@ void print_src(PycRef<ASTNode> node, PycModule* mod, std::ostream& pyc_output)
             }
             if (try_print_inline_comprehension_call(call, mod, pyc_output))
                 break;
-            print_src(call->func(), mod, pyc_output);
+            print_postfix_operand(call->func(), mod, pyc_output);
             pyc_output << "(";
             bool first = true;
             for (const auto& param : call->pparams()) {
@@ -4885,6 +7231,14 @@ void print_src(PycRef<ASTNode> node, PycModule* mod, std::ostream& pyc_output)
             for (const auto& param : call->kwparams()) {
                 if (!first)
                     pyc_output << ", ";
+                if (param.first == nullptr) {
+                    /* `**operand` among the keyword arguments; a call takes
+                       any expression there */
+                    pyc_output << "**";
+                    print_src(param.second, mod, pyc_output);
+                    first = false;
+                    continue;
+                }
                 if (param.first.type() == ASTNode::NODE_NAME) {
                     pyc_output << param.first.cast<ASTName>()->name()->value() << " = ";
                 } else {
@@ -4936,11 +7290,16 @@ void print_src(PycRef<ASTNode> node, PycModule* mod, std::ostream& pyc_output)
         }
         break;
     case ASTNode::NODE_FORMATTEDVALUE:
+        {
+        MarkerMode no_markers(2);
         pyc_output << "f" F_STRING_QUOTE;
         print_formatted_value(node.cast<ASTFormattedValue>(), mod, pyc_output);
         pyc_output << F_STRING_QUOTE;
+        }
         break;
     case ASTNode::NODE_JOINEDSTR:
+        {
+        MarkerMode no_markers(2);
         pyc_output << "f" F_STRING_QUOTE;
         for (const auto& val : node.cast<ASTJoinedStr>()->values()) {
             switch (val.type()) {
@@ -4957,8 +7316,11 @@ void print_src(PycRef<ASTNode> node, PycModule* mod, std::ostream& pyc_output)
             }
         }
         pyc_output << F_STRING_QUOTE;
+        }
         break;
     case ASTNode::NODE_KEYWORD:
+        /* (`pass` nodes made while printing have no line; see decompyle) */
+        emit_line_marker(pyc_output, 'A', node->line());
         pyc_output << node.cast<ASTKeyword>()->word_str();
         break;
     case ASTNode::NODE_LIST:
@@ -5062,8 +7424,31 @@ void print_src(PycRef<ASTNode> node, PycModule* mod, std::ostream& pyc_output)
                     pyc_output << ",\n";
                 start_line(cur_indent, pyc_output);
                 if (val.first == nullptr) {
-                    pyc_output << "**";
+                    /* a dict display's `**` takes only a bitwise-or level
+                       expression: `{**(a or b)}` */
+                    bool paren = false;
+                    if (val.second != nullptr) {
+                        switch (val.second.type()) {
+                        case ASTNode::NODE_COMPARE: case ASTNode::NODE_TERNARY:
+                        case ASTNode::NODE_FUNCTION:
+                            paren = true;
+                            break;
+                        case ASTNode::NODE_BINARY: {
+                            int op = val.second.cast<ASTBinary>()->op();
+                            paren = op == ASTBinary::BIN_LOG_AND || op == ASTBinary::BIN_LOG_OR;
+                            break;
+                        }
+                        case ASTNode::NODE_UNARY:
+                            paren = val.second.cast<ASTUnary>()->op() == ASTUnary::UN_NOT;
+                            break;
+                        default:
+                            break;
+                        }
+                    }
+                    pyc_output << (paren ? "**(" : "**");
                     print_src(val.second, mod, pyc_output);
+                    if (paren)
+                        pyc_output << ")";
                 } else {
                     print_src(val.first, mod, pyc_output);
                     pyc_output << ": ";
@@ -5122,8 +7507,6 @@ void print_src(PycRef<ASTNode> node, PycModule* mod, std::ostream& pyc_output)
                 if (!try_print_collapsed_compare_chain(ln, lines, mod, pyc_output))
                     print_src(*ln, mod, pyc_output);
                 end_line(pyc_output);
-                if (is_terminal_statement(*ln))
-                    break;
                 ++ln;
             }
             cur_indent--;
@@ -5135,6 +7518,35 @@ void print_src(PycRef<ASTNode> node, PycModule* mod, std::ostream& pyc_output)
             if (blk->blktype() == ASTBlock::BLK_ELSE && blk->size() == 0)
                 break;
 
+            /* try: (try: A except: B [else: C]) finally: D, the inner try
+               being the whole body, is written as one statement. */
+            if (blk->blktype() == ASTBlock::BLK_CONTAINER && blk->size() >= 2) {
+                std::vector<PycRef<ASTNode>> parts(blk->nodes().begin(), blk->nodes().end());
+                PycRef<ASTBlock> body = parts.front().try_cast<ASTBlock>();
+                PycRef<ASTBlock> fin = parts[1].try_cast<ASTBlock>();
+                if (body != nullptr && fin != nullptr && parts.size() == 2
+                        && body->blktype() == ASTBlock::BLK_TRY
+                        && fin->blktype() == ASTBlock::BLK_FINALLY && body->size() == 1) {
+                    PycRef<ASTBlock> inner = body->nodes().front().try_cast<ASTBlock>();
+                    bool plain = inner != nullptr && inner->blktype() == ASTBlock::BLK_CONTAINER
+                              && inner->size() >= 2;
+                    if (plain) {
+                        for (const auto& n : inner->nodes()) {
+                            PycRef<ASTBlock> b = n.try_cast<ASTBlock>();
+                            if (b == nullptr || b->blktype() == ASTBlock::BLK_FINALLY)
+                                plain = false;
+                        }
+                    }
+                    if (plain) {
+                        blk->removeLast();
+                        blk->removeLast();
+                        for (const auto& n : inner->nodes())
+                            blk->append(n);
+                        blk->append(fin.cast<ASTNode>());
+                    }
+                }
+            }
+
             if (blk->blktype() == ASTBlock::BLK_CONTAINER
                     || blk->blktype() == ASTBlock::BLK_MAIN) {
                 end_line(pyc_output);
@@ -5143,6 +7555,15 @@ void print_src(PycRef<ASTNode> node, PycModule* mod, std::ostream& pyc_output)
                 break;
             }
 
+            switch (blk->blktype()) {
+            case ASTBlock::BLK_IF: case ASTBlock::BLK_ELIF: case ASTBlock::BLK_WHILE:
+            case ASTBlock::BLK_FOR: case ASTBlock::BLK_ASYNCFOR: case ASTBlock::BLK_TRY:
+            case ASTBlock::BLK_WITH: case ASTBlock::BLK_EXCEPT:
+                emit_line_marker(pyc_output, 'A', blk->line());
+                break;
+            default:
+                break;
+            }
             pyc_output << blk->type_str();
             if (blk->blktype() == ASTBlock::BLK_IF
                     || blk->blktype() == ASTBlock::BLK_ELIF
@@ -5161,17 +7582,17 @@ void print_src(PycRef<ASTNode> node, PycModule* mod, std::ostream& pyc_output)
                 }
             } else if (blk->blktype() == ASTBlock::BLK_FOR || blk->blktype() == ASTBlock::BLK_ASYNCFOR) {
                 pyc_output << " ";
-                print_src(blk.cast<ASTIterBlock>()->index(), mod, pyc_output);
+                print_target(blk.cast<ASTIterBlock>()->index(), mod, pyc_output);
                 pyc_output << " in ";
                 print_src(blk.cast<ASTIterBlock>()->iter(), mod, pyc_output);
             } else if (blk->blktype() == ASTBlock::BLK_EXCEPT &&
                     blk.cast<ASTCondBlock>()->cond() != NULL) {
                 pyc_output << " ";
                 print_src(blk.cast<ASTCondBlock>()->cond(), mod, pyc_output);
-                PycRef<ASTName> alias = normalize_except_block(blk).alias;
+                PycRef<ASTName> alias = normalize_except_block(blk, mod).alias;
                 if (alias != nullptr) {
                     pyc_output << " as ";
-                    print_src(alias.cast<ASTNode>(), mod, pyc_output);
+                    print_target(alias.cast<ASTNode>(), mod, pyc_output);
                 }
             } else if (blk->blktype() == ASTBlock::BLK_WITH) {
                 pyc_output << " ";
@@ -5179,7 +7600,7 @@ void print_src(PycRef<ASTNode> node, PycModule* mod, std::ostream& pyc_output)
                 PycRef<ASTNode> var = blk.try_cast<ASTWithBlock>()->var();
                 if (var != NULL) {
                     pyc_output << " as ";
-                    print_src(var, mod, pyc_output);
+                    print_target(var, mod, pyc_output);
                 }
             }
             pyc_output << ":\n";
@@ -5192,9 +7613,13 @@ void print_src(PycRef<ASTNode> node, PycModule* mod, std::ostream& pyc_output)
     case ASTNode::NODE_OBJECT:
         {
             PycRef<PycObject> obj = node.cast<ASTObject>()->object();
+            const std::vector<int>& leaf_lines = node.cast<ASTObject>()->leafLines();
             if (obj.type() == PycObject::TYPE_CODE) {
                 PycRef<PycCode> code = obj.cast<PycCode>();
                 decompyle(code, mod, pyc_output);
+            } else if (!leaf_lines.empty() && g_line_markers) {
+                size_t li = 0;
+                print_const_tuple_lines(pyc_output, obj, mod, leaf_lines, li);
             } else {
                 print_const(pyc_output, obj, mod);
             }
@@ -5223,6 +7648,7 @@ void print_src(PycRef<ASTNode> node, PycModule* mod, std::ostream& pyc_output)
     case ASTNode::NODE_RAISE:
         {
             PycRef<ASTRaise> raise = node.cast<ASTRaise>();
+            emit_line_marker(pyc_output, 'A', node->line());
             pyc_output << "raise";
             const auto& params = raise->params();
             if (!params.empty()) {
@@ -5248,7 +7674,19 @@ void print_src(PycRef<ASTNode> node, PycModule* mod, std::ostream& pyc_output)
         {
             PycRef<ASTReturn> ret = node.cast<ASTReturn>();
             PycRef<ASTNode> value = ret->value();
+            if (ret->asExpression()) {
+                if (value.type() == ASTNode::NODE_AWAITABLE) {
+                    pyc_output << "await ";
+                    print_src(value.cast<ASTAwaitable>()->expression(), mod, pyc_output);
+                } else {
+                    pyc_output << "(yield from ";
+                    print_src(value, mod, pyc_output);
+                    pyc_output << ")";
+                }
+                break;
+            }
             if (!inLambda) {
+                emit_line_marker(pyc_output, 'A', node->line());
                 switch (ret->rettype()) {
                 case ASTReturn::RETURN:
                     pyc_output << "return ";
@@ -5340,9 +7778,11 @@ void print_src(PycRef<ASTNode> node, PycModule* mod, std::ostream& pyc_output)
     case ASTNode::NODE_FUNCTION:
         {
             /* Actual named functions are NODE_STORE with a name */
-            pyc_output << "(lambda ";
             PycRef<ASTNode> code = node.cast<ASTFunction>()->code();
             PycRef<PycCode> code_src = code.cast<ASTObject>()->object().cast<PycCode>();
+            /* co_firstlineno of a lambda is the line of its `lambda` */
+            emit_line_marker(pyc_output, 'B', code_src->firstLine());
+            pyc_output << "(lambda ";
             ASTFunction::defarg_t defargs = node.cast<ASTFunction>()->defargs();
             ASTFunction::defarg_t kwdefargs = node.cast<ASTFunction>()->kwdefargs();
             auto da = defargs.cbegin();
@@ -5412,27 +7852,40 @@ void print_src(PycRef<ASTNode> node, PycModule* mod, std::ostream& pyc_output)
                 if (strcmp(code_src->name()->value(), "<lambda>") == 0) {
                     pyc_output << "\n";
                     start_line(cur_indent, pyc_output);
-                    print_src(dest, mod, pyc_output);
-                    pyc_output << " = lambda ";
+                    print_target(dest, mod, pyc_output);
+                    pyc_output << " = ";
+                    emit_line_marker(pyc_output, 'B', code_src->firstLine());
+                    pyc_output << "lambda ";
                     isLambda = true;
                 } else {
                     pyc_output << "\n";
                     start_line(cur_indent, pyc_output);
+                    emit_line_marker(pyc_output, 'A', code_src->firstLine());
                     if (code_src->flags() & PycCode::CO_COROUTINE)
                         pyc_output << "async ";
                     pyc_output << "def ";
-                    print_src(dest, mod, pyc_output);
+                    print_target(dest, mod, pyc_output);
                     pyc_output << "(";
                 }
 
                 ASTFunction::defarg_t defargs = src.cast<ASTFunction>()->defargs();
                 ASTFunction::defarg_t kwdefargs = src.cast<ASTFunction>()->kwdefargs();
+                const ASTFunction::annot_t& annots = src.cast<ASTFunction>()->annotations();
+                auto print_annot = [&](const char* name) {
+                    auto an = annots.find(name);
+                    if (an != annots.end()) {
+                        pyc_output << ": ";
+                        print_src(an->second, mod, pyc_output);
+                    }
+                };
                 auto da = defargs.cbegin();
                 int narg = 0;
                 for (int i = 0; i < code_src->argCount(); ++i) {
                     if (narg)
                         pyc_output << ", ";
-                    pyc_output << code_src->getLocal(narg++)->value();
+                    pyc_output << code_src->getLocal(narg)->value();
+                    print_annot(code_src->getLocal(narg)->value());
+                    narg++;
                     if ((code_src->argCount() - i) <= (int)defargs.size()) {
                         pyc_output << " = ";
                         print_src(*da++, mod, pyc_output);
@@ -5445,6 +7898,7 @@ void print_src(PycRef<ASTNode> node, PycModule* mod, std::ostream& pyc_output)
                     if (narg)
                         pyc_output << ", ";
                     pyc_output << "*" << code_src->getLocal(vararg_index)->value();
+                    print_annot(code_src->getLocal(vararg_index)->value());
                     narg++;
                 } else if (code_src->kwOnlyArgCount() != 0) {
                     pyc_output << (narg == 0 ? "*" : ", *");
@@ -5454,6 +7908,7 @@ void print_src(PycRef<ASTNode> node, PycModule* mod, std::ostream& pyc_output)
                     for (int i = 0; i < code_src->kwOnlyArgCount(); ++i) {
                         pyc_output << ", ";
                         pyc_output << code_src->getLocal(kwonly_start + i)->value();
+                        print_annot(code_src->getLocal(kwonly_start + i)->value());
                         narg++;
                         if ((code_src->kwOnlyArgCount() - i) <= (int)kwdefargs.size()) {
                             pyc_output << " = ";
@@ -5465,12 +7920,21 @@ void print_src(PycRef<ASTNode> node, PycModule* mod, std::ostream& pyc_output)
                     if (narg)
                         pyc_output << ", ";
                     pyc_output << "**" << code_src->getLocal(varkw_index)->value();
+                    print_annot(code_src->getLocal(varkw_index)->value());
                 }
 
                 if (isLambda) {
                     pyc_output << ": ";
                 } else {
-                    pyc_output << "):\n";
+                    pyc_output << ")";
+                    {
+                        auto ret = annots.find("return");
+                        if (ret != annots.end()) {
+                            pyc_output << " -> ";
+                            print_src(ret->second, mod, pyc_output);
+                        }
+                    }
+                    pyc_output << ":\n";
                     printDocstringAndGlobals = true;
                 }
 
@@ -5516,14 +7980,14 @@ void print_src(PycRef<ASTNode> node, PycModule* mod, std::ostream& pyc_output)
                     if (!is_default_dotted_import_binding(import, dest)
                             && !dest.cast<ASTName>()->name()->isEqual(import_name.cast<ASTName>()->name().cast<PycObject>())) {
                         pyc_output << " as ";
-                        print_src(dest, mod, pyc_output);
+                        print_target(dest, mod, pyc_output);
                     }
                 }
             } else if (src.type() == ASTNode::NODE_BINARY
                     && src.cast<ASTBinary>()->is_inplace()) {
                 print_src(src, mod, pyc_output);
             } else {
-                print_src(dest, mod, pyc_output);
+                print_target(dest, mod, pyc_output);
                 pyc_output << " = ";
                 print_src(src, mod, pyc_output);
             }
@@ -5532,7 +7996,7 @@ void print_src(PycRef<ASTNode> node, PycModule* mod, std::ostream& pyc_output)
     case ASTNode::NODE_CHAINSTORE:
         {
             for (auto& dest : node.cast<ASTChainStore>()->nodes()) {
-                print_src(dest, mod, pyc_output);
+                print_target(dest, mod, pyc_output);
                 pyc_output << " = ";
             }
             print_src(node.cast<ASTChainStore>()->src(), mod, pyc_output);
@@ -5540,7 +8004,7 @@ void print_src(PycRef<ASTNode> node, PycModule* mod, std::ostream& pyc_output)
         break;
     case ASTNode::NODE_SUBSCR:
         {
-            print_src(node.cast<ASTSubscr>()->name(), mod, pyc_output);
+            print_postfix_operand(node.cast<ASTSubscr>()->name(), mod, pyc_output);
             pyc_output << "[";
             print_src(node.cast<ASTSubscr>()->key(), mod, pyc_output);
             pyc_output << "]";
@@ -5594,15 +8058,27 @@ void print_src(PycRef<ASTNode> node, PycModule* mod, std::ostream& pyc_output)
              * but, let's not add parenthesis - to keep the source as close to original as possible in most cases
              */
             PycRef<ASTTernary> ternary = node.cast<ASTTernary>();
-            //pyc_output << "(";
-            print_src(ternary->if_expr(), mod, pyc_output);
+            /* The conditional expression is right-associative: a ternary (or
+               lambda) in the true arm or the condition must be parenthesized,
+               or `(a if c2 else b) if c1 else d` reads as
+               `a if c2 else (b if c1 else d)`.  The else arm needs none. */
+            auto print_arm = [&](const PycRef<ASTNode>& e) {
+                bool paren = e.type() == ASTNode::NODE_TERNARY
+                          || e.type() == ASTNode::NODE_FUNCTION;
+                if (paren)
+                    pyc_output << "(";
+                print_src(e, mod, pyc_output);
+                if (paren)
+                    pyc_output << ")";
+            };
+            print_arm(ternary->if_expr());
             const auto if_block = ternary->if_block().cast<ASTCondBlock>();
             pyc_output << " if ";
             if (if_block->negative()) {
                 pyc_output << "not ";
                 print_negated_condition(if_block->cond(), mod, pyc_output);
             } else {
-                print_src(if_block->cond(), mod, pyc_output);
+                print_arm(if_block->cond());
             }
             pyc_output << " else ";
             print_src(ternary->else_expr(), mod, pyc_output);
@@ -5677,6 +8153,66 @@ static bool is_classcell_cleanup_return(const PycRef<ASTNode>& node)
     return is_classcell_cleanup_assignment(ret->value());
 }
 
+/* Does the code end in `RETURN_VALUE; LOAD_CONST None; RETURN_VALUE` where
+   the last two are dead - nothing jumps there and they have no line? */
+static bool has_dead_return_tail(PycRef<PycCode> code, PycModule* mod)
+{
+    struct Ins { int pos, op, arg, next; };
+    std::vector<Ins> ins;
+    std::set<int> targets;
+    PycBuffer src(code->code()->value(), code->code()->length());
+    int pos = 0;
+    while (!src.atEof()) {
+        Ins s;
+        s.pos = pos;
+        bc_next(src, mod, s.op, s.arg, pos);
+        s.next = pos;
+        ins.push_back(s);
+        switch (s.op) {
+        case Pyc::JUMP_ABSOLUTE_A: case Pyc::CONTINUE_LOOP_A:
+        case Pyc::POP_JUMP_IF_FALSE_A: case Pyc::POP_JUMP_IF_TRUE_A:
+        case Pyc::JUMP_IF_FALSE_OR_POP_A: case Pyc::JUMP_IF_TRUE_OR_POP_A:
+            targets.insert(s.arg);
+            break;
+        case Pyc::JUMP_FORWARD_A: case Pyc::FOR_ITER_A: case Pyc::SETUP_LOOP_A:
+        case Pyc::SETUP_EXCEPT_A: case Pyc::SETUP_FINALLY_A: case Pyc::SETUP_WITH_A:
+        case Pyc::SETUP_ASYNC_WITH_A:
+            targets.insert(s.next + s.arg);
+            break;
+        default:
+            break;
+        }
+    }
+    const size_t n = ins.size();
+    if (n < 3 || ins[n - 1].op != Pyc::RETURN_VALUE || ins[n - 3].op != Pyc::RETURN_VALUE
+            || ins[n - 2].op != Pyc::LOAD_CONST_A)
+        return false;
+    PycRef<PycObject> c = code->getConst(ins[n - 2].arg);
+    if (c == nullptr || c->type() != PycObject::TYPE_NONE)
+        return false;
+    return !targets.count(ins[n - 2].pos) && !targets.count(ins[n - 1].pos)
+            && !code->startsLine(ins[n - 2].pos, mod);
+}
+
+/* The innermost if/elif closing the statement before the last one in
+   `list`, if its body is empty (it will print as `pass`). */
+static PycRef<ASTBlock> trailing_empty_if(const PycRef<ASTNodeList>& list)
+{
+    if (list->nodes().size() < 2)
+        return nullptr;
+    PycRef<ASTNode> node = *std::prev(list->nodes().end(), 2);
+    for (;;) {
+        PycRef<ASTBlock> b = node.try_cast<ASTBlock>();
+        if (b == nullptr || (b->blktype() != ASTBlock::BLK_IF
+                             && b->blktype() != ASTBlock::BLK_ELIF))
+            return nullptr;
+        if (b->size() == 0)
+            return b;
+        node = b->nodes().back();
+    }
+}
+
+
 void decompyle(PycRef<PycCode> code, PycModule* mod, std::ostream& pyc_output)
 {
     if (code_seen.find((PycCode *)code) != code_seen.end()) {
@@ -5743,6 +8279,41 @@ void decompyle(PycRef<PycCode> code, PycModule* mod, std::ostream& pyc_output)
             PycRef<ASTReturn> ret = last.try_cast<ASTReturn>();
             if (ret != nullptr) {
                 PycRef<ASTObject> retObj = ret->value().try_cast<ASTObject>();
+                /* The compiler's own `return None` carries no line number; one
+                   that starts a line in co_lnotab was written in the source. */
+                if (ret->value() == NULL && ret->rettype() == ASTReturn::RETURN
+                        && ret->pos() >= 2) {
+                    /* LOAD_CONST None pushes NULL; find it right before the
+                       RETURN_VALUE (3.6 - 3.9 wordcode, maybe EXTENDED_ARG'd) */
+                    const unsigned char* bc = (const unsigned char*)code->code()->value();
+                    int p = ret->pos() - 2;
+                    if (p >= 2 && bc[p - 2] == 144 /* EXTENDED_ARG */)
+                        p -= 2;
+                    if (p > 0 && code->startsLine(p, mod)) {
+                        /* A line of its own: the source's `return`, or - when
+                           the last statement compiles to nothing (`pass`) -
+                           that statement's line handed on to the implicit
+                           return.  `return` is only legal in functions.
+                           After an if with an empty body it is that body's
+                           `pass` (which emits no code, so its line only
+                           decides where the implicit return says it is). */
+                        PycRef<ASTBlock> empty_if = trailing_empty_if(clean);
+                        if (empty_if != nullptr) {
+                            PycRef<ASTNode> pass = new ASTKeyword(ASTKeyword::KW_PASS);
+                            pass->setLine(code->lineForOffset(p, mod));
+                            empty_if->append(pass);
+                            clean->removeLast();
+                            break;
+                        }
+                        if (code->flags() & PycCode::CO_NEWLOCALS)
+                            break;
+                        PycRef<ASTNode> pass = new ASTKeyword(ASTKeyword::KW_PASS);
+                        pass->setLine(code->lineForOffset(p, mod));
+                        clean->removeLast();
+                        clean->append(pass);
+                        break;
+                    }
+                }
                 if (ret->value() == NULL || ret->value().type() == ASTNode::NODE_LOCALS ||
                         (retObj && retObj->object().type() == PycObject::TYPE_NONE)) {
                     clean->removeLast();  // Always an extraneous return statement
@@ -5752,17 +8323,42 @@ void decompyle(PycRef<PycCode> code, PycModule* mod, std::ostream& pyc_output)
             break;
         }
     }
+    /* (3.6) An if/else ending the function with every branch returning:
+       the jump over the else follows a return, so peephole drops it, but
+       where it went - the implicit `return None` - is a block of its own and
+       stays, dead.  Without the `else` the recompiled code loses that tail.
+       After an if whose body ends in a return, the code is the same with or
+       without the `else` otherwise, so put it back around everything after
+       the last such if. */
+    if (mod->verCompare(3, 6) == 0 && (code->flags() & PycCode::CO_NEWLOCALS)
+            && has_dead_return_tail(code, mod))
+        wrap_else_after_returning_if(clean);
     if (printClassDocstring)
         printClassDocstring = false;
     // This is outside the clean check so a source block will always
     // be compilable, even if decompylation failed.
     if (code->name() != nullptr && code->name()->isEqual("<lambda>"))
         rewrite_lambda_blocks(clean);
+    /* A module that is nothing but a `pass` (or a docstring-less `...`
+       statement that compiles away) on some later line: its implicit return
+       carries that line. */
+    if (clean->nodes().size() == 0 && code.isIdent(mod->code())
+            && code->startsLine(0, mod) && code->lineForOffset(0, mod) > code->firstLine()) {
+        PycRef<ASTNode> pass = new ASTKeyword(ASTKeyword::KW_PASS);
+        pass->setLine(code->lineForOffset(0, mod));
+        clean->append(pass);
+    }
     if (clean->nodes().size() == 0 && !code.isIdent(mod->code())) {
-        if (code->name() != nullptr && code->name()->isEqual("<lambda>"))
+        if (code->name() != nullptr && code->name()->isEqual("<lambda>")) {
             clean->append(new ASTObject(Pyc_None));
-        else
-            clean->append(new ASTKeyword(ASTKeyword::KW_PASS));
+        } else {
+            /* The implicit return takes the line of the statement before it,
+               i.e. of the `pass` we are putting back (`def f(): pass` on one
+               line leaves co_lnotab empty). */
+            PycRef<ASTNode> pass = new ASTKeyword(ASTKeyword::KW_PASS);
+            pass->setLine(code->lineForOffset(0, mod));
+            clean->append(pass);
+        }
     }
 
     bool part1clean = cleanBuild;
@@ -5785,6 +8381,46 @@ void decompyle(PycRef<PycCode> code, PycModule* mod, std::ostream& pyc_output)
             pyc_output << "\n";
         }
         printDocstringAndGlobals = false;
+    }
+
+    /* Module level needs the `global` declarations too.  The block above only
+       fires for function bodies (printDocstringAndGlobals is set right after a
+       `def` line), so a module that stores to a name with STORE_GLOBAL used to
+       come back out as a plain assignment -- which recompiles to STORE_NAME.
+       Harmless at module scope (globals() is locals()), but it makes byte-level
+       round-trip verification impossible.  getGlobals() is only populated by
+       STORE_GLOBAL / DELETE_GLOBAL, so this is exactly the set that needs it. */
+    if (code.isIdent(mod->code())) {
+        PycCode::globals_t globs = code->getGlobals();
+        if (globs.size()) {
+            /* `from __future__ import ...` has to stay the first statement in the
+               file, so drain any leading future imports out ahead of the `global`
+               line -- otherwise the emitted source is a SyntaxError. */
+            while (!clean->nodes().empty()) {
+                PycRef<ASTNode> firstNode = clean->nodes().front();
+                if (firstNode.type() != ASTNode::NODE_IMPORT)
+                    break;
+                PycRef<ASTNode> impName = firstNode.cast<ASTImport>()->name();
+                if (impName.type() != ASTNode::NODE_NAME
+                        || strcmp(impName.cast<ASTName>()->name()->value(), "__future__") != 0)
+                    break;
+                start_line(cur_indent + 1, pyc_output);
+                print_src(firstNode, mod, pyc_output);
+                end_line(pyc_output);
+                clean->removeFirst();
+            }
+
+            start_line(cur_indent + 1, pyc_output);
+            pyc_output << "global ";
+            bool first = true;
+            for (const auto& glob : globs) {
+                if (!first)
+                    pyc_output << ", ";
+                pyc_output << glob->value();
+                first = false;
+            }
+            pyc_output << "\n";
+        }
     }
 
     print_src(source, mod, pyc_output);

@@ -63,7 +63,8 @@ def decompile(std_pyc: Path, outdir: Path) -> str:
     if not src.exists():
         raise RuntimeError("pycdc 没产出:\n%s%s" % (r.stdout, r.stderr))
     text = src.read_text(encoding="utf-8", errors="replace")
-    return "\n".join(l for l in text.splitlines() if not l.startswith("#")).strip() + "\n"
+    # pycdc 把语句放回原来的行；注释头换成空行而不是删掉，行号才不会整体偏移
+    return "\n".join("" if l.startswith("#") else l for l in text.splitlines()).rstrip() + "\n"
 
 
 def recompile(source: str, dfile: str, outdir: Path) -> bytes:
@@ -108,7 +109,9 @@ for k in A:
     if ca != cb:
         diff.append("co_consts")
     report["items"].append({"name": k, "diff": diff, "code_len": len(x.co_code),
-                            "code_same": x.co_code == y.co_code})
+                            "code_same": x.co_code == y.co_code,
+                            "lines_same": (x.co_firstlineno, x.co_lnotab)
+                                          == (y.co_firstlineno, y.co_lnotab)})
 print(json.dumps(report))
 ''' % (SEMANTIC_FIELDS,)
 
@@ -150,6 +153,7 @@ def check_one(sample: Path) -> bool:
         std_mine = to_standard_pyc(mine_pyc, work / "mine")
 
         rep = compare(std_theirs, std_mine)
+        raw_same = sample.read_bytes()[12:] == mine_raw
 
     print("  co_filename=%s   code object %d 个" % (dfile, rep["objects"]))
     ok = rep["objects"] == rep["objects_ours"]
@@ -162,7 +166,12 @@ def check_one(sample: Path) -> bool:
                  "逐字节相同" if it["code_same"] else "<<< 不同"))
         if d:
             print("      差异字段: %s" % ", ".join(d)); ok = False
-    print("  行号 firstlineno 服务器 %d / 我们 %d（不参与判定）" % tuple(rep["firstlineno"]))
+    lines_same = all(it.get("lines_same") for it in rep["items"])
+    print("  行号表（firstlineno/lnotab）: %s（不参与判定）"
+          % ("一致" if lines_same else "不一致，firstlineno 服务器 %d / 我们 %d"
+             % tuple(rep["firstlineno"])))
+    print("  custom 字节流（marshal 整体）: %s（不参与判定）"
+          % ("与服务器逐字节相同" if raw_same else "不同"))
     print("  => %s" % ("等价" if ok else "不等价"))
     return ok
 

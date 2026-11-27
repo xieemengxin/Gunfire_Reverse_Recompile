@@ -1,4 +1,7 @@
 #include "ASTNode.h"
+
+int g_ast_cur_line = 0;
+int g_ast_cur_pos = -1;
 #include "bytecode.h"
 
 /* ASTNodeList */

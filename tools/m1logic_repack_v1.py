@@ -12,53 +12,8 @@ import sys
 import tempfile
 
 
-HELPER_CODE = r"""
-import json
-import os
-import py_compile
-import sys
-
-manifest_path = os.path.abspath(sys.argv[1])
-optimize = int(sys.argv[2])
-keep_going = sys.argv[3] == "1"
-quiet = sys.argv[4] == "1"
-
-with open(manifest_path, "r", encoding="utf-8") as fh:
-    manifest = json.load(fh)
-
-compiled = 0
-failed = 0
-
-for item in manifest:
-    src_path = item["src_path"]
-    out_path = item["out_path"]
-    dfile = item.get("dfile")
-
-    out_dir = os.path.dirname(out_path)
-    if out_dir and not os.path.isdir(out_dir):
-        os.makedirs(out_dir)
-
-    try:
-        py_compile.compile(
-            src_path,
-            cfile=out_path,
-            dfile=dfile,
-            doraise=True,
-            optimize=optimize,
-        )
-        compiled += 1
-        if not quiet:
-            print("[ok]", src_path, "->", out_path)
-    except Exception as exc:
-        failed += 1
-        print("[fail]", src_path, exc)
-        if not keep_going:
-            raise
-
-print("[done] compiled=%d failed=%d" % (compiled, failed))
-if failed:
-    sys.exit(2)
-"""
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from m1logic_compile_custom_pyc import compile_jobs  # noqa: E402
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -119,21 +74,21 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def parse_header_metadata(src_path: Path) -> dict[str, str]:
+    """pycdc 的头部注释。保留行号的输出放不下头部时会把它挪到文件末尾，所以首尾都看。"""
     metadata: dict[str, str] = {}
     try:
-        with src_path.open("r", encoding="utf-8", errors="replace") as fh:
-            for _ in range(8):
-                line = fh.readline()
-                if not line:
-                    break
-                if line.startswith("# Path: "):
-                    metadata["path"] = line[len("# Path: ") :].strip()
-                elif line.startswith("# RelativePath: "):
-                    metadata["relative_path"] = line[len("# RelativePath: ") :].strip()
-                elif line.startswith("# File: "):
-                    metadata["file"] = line[len("# File: ") :].strip()
+        lines = src_path.read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError:
-        pass
+        return metadata
+    for line in lines[:8] + lines[-8:]:
+        if line.startswith("# Path: "):
+            metadata["path"] = line[len("# Path: ") :].strip()
+        elif line.startswith("# RelativePath: "):
+            metadata["relative_path"] = line[len("# RelativePath: ") :].strip()
+        elif line.startswith("# File: "):
+            metadata["file"] = line[len("# File: ") :].strip()
+        elif line.startswith("# CoFilename: "):
+            metadata["co_filename"] = line[len("# CoFilename: ") :].rstrip("\r\n")
     return metadata
 
 
@@ -216,7 +171,8 @@ def build_manifest(
                 "src_path": str(py_path.resolve()),
                 "out_path": str(out_path.resolve()),
                 "relative_pyc": relative_pyc.as_posix(),
-                "dfile": build_dfile(relative_pyc),
+                # 原始 co_filename（如 ..\\clientlogic\\x.py）优先：报错栈与官方产物一致
+                "dfile": metadata.get("co_filename") or build_dfile(relative_pyc),
                 "header_path": header_path or "",
             }
         )
@@ -231,31 +187,9 @@ def run_compile(
     keep_going: bool,
     quiet: bool,
 ) -> int:
-    lib_path = python_home / "Lib"
-    env = os.environ.copy()
-    env["M1LOGIC_CUSTOM_MARSHAL"] = "1"
-    env["PYTHONHOME"] = str(python_home)
-    env["PYTHONPATH"] = str(lib_path)
-    env["PYTHONDONTWRITEBYTECODE"] = "1"
-
-    with tempfile.NamedTemporaryFile("w", encoding="utf-8", delete=False) as fh:
-        json.dump(manifest, fh, ensure_ascii=False, indent=2)
-        manifest_path = Path(fh.name)
-
-    try:
-        cmd = [
-            str(compiler_path),
-            "-S",
-            "-",
-            str(manifest_path),
-            str(optimize),
-            "1" if keep_going else "0",
-            "1" if quiet else "0",
-        ]
-        result = subprocess.run(cmd, input=HELPER_CODE, text=True, env=env)
-        return result.returncode
-    finally:
-        manifest_path.unlink(missing_ok=True)
+    """编译入口只有一个：m1logic_compile_custom_pyc.compile_jobs（见那边的说明）。"""
+    jobs = [(item["src_path"], item["out_path"], item.get("dfile")) for item in manifest]
+    return compile_jobs(jobs, compiler_path, python_home, optimize, keep_going, quiet).returncode
 
 
 def main() -> int:

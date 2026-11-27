@@ -259,17 +259,22 @@ void print_const(std::ostream& pyc_output, PycRef<PycObject> obj, PycModule* mod
         break;
     case PycObject::TYPE_FROZENSET:
         {
-            pyc_output << "frozenset({";
+            /* A frozenset constant only comes from peephole folding the set
+               display in `x in {a, b}`; write the display back (it folds to
+               the same constant) - `frozenset({...})` compiles to a call. */
             PycSet::value_t values = obj.cast<PycSet>()->values();
-            auto it = values.cbegin();
-            if (it != values.cend()) {
-                print_const(pyc_output, *it, mod);
-                while (++it != values.cend()) {
-                    pyc_output << ", ";
-                    print_const(pyc_output, *it, mod);
-                }
+            if (values.empty()) {
+                pyc_output << "frozenset()";
+                break;
             }
-            pyc_output << "})";
+            pyc_output << "{";
+            auto it = values.cbegin();
+            print_const(pyc_output, *it, mod);
+            while (++it != values.cend()) {
+                pyc_output << ", ";
+                print_const(pyc_output, *it, mod);
+            }
+            pyc_output << "}";
         }
         break;
     case PycObject::TYPE_NONE:

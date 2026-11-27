@@ -45,49 +45,17 @@ PYC_HEADER_LEN = 12
 DEFAULT_COMPILER = ROOT / "tools" / "m1logic_python3.6_macos"
 DEFAULT_PYHOME = ROOT / "m1logic_recompiler"
 
-# 跟 m1logic_repack_v1.run_compile 走同一条编译路径，
-# 保证 payload 和打进 fls 的补丁是同一个产物形态。
-HELPER_CODE = r"""
-import json, os, py_compile, sys
-manifest = json.load(open(os.path.abspath(sys.argv[1]), "r", encoding="utf-8"))
-optimize = int(sys.argv[2])
-rc = 0
-for item in manifest:
-    out_dir = os.path.dirname(item["out_path"])
-    if out_dir and not os.path.isdir(out_dir):
-        os.makedirs(out_dir)
-    try:
-        py_compile.compile(item["src_path"], cfile=item["out_path"],
-                           dfile=item.get("dfile"), doraise=True, optimize=optimize)
-    except Exception as exc:
-        sys.stderr.write("compile failed %s: %r\n" % (item["src_path"], exc))
-        rc = 1
-sys.exit(rc)
-"""
+sys.path.insert(0, str(ROOT / "tools"))
+from m1logic_compile_custom_pyc import compile_jobs  # noqa: E402
 
 
 def compile_to_pyc(src: Path, out: Path, dfile: str, optimize: int,
                    compiler: Path, pyhome: Path) -> None:
-    """M1LOGIC_CUSTOM_MARSHAL=1 是关键：没有它编出来的是标准 marshal，
-    游戏那份改过的 marshal.loads 认不出来。"""
-    env = os.environ.copy()
-    env["M1LOGIC_CUSTOM_MARSHAL"] = "1"
-    env["PYTHONHOME"] = str(pyhome)
-    env["PYTHONPATH"] = str(pyhome / "Lib")
-    env["PYTHONDONTWRITEBYTECODE"] = "1"
-
-    manifest = [{"src_path": str(src), "out_path": str(out), "dfile": dfile}]
-    with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".json",
-                                     delete=False) as fh:
-        json.dump(manifest, fh, ensure_ascii=False)
-        mpath = Path(fh.name)
-    try:
-        r = subprocess.run([str(compiler), "-S", "-", str(mpath), str(optimize)],
-                           input=HELPER_CODE, text=True, env=env)
-        if r.returncode != 0:
-            raise RuntimeError("recompiler 编译失败，返回码 %d" % r.returncode)
-    finally:
-        mpath.unlink(missing_ok=True)
+    """和打进 fls 的补丁走同一个编译入口（compile_jobs），产物形态一致。
+    里面设了 M1LOGIC_CUSTOM_MARSHAL=1：没有它编出来的是标准 marshal，游戏认不出来。"""
+    r = compile_jobs([(src, out, dfile)], compiler, pyhome, optimize)
+    if r.returncode != 0:
+        raise RuntimeError("recompiler 编译失败，返回码 %d" % r.returncode)
 
 
 def verify(marshal_blob: bytes, workdir: Path) -> bool:

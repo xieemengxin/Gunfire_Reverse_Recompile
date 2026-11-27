@@ -1,34 +1,34 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""pycdc 反编译质量回归：pyc -> pycdc -> py -> 回编译 -> convert -> 字节码比对。
+"""pycdc 反编译质量回归：pyc -> pycdc -> py -> 回编译 -> convert -> 语义 / 控制流比对。
 
-这条链路把「反编译出来的源码能不能编回去、编回去还是不是同一份逻辑」变成一个
-可重复的数字，用来验证 pycdc 的改动有没有引入回归。
+要回答的只有一个问题：**反编译出来的源码编回去，逻辑和控制流还是不是原来那份**。
+行号、常量表布局、指令的具体编码都不比——那些取决于源码怎么排版、peephole 做没做，
+和代码怎么执行无关。
 
-三个指标（越小越好）：
-  * decompile warnings —— pycdc 自己报出的问题文件（栈跟踪失败等），必须为 0 或已知
-  * bytecode diff      —— 原始 pyc 与「反编译再编译」出来的 pyc 指令流不一致的文件数
-  * source instability —— 第一遍反编译与第二遍反编译的源码不一致的文件数
-
-bytecode diff 不可能归零：游戏发行包的编译器与本地 recompiler 的 peephole 输出略有
-差异（JUMP_FORWARD/JUMP_ABSOLUTE 编码、JUMP_IF_*_OR_POP 折叠、死代码 return 等），
-这些是等价变换。关注的是**趋势**和**新出现的签名**。
-
-用法：
     python3 tools/pycdc_roundtrip_check.py --in-dir converted/converted_data1
     python3 tools/pycdc_roundtrip_check.py --in-dir converted/converted_data1 \
-        --work out/rtcheck --keep --top 30
+        --work out/rtcheck --keep --report out/rtcheck.json
+
+三个数字（都应为 0）：
+  * decompile warnings —— pycdc 自己报出的问题文件
+  * recompile failures —— 反编译出的源码编不回去
+  * semantic diff      —— **每个文件**都用 tools/pyc_semantic_diff.py 比：两边各自强制优化
+                          到底、跳转换成「最终落到哪条指令」、删掉执行不到的指令之后，
+                          指令流（常量按值、名字按名）是否相同
+
+（以前只对「操作码序列不同」的文件做语义比对，操作码一样、跳转去向不同的错误——比如把
+`if a:` 套 `if b:` 再带 else 还原成 `if a and b: ... else:`——就漏过去了。）
+
+这是改 pycdc / recompiler 时用的回归，不是解包 / 回包流程的一环。
 """
 
 from __future__ import annotations
 
 import argparse
-import collections
-import difflib
 import json
 import os
 from pathlib import Path
-import re
 import shutil
 import subprocess
 import sys
@@ -36,99 +36,6 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = Path(__file__).resolve().parent.parent
-
-HEADER_PREFIXES = ("# Path:", "# RelativePath:", "# Source Generated", "# File:")
-
-# 在 python3.6 子进程里跑的比对脚本：把每个 code object 归一化成指令流后比较。
-# 嵌套 code object 按父级 LOAD_CONST 出现顺序编号，这样常量去重（同一个 lambda
-# 被复用两次）不会让两边错位。
-_COMPARE_SRC = r'''
-import collections, difflib, dis, json, marshal, os, sys, types
-
-A, B, OUT = sys.argv[1], sys.argv[2], sys.argv[3]
-
-def load(p):
-    with open(p, 'rb') as f:
-        return marshal.loads(f.read()[12:])
-
-def stream(co):
-    out = []
-    for i in dis.get_instructions(co):
-        if i.opname == 'EXTENDED_ARG':
-            continue
-        if i.opcode in dis.hasjabs or i.opcode in dis.hasjrel:
-            out.append('%s <jump>' % i.opname)
-        elif i.opname == 'LOAD_CONST':
-            v = i.argval
-            if isinstance(v, types.CodeType):
-                out.append('%s <code:%s>' % (i.opname, v.co_name))
-            else:
-                out.append('%s %r' % (i.opname, v))
-        else:
-            out.append('%s %s' % (i.opname, i.argrepr))
-    return out
-
-def walk(co, path, acc):
-    acc[path] = (stream(co), co.co_varnames, co.co_names, co.co_freevars,
-                 co.co_cellvars, co.co_argcount, co.co_kwonlyargcount,
-                 co.co_flags & ~0x20000)
-    n = 0
-    for i in dis.get_instructions(co):
-        if i.opname == 'LOAD_CONST' and isinstance(i.argval, types.CodeType):
-            walk(i.argval, path + '/' + i.argval.co_name + '#' + str(n), acc)
-            n += 1
-
-rels = []
-for dp, _, fs in os.walk(A):
-    for n in fs:
-        if n.endswith('.pyc'):
-            rels.append(os.path.relpath(os.path.join(dp, n), A))
-rels.sort()
-
-sigs = collections.Counter()
-examples = {}
-files = set()
-errs = []
-for rel in rels:
-    pb = os.path.join(B, rel)
-    if not os.path.exists(pb):
-        errs.append({'rel': rel, 'err': 'missing after recompile'})
-        continue
-    try:
-        aa, bb = {}, {}
-        walk(load(os.path.join(A, rel)), '<m>', aa)
-        walk(load(pb), '<m>', bb)
-    except Exception as exc:
-        errs.append({'rel': rel, 'err': '%s: %s' % (type(exc).__name__, exc)})
-        continue
-    for k in sorted(set(aa) | set(bb)):
-        va, vb = aa.get(k), bb.get(k)
-        if va == vb:
-            continue
-        files.add(rel)
-        if va is None or vb is None:
-            key = ('CODEOBJ_ADDED',) if va is None else ('CODEOBJ_REMOVED',)
-            sigs[key] += 1
-            examples.setdefault(key, [rel, k, ''])
-            continue
-        if va[0] != vb[0]:
-            d = list(difflib.unified_diff(va[0], vb[0], 'orig', 'new', n=1, lineterm=''))
-            changed = [x for x in d if x[:1] in '+-' and x[:3] not in ('---', '+++')]
-            key = tuple(sorted(set(x[0] + x[1:].strip().split(' ')[0] for x in changed)))
-        else:
-            names = ['varnames', 'names', 'freevars', 'cellvars',
-                     'argcount', 'kwonly', 'flags']
-            key = ('META',) + tuple(names[i - 1] for i in range(1, 8) if va[i] != vb[i])
-            d = ['%r' % (va[1:],), '%r' % (vb[1:],)]
-        sigs[key] += 1
-        examples.setdefault(key, [rel, k, '\n'.join(d[:60])])
-
-json.dump({'total': len(rels), 'files': sorted(files), 'errs': errs,
-           'sigs': [[list(k), v] for k, v in sigs.most_common()],
-           'examples': {str(k): v for k, v in examples.items()}},
-          open(OUT, 'w'), indent=1)
-print('%d %d' % (len(rels), len(files)))
-'''
 
 
 def _runs_as_36(exe: str) -> bool:
@@ -179,16 +86,34 @@ def decompile_tree(pycdc: str, in_dir: Path, out_dir: Path, jobs: int):
     with ThreadPoolExecutor(max_workers=jobs) as ex:
         for rel, rc, err in ex.map(run, jobs_list):
             if rc != 0 or err.strip():
-                warned.append({"rel": rel, "rc": rc, "err": err.strip()})
+                msg = err.strip() or "pycdc 退出码 %d（无输出，多半是崩溃）" % rc
+                warned.append({"rel": rel, "rc": rc, "err": msg})
     return len(jobs_list), warned
 
 
-def strip_header(path: Path):
-    lines = path.read_text(encoding="utf-8", errors="replace").splitlines(keepends=True)
-    i = 0
-    while i < len(lines) and (lines[i].startswith(HEADER_PREFIXES) or not lines[i].strip()):
-        i += 1
-    return lines[i:]
+# 在 python3.6 子进程里跑：读 3.6 的 marshal、调 3.6 自己的 peephole 做归一化。
+_SEMANTIC_SRC = r"""
+import json, sys
+sys.path.insert(0, sys.argv[1])
+import pyc_semantic_diff as SD
+orig_root, rec_root, files_json, out_json = sys.argv[2:6]
+out = []
+for rel in json.load(open(files_json)):
+    try:
+        pairs = list(SD.pair_walk(SD.load('%s/%s' % (orig_root, rel)),
+                                  SD.load('%s/%s' % (rec_root, rel))))
+    except Exception as ex:
+        out.append({"rel": rel, "objects": ["<load error: %s>" % ex]})
+        continue
+    bad = []
+    for p, a, b in pairs:
+        msgs = SD.compare_code(a, b)
+        if msgs:
+            bad.append("%s: %s" % (p, msgs[0]))
+    if bad:
+        out.append({"rel": rel, "objects": bad})
+json.dump(out, open(out_json, "w"), indent=1, ensure_ascii=False)
+"""
 
 
 def main() -> int:
@@ -200,8 +125,8 @@ def main() -> int:
     ap.add_argument("--keep", action="store_true", help="保留中间产物")
     ap.add_argument("--pycdc", default=str(ROOT / "pycdc" / "build" / "pycdc"))
     ap.add_argument("--python36", help="标准 CPython 3.6 可执行文件")
-    ap.add_argument("--jobs", type=int, default=10)
-    ap.add_argument("--top", type=int, default=25, help="打印前 N 个差异签名")
+    ap.add_argument("--jobs", type=int, default=8)
+    ap.add_argument("--top", type=int, default=25, help="最多列出多少个语义不一致的文件")
     ap.add_argument("--report", help="把完整报告写到这个 json")
     args = ap.parse_args()
 
@@ -215,27 +140,28 @@ def main() -> int:
 
     work = Path(args.work).resolve() if args.work else Path(tempfile.mkdtemp(prefix="rtcheck-"))
     work.mkdir(parents=True, exist_ok=True)
-    py1, custom, std, py2 = work / "py1", work / "pyc_custom", work / "pyc_std", work / "py2"
-    for d in (py1, custom, std, py2):
+    py1, custom, std = work / "py1", work / "pyc_custom", work / "pyc_std"
+    for d in (py1, custom, std):
         shutil.rmtree(d, ignore_errors=True)
 
     try:
-        print("[1/5] 反编译 %s" % in_dir)
+        print("[1/4] 反编译 %s" % in_dir)
         total, warned = decompile_tree(str(pycdc), in_dir, py1, args.jobs)
         print("      %d 个文件，%d 个带告警" % (total, len(warned)))
         for w in warned[:10]:
             print("      ! %s: %s" % (w["rel"], w["err"].splitlines()[0]))
 
-        print("[2/5] 用魔改解释器回编译")
+        print("[2/4] 用魔改解释器回编译")
         r = subprocess.run([sys.executable, str(ROOT / "tools" / "m1logic_compile_custom_pyc.py"),
-                            "--src", str(py1), "--out", str(custom), "--keep-going", "--quiet"],
+                            "--src", str(py1), "--out", str(custom), "--keep-going", "--quiet",
+                            "--dfile-from-header"],
                            capture_output=True, text=True)
         fails = [ln for ln in r.stdout.splitlines() if ln.startswith("[fail]")]
         print("      %s" % (r.stdout.strip().splitlines() or ["(no output)"])[-1])
         for ln in fails[:10]:
             print("      ! %s" % ln)
 
-        print("[3/5] convert 回标准 opcode")
+        print("[3/4] convert 回标准 opcode")
         r = subprocess.run([py36, str(ROOT / "tools" / "gunfire_pyc_convert.py"), "convert-dir",
                             "--in-dir", str(custom), "--out-dir", str(std),
                             "--map-json", str(ROOT / "tools" / "opcode_map.json"),
@@ -245,60 +171,49 @@ def main() -> int:
             sys.stderr.write(r.stdout[-4000:] + r.stderr[-4000:])
             sys.exit("convert-dir 失败（返回码 %d）" % r.returncode)
 
-        print("[4/5] 字节码比对")
-        cmp_script = work / "_compare.py"
-        cmp_script.write_text(_COMPARE_SRC, encoding="utf-8")
-        cmp_json = work / "bytecode_diff.json"
-        r = subprocess.run([py36, str(cmp_script), str(in_dir), str(std), str(cmp_json)],
-                           capture_output=True, text=True, check=False)
-        if r.returncode != 0 or not cmp_json.exists():
-            sys.stderr.write(r.stdout[-4000:] + r.stderr[-4000:])
-            sys.exit("字节码比对失败（返回码 %d）" % r.returncode)
-        bc = json.loads(cmp_json.read_text(encoding="utf-8"))
-        print("      %d 个文件字节码不一致 / 共 %d" % (len(bc["files"]), bc["total"]))
-        for key, cnt in bc["sigs"][:args.top]:
-            print("        %5d  %s" % (cnt, " ".join(key)))
+        print("[4/4] 语义 / 控制流比对（全部文件）")
+        rels = sorted(str(p.relative_to(in_dir)) for p in in_dir.rglob("*.pyc")
+                      if (std / p.relative_to(in_dir)).exists())
+        missing = total - len(rels)
+        sem_script = work / "_semantic.py"
+        sem_script.write_text(_SEMANTIC_SRC, encoding="utf-8")
+        chunks = [rels[i::args.jobs] for i in range(args.jobs)]
 
-        print("[5/5] 源码稳定性（第一遍 vs 第二遍反编译）")
-        _, warned2 = decompile_tree(str(pycdc), std, py2, args.jobs)
-        unstable = []
-        for dp, _, fs in os.walk(py1):
-            for n in fs:
-                if not n.endswith(".py"):
-                    continue
-                a = Path(dp) / n
-                rel = a.relative_to(py1)
-                b = py2 / rel
-                if not b.exists():
-                    unstable.append({"rel": str(rel), "kind": "missing"})
-                    continue
-                la, lb = strip_header(a), strip_header(b)
-                if la != lb:
-                    d = list(difflib.unified_diff(la, lb, "r1", "r2", n=2))
-                    unstable.append({"rel": str(rel), "kind": "diff",
-                                     "nlines": sum(1 for x in d if x[:1] in "+-"
-                                                   and x[:3] not in ("---", "+++")),
-                                     "diff": "".join(d[:200])})
-        unstable.sort(key=lambda x: -x.get("nlines", 0))
-        print("      %d 个文件两遍反编译结果不同" % len(unstable))
+        def run_chunk(item):
+            idx, chunk = item
+            fin, fout = work / ("sem_in_%d.json" % idx), work / ("sem_out_%d.json" % idx)
+            fin.write_text(json.dumps(chunk), encoding="utf-8")
+            rr = subprocess.run([py36, str(sem_script), str(ROOT / "tools"), str(in_dir),
+                                 str(std), str(fin), str(fout)], capture_output=True, text=True)
+            if rr.returncode != 0 or not fout.exists():
+                sys.stderr.write(rr.stdout[-2000:] + rr.stderr[-2000:])
+                sys.exit("语义比对失败（返回码 %d）" % rr.returncode)
+            return json.loads(fout.read_text(encoding="utf-8"))
+
+        semantic = []
+        with ThreadPoolExecutor(max_workers=args.jobs) as ex:
+            for part in ex.map(run_chunk, list(enumerate(chunks))):
+                semantic.extend(part)
+        semantic.sort(key=lambda x: x["rel"])
+        for item in semantic[:args.top]:
+            print("        %s" % item["rel"])
+            for obj in item["objects"][:3]:
+                print("            %s" % obj[:200])
 
         print()
         print("=" * 60)
         print("decompile warnings : %d" % len(warned))
         print("recompile failures : %d" % len(fails))
-        print("bytecode diff      : %d / %d" % (len(bc["files"]), bc["total"]))
-        print("source instability : %d / %d" % (len(unstable), total))
+        print("semantic diff      : %d / %d%s" % (len(semantic), total,
+                                                  "（另有 %d 个没编出来）" % missing if missing else ""))
         print("=" * 60)
-
         if args.report:
             Path(args.report).parent.mkdir(parents=True, exist_ok=True)
             Path(args.report).write_text(json.dumps(
-                {"warnings": warned, "recompile_failures": fails,
-                 "bytecode": bc, "unstable": unstable}, indent=1, ensure_ascii=False),
-                encoding="utf-8")
+                {"warnings": warned, "recompile_failures": fails, "semantic": semantic},
+                indent=1, ensure_ascii=False), encoding="utf-8")
             print("完整报告: %s" % args.report)
-
-        return 1 if warned or fails else 0
+        return 0 if not (warned or fails or semantic) else 1
     finally:
         if not args.keep and not args.work:
             shutil.rmtree(work, ignore_errors=True)

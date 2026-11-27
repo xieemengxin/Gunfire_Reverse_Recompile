@@ -758,6 +758,87 @@ def _as_tuple(x):
     return tuple(x)
 
 
+def _custom_layout(ins, code_len_op, code_len_arg):
+    """每条指令在两条流里的 (op_pos, op_len, arg_pos, arg_len)。"""
+    out = []
+    for k, it in enumerate(ins):
+        if k + 1 < len(ins):
+            nop, narg = ins[k + 1].start_op, ins[k + 1].start_arg
+        else:
+            nop, narg = it.post_op, it.post_arg
+        out.append((it.start_op, nop - it.start_op, it.start_arg, narg - it.start_arg))
+    return out
+
+
+def _unit_to_op_pos(lay, units):
+    """官方偏移（单位：参数字节）→ op 流位置，与 marshal.c 的 m1_unit_to_op_pos 一致。"""
+    if not lay or units >= lay[-1][2] + lay[-1][3]:
+        return (lay[-1][0] + lay[-1][1]) if lay else 0
+    lo, hi = 0, len(lay) - 1
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        if lay[mid][2] <= units:
+            lo = mid
+        else:
+            hi = mid - 1
+    op_pos, op_len, arg_pos, _ = lay[lo]
+    return op_pos + min(units - arg_pos, op_len - 1)
+
+
+def custom_lnotab_entries(cc, lay):
+    """官方 lnotab（op 流坐标）→ [(指令序号, 行差)]。
+
+    官方格式：偏移空间是「2 × 参数流位置」，逐条目把累计偏移映射回 op 流位置
+    （详见 m1logic_recompiler/Python/marshal.c 的 m1_build_lnotab）。这里认出地址拆分块
+    （原本的 (255,0)，换到新空间后成了 (127,0)/(128,0)/(85,0) 之类）丢掉，其余条目
+    （行差拆分块、peephole 塌缩出来的 (0,d)）原样保留行差。
+    """
+    t = bytes(cc.co_lnotab)
+    by_op = {}
+    for k, (op_pos, _, _, _) in enumerate(lay):
+        by_op.setdefault(op_pos, k)
+    out = []
+    cum_pos = 0
+    a_units = 0
+    chunks = 0
+    for j in range(0, len(t) - 1, 2):
+        a, l = t[j], t[j + 1]
+        if l >= 128:
+            l -= 256
+        cum_pos += a
+        if l == 0 and a and j + 2 < len(t) and lay:
+            if cum_pos == _unit_to_op_pos(lay, (2 * a_units + 255 * (chunks + 1)) // 2):
+                chunks += 1
+                continue
+        k = by_op.get(cum_pos)
+        if k is None:
+            k = 0
+            for i, (op_pos, _, _, _) in enumerate(lay):
+                if op_pos <= cum_pos:
+                    k = i
+        out.append((k, l))
+        a_units = lay[k][2] if lay else 0
+        chunks = 0
+    return out
+
+
+def encode_std_lnotab(entries):
+    """[(标准字节偏移, 行差)] → 标准 lnotab；地址差 >255 按 CPython 3.6 规则拆 (255,0)。"""
+    out = bytearray()
+    a_off = 0
+    for off, dl in entries:
+        d_b = off - a_off
+        if d_b < 0:
+            raise ValueError("lnotab entries out of order")
+        if d_b > 255:
+            n = d_b // 255
+            out += bytes([255, 0]) * n
+            d_b -= n * 255
+        out += bytes([d_b, dl & 0xFF])
+        a_off = off
+    return bytes(out)
+
+
 def convert_code_object(cc, opcode_map):
     if not isinstance(cc, CustomCode):
         return cc
@@ -853,7 +934,9 @@ def convert_code_object(cc, opcode_map):
             new_consts.append(convert_code_object(c, opcode_map))
         else:
             new_consts.append(c)
-    out_lnotab = cc.co_lnotab if isinstance(cc.co_lnotab, (bytes, bytearray)) else bytes(cc.co_lnotab)
+    # 官方 lnotab 是 op 流坐标，必须换算成标准字节偏移，否则标准侧的行号全错
+    lay = _custom_layout(ins, op_len, arg_len)
+    out_lnotab = encode_std_lnotab([(offsets[k], dl) for k, dl in custom_lnotab_entries(cc, lay)])
 
     new_code = types.CodeType(
         int(cc.co_argcount),

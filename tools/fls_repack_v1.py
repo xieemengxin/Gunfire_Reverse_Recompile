@@ -1,5 +1,21 @@
 #!/usr/bin/env python3
-"""Version 1 FLS repacker for Legacy Gunfire FLS archives."""
+"""把改过的 .py 回包进 legacy FLS（data1 / data2 / data3）。
+
+`--src` 给的每个源文件都编译，编出来和包里原件不同的就**整个文件**替换对应条目；
+没给的、或者编出来与原件相同的条目原封不动（连压缩数据都不重做）。pyc 头保留原件的。
+
+    # 改了哪个文件就传哪个文件（也可以传一个只放改动文件的目录）
+    python3 tools/fls_repack_v1.py --fls fls/data1.fls \
+        --src decompiled_data1_full/clientlogic/cl_formula.py \
+        --source-root decompiled_data1_full --out-fls out/data1.fls
+
+    # 只看会改到什么，不写包
+    python3 tools/fls_repack_v1.py ... --dry-run
+
+回包不做「这个函数到底改没改」之类的判定，也不依赖 pycdc / 标准 Python：反编译出的源码
+编回去在语义和控制流上与原件一致（tools/pycdc_roundtrip_check.py 全量验证），所以整文件
+替换是安全的；没必要换的文件，不传给 --src 就是了。
+"""
 
 from __future__ import annotations
 
@@ -20,6 +36,8 @@ from fls_unpacker_improved import LegacyFLSUnpacker
 from gunfire_pyc_convert import CustomCode, MarshalReader, _co_filename_to_relpath
 from m1logic_repack_v1 import build_manifest, run_compile
 from fls_entry_name import entry_name as fls_entry_name, fls_hash64
+
+ROOT = SCRIPT_DIR.parent
 
 
 @dataclass
@@ -75,11 +93,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Allow adding new pyc entries when no matching FLS entry exists",
     )
     parser.add_argument("--quiet", action="store_true", help="Only print failures and final summary")
-    parser.add_argument("--dry-run", action="store_true", help="Resolve mapping only, do not write output fls")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="Compile and report what would change, do not write output fls")
     return parser
 
 
-def extract_relative_pyc_from_bytes(pyc_data: bytes) -> str | None:
+def extract_co_filename(pyc_data: bytes) -> str | None:
     if len(pyc_data) < 12:
         return None
     try:
@@ -89,7 +108,12 @@ def extract_relative_pyc_from_bytes(pyc_data: bytes) -> str | None:
         return None
     if not isinstance(root, CustomCode):
         return None
-    return _co_filename_to_relpath(root.co_filename)
+    return root.co_filename
+
+
+def extract_relative_pyc_from_bytes(pyc_data: bytes) -> str | None:
+    co_filename = extract_co_filename(pyc_data)
+    return _co_filename_to_relpath(co_filename) if co_filename else None
 
 
 def deflate_raw(data: bytes) -> bytes:
@@ -162,9 +186,11 @@ def parse_legacy_entries(fls_path: Path) -> tuple[bytes, list[dict]]:
                 "encoded_name": encoded_name,
                 "payload": payload,
                 "plain": plain,
-                "relative_pyc": extract_relative_pyc_from_bytes(plain),
+                "co_filename": extract_co_filename(plain),
             }
         )
+        co_filename = records[-1]["co_filename"]
+        records[-1]["relative_pyc"] = _co_filename_to_relpath(co_filename) if co_filename else None
 
     if cursor != len(data) - 8:
         raise ValueError("unexpected central directory tail layout")
@@ -275,37 +301,6 @@ def make_new_record(rel: str, plain: bytes, records: list[dict], template: dict 
     }
 
 
-def compile_sources_to_temp(
-    src_path: Path,
-    source_root: Path,
-    compiler_path: Path,
-    python_home: Path,
-    optimize: int,
-    keep_going: bool,
-    quiet: bool,
-) -> tuple[list[dict], tempfile.TemporaryDirectory[str]]:
-    tempdir = tempfile.TemporaryDirectory(prefix="m1logic_repack_v1_")
-    temp_root = Path(tempdir.name)
-    manifest = build_manifest(
-        src_path=src_path,
-        out_root=temp_root,
-        source_root=source_root,
-        use_header_paths=False,
-    )
-    rc = run_compile(
-        manifest=manifest,
-        compiler_path=compiler_path,
-        python_home=python_home,
-        optimize=optimize,
-        keep_going=keep_going,
-        quiet=quiet,
-    )
-    if rc != 0:
-        tempdir.cleanup()
-        raise RuntimeError(f"custom pyc compile failed with code {rc}")
-    return manifest, tempdir
-
-
 def rebuild_legacy_fls(prefix: bytes, records: list[dict]) -> bytes:
     out = bytearray(prefix)
     rewritten: list[dict] = []
@@ -341,19 +336,14 @@ def rebuild_legacy_fls(prefix: bytes, records: list[dict]) -> bytes:
     return bytes(out)
 
 
-def verify_replacements(out_fls: Path, expected_plain: dict[str, bytes]) -> None:
-    unpacker = LegacyFLSUnpacker(out_fls)
-    data = out_fls.read_bytes()
-    for entry in unpacker.read_directory_entries():
-        local_offset = entry.local_offset
-        payload_start = local_offset + LegacyFLSUnpacker.LOCAL_HEADER_SIZE
-        payload_end = payload_start + entry.compressed_size
-        payload = data[payload_start:payload_end]
-        plain, _ = unpacker._inflate_known_payload(payload, compressed=bool(entry.compress))
-        rel = extract_relative_pyc_from_bytes(plain)
-        if rel in expected_plain:
-            if plain != expected_plain[rel]:
-                raise ValueError(f"verification failed for {rel}")
+def verify_output(out_fls: Path, records: list[dict]) -> None:
+    """重新读一遍写出的包：每个条目解出来都必须等于预期内容。"""
+    _prefix, written = parse_legacy_entries(out_fls)
+    if len(written) != len(records):
+        raise ValueError("verification failed: entry count %d != %d" % (len(written), len(records)))
+    for got, want in zip(written, records):
+        if got["encoded_name"] != want["encoded_name"] or got["plain"] != want["plain"]:
+            raise ValueError("verification failed for %s" % (want.get("relative_pyc") or want["decoded_name"]))
 
 
 def main() -> int:
@@ -375,100 +365,102 @@ def main() -> int:
 
     prefix, records = parse_legacy_entries(fls_path)
     entry_map = build_entry_map(records)
-    manifest, tempdir = compile_sources_to_temp(
-        src_path=src_path,
-        source_root=source_root,
-        compiler_path=compiler_path,
-        python_home=python_home,
-        optimize=args.optimize,
-        keep_going=args.keep_going,
-        quiet=args.quiet,
-    )
-
-    replacement_manifest = []
-    compiled_plain: dict[str, bytes] = {}
-    matched = 0
-    added = 0
-    template_record = choose_template_record(records)
     by_dir, dominant, unmatched, tally = detect_name_conventions(records)
+    template_record = choose_template_record(records)
     if not args.quiet:
         print("[name] entry 名约定: %s；未对上 %d 条"
               % ({"strip=%d prefix=%r" % k: v for k, v in tally.items()}, unmatched))
 
+    tempdir = tempfile.TemporaryDirectory(prefix="fls_repack_")
+    work = Path(tempdir.name)
     try:
+        # 1. 编译所有源文件。co_filename 一律用原件的（报错栈与原版一致）。
+        manifest = build_manifest(src_path=src_path, out_root=work / "user",
+                                  source_root=source_root, use_header_paths=False)
+        for item in manifest:
+            record = entry_map.get(item["relative_pyc"])
+            if record is not None and record["co_filename"]:
+                item["dfile"] = record["co_filename"]
+        rc = run_compile(manifest=manifest, compiler_path=compiler_path, python_home=python_home,
+                         optimize=args.optimize, keep_going=args.keep_going, quiet=True)
+        if rc != 0 and not args.keep_going:
+            raise RuntimeError(f"custom pyc compile failed with code {rc}")
+
+        # 2. 分类：与原件相同 / 要替换 / 新增
+        results = []            # 每个源文件一条
+        candidates = []
         for item in manifest:
             rel = item["relative_pyc"]
             out_pyc = Path(item["out_path"])
-            if rel not in entry_map:
-                if args.allow_add:
-                    plain = out_pyc.read_bytes()
-                    convention = convention_for(rel, by_dir, dominant)
-                    record = make_new_record(rel, plain, records, template_record, convention)
-                    if not args.quiet:
-                        print("[add] %s -> entry %s (strip=%d prefix=%r)"
-                              % (rel, record["decoded_name"], convention[0], convention[1]))
-                    records.append(record)
-                    entry_map[rel] = record
-                    compiled_plain[rel] = plain
-                    matched += 1
-                    added += 1
-                    replacement_manifest.append(
-                        {
-                            "relative_pyc": rel,
-                            "src_path": item["src_path"],
-                            "fls_index": record["index"],
-                            "toc_name": record["decoded_name"],
-                            "out_fls": str(out_fls),
-                            "added": True,
-                        }
-                    )
-                    continue
-                message = f"no matching FLS entry for {rel}"
-                if args.keep_going:
-                    print("[warn]", message)
-                    continue
-                raise KeyError(message)
+            entry = {"relative_pyc": rel, "src_path": item["src_path"], "status": None}
+            results.append(entry)
+            if not out_pyc.is_file():
+                entry["status"] = "compile-failed"
+                continue
+            user = out_pyc.read_bytes()
+            record = entry_map.get(rel)
+            if record is None:
+                if not args.allow_add:
+                    message = f"no matching FLS entry for {rel}"
+                    if args.keep_going:
+                        print("[warn]", message)
+                        entry["status"] = "no-entry"
+                        continue
+                    raise KeyError(message)
+                convention = convention_for(rel, by_dir, dominant)
+                record = make_new_record(rel, user, records, template_record, convention)
+                records.append(record)
+                entry_map[rel] = record
+                entry.update(status="added", toc_name=record["decoded_name"],
+                             convention="strip=%d prefix=%r" % convention)
+                continue
+            if user[12:] == record["plain"][12:]:
+                entry["status"] = "untouched"
+                continue
+            candidates.append({"rel": rel, "record": record, "user": user, "entry": entry})
 
-            record = entry_map[rel]
-            plain = out_pyc.read_bytes()
+        # 3. 编出来和原件不同的：整个文件换成新编译的（pyc 头保留原件的）
+        for cand in candidates:
+            record, entry = cand["record"], cand["entry"]
+            plain = record["plain"][:12] + cand["user"][12:]
             payload = deflate_raw(plain) if record["compress"] else plain
-            crc32_plain = zlib.crc32(plain) & 0xFFFFFFFF
+            record.update(plain=plain, payload=payload,
+                          crc32_plain=zlib.crc32(plain) & 0xFFFFFFFF,
+                          compressed_size=len(payload), uncompressed_size=len(plain))
+            entry.update(status="replaced", fls_index=record["index"], toc_name=record["decoded_name"])
 
-            record["plain"] = plain
-            record["payload"] = payload
-            record["crc32_plain"] = crc32_plain
-            record["compressed_size"] = len(payload)
-            record["uncompressed_size"] = len(plain)
-            compiled_plain[rel] = plain
-            matched += 1
-
-            replacement_manifest.append(
-                {
-                    "relative_pyc": rel,
-                    "src_path": item["src_path"],
-                    "fls_index": record["index"],
-                    "toc_name": record["decoded_name"],
-                    "out_fls": str(out_fls),
-                    "added": False,
-                }
-            )
+        # 4. 报告
+        tally = {}
+        for entry in results:
+            tally[entry["status"]] = tally.get(entry["status"], 0) + 1
+        print("[repack] 源文件 %d：与原件相同 %d，替换 %d，新增 %d，失败 %d"
+              % (len(results), tally.get("untouched", 0), tally.get("replaced", 0),
+                 tally.get("added", 0),
+                 tally.get("compile-failed", 0) + tally.get("no-entry", 0)))
+        if not args.quiet:
+            for entry in results:
+                if entry["status"] == "replaced":
+                    print("[replace] %s" % entry["relative_pyc"])
+                elif entry["status"] == "added":
+                    print("[add] %s -> entry %s (%s)" % (entry["relative_pyc"], entry["toc_name"], entry["convention"]))
+        for entry in results:
+            if entry["status"] == "compile-failed":
+                print("[fail] %s 编译失败，条目保持原样" % entry["relative_pyc"])
 
         if manifest_out:
             manifest_out.parent.mkdir(parents=True, exist_ok=True)
-            manifest_out.write_text(json.dumps(replacement_manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+            manifest_out.write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8")
 
         if args.dry_run:
-            for item in replacement_manifest[:20]:
-                print(item["relative_pyc"], "-> entry", item["fls_index"])
-            if len(replacement_manifest) > 20:
-                print(f"... ({len(replacement_manifest)} files total)")
+            print("[dry-run] 未写出")
             return 0
 
         out_fls.parent.mkdir(parents=True, exist_ok=True)
         out_fls.write_bytes(rebuild_legacy_fls(prefix, records))
-        verify_replacements(out_fls, compiled_plain)
-        print(f"[done] replaced={matched} added={added} output={out_fls}")
-        return 0
+        verify_output(out_fls, records)
+        same = out_fls.read_bytes() == fls_path.read_bytes()
+        print("[done] output=%s%s" % (out_fls, "（与原包逐字节相同）" if same else ""))
+        return 0 if not (tally.get("compile-failed") and not args.keep_going) else 2
     finally:
         tempdir.cleanup()
 

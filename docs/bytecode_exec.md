@@ -44,20 +44,22 @@ $ python3 tools/payload_equivalence_check.py
 样本 114348_001.pyc   co_filename=FixGM2v1.py                      2 个 code object
   <module>                  一致   co_code 100 字节 逐字节相同
   <module>/C_DebugGMCall    一致   co_code   4 字节 逐字节相同
-样本 114348_002.pyc   co_filename=TraceGMv1.py                     1 个
-  <module>                  一致   co_code  94 字节 逐字节相同
-样本 114348_003.pyc   co_filename=SetAuthorityRunChangeFuncv1.py   2 个
-  <module>                  一致   co_code  36 字节 逐字节相同
-  <module>/R_SetRelicGuide  一致   co_code  52 字节 逐字节相同
+  行号表（firstlineno/lnotab）: 一致（不参与判定）
+  custom 字节流（marshal 整体）: 与服务器逐字节相同（不参与判定）
+样本 114348_002.pyc ...（同上，三项全部一致）
+样本 114348_003.pyc ...（同上，三项全部一致）
 
 汇总: 3/3 等价
 ```
 
-比对覆盖 `co_code` / `co_stacksize` / `co_flags` / `co_names` / `co_varnames` /
-`co_freevars` / `co_cellvars` / `co_consts` / `co_argcount` 等全部执行语义字段。
+判定口径是执行语义：`co_code` / `co_stacksize` / `co_flags` / `co_names` / `co_varnames` /
+`co_freevars` / `co_cellvars` / `co_consts` / `co_argcount` 等字段在**标准化之后**一致。
 
-**行号不参与判定**（`co_firstlineno` / `co_lnotab`）：我们手上的源码是 pycdc 还原的，
-注释头没了、空行位置也不同，行号本来就对不上，且不影响执行。
+另外两行是更严的附加信息：行号表（2026-11-27 起 pycdc 会把语句放回原来的行）和 custom
+格式的整段 marshal 字节流。现在三段样本连这两项都和服务器下发的**逐字节相同**，即我们的
+recompiler 产物与官方编译器产物无法区分。custom 格式和官方编译器的细节见
+`docs/custom_pyc_format.md`。（2026-11-27 之前这里写的「字节级等价」只是转成标准字节码
+之后的比较：recompiler 当时没按官方的 op 流 / 参数流约定编码，custom 字节其实全都不同。）
 
 这个检查应该在每次动 recompiler 或 opcode_map 之后重跑，防止悄悄退化。
 

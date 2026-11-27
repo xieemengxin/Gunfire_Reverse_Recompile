@@ -4,6 +4,7 @@
 #include "pyc_sequence.h"
 #include "pyc_string.h"
 #include <vector>
+#include <map>
 
 class PycData;
 class PycModule;
@@ -101,6 +102,16 @@ public:
 
     std::vector<PycExceptionTableEntry> exceptionTableEntries() const;
 
+    /* Source line of the instruction at a bytecode offset, from co_lnotab
+       (3.6 - 3.9 layout: (addr, signed line) byte pairs).  0 when unknown. */
+    int lineForOffset(int offset, PycModule* mod) const;
+    /* Whether co_lnotab has an entry exactly at this offset, i.e. some source
+       statement (or later-line expression) starts with that instruction. */
+    bool startsLine(int offset, PycModule* mod) const;
+    /* Lines of all co_lnotab entries at exactly this offset, in order (several
+       when the code of later lines was folded away into this instruction). */
+    std::vector<int> linesAt(int offset, PycModule* mod) const;
+
 private:
     int m_argCount, m_posOnlyArgCount, m_kwOnlyArgCount, m_numLocals;
     int m_stackSize, m_flags;
@@ -118,6 +129,10 @@ private:
     PycRef<PycString> m_lnTable;
     PycRef<PycString> m_exceptTable;
     globals_t m_globalsUsed; /* Global vars used in this code */
+    mutable std::vector<std::pair<int, int>> m_lineStarts; /* (offset, line) */
+    mutable bool m_lineStartsBuilt = false;
+    mutable std::vector<int> m_lnotabOffsets;  /* offsets that have an entry */
+    mutable std::map<int, std::vector<int>> m_entryLines;
 };
 
 #endif

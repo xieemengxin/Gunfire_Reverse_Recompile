@@ -139,15 +139,28 @@ python3 tools/pycdc_decompile_dir.py \
 
 ```bash
 cmake --build pycdc/build -j8
-python3 tools/pycdc_roundtrip_check.py --in-dir converted/converted_data1
+python3.6 tools/pycdc_samples/run.py          # 几秒：各类已修 bug 的最小复现，先跑这个
+python3 tools/pycdc_roundtrip_check.py --in-dir converted/converted_data1   # 约 3 分钟
 ```
 
-它会走完 `pyc → pycdc → py → 回编译 → convert`，然后逐条指令比对原始 pyc 与重编 pyc，
-并把两遍反编译的源码互相 diff，输出 `decompile warnings / recompile failures /
-bytecode diff / source instability` 四个数字。基线和已修 bug 见 `docs/pycdc_fixes.md`。
+`pycdc_roundtrip_check.py` 走完 `pyc → pycdc → py → 回编译 → convert`，然后对**每个文件**跑
+`pyc_semantic_diff.py`（两边强制优化到底、跳转换成最终落点、删掉不可达指令后比指令流），
+输出 `decompile warnings / recompile failures / semantic diff`，三个都应为 0。只比语义和
+控制流，不比行号、常量表布局和编码。基线见 `WORKFLOW.md` 第 3.5 节，已修 bug 见
+`docs/pycdc_fixes.md`。
 
-常用选项：`--work <dir> --keep` 保留中间产物、`--report <json>` 导出完整报告、
-`--top N` 控制打印多少个差异签名。
+常用选项：`--work <dir> --keep` 保留中间产物、`--report <json>` 导出完整报告（`semantic`
+字段列出不一致的文件和函数）、`--top N` 控制最多列出多少个不一致的文件。
+
+单文件语义比对：`python3.6 tools/pyc_semantic_diff.py 原始.pyc 重编.pyc`，退出码 0 = 一致。
+
+`tools/pycdc_samples/`：每个 `.py` 是一类曾经还原错的结构，`run.py` 对每个做「标准 3.6 编译 →
+pycdc → 再编译 → 语义比对」。语义一致但 `co_firstlineno`/`co_lnotab` 不同的标 `LINES`
+（不算失败）。修 pycdc 的新 bug 时先把最小复现放进来。
+
+回编译时用 `m1logic_compile_custom_pyc.py --dfile-from-header`：pycdc 在头部注释写了
+`# CoFilename: ..\clientlogic\xxx.py`（原始 `co_filename`），用它作 dfile，报错栈里的文件名才和原版一样；
+`pycdc_roundtrip_check.py` 和 `m1logic_repack_v1.py` 已经默认这么做。
 
 ## 4. macOS 编译源码到魔改 pyc
 
@@ -222,21 +235,13 @@ python3 tools/m1logic_repack_v1.py \
 ```bash
 python3 tools/fls_repack_v1.py \
   --fls fls/data1.fls \
-  --src decompiled_data1_full \
-  --source-root decompiled_data1_full \
-  --out-fls out/data1_repacked.fls \
-  --manifest-out out/data1_repacked_manifest.json
-```
-
-只回包单个文件：
-
-```bash
-python3 tools/fls_repack_v1.py \
-  --fls fls/data1.fls \
   --src decompiled_data1_full/clientlogic/cl_formula.py \
   --source-root decompiled_data1_full \
   --out-fls out/data1_formula_repacked.fls
 ```
+
+`--src` 给的每个文件都编译，编出来与包里原件不同的就整个文件替换；没给的条目原封不动
+（什么都没换时输出与原包逐字节相同）。改了哪个文件就传哪个文件，也可以传一个目录。
 
 说明：
 
@@ -254,7 +259,7 @@ python3 tools/unpack_levelconf.py --verify    # 只看命中率
 ```
 
 包内 entry 名 = `name_hash("<mapinfo|levelinfo|line名>.txt")`，非 json 资源 =
-`name_hash("<mapid>.<后缀>")`。完整链路见 `docs/levelconf_mechanism.md`。
+`name_hash("<mapid>.<后缀>")`。完整链路见 `tools/unpack_levelconf.py` 文件头。
 `tools/levelconf_extra_lines.txt` 是 levelconf 没引用、靠 hash 反推回来的孤儿 line 名。
 
 ## 8. FLS0 回包（fls0_repack.py）
@@ -277,7 +282,6 @@ python3 tools/fls0_repack.py verify fls/data0.fls fls/mdata*.fls   # 原样重�
 
 会自动按扩展名决定加不加 XOR（`.json`/`.txt` 加，navmesh/pxsc/hidepos 这类二进制不加），
 TOC 重新按 hash 升序并重算加密字段。`--allow-new` 允许新增原包没有的资源。
-刷怪机制和字段含义见 `docs/spawn_mechanism.md`。
 
 ---
 

@@ -5248,7 +5248,21 @@ makecode(struct compiler *c, struct assembler *a)
     if (flags < 0)
         goto error;
 
-    bytecode = PyCode_Optimize(a->a_bytecode, consts, names, a->a_lnotab);
+    /* M1LOGIC_CUSTOM_MARSHAL: leave the code unoptimized.  The game's compiler
+       runs the peephole optimizer in its own wordcode model (see
+       m1_peephole.h); marshal.c re-runs it that way when writing the custom
+       format, which only works from the unoptimized code.  Unoptimized
+       bytecode is still perfectly valid for this interpreter to execute. */
+    {
+        const char *m1env = Py_GETENV("M1LOGIC_CUSTOM_MARSHAL");
+        if (m1env != NULL && m1env[0] != '\0' && strcmp(m1env, "0") != 0) {
+            bytecode = a->a_bytecode;
+            Py_INCREF(bytecode);
+        }
+        else {
+            bytecode = PyCode_Optimize(a->a_bytecode, consts, names, a->a_lnotab);
+        }
+    }
     if (!bytecode)
         goto error;
 

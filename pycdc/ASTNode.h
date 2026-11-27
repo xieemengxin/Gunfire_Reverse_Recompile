@@ -4,7 +4,16 @@
 #include "pyc_module.h"
 #include <list>
 #include <deque>
+#include <map>
+#include <string>
 #include <utility>
+#include <vector>
+
+/* Source line of the instruction BuildFromCode is processing; every node
+   created meanwhile remembers it (0 outside of BuildFromCode). */
+extern int g_ast_cur_line;
+/* ... and the bytecode offset of that instruction (-1 outside). */
+extern int g_ast_cur_pos;
 
 /* Similar interface to PycObject, so PycRef can work on it... *
  * However, this does *NOT* mean the two are interchangeable!  */
@@ -25,7 +34,9 @@ public:
         NODE_LOCALS,
     };
 
-    ASTNode(int type = NODE_INVALID) : m_refs(), m_type(type), m_processed() { }
+    ASTNode(int type = NODE_INVALID)
+        : m_refs(), m_type(type), m_processed(), m_line(g_ast_cur_line),
+          m_pos(g_ast_cur_pos) { }
     virtual ~ASTNode() { }
 
     int type() const { return internalGetType(this); }
@@ -33,10 +44,16 @@ public:
     bool processed() const { return m_processed; }
     void setProcessed() { m_processed = true; }
 
+    int line() const { return m_line; }
+    void setLine(int line) { m_line = line; }
+    int pos() const { return m_pos; }
+
 private:
     int m_refs;
     int m_type;
     bool m_processed;
+    int m_line;
+    int m_pos;
 
     // Hack to make clang happy :(
     static int internalGetType(const ASTNode *node)
@@ -106,8 +123,14 @@ public:
 
     PycRef<PycObject> object() const { return m_obj; }
 
+    /* A constant tuple folded from a display written across lines: the line
+       of each leaf element, in order (empty when unknown). */
+    const std::vector<int>& leafLines() const { return m_leafLines; }
+    void setLeafLines(std::vector<int> lines) { m_leafLines = std::move(lines); }
+
 private:
     PycRef<PycObject> m_obj;
+    std::vector<int> m_leafLines;
 };
 
 
@@ -177,9 +200,20 @@ public:
     };
 
     ASTCompare(PycRef<ASTNode> left, PycRef<ASTNode> right, int op)
-        : ASTBinary(std::move(left), std::move(right), op, NODE_COMPARE) { }
+        : ASTBinary(std::move(left), std::move(right), op, NODE_COMPARE),
+          m_chainLink(false) { }
 
     const char* op_str() const override;
+
+    /* One link of a chained comparison `a < b <= c`, stored left-deep:
+       Compare(Compare(a, b, <, link), c, <=, link).  A link prints its left
+       link without parentheses; any other compare nested in a compare must
+       be parenthesized, or Python would read it as a chain. */
+    void setChainLink(bool link) { m_chainLink = link; }
+    bool chainLink() const { return m_chainLink; }
+
+private:
+    bool m_chainLink;
 };
 
 
@@ -220,9 +254,15 @@ public:
     PycRef<ASTNode> value() const { return m_value; }
     RetType rettype() const { return m_rettype; }
 
+    /* `await x` / `yield from x` used for its value (`return await f()`,
+       `y = yield from g()`) rather than as a statement. */
+    bool asExpression() const { return m_expr; }
+    void setAsExpression(bool e) { m_expr = e; }
+
 private:
     PycRef<ASTNode> m_value;
     RetType m_rettype;
+    bool m_expr = false;
 };
 
 
@@ -262,10 +302,16 @@ public:
     const defarg_t& defargs() const { return m_defargs; }
     const defarg_t& kwdefargs() const { return m_kwdefargs; }
 
+    /* Parameter annotations by name ("return" for the return annotation). */
+    typedef std::map<std::string, PycRef<ASTNode>> annot_t;
+    const annot_t& annotations() const { return m_annotations; }
+    void setAnnotations(annot_t ann) { m_annotations = std::move(ann); }
+
 private:
     PycRef<ASTNode> m_code;
     defarg_t m_defargs;
     defarg_t m_kwdefargs;
+    annot_t m_annotations;
 };
 
 

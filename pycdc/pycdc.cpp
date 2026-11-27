@@ -1,7 +1,9 @@
 #include <cstring>
 #include <fstream>
 #include <iostream>
+#include <sstream>
 #include <string>
+#include <vector>
 #include "ASTree.h"
 
 #ifdef WIN32
@@ -17,6 +19,7 @@ int main(int argc, char* argv[])
     const char* version = nullptr;
     std::ostream* pyc_output = &std::cout;
     std::ofstream out_file;
+    bool keep_lines = true;
 
     for (int arg = 1; arg < argc; ++arg) {
         if (strcmp(argv[arg], "-o") == 0) {
@@ -35,6 +38,8 @@ int main(int argc, char* argv[])
             }
         } else if (strcmp(argv[arg], "-c") == 0) {
             marshalled = true;
+        } else if (strcmp(argv[arg], "--no-line-layout") == 0) {
+            keep_lines = false;
         } else if (strcmp(argv[arg], "-v") == 0) {
             if (arg + 1 < argc) {
                 version = argv[++arg];
@@ -48,6 +53,7 @@ int main(int argc, char* argv[])
             fputs("  -o <filename>  Write output to <filename> (default: stdout)\n", stderr);
             fputs("  -c             Specify loading a compiled code object. Requires the version to be set\n", stderr);
             fputs("  -v <x.y>       Specify a Python version for loading a compiled code object\n", stderr);
+            fputs("  --no-line-layout  Don't place statements on their original source lines\n", stderr);
             fputs("  --help         Show this help text and then exit\n", stderr);
             return 0;
         } else {
@@ -100,18 +106,56 @@ int main(int argc, char* argv[])
 
     const char* dispname = strrchr(infile, PATHSEP);
     dispname = (dispname == NULL) ? infile : dispname + 1;
-    *pyc_output << "# Path: " << infile << "\n";
+    std::vector<std::string> header;
+    header.push_back(std::string("# Path: ") + infile);
     if (!relative_path.empty())
-        *pyc_output << "# RelativePath: " << relative_path << "\n";
-    *pyc_output << "# Source Generated with Decompyle++\n";
-    formatted_print(*pyc_output, "# File: %s (Python %d.%d%s)\n\n", dispname,
-                    mod.majorVer(), mod.minorVer(),
-                    (mod.majorVer() < 3 && mod.isUnicode()) ? " Unicode" : "");
+        header.push_back("# RelativePath: " + relative_path);
+    header.push_back("# Source Generated with Decompyle++");
+    {
+        char buf[256];
+        snprintf(buf, sizeof(buf), "# File: %s (Python %d.%d%s)", dispname,
+                 mod.majorVer(), mod.minorVer(),
+                 (mod.majorVer() < 3 && mod.isUnicode()) ? " Unicode" : "");
+        header.push_back(buf);
+    }
+    if (mod.code() != nullptr && mod.code()->fileName() != nullptr)
+        header.push_back(std::string("# CoFilename: ") + mod.code()->fileName()->value());
+
+    /* Statements go back on their original lines (3.6 - 3.9, where co_lnotab
+       is what we read); that keeps line numbers - and the peephole optimizer -
+       identical when the output is recompiled. */
+    g_line_markers = keep_lines && mod.verCompare(3, 6) >= 0 && mod.verCompare(3, 10) < 0;
+    std::ostringstream body;
     try {
-        decompyle(mod.code(), &mod, *pyc_output);
+        decompyle(mod.code(), &mod, body);
     } catch (std::exception& ex) {
         fprintf(stderr, "Error decompyling %s: %s\n", infile, ex.what());
         return 1;
+    }
+
+    const int nhdr = (int)header.size();
+    if (!g_line_markers) {
+        for (const auto& h : header)
+            *pyc_output << h << "\n";
+        *pyc_output << "\n" << strip_line_markers(body.str());
+        return 0;
+    }
+
+    const std::string marked = body.str();
+    const int first = first_marked_line(marked);
+    if (first == 0 || first >= nhdr + 2) {
+        for (const auto& h : header)
+            *pyc_output << h << "\n";
+        *pyc_output << "\n" << shape_source_lines(marked, nhdr + 2);
+    } else if (first == nhdr + 1) {
+        for (const auto& h : header)
+            *pyc_output << h << "\n";
+        *pyc_output << shape_source_lines(marked, nhdr + 1);
+    } else {
+        // no room above the first statement: the header goes to the end
+        *pyc_output << shape_source_lines(marked, 1) << "\n";
+        for (const auto& h : header)
+            *pyc_output << h << "\n";
     }
 
     return 0;
