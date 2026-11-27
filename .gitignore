@@ -28,9 +28,6 @@ reverse_bin/*.id2
 reverse_bin/*.nam
 reverse_bin/*.til
 
-# 前端构建缓存
-level_editor_web/tsconfig.tsbuildinfo
-
 # 杂项
 .DS_Store
 __pycache__/

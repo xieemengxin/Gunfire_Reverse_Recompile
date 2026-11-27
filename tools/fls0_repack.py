@@ -23,7 +23,7 @@ TOC 按 file_hash 升序排列（游戏侧应是二分查找），数据区的�
 file_hash 派生；navmesh / pxsc / hidepos / flynav 这些引擎直读的二进制资源是明文。
 本工具按扩展名自动判断，也可以用 --xor / --no-xor 强制。
 
-条目名 = `namehash_pure.name_hash(文件名.upper())`，规则见 docs/levelconf_mechanism.md。
+条目名 = `namehash_pure.name_hash(文件名.upper())`，规则见 tools/unpack_levelconf.py 文件头。
 
 用法：
     # 看包里有什么
