@@ -39,7 +39,7 @@ public class Plugin : BasePlugin
         }
 
         foreach (var mod in Scan.Mods)
-            L.LogMessage($"mod {mod.Id}@{mod.Version} 武器 {mod.Weapons.Count} 把");
+            L.LogMessage($"mod {mod.Id}@{mod.Version} 武器 {mod.Weapons.Count} 把，技能 {mod.Attacks.Count} 个");
         L.LogMessage($"指纹 {Scan.Fingerprint}");
 
         Bootstrap.WriteSession();

@@ -87,5 +87,30 @@ string W(int sid) => $"{{\"sid\":{sid},\"base\":1002,\"name\":{{\"English\":\"g\
           r.Mods[0].Weapons[0].Name["English"] == "g" && r.Mods[0].Modules[0] == "guns", r.Error);
 }
 
+{
+    var root = NewRoot(); var d = Path.Combine(root, "m"); Directory.CreateDirectory(d);
+    File.WriteAllText(Path.Combine(d, "mod.json"), "{\"id\":\"m\",\"version\":\"1\",\"modules\":[]}");
+    File.WriteAllText(Path.Combine(d, "client.json"),
+        "{\"attacks\":[{\"sid\":9050,\"base\":9404,\"name\":{\"English\":\"b\"}}]," +
+        "\"weapons\":[{\"sid\":1902,\"base\":1002,\"name\":{},\"desc\":{}," +
+        "\"skills\":{\"1\":{\"skill\":9050,\"trigger\":null},\"0\":{\"skill\":9050,\"trigger\":\"TRIGGER_SINGLE\"}}}]}");
+    var r = ModScanner.Scan(root);
+    var w = r.Ok ? r.Mods[0].Weapons[0] : null;
+    Check("读取技能与武器攻击槽", r.Ok && r.Mods[0].Attacks.Count == 1 && r.Mods[0].Attacks[0].Base == 9404 &&
+          w.Skills.Count == 2 && w.Skills[0].Trigger == "TRIGGER_SINGLE" && w.Skills[1].Trigger == null && w.Skills[1].Skill == 9050, r.Error);
+}
+{
+    string A(int sid) => $"{{\"attacks\":[{{\"sid\":{sid},\"base\":9404,\"name\":{{}}}}],\"weapons\":[]}}";
+    var root = NewRoot();
+    foreach (var id in new[] { "a", "b" })
+    {
+        var d = Path.Combine(root, id); Directory.CreateDirectory(d);
+        File.WriteAllText(Path.Combine(d, "mod.json"), $"{{\"id\":\"{id}\",\"version\":\"1\"}}");
+        File.WriteAllText(Path.Combine(d, "client.json"), A(9050));
+    }
+    var r = ModScanner.Scan(root);
+    Check("跨 mod 技能 SID 冲突", !r.Ok && r.Error.Contains("9050") && r.Error.Contains("'a'") && r.Error.Contains("'b'"), r.Error);
+}
+
 Console.WriteLine(failures == 0 ? "ALL PASSED" : $"{failures} FAILED");
 return failures == 0 ? 0 : 1;

@@ -9,12 +9,26 @@ using System.Text.Json;
 
 namespace GFMod.Loader;
 
+public sealed class SkillSlot
+{
+    public int Skill;
+    public string Trigger;   // 为 null 表示沿用 base 武器该槽的触发方式
+}
+
 public sealed class WeaponRow
 {
     public int Sid;
     public int Base;
     public Dictionary<string, string> Name = new();
     public Dictionary<string, string> Desc = new();
+    public SortedDictionary<int, SkillSlot> Skills = new();
+}
+
+public sealed class AttackRow
+{
+    public int Sid;
+    public int Base;
+    public Dictionary<string, string> Name = new();
 }
 
 public sealed class ModInfo
@@ -26,6 +40,7 @@ public sealed class ModInfo
     public List<string> Requires = new();
     public List<string> Modules = new();
     public List<WeaponRow> Weapons = new();
+    public List<AttackRow> Attacks = new();
 }
 
 public sealed class ScanResult
@@ -105,15 +120,34 @@ public static class ModScanner
                 throw new InvalidDataException($"mod '{mod.Id}': client.json 无法解析: {e.Message}");
             }
 
+            if (client.TryGetProperty("attacks", out var attacks))
+                foreach (var a in attacks.EnumerateArray())
+                    mod.Attacks.Add(new AttackRow
+                    {
+                        Sid = a.GetProperty("sid").GetInt32(),
+                        Base = a.GetProperty("base").GetInt32(),
+                        Name = StrMap(a, "name")
+                    });
+
             if (client.TryGetProperty("weapons", out var weapons))
                 foreach (var w in weapons.EnumerateArray())
-                    mod.Weapons.Add(new WeaponRow
+                {
+                    var row = new WeaponRow
                     {
                         Sid = w.GetProperty("sid").GetInt32(),
                         Base = w.GetProperty("base").GetInt32(),
                         Name = StrMap(w, "name"),
                         Desc = StrMap(w, "desc")
-                    });
+                    };
+                    if (w.TryGetProperty("skills", out var skills) && skills.ValueKind == JsonValueKind.Object)
+                        foreach (var slot in skills.EnumerateObject())
+                            row.Skills[int.Parse(slot.Name)] = new SkillSlot
+                            {
+                                Skill = slot.Value.GetProperty("skill").GetInt32(),
+                                Trigger = Str(slot.Value, "trigger")
+                            };
+                    mod.Weapons.Add(row);
+                }
         }
 
         return mod;
@@ -141,6 +175,15 @@ public static class ModScanner
             if (weaponOwner.TryGetValue(row.Sid, out var owner))
                 return $"武器 SID {row.Sid} 冲突: '{owner}' 与 '{mod.Id}'";
             weaponOwner[row.Sid] = mod.Id;
+        }
+
+        var attackOwner = new Dictionary<int, string>();
+        foreach (var mod in mods)
+        foreach (var row in mod.Attacks)
+        {
+            if (attackOwner.TryGetValue(row.Sid, out var owner))
+                return $"技能 SID {row.Sid} 冲突: '{owner}' 与 '{mod.Id}'";
+            attackOwner[row.Sid] = mod.Id;
         }
 
         return null;
