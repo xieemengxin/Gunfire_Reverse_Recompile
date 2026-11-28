@@ -12,7 +12,7 @@ import traceback
 from typing import Dict, List, Optional, Tuple
 
 from . import bundle as bundle_mod
-from . import glb, hierarchy, meshdata, paths
+from . import animclip, glb, hierarchy, meshdata, paths
 from .index import Index
 
 WEAPON_DIR = "res/characters/weapons/%s"
@@ -246,6 +246,9 @@ class Exporter:
         self.mesh_data: Dict[tuple, Optional[dict]] = {}   # (cab, path_id) -> MeshData（读失败为 None）
         self.mesh_usages: Dict[str, List[dict]] = {}       # "bundle:pathid" -> 用到它的预制体节点
         self.prefab_trees: Dict[str, dict] = {}            # 预制体名 -> 层级树
+        self.clip_objs: Dict[tuple, animclip.Clip] = {}    # clip key -> 解码后的曲线
+        self.avatar_tos: Dict[int, str] = {}               # Avatar 的 m_TOS（路径哈希 -> 路径）
+        self._tos_scanned: set = set()
 
     # ---------------------------------------------------------------- 组件
     def describe_component(self, sf, o) -> Optional[dict]:
@@ -509,9 +512,44 @@ class Exporter:
             self.clips[k] = {"name": tr.get("m_Name"), "legacy": bool(tr.get("m_Legacy")), "length": length,
                              "sample_rate": tr.get("m_SampleRate"), "wrap_mode": tr.get("m_WrapMode"),
                              "bundle": st.where(sf2), "path_id": ao.path_id}
+            self._scan_avatars(sf2)
+            self.clip_objs[k] = animclip.decode_clip(tr)
         except Exception as e:
             st.problem("AnimationClip 解析失败 path_id=%d: %s: %s" % (ao.path_id, type(e).__name__, e))
             self.clips[k] = {"name": ao.peek_name(), "error": str(e), "path_id": ao.path_id}
+
+    def _scan_avatars(self, sf2):
+        if sf2.name in self._tos_scanned:
+            return
+        self._tos_scanned.add(sf2.name)
+        for o in sf2.objects.values():
+            if o.type.name == "Avatar":
+                for h, p in get_tree(o).get("m_TOS", []):
+                    self.avatar_tos[int(h) & 0xFFFFFFFF] = p
+
+    def export_animations(self) -> None:
+        """每个 clip 写成 reference/animations/<名>.anim，并把文件名、绑定数、覆盖的路径补进 clip 概况。"""
+        adir = os.path.join(self.ref, "animations")
+        os.makedirs(adir, exist_ok=True)
+        cands = set()
+        for tree in self.prefab_trees.values():
+            cands.update(animclip.candidate_paths_from_tree(tree))
+        used: Dict[str, str] = {}
+        for k, clip in self.clip_objs.items():
+            info = self.clips.get(k)
+            if not info:
+                continue
+            try:
+                animclip.resolve_paths(clip, cands, self.avatar_tos)
+                text, skipped = animclip.write_anim(clip)
+                fname = unique_name(used, animclip.anim_file_stem(clip.name), str(k[1]), ".anim")
+                with open(os.path.join(adir, fname), "w", encoding="utf-8", newline="\n") as f:
+                    f.write(text)
+                info.update(file="animations/" + fname, **animclip.clip_summary(clip))
+                if skipped or clip.unsupported:
+                    info["not_exported"] = skipped + clip.unsupported
+            except Exception as e:
+                self.store.problem("clip %s 导出 .anim 失败: %s: %s" % (clip.name, type(e).__name__, e))
 
     # ---------------------------------------------------------------- 预制体
     @staticmethod
@@ -695,6 +733,7 @@ class Exporter:
 
     def write_outputs(self, resources, prefab_results, icon) -> dict:
         st = self.store
+        self.export_animations()
         mats = [v for v in self.materials.values() if v]
         with open(os.path.join(self.ref, "materials.json"), "w", encoding="utf-8") as f:
             json.dump({"materials": mats}, f, ensure_ascii=False, indent=1)

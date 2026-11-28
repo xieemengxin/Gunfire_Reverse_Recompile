@@ -28,11 +28,11 @@
 ./build_bundle.sh Samples/Proto3  out proto3
 ```
 
-- 目录下每个资源（非 .cs）都进包，地址 = 相对该目录的路径去掉扩展名。**地址一律小写、无空格**（避免游戏侧大小写/空格问题）。
+- 目录下每个资源（非 .cs，`Source/` 子目录除外）都进包，地址 = 相对该目录的路径去掉扩展名。**地址一律小写、无空格**（避免游戏侧大小写/空格问题）。
 - 产物：`out/<包名>`（bundle）和 `out/<包名>.json`（清单：地址、类型、来源；材质列出 shader；预制体列出脚本类）。
 - 失败时看 `logs/build_<包名>.log`。`out/`、`logs/` 不入库。
 - 示例资源由 Editor 脚本生成（幂等）：`-executeMethod GFModSampleGen.Generate`（TestCube）、`-executeMethod GFModProto3Gen.Generate`（Proto3，
-  含铁骑开火动画 `proto3_fire` / `proto3_fire_l` 和带脚本的 `proto3_marker`）。
+  含铁骑开火动画 `proto3_fire` / `proto3_fire_l`（在原版开火动画上改） 和带脚本的 `proto3_marker`）。
 
 ```
 UNITY=/Applications/Unity/Hub/Editor/2018.4.36f1/Unity.app/Contents/MacOS/Unity
@@ -48,9 +48,9 @@ UNITY=/Applications/Unity/Hub/Editor/2018.4.36f1/Unity.app/Contents/MacOS/Unity
 ## 动画 clip 约定
 
 - 必须是非 legacy（Generic）的 AnimationClip。
-- 曲线路径**相对 Animator 所在节点**，不含该节点本身。例：铁骑第一人称主手 Animator 在 `1002_Right`，
-  枪根骨骼的路径写 `Home/1102_Bone007`（不是 `1002_Right/Home/1102_Bone007`）。副手是 `1002_Left`，路径相同。
-- 真实层级见 `gfassets.py export weapon <id>` 导出的 `reference/prefabs/<id>.json` 和 `reference/animations.json`。
+- 曲线路径**相对 Avatar 根（`Home`）**，不含 `Home` 自身。例：铁骑枪根骨骼的路径写 `1102_Bone007`（不是 `Home/1102_Bone007`，更不是 `1002_Right/Home/1102_Bone007`）；主手 `1002_Right` 与副手 `1002_Left` 路径相同。`weapon_1002`、`Bip001` 同理。
+- **替换 clip 必须覆盖原 clip 的全部曲线**：没打到的节点在该状态下会回到预制体默认姿态。所以不要从零造 clip，用 `gfassets.py export weapon <id>` 导出的 `reference/animations/<clip 名>.anim` 做起点（复制全部曲线，只改想改的）。
+- 示例：`Samples/Proto3/Source/` 放两份导出的原版开火 `.anim`（该子目录不参与打包），`GFModProto3Gen.cs` 读入后复制全部 240 条绑定，只在 `1102_Bone007` 的旋转上叠加"绕局部 X 轴转一整圈"。
 - 覆盖原版动画靠 clip 名对应 AnimatorOverrideController 里的片段名（如 `(1002_Fire)--1002_Fire`），映射由 mod 声明/加载器处理，不在这个工程里。
 
 ## 已知限制

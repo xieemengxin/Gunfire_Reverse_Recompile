@@ -42,7 +42,7 @@ container 路径有三种写法并存：`res/characters/weapons/1002/1002`（Res
   meshes/<网格键>.glb  网格（glTF 二进制，可在 Blender 里打开编辑；带骨骼与蒙皮权重）
   icon.png            武器图标
   reference/          参考资料，不参与打包
-    manifest.json  materials.json  animations.json  meshes/*.obj  prefabs/<根节点名>.json
+    manifest.json  materials.json  animations.json  meshes/*.obj  prefabs/<根节点名>.json  animations/*.anim
 ```
 
 ### model.json（format 1）
@@ -82,7 +82,22 @@ container 路径有三种写法并存：`res/characters/weapons/1002/1002`（Res
 - `prefabs/<根节点名>.json`：完整层级。节点：name/path/active/layer/tag/local(position, rotation[xyzw], scale)/components/children。组件：MeshFilter(mesh)、MeshRenderer(materials)、SkinnedMeshRenderer(mesh, materials, bones 路径, root_bone)、Animator(controller, avatar)、MonoBehaviour(script.class/namespace/assembly + data_size)、其它只记类型。`data_size` 是对象头之后序列化数据的字节数，不解析字段。
 - `meshes/*.obj`：UnityPy 导出（只作参考）；同名不同内容追加 `__<哈希前8位>`。清单里有顶点数、子网格数、bindpose 数、蒙皮骨骼路径，以及对应的网格键 `key` 与 glb 路径 `glb`。`manifest.json` 的 `mesh_keys` 记每个网格键的 glb、是否蒙皮、顶点/三角形数、骨骼名，以及用到它的 `usages`（预制体、渲染器节点路径、组件类型）。
 - `materials.json`：shader 名（取 Shader 解析形式的 `m_Name`，如 `Lightweight Render Pipeline/M1/Character`；解析不到记 path_id 与外部文件）、贴图槽（属性 -> 贴图名；`texture_files` 为属性 -> 模型目录内文件）含 scale/offset、floats、colors、关键字。
-- `animations.json`：AnimatorController（clip 列表、层与状态名）、AnimatorOverrideController（基 controller 与 clip 覆盖对照）、AnimationClip（名字、长度、legacy）。不含曲线。
+- `animations.json`：AnimatorController（clip 列表、层与状态名）、AnimatorOverrideController（基 controller 与 clip 覆盖对照）、AnimationClip（名字、长度、legacy、采样率，以及导出的 `.anim` 文件名 `file`、绑定数 `bindings`、覆盖的路径 `paths`、各类曲线条数 `kinds`；反查不到路径的绑定列在 `unresolved_paths`，没能写进 `.anim` 的列在 `not_exported`）。
+- `animations/<clip 名>.anim`：原版动画的**曲线数据**，Unity 2018.4 的 AnimationClip YAML（Generic、非 legacy），可直接拖进 Unity 工程，在它上面改。
+
+### 在原版动画上做自己的动画
+
+1. 把要改的 `.anim` 复制进 Unity 工程（见 `modkit/unity/README.md`），在 Animation 窗口里改，或像 `GFModProto3Gen.cs` 那样用脚本读入、复制全部曲线、只改想改的几条。
+2. **曲线路径相对 Avatar 根（`Home`）**，不含 `Home` 自身，也不含 Animator 所在节点：枪根骨骼是 `1102_Bone007`，不是 `Home/1102_Bone007`。导出的 `.anim` 已经是这个写法；自己新加曲线时照着 `paths` 列表写。写错的曲线绑不到骨骼，不会报错，只是不生效。
+3. **替换的 clip 必须覆盖原 clip 的全部曲线。** 原版开火 clip 给 80 个节点的位置/旋转/缩放共 240 条绑定都打了关键帧；替换它的 clip 没打到的节点，在该状态下会回到预制体默认姿态（枪和手臂会跳走）。所以从原 clip 复制出发，只改要改的那几条。
+4. 打出的包用解码器自检：`gfassets.animclip.load_clips(包路径)` 读回各 clip，`compare_clips(原版, 新版)` 比较绑定集合与逐帧采样。
+
+曲线解码在 `gfassets/animclip.py`：streamed（三次多项式系数，按时间帧）/ dense（等间隔采样）/ constant（常量）三段合并成每条绑定的关键帧（时间、值、入/出切线，阶梯用无穷切线）。路径只存了 crc32 哈希，用 Avatar 的 `m_TOS` 与预制体层级里的节点路径反查。
+
+已知限制：
+- 极个别绑定的节点不在导出的预制体/Avatar 里（例如 `(1002_Reload)--1002_Reload+` 里有两个节点，各是一条不变的常量姿态曲线），哈希反查不到，没法写成 `.anim`（Unity 的 `.anim` 只存路径字符串）。它们记在 `unresolved_paths`；这两个节点在导出的预制体里本来就不存在，不影响表现。
+- 非 Transform 的曲线（如 `GetAmmo`/`OutOfAmmo` 里的属性曲线）只在属性名能反查到时才写出，否则记入 `not_exported`。PPtr 曲线不导出。
+- dense 段按线性插值还原。
 - `icon.png`（模型目录根下）：取自 `res/atlas/weaponicon/weaponicon` 所在包里名为 `<外形号>` 的 Sprite（图集是逐图打包的，每个子图有自己的 Texture2D；输出为 UnityPy 按 Sprite 渲染的结果，可能是裁掉透明边的尺寸）。
 
 ## 已知限制

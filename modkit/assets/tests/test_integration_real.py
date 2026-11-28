@@ -31,6 +31,10 @@ def test_real_export_weapon_1002(tmp_path):
     names = {p["name"] for p in man["prefabs"]}
     assert {"1002", "1002_Drop", "1002_Drop_Show"} <= names
     assert man["problems"] == []
+    anims = json.load(open(out / "reference" / "animations.json"))["clips"]
+    fire = [c for c in anims if c["name"] == "(1002_Fire)--1002_Fire"][0]
+    assert fire["bindings"] == 240 and not fire["unresolved_paths"] and "1102_Bone007" in fire["paths"]
+    assert (out / "reference" / fire["file"]).exists()
     assert json.load(open(out / "reference" / "materials.json"))["materials"]
     model = json.load(open(out / "model.json"))
     assert model["format"] == 1 and model["motion"] == 1002 and model["icon"] == "icon.png"

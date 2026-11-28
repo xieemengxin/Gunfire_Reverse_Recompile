@@ -48,6 +48,7 @@ public static class GFModBuild
         {
             var p = AssetDatabase.GUIDToAssetPath(guid);
             if (AssetDatabase.IsValidFolder(p) || p.EndsWith(".cs")) continue;
+            if (p.Substring(srcPath.Length + 1).StartsWith("Source/")) continue;   // Source/ 是生成素材的输入，不进包
             paths.Add(p);
         }
         paths.Sort(StringComparer.Ordinal);

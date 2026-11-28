@@ -1,82 +1,108 @@
+using System.Collections.Generic;
 using System.IO;
 using UnityEditor;
 using UnityEngine;
 
 // 生成 Assets/Samples/Proto3（可重复运行，幂等）。
 // 运行：-executeMethod GFModProto3Gen.Generate
-// 内容：铁骑(1002)第一人称开火动画覆盖用的两个 clip，以及一个带游戏脚本组件的预制体 proto3_marker。
+// 内容：铁骑(1002)第一人称开火动画覆盖用的两个 clip（在原版开火动画上改），以及一个带游戏脚本组件的预制体 proto3_marker。
 public static class GFModProto3Gen
 {
     const string Dir = "Assets/Samples/Proto3";
 
-    // 铁骑 1002：蒙皮网格 weapon_1002 的 root_bone = 1002_Right/Home/1102_Bone007（左手同名）。
-    // 曲线路径相对 Animator 所在节点（1002_Right / 1002_Left），所以是 Home/1102_Bone007。
-    const string BonePath = "Home/1102_Bone007";
-    // 静止姿态（取自 reference/prefabs/1002.json）
-    static readonly Quaternion RestRot = new Quaternion(0.7071068286895752f, -4.216081705976649e-09f, -0.7071067094802856f, -4.216081705976649e-09f);
-    // 注意：这里要用游戏里待机动画把骨骼摆到的位置（用加载器的切枪跟踪在游戏里读出来的），
-    // 不是预制体文件里记录的位置——两者不同，用错了开火时枪会被挪出视野。副手的值是按主手镜像推的，未实测。
-    static readonly Vector3 RestPosR = new Vector3(0.2524f, -0.2159f, 0.5015f);
-    static readonly Vector3 RestPosL = new Vector3(-0.2524f, -0.2159f, 0.5015f);
-
-    const float Length = 0.27f;
-    const int Steps = 12;             // 每 30 度一个关键帧
-    const float RecoilDistance = 0.3f; // 沿 Home 空间 -Z（枪口朝 +Z）后坐
+    // 开火动画不是从零造的：读入导出的原版 clip（Source/ 下的 .anim，不参与打包），复制全部曲线，
+    // 只改枪根骨骼的旋转。路径相对 Avatar 根（Home），不含 Home 自身。
+    // 原版 clip 由 gfassets.py export weapon 1002 导出到 reference/animations/。
+    const string BonePath = "1102_Bone007";
+    const int ExtraSamples = 32;      // 旋转曲线在原关键帧之外再均匀采样的点数
 
     public static void Generate()
     {
         Directory.CreateDirectory(Dir);
-        MakeFireClip("proto3_fire", RestPosR);
-        MakeFireClip("proto3_fire_l", RestPosL);
+        MakeFireClip("proto3_fire", "(1002_Fire)--1002_Fire");
+        MakeFireClip("proto3_fire_l", "(1002_L_Fire)--1002_L_Fire");
         MakeMarker();
         AssetDatabase.SaveAssets();
         AssetDatabase.Refresh();
         Debug.Log("GFModProto3Gen done");
     }
 
-    static void MakeFireClip(string name, Vector3 restPos)
+    static void MakeFireClip(string name, string sourceName)
     {
+        string srcPath = Dir + "/Source/" + sourceName + ".anim";
+        var src = AssetDatabase.LoadAssetAtPath<AnimationClip>(srcPath);
+        if (src == null) throw new System.Exception("source clip not found: " + srcPath);
         string path = Dir + "/" + name + ".anim";
         AssetDatabase.DeleteAsset(path);
-        var clip = new AnimationClip { name = name, frameRate = 60, legacy = false };
 
-        var rx = new Keyframe[Steps + 1]; var ry = new Keyframe[Steps + 1];
-        var rz = new Keyframe[Steps + 1]; var rw = new Keyframe[Steps + 1];
-        for (int i = 0; i <= Steps; i++)
+        var clip = new AnimationClip { name = name, frameRate = src.frameRate, legacy = false, wrapMode = src.wrapMode };
+        AnimationUtility.SetAnimationClipSettings(clip, AnimationUtility.GetAnimationClipSettings(src));
+        AnimationUtility.SetAnimationEvents(clip, AnimationUtility.GetAnimationEvents(src));
+
+        // 1. 全部曲线原样复制
+        var rot = new AnimationCurve[4];
+        int copied = 0;
+        foreach (var b in AnimationUtility.GetCurveBindings(src))
         {
-            float t = Length * i / Steps;
-            // 绕骨骼局部 X 轴（枪管方向）转一整圈。
-            // 360 度时四元数为 -RestRot，旋转等价于静止姿态；保持四元数连续才能让插值走完整圈。
-            var q = RestRot * Quaternion.AngleAxis(360f * i / Steps, Vector3.right);
-            if (i == Steps) q = new Quaternion(-RestRot.x, -RestRot.y, -RestRot.z, -RestRot.w);
-            rx[i] = new Keyframe(t, q.x); ry[i] = new Keyframe(t, q.y);
-            rz[i] = new Keyframe(t, q.z); rw[i] = new Keyframe(t, q.w);
+            var curve = AnimationUtility.GetEditorCurve(src, b);
+            if (b.path == BonePath && b.type == typeof(Transform) && b.propertyName.StartsWith("m_LocalRotation."))
+                rot["xyzw".IndexOf(b.propertyName[b.propertyName.Length - 1])] = curve;
+            AnimationUtility.SetEditorCurve(clip, b, curve);
+            copied++;
         }
-        Set(clip, "m_LocalRotation.x", rx); Set(clip, "m_LocalRotation.y", ry);
-        Set(clip, "m_LocalRotation.z", rz); Set(clip, "m_LocalRotation.w", rw);
+        foreach (var b in AnimationUtility.GetObjectReferenceCurveBindings(src))
+            AnimationUtility.SetObjectReferenceCurve(clip, b, AnimationUtility.GetObjectReferenceCurve(src, b));
+        for (int i = 0; i < 4; i++)
+            if (rot[i] == null) throw new System.Exception(BonePath + " rotation curve missing in " + sourceName);
 
-        // 后坐：0 -> 0.3 -> 0，沿 Home 空间 -Z
-        float back = restPos.z - RecoilDistance;
-        Set(clip, "m_LocalPosition.x", new[] { new Keyframe(0, restPos.x), new Keyframe(Length, restPos.x) });
-        Set(clip, "m_LocalPosition.y", new[] { new Keyframe(0, restPos.y), new Keyframe(Length, restPos.y) });
-        Set(clip, "m_LocalPosition.z", new[] {
-            new Keyframe(0, restPos.z), new Keyframe(Length * 0.3f, back), new Keyframe(Length, restPos.z) });
-
-        var s = AnimationUtility.GetAnimationClipSettings(clip);
-        s.loopTime = false;
-        AnimationUtility.SetAnimationClipSettings(clip, s);
+        // 2. 只改 1102_Bone007 的旋转：在原曲线上叠加绕局部 X 轴一整圈。
+        //    q(t) = q_orig(t) * (cos(θ/2), sin(θ/2), 0, 0)，θ 从 0 到 360 度。叠加的四元数连续（终点为 -1），
+        //    所以乘积保持连续，插值走的是整圈；终点与原姿态等价（四元数差一个符号）。
+        float len = src.length;
+        var times = new List<float>();
+        foreach (var c in rot) foreach (var k in c.keys) AddTime(times, k.time);
+        for (int i = 0; i <= ExtraSamples; i++) AddTime(times, len * i / ExtraSamples);
+        times.Sort();
+        int n = times.Count;
+        var vals = new float[4][];
+        for (int c = 0; c < 4; c++) vals[c] = new float[n];
+        for (int i = 0; i < n; i++)
+        {
+            float t = times[i];
+            var q = new Quaternion(rot[0].Evaluate(t), rot[1].Evaluate(t), rot[2].Evaluate(t), rot[3].Evaluate(t));
+            float m = Mathf.Sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w);
+            q = new Quaternion(q.x / m, q.y / m, q.z / m, q.w / m);
+            float th = Mathf.Clamp01(t / len) * 2f * Mathf.PI;     // 0 .. 2π
+            float ch = Mathf.Cos(th * 0.5f), sh = Mathf.Sin(th * 0.5f);
+            // q * (sh, 0, 0, ch)（x 轴分量 sh，w 分量 ch），按四元数乘法展开
+            var r = new Quaternion(
+                q.w * sh + q.x * ch,
+                q.y * ch + q.z * sh,
+                q.z * ch - q.y * sh,
+                q.w * ch - q.x * sh);
+            vals[0][i] = r.x; vals[1][i] = r.y; vals[2][i] = r.z; vals[3][i] = r.w;
+        }
+        for (int c = 0; c < 4; c++)
+        {
+            var keys = new Keyframe[n];
+            for (int i = 0; i < n; i++)
+            {
+                int a = Mathf.Max(i - 1, 0), b = Mathf.Min(i + 1, n - 1);
+                float slope = (vals[c][b] - vals[c][a]) / (times[b] - times[a]);
+                keys[i] = new Keyframe(times[i], vals[c][i], slope, slope);
+            }
+            AnimationUtility.SetEditorCurve(clip,
+                EditorCurveBinding.FloatCurve(BonePath, typeof(Transform), "m_LocalRotation." + "xyzw"[c]),
+                new AnimationCurve(keys));
+        }
         AssetDatabase.CreateAsset(clip, path);
+        Debug.Log("proto3 clip " + name + ": copied " + copied + " curves from " + sourceName + ", rotation keys " + n);
     }
 
-    static void Set(AnimationClip clip, string prop, Keyframe[] keys)
+    static void AddTime(List<float> list, float t)
     {
-        var c = new AnimationCurve(keys);
-        for (int i = 0; i < keys.Length; i++)
-        {
-            AnimationUtility.SetKeyLeftTangentMode(c, i, AnimationUtility.TangentMode.Linear);
-            AnimationUtility.SetKeyRightTangentMode(c, i, AnimationUtility.TangentMode.Linear);
-        }
-        AnimationUtility.SetEditorCurve(clip, EditorCurveBinding.FloatCurve(BonePath, typeof(Transform), prop), c);
+        foreach (var x in list) if (Mathf.Abs(x - t) < 1e-5f) return;
+        list.Add(t);
     }
 
     static void MakeMarker()
