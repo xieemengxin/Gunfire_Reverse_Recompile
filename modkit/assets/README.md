@@ -1,0 +1,50 @@
+# gfassets：离线资源索引与武器资源导出
+
+只读取游戏的 AssetBundle 文件，不修改游戏、不写网络盘。依赖：Python 3.9+、UnityPy（开发时用 1.25.4，自带 lz4、Pillow）。
+
+## 用法
+
+```
+python3 modkit/assets/gfassets.py index  [--bundles 目录] [--only 子串] [--workers 16]
+python3 modkit/assets/gfassets.py export weapon <外形号> [-o 输出目录]
+python3 -m pytest modkit/assets/tests
+```
+
+- `index`：扫描资源包，写 `modkit/dev/build/assets/index.json`。增量、可中断续跑（每 300 个包落盘一次；大小/mtime 未变的包跳过）。全量约 4 分钟（零售版 3535 个包，16 线程；网络盘延迟是瓶颈，所以用线程池）。
+- `--only 子串`：只保留 container 路径含子串的包的详情，其余记为“跳过桩”（下次不带 `--only` 或换条件会重读）。注意：要知道某包的 container 就必须读它的头部，所以 `--only` 并不比全量快多少，主要用来得到更小的索引。
+- `export weapon`：先要有索引。需要的包会被整包拷到 `modkit/dev/build/assets/cache/`（已存在且大小一致则复用）再处理。1002 约 28 MB，首次拷贝约 40 秒，之后 1~2 秒。
+
+## 资源包格式
+
+每个 `data<N>` = 50 字节前缀 + 标准 UnityFS（Unity 2018.4.36f1，LZ4HC 分块，块目录紧跟头部）。前 9 字节恒为 `7c 6d 79 72 27 7a 73 78 3f`，偏移 50 起是 `UnityFS`；前缀不符会抛 `BundleFormatError`。`assetbundles` 是主清单（AssetBundleManifest），同样带前缀。
+
+container 路径有三种写法并存：`res/characters/weapons/1002/1002`（Res 下：全小写、无 `assets/`、无扩展名）、`assets/arts/artres/...xxx.fbx`（带 `assets/` 和扩展名）、少量 `Assets/...`（大写）。索引键统一为：小写、去 `assets/` 前缀、去扩展名（`paths.normalize_path`）。同键不同扩展名的资源（如 .fbx 的多个子对象）共用一个键，键冲突只在跨包时记入 `collisions`。
+
+## 索引：依赖怎么来
+
+每个包的 `deps` 取自包内 AssetBundle 对象的 `m_Dependencies`（包名列表）。核对过：它与包内序列化文件的 externals（CAB 引用）解析出的包一致，而主清单 `assetbundles` 的依赖与之在约 1700 个包上不同（多或少，疑似清单与实际包不同批构建），所以不采用主清单。导出时按 PPtr 的 externals（CAB 名 → 包，用索引里每包的 `cabs`）解析，这是运行时真正的解析途径。
+
+索引读取是轻量的：只读头部 + 块目录 + 前若干数据块，解出序列化文件元数据和 AssetBundle 对象（通常每包只读几十到几百 KB）。落在很后面（>64 块）或非 LZ4 的包回退整包读取（零售版有 28 个，均为 7~50 MB 的大包）。
+
+`index.json` 含：`bundles`（包名 -> size/mtime_ns/container/deps/cabs/mode）、`path_to_bundle`、`dir_to_bundles`（目录 -> 包，对应游戏“按目录小写找包”）、`collisions`。
+
+## 导出目录结构
+
+`<输出>/weapon_<外形号>/`
+
+- `manifest.json`：用到的包、声明的依赖、两个目录（`res/characters/weapons/<id>`、`arts/artres/characters/weapons/<id>`）下的全部资源、预制体入口与层级缩略、贴图/网格/材质/controller/clip 清单、`problems`。
+- `prefabs/<根节点名>.json`：完整层级。节点：name/path/active/layer/tag/local(position, rotation[xyzw], scale)/components/children。组件：MeshFilter(mesh)、MeshRenderer(materials)、SkinnedMeshRenderer(mesh, materials, bones 路径, root_bone)、Animator(controller, avatar)、MonoBehaviour(script.class/namespace/assembly + data_size)、其它只记类型。`data_size` 是对象头之后序列化数据的字节数，不解析字段。
+- `meshes/*.obj`：UnityPy 导出；同名不同内容追加 `__<哈希前8位>`。清单里有顶点数、子网格数、bindpose 数、蒙皮骨骼路径。
+- `textures/*.png`：同上规则。
+- `materials.json`：shader 名（取 Shader 解析形式的 `m_Name`，如 `Lightweight Render Pipeline/M1/Character`；解析不到记 path_id 与外部文件）、贴图槽（属性 -> 贴图名，含 scale/offset）、floats、colors、关键字。
+- `animations.json`：AnimatorController（clip 列表、层与状态名）、AnimatorOverrideController（基 controller 与 clip 覆盖对照）、AnimationClip（名字、长度、legacy）。不含曲线。
+- `icon.png`：取自 `res/atlas/weaponicon/weaponicon` 所在包里名为 `<外形号>` 的 Sprite（图集是逐图打包的，每个子图有自己的 Texture2D；输出为 UnityPy 按 Sprite 渲染的结果，可能是裁掉透明边的尺寸）。
+
+## 已知限制
+
+- 第一人称预制体里的手臂 SkinnedMeshRenderer（`hero_fpp_*`）网格和材质引用为空，应是运行时由代码赋值，导出里没有手臂模型。
+- 只导出预制体直接引用到的网格/材质/贴图；脚本字段里引用的资源（MonoBehaviour 序列化数据）没有解析，因此看不到脚本引用的特效、音频等。
+- AnimationClip 的长度取自 `m_MuscleClip.m_StopTime`，legacy 剪辑可能为 0 或不准。
+- 外观（Prefab Variant / 嵌套预制体）未做特殊处理；预制体层级只沿 Transform 树展开。
+- 不要用 UnityPy 的 `env.container`：它对外部引用会在当前工作目录里满盘搜索（在仓库根目录下一次要 40 秒），本工具自己读 AssetBundle 对象的 `m_Container`。
+- 未处理 LZMA 压缩的包、块目录在文件末尾的包（零售版没有）；会回退到整包读取。

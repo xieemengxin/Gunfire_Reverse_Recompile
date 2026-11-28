@@ -1,0 +1,34 @@
+"""依赖真实游戏文件的可选集成测试；网络盘不可用或索引未建立时 skip。"""
+import json
+import os
+
+import pytest
+
+from gfassets import bundle, export_weapon, index, paths
+
+BUNDLES = paths.DEFAULT_BUNDLES
+pytestmark = pytest.mark.skipif(not os.path.isdir(BUNDLES), reason="游戏资源包目录不可用")
+
+
+def test_real_prefix_and_container():
+    p = os.path.join(BUNDLES, "data2")
+    with open(p, "rb") as f:
+        bundle.check_prefix(f.read(64))
+    cont = bundle.read_container(p)
+    assert cont and all(isinstance(c, str) for c in cont)
+    info = bundle.read_bundle_info(p)
+    assert info["mode"] in ("partial", "full")
+
+
+@pytest.mark.skipif(not os.path.exists(paths.INDEX_PATH), reason="尚未建立索引")
+def test_real_export_weapon_1002(tmp_path):
+    idx = index.Index.load()
+    assert idx.bundle_for("Res/Characters/Weapons/1002/1002") is not None
+    ex = export_weapon.Exporter("1002", str(tmp_path), idx, paths.CACHE_DIR)
+    man = ex.run()
+    out = tmp_path / "weapon_1002"
+    assert (out / "icon.png").exists()
+    names = {p["name"] for p in man["prefabs"]}
+    assert {"1002", "1002_Drop", "1002_Drop_Show"} <= names
+    assert man["problems"] == []
+    assert json.load(open(out / "materials.json"))["materials"]
