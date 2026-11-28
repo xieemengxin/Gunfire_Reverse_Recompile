@@ -12,6 +12,37 @@ namespace GFMod.Loader;
 
 static class IdSurvey
 {
+    /// <summary>survey_ids 文件里每行写一个表名（TableData 下的类名），就把那张表整张导出成 JSON。</summary>
+    static void DumpTables(string flag)
+    {
+        var dir = Path.Combine(Plugin.StateDir, "tables");
+        foreach (var line in File.ReadAllLines(flag))
+        {
+            var name = line.Trim();
+            if (name == "") continue;
+            try
+            {
+                var type = typeof(TableData.weapondata).Assembly.GetType("TableData." + name);
+                var dict = type?.GetMethod("GetData", BindingFlags.Public | BindingFlags.Static)?.Invoke(null, null)
+                               as Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase;
+                if (dict == null)
+                {
+                    Plugin.L.LogWarning($"导出表 {name}: 找不到");
+                    continue;
+                }
+
+                Directory.CreateDirectory(dir);
+                var json = Newtonsoft.Json.JsonConvert.SerializeObject(dict.Cast<Il2CppSystem.Object>());
+                File.WriteAllText(Path.Combine(dir, name + ".json"), json);
+                Plugin.L.LogMessage($"导出表 {name}: {json.Length} 字符");
+            }
+            catch (Exception e)
+            {
+                Plugin.L.LogWarning($"导出表 {name} 失败: {e.InnerException?.Message ?? e.Message}");
+            }
+        }
+    }
+
     public static void Run()
     {
         var flag = Path.Combine(Plugin.StateDir, "survey_ids");
@@ -50,6 +81,7 @@ static class IdSurvey
         }
 
         File.WriteAllText(Path.Combine(Plugin.StateDir, "client_ids.json"), JsonSerializer.Serialize(result));
+        DumpTables(flag);
         File.Delete(flag);
         Plugin.L.LogMessage($"ID 普查完成：{result.Count} 张表 -> client_ids.json");
     }
