@@ -1,0 +1,45 @@
+# GFMod
+
+《枪火重生》的运行时 mod 框架（第一阶段：加载器、打包工具、武器注册）。
+设计见 `docs/superpowers/specs/2026-11-27-gfmod-stage1-loader-design.md`，实测结论见 `docs/gfmod_probe_results.md`。
+
+| 目录 | 内容 |
+|---|---|
+| `loader/` | BepInEx 插件：发现 mod、算指纹、往客户端表加行、把引导代码送进逻辑层 |
+| `runtime/` | 游戏解释器里运行的 Python 包 `gfmod`：模块查找器、注册表、写表、每局钩子、联机握手 |
+| `sdk/` | 打包工具 `gfmod new / build / install` |
+| `examples/` | 示例 mod |
+| `probe/` | 一次性探针插件（确认游戏侧事实用） |
+| `dev/` | 远程部署/启动脚本 `win.sh`、demo 打包、BepInEx 补丁 |
+| `docs/` | 武器表清单、demo 测试说明 |
+
+## 写一个 mod
+
+```bash
+modkit/sdk/gfmod new mygun            # 生成骨架
+$EDITOR mygun/logic/guns.py
+modkit/sdk/gfmod build mygun          # -> mygun/build/mygun
+modkit/sdk/gfmod install mygun/build/mygun "<游戏目录>"
+```
+
+```python
+from gfmod import weapon, on_game_start
+
+@weapon(sid=20001, base=1002, name={"SimpleCN": "试作一型", "English": "Prototype I"})
+class Prototype1:
+    m_ItemAttr = {'Att': 16000}          # 只写与 base 不同的部分，dict 会与 base 递归合并
+```
+
+- `sid`：20000–32767，跨 mod 不能重复。`base`：一把现有武器的 SID，外观和图标沿用它。
+- 装饰器参数必须是字面量（打包工具静态读取它们生成客户端数据，不执行你的代码）。
+- 文本的键是语言代号：`SimpleCN`、`TraditionCN`、`English`、`Japanese` 等（游戏文本表 `normaltextdata_<代号>` 的后缀）。
+- `on_game_start(fn)` / `on_game_end(fn)`：每局开始 / 结束的回调；`wrap(模块名, 属性)`：包装游戏函数。
+- 任何一个 mod 加载出错，整套 mod 都不启用，游戏按原版运行；原因在 `BepInEx/LogOutput.log` 和 `BepInEx/gfmod/report.json`。
+
+## 测试
+
+```bash
+python3 -m pytest modkit/runtime/tests -q
+python3 -m pytest modkit/sdk/tests -q
+(cd modkit/loader.tests && dotnet run)
+```

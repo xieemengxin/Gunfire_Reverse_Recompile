@@ -57,6 +57,11 @@ def find_mismatches(dPlayerInfo):
     return lOut
 
 
+def player_count(dData):
+    dPlayerInfo = dData.get('PlayerInfo') if isinstance(dData, dict) else None
+    return len(dPlayerInfo) if isinstance(dPlayerInfo, dict) else 0
+
+
 def _tag_fightdata(orig, *args, **kwargs):
     dData = orig(*args, **kwargs)
     if isinstance(dData, dict):

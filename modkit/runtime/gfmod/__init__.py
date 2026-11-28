@@ -5,6 +5,7 @@ import traceback
 
 from . import _apply
 from . import _hooks
+from . import _log
 from . import _netcheck
 from . import _registry
 from ._hooks import on_game_end, on_game_start, wrap
@@ -35,7 +36,11 @@ def _purge_mod_modules():
 
 def _result(session):
     dState = _registry.state()
+    _log.write('boot ok=%s mods=%s weapons=%s%s' % (
+        dState['ok'], dState['mods'], dState['weapons'], ('\n' + dState['error']) if dState['error'] else ''))
     dState['fingerprint'] = session.get('fingerprint')
+    dState['hook_errors'] = list(_hooks.g_Errors)
+    dState['wraps'] = ['%s.%s' % (t[0], t[1]) for t in _hooks.g_Wraps]
     dState['inspect'] = {}
     try:
         for iSID in dState['weapons']:
@@ -46,6 +51,7 @@ def _result(session):
 
 
 def _boot(session):
+    _log.configure(session.get('report_path'))
     _registry.clear()
     _registry.set_status(True, '')
     _purge_mod_modules()

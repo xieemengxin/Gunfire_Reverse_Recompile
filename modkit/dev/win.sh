@@ -30,6 +30,13 @@ case "${1:-}" in
     rsh "tasklist /fi \"imagename eq $EXE\" /fo csv /nh" | grep -qi "gunfire" && echo yes || { echo no; exit 1; }
     ;;
   kill)
+    # 先正常关闭（发 WM_CLOSE），让 Steam 云同步走完；10 秒后还在才强制结束。
+    # 连续强杀会让 Steam 停在"云同步失败"的确认框上，之后的启动都会被它挡住。
+    rsh "taskkill /im \"$EXE\" 2>nul" || true
+    for _ in 1 2 3 4 5; do
+      sleep 2
+      rsh "tasklist /fi \"imagename eq $EXE\" /fo csv /nh" | grep -qi "gunfire" || break
+    done
     rsh "taskkill /f /im \"$EXE\" 2>nul & schtasks /delete /tn $TASK /f 2>nul" || true
     ;;
   log)

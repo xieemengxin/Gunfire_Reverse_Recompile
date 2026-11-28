@@ -2,6 +2,7 @@
 import importlib
 import traceback
 
+from . import _log
 from . import _registry
 
 MARK = '_gfmod_fn'
@@ -72,6 +73,7 @@ def on_game_end(fn):
 
 def _record():
     g_Errors.append(traceback.format_exc())
+    _log.write('error:\n' + g_Errors[-1])
 
 
 def _fire(lCbs, arg):
@@ -90,14 +92,21 @@ def _on_create(orig, *args, **kwargs):
         _record()
     # 握手不一致会抛 ModMismatch：必须让它传出去，这一局才不会被创建
     dData = args[2] if len(args) > 2 else kwargs.get('dData')
-    _netcheck.before_create(dData)
+    try:
+        _netcheck.before_create(dData)
+    except _netcheck.ModMismatch as e:
+        _log.write('refused: %s' % e)
+        raise
     oGame = orig(*args, **kwargs)
+    _log.write('game created id=%s players=%s' % (
+        args[0] if args else kwargs.get('iGameID'), _netcheck.player_count(dData)))
     _fire(g_StartCbs, oGame)
     return oGame
 
 
 def _on_release(orig, *args, **kwargs):
     iGameID = args[0] if args else kwargs.get('iGameID')
+    _log.write('game released id=%s' % iGameID)
     _fire(g_EndCbs, iGameID)
     return orig(*args, **kwargs)
 
