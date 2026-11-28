@@ -43,6 +43,8 @@ public class Plugin : BasePlugin
         L.LogMessage($"指纹 {Scan.Fingerprint}");
 
         Bootstrap.WriteSession();
-        new Harmony("gfmod.loader").PatchAll();
+        var harmony = new Harmony("gfmod.loader");
+        harmony.PatchAll();
+        Diagnostics.Install(harmony);
     }
 }
