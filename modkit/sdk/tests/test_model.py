@@ -344,3 +344,37 @@ def test_load_gfassets_import_failure_is_friendly(monkeypatch):
     with pytest.raises(BuildError) as e:
         cli._load_gfassets()
     assert "UnityPy" in str(e.value)
+
+
+# ---- 资源包（Unity 档）----
+
+BUNDLE = b"UnityFS\x00" + b"x" * 32
+
+
+def test_bundle_is_copied_and_listed(tmp_path):
+    src = model_mod(tmp_path, doc(bundle={"file": "g.bundle", "animations": {"b": "y", "a": "x"}, "prefabs": {"1002_TPP": "p"}}),
+                    {"g.bundle": BUNDLE, "textures/c.png": PNG})
+    out, c = built(tmp_path, src)
+    m = c["weapons"][0]["model"]
+    assert m["bundle"] == {"file": "assets/m/g.bundle", "animations": {"a": "x", "b": "y"}, "prefabs": {"1002_TPP": "p"}}
+    assert list(m["bundle"]["animations"]) == ["a", "b"]
+    assert (out / "example_gun/assets/m/g.bundle").read_bytes() == BUNDLE
+
+
+def test_no_bundle_key_when_not_declared(tmp_path):
+    out, c = built(tmp_path, model_mod(tmp_path, doc()))
+    assert "bundle" not in c["weapons"][0]["model"]
+
+
+@pytest.mark.parametrize("bundle,files,msg", [
+    ("x", {}, "字典"),
+    ({"file": "g.bundle", "animations": {"a": "x"}}, {}, "不存在"),
+    ({"file": "g.bundle", "animations": {"a": "x"}}, {"g.bundle": b"not a bundle"}, "不是 Unity 资源包"),
+    ({"file": "../g.bundle", "animations": {"a": "x"}}, {}, "不能超出"),
+    ({"file": "g.bundle"}, {"g.bundle": BUNDLE}, "至少"),
+    ({"file": "g.bundle", "animations": {"a": 1}}, {"g.bundle": BUNDLE}, "animations"),
+    ({"file": "g.bundle", "prefabs": ["p"]}, {"g.bundle": BUNDLE}, "prefabs"),
+    ({"file": "g.bundle", "animations": {"a": "x"}, "clips": {}}, {"g.bundle": BUNDLE}, "不认识的键"),
+])
+def test_bundle_errors(tmp_path, bundle, files, msg):
+    fails(tmp_path, model_mod(tmp_path, doc(bundle=bundle), dict(files, **{"textures/c.png": PNG})), msg)

@@ -160,6 +160,39 @@ def _check_glb(full, shown, what):
             raise _ModelError("%s 引用的文件不是 glb（缺少 glTF 魔数）: %s" % (what, shown))
 
 
+def _load_bundle(doc, mdir, mrel, where):
+    """model.json 的 bundle：Unity 2018.4 打的资源包，以及用它里面的哪些资源。没声明返回 None。
+
+    animations: {模板里的动画片段名: 资源包里的片段名}，覆盖动作模板的动画；
+    prefabs:    {模板预制体名（如 "1002"、"1002_TPP"）: 资源包里的预制体名}，整个替换模板的预制体。
+    """
+    b = doc.get("bundle")
+    if b is None:
+        return None
+    if not isinstance(b, dict):
+        raise _ModelError("%s 的 bundle 必须是字典" % where)
+    unknown = sorted(set(b) - {"file", "animations", "prefabs"})
+    if unknown:
+        raise _ModelError("%s 的 bundle 里有不认识的键: %s" % (where, ", ".join(map(str, unknown))))
+    norm = _inside(mdir, b.get("file"), "%s 的 bundle.file" % where)
+    full = os.path.join(mdir, norm)
+    if not os.path.isfile(full):
+        raise _ModelError("%s 的 bundle.file 不存在: %s" % (where, b.get("file")))
+    with open(full, "rb") as f:
+        if f.read(7) != b"UnityFS":
+            raise _ModelError("%s 的 bundle.file 不是 Unity 资源包: %s" % (where, b.get("file")))
+    out = {"file": "%s/%s" % (mrel, norm)}
+    for key in ("animations", "prefabs"):
+        m = b.get(key, {})
+        if not isinstance(m, dict) or any(
+                not isinstance(k, str) or not k or not isinstance(v, str) or not v for k, v in m.items()):
+            raise _ModelError("%s 的 bundle.%s 必须是 {模板里的名字: 资源包里的名字}，都是非空字符串" % (where, key))
+        out[key] = {k: m[k] for k in sorted(m)}
+    if not out["animations"] and not out["prefabs"]:
+        raise _ModelError("%s 的 bundle 至少要有 animations 或 prefabs 之一" % where)
+    return out
+
+
 def _load_meshes(doc, mdir, mrel, where):
     """校验并转换 model.json 的 meshes：返回 (键 -> 产物路径, {产物路径: gfmesh 字节})。"""
     meshes = doc.get("meshes", {})
@@ -210,7 +243,7 @@ def _load_model(src_dir, model_rel):
     where = "%s/model.json" % mrel
     if not isinstance(doc, dict):
         raise _ModelError("%s 必须是 JSON 对象" % where)
-    unknown = sorted(set(doc) - {"format", "motion", "icon", "materials", "textures", "meshes", "mesh_origins"})
+    unknown = sorted(set(doc) - {"format", "motion", "icon", "materials", "textures", "meshes", "mesh_origins", "bundle"})
     if unknown:
         raise _ModelError("%s 里有不认识的键: %s" % (where, ", ".join(unknown)))
     if not _is_int(doc.get("format")) or doc["format"] != MODEL_FORMAT:
@@ -275,7 +308,12 @@ def _load_model(src_dir, model_rel):
             icon_path = "%s/%s" % (mrel, norm)
             files.append(icon_path)
     mesh_files, generated = _load_meshes(doc, mdir, mrel, where)
-    return {"motion": motion, "icon": icon_path, "materials": materials, "meshes": mesh_files}, files, generated
+    result = {"motion": motion, "icon": icon_path, "materials": materials, "meshes": mesh_files}
+    bundle = _load_bundle(doc, mdir, mrel, where)
+    if bundle is not None:
+        result["bundle"] = bundle
+        files.append(bundle["file"])
+    return result, files, generated
 
 
 def _collect_models(src_dir, decls):
