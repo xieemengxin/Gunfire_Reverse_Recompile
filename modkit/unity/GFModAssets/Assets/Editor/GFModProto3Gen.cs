@@ -14,8 +14,10 @@ public static class GFModProto3Gen
     const string BonePath = "Home/1102_Bone007";
     // 静止姿态（取自 reference/prefabs/1002.json）
     static readonly Quaternion RestRot = new Quaternion(0.7071068286895752f, -4.216081705976649e-09f, -0.7071067094802856f, -4.216081705976649e-09f);
-    static readonly Vector3 RestPosR = new Vector3(0.5f, -0.7060070633888245f, 0.5817035436630249f);
-    static readonly Vector3 RestPosL = new Vector3(-0.5f, -0.7060070633888245f, 0.5817035436630249f);
+    // 注意：这里要用游戏里待机动画把骨骼摆到的位置（用加载器的切枪跟踪在游戏里读出来的），
+    // 不是预制体文件里记录的位置——两者不同，用错了开火时枪会被挪出视野。副手的值是按主手镜像推的，未实测。
+    static readonly Vector3 RestPosR = new Vector3(0.2524f, -0.2159f, 0.5015f);
+    static readonly Vector3 RestPosL = new Vector3(-0.2524f, -0.2159f, 0.5015f);
 
     const float Length = 0.27f;
     const int Steps = 12;             // 每 30 度一个关键帧
