@@ -140,7 +140,7 @@ def build(src_dir, out_dir, compile_file=None):
             os.makedirs(os.path.dirname(pyc), exist_ok=True)
             compile_file(full, pyc, "gfmods/%s/%s" % (mid, rel))
         for name, data in (("mod.json", final_meta), ("client.json", client)):
-            with open(os.path.join(stage, name), "w", encoding="utf-8") as f:
+            with open(os.path.join(stage, name), "w", encoding="utf-8", newline="\n") as f:
                 json.dump(data, f, ensure_ascii=False, indent=2)
                 f.write("\n")
         _swap_in(stage, os.path.join(out_dir, mid))

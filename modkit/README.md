@@ -34,6 +34,7 @@ class Prototype1:
 - 装饰器参数必须是字面量（打包工具静态读取它们生成客户端数据，不执行你的代码）。
 - 文本的键是语言代号：`SimpleCN`、`TraditionCN`、`English`、`Japanese` 等（游戏文本表 `normaltextdata_<代号>` 的后缀）。
 - `on_game_start(fn)` / `on_game_end(fn)`：每局开始 / 结束的回调；`wrap(模块名, 属性)`：包装游戏函数。
+- 分发的是构建产物（`build/<id>/`）。联机比对的指纹按文件内容算，各人自己从源码构建不保证字节相同。
 - 任何一个 mod 加载出错，整套 mod 都不启用，游戏按原版运行；原因在 `BepInEx/LogOutput.log` 和 `BepInEx/gfmod/report.json`。
 
 ## 测试
