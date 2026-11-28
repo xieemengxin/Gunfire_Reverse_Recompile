@@ -8,10 +8,11 @@ import tempfile
 from .errors import BuildError
 from .extract import DeclarationError, read_declarations
 
-__all__ = ["BuildError", "WEAPON_SID_RANGE", "ID_RE", "build", "load_mod_json"]
+__all__ = ["BuildError", "WEAPON_SID_RANGE", "ATTACK_SID_RANGE", "ID_RE", "build", "load_mod_json"]
 
 # 客户端按 1001 <= id <= 1999 判断是不是武器，所以只能用这个范围；是否与游戏现有武器冲突在加载时检查
 WEAPON_SID_RANGE = (1001, 1999)
+ATTACK_SID_RANGE = (9000, 9999)
 ID_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 
 
@@ -64,21 +65,22 @@ def _module_name(rel):
 
 
 def _validate(decls):
-    lo, hi = WEAPON_SID_RANGE
-    seen = {}
+    ranges = {"weapon": ("武器", WEAPON_SID_RANGE), "attack": ("攻击技能", ATTACK_SID_RANGE)}
+    seen = {"weapon": {}, "attack": {}}
     for d in decls:
+        label, (lo, hi) = ranges[d["kind"]]
         where = "%s:%s" % (d["path"], d["lineno"])
         if not _is_int(d["sid"]):
             raise DeclarationError(d["path"], d["lineno"], "sid 必须是整数")
         if not lo <= d["sid"] <= hi:
             raise DeclarationError(d["path"], d["lineno"],
-                                   "sid %d 超出武器区间 [%d, %d]" % (d["sid"], lo, hi))
+                                   "sid %d 超出%s区间 [%d, %d]" % (d["sid"], label, lo, hi))
         if not _is_int(d["base"]):
             raise DeclarationError(d["path"], d["lineno"], "base 必须是整数")
-        if d["sid"] in seen:
+        if d["sid"] in seen[d["kind"]]:
             raise DeclarationError(d["path"], d["lineno"],
-                                   "sid %d 重复，另一处在 %s" % (d["sid"], seen[d["sid"]]))
-        seen[d["sid"]] = where
+                                   "sid %d 重复，另一处在 %s" % (d["sid"], seen[d["kind"]][d["sid"]]))
+        seen[d["kind"]][d["sid"]] = where
 
 
 def _default_compile(py_path, pyc_path, dfile):
@@ -125,10 +127,17 @@ def build(src_dir, out_dir, compile_file=None):
     final_meta = dict(meta)
     final_meta["modules"] = modules
     final_meta["gfmod"] = 1
-    client = {"weapons": [
-        {"sid": d["sid"], "base": d["base"], "name": d["name"], "desc": d["desc"]}
-        for d in sorted((d for d in decls if d["kind"] == "weapon"), key=lambda d: d["sid"])
-    ]}
+    client = {
+        "attacks": [
+            {"sid": d["sid"], "base": d["base"], "name": d["name"]}
+            for d in sorted((d for d in decls if d["kind"] == "attack"), key=lambda d: d["sid"])
+        ],
+        "weapons": [
+            {"sid": d["sid"], "base": d["base"], "name": d["name"], "desc": d["desc"],
+             "skills": {str(k): d["skills"][k] for k in sorted(d["skills"])}}
+            for d in sorted((d for d in decls if d["kind"] == "weapon"), key=lambda d: d["sid"])
+        ],
+    }
 
     created_out = not os.path.isdir(out_dir)
     os.makedirs(out_dir, exist_ok=True)

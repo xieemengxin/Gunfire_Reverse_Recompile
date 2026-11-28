@@ -53,11 +53,15 @@ def cmd_build(args):
     try:
         meta = build(src, out)
         with open(os.path.join(out, meta["id"], "client.json"), encoding="utf-8") as f:
-            sids = [w["sid"] for w in json.load(f)["weapons"]]
+            client = json.load(f)
+        sids = [w["sid"] for w in client["weapons"]]
+        skill_sids = [a["sid"] for a in client["attacks"]]
     except (DeclarationError, BuildError) as e:
         return _fail(str(e))
     print("产物: %s" % os.path.join(out, meta["id"]))
     print("武器 sid: %s" % (", ".join(str(s) for s in sids) or "(无)"))
+    if skill_sids:
+        print("技能 sid: %s" % ", ".join(str(s) for s in skill_sids))
     return 0
 
 

@@ -1,5 +1,6 @@
 """静态提取 mod 源码里的声明（ast，不执行作者代码）。"""
 import ast
+import re
 
 
 class DeclarationError(Exception):
@@ -10,7 +11,9 @@ class DeclarationError(Exception):
         Exception.__init__(self, "%s:%s: %s" % (self.path, lineno, message))
 
 
-_WEAPON_PARAMS = ("sid", "base", "name", "desc")
+_WEAPON_PARAMS = ("sid", "base", "name", "desc", "skills")
+_ATTACK_PARAMS = ("sid", "base", "name")
+_NODE_RE = re.compile(r"^Node([0-9]+)$")
 
 
 def _deco_name(func):
@@ -39,23 +42,55 @@ def _text_map(value, path, lineno, what):
     return dict(value)
 
 
-def _weapon(call, cls, path, lineno):
+def _parse_args(kind, params, required, call, path, lineno):
     args = {}
     if any(isinstance(a, ast.Starred) for a in call.args) or any(k.arg is None for k in call.keywords):
-        raise DeclarationError(path, lineno, "weapon 参数不能使用 * / ** 展开")
-    if len(call.args) > len(_WEAPON_PARAMS):
-        raise DeclarationError(path, lineno, "weapon 位置参数过多")
-    for pname, node in zip(_WEAPON_PARAMS, call.args):
+        raise DeclarationError(path, lineno, "%s 参数不能使用 * / ** 展开" % kind)
+    if len(call.args) > len(params):
+        raise DeclarationError(path, lineno, "%s 位置参数过多" % kind)
+    for pname, node in zip(params, call.args):
         args[pname] = _literal(node, path, lineno, pname)
     for kw in call.keywords:
-        if kw.arg not in _WEAPON_PARAMS:
-            raise DeclarationError(path, lineno, "weapon 没有参数 %s" % kw.arg)
+        if kw.arg not in params:
+            raise DeclarationError(path, lineno, "%s 没有参数 %s" % (kind, kw.arg))
         if kw.arg in args:
-            raise DeclarationError(path, lineno, "weapon 参数 %s 重复" % kw.arg)
+            raise DeclarationError(path, lineno, "%s 参数 %s 重复" % (kind, kw.arg))
         args[kw.arg] = _literal(kw.value, path, lineno, kw.arg)
-    for req in ("sid", "base", "name"):
+    for req in required:
         if req not in args:
-            raise DeclarationError(path, lineno, "weapon 缺少参数 %s" % req)
+            raise DeclarationError(path, lineno, "%s 缺少参数 %s" % (kind, req))
+    return args
+
+
+def _is_int(v):
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def _skills(value, path, lineno):
+    if not isinstance(value, dict):
+        raise DeclarationError(path, lineno, "skills 必须是 {槽号: {...}} 字典")
+    out = {}
+    for slot, entry in value.items():
+        if not _is_int(slot) or slot < 0:
+            raise DeclarationError(path, lineno, "skills 的槽号必须是 >= 0 的整数，实际为 %r" % (slot,))
+        if not isinstance(entry, dict):
+            raise DeclarationError(path, lineno, "skills 槽 %d 的值必须是字典" % slot)
+        for k in entry:
+            if k not in ("skill", "trigger"):
+                raise DeclarationError(path, lineno, "skills 槽 %d 有未知的键 %r" % (slot, k))
+        if "skill" not in entry:
+            raise DeclarationError(path, lineno, "skills 槽 %d 缺少键 skill" % slot)
+        if not _is_int(entry["skill"]):
+            raise DeclarationError(path, lineno, "skills 槽 %d 的 skill 必须是整数" % slot)
+        trigger = entry.get("trigger")
+        if "trigger" in entry and (not isinstance(trigger, str) or not trigger.startswith("TRIGGER_")):
+            raise DeclarationError(path, lineno, "skills 槽 %d 的 trigger 必须是以 TRIGGER_ 开头的字符串" % slot)
+        out[slot] = {"skill": entry["skill"], "trigger": trigger}
+    return out
+
+
+def _weapon(call, cls, path, lineno):
+    args = _parse_args("weapon", _WEAPON_PARAMS, ("sid", "base", "name"), call, path, lineno)
     desc = args.get("desc")
     return {
         "kind": "weapon",
@@ -63,8 +98,35 @@ def _weapon(call, cls, path, lineno):
         "base": args["base"],
         "name": _text_map(args["name"], path, lineno, "name"),
         "desc": {} if desc is None else _text_map(desc, path, lineno, "desc"),
+        "skills": _skills(args["skills"], path, lineno) if "skills" in args else {},
         "class_name": cls.name,
         "lineno": lineno,
+    }
+
+
+def _attack(call, cls, path, lineno):
+    args = _parse_args("attack", _ATTACK_PARAMS, ("sid", "base"), call, path, lineno)
+    nodes = {}
+    for item in cls.body:
+        if not isinstance(item, ast.ClassDef) or not item.name.startswith("Node"):
+            continue
+        m = _NODE_RE.match(item.name)
+        if not m:
+            raise DeclarationError(path, item.lineno, "内部类名 %s 不合法，应为 Node 加十进制整数" % item.name)
+        num = int(m.group(1))
+        if num in nodes:
+            raise DeclarationError(path, item.lineno, "节点号 %d 重复（%s），另一处在第 %d 行"
+                                   % (num, item.name, nodes[num]))
+        nodes[num] = item.lineno
+    name = args.get("name")
+    return {
+        "kind": "attack",
+        "sid": args["sid"],
+        "base": args["base"],
+        "name": {} if name is None else _text_map(name, path, lineno, "name"),
+        "class_name": cls.name,
+        "lineno": lineno,
+        "nodes": sorted(nodes),
     }
 
 
@@ -84,5 +146,7 @@ def read_declarations(py_path):
         for deco in node.decorator_list:
             if isinstance(deco, ast.Call) and _deco_name(deco.func) == "weapon":
                 result.append(_weapon(deco, node, py_path, deco.lineno))
+            elif isinstance(deco, ast.Call) and _deco_name(deco.func) == "attack":
+                result.append(_attack(deco, node, py_path, deco.lineno))
     result.sort(key=lambda d: d["lineno"])
     return result
