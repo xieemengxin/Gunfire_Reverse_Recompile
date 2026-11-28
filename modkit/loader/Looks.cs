@@ -96,7 +96,9 @@ static class Looks
         }
 
         var copy = UnityEngine.Object.Instantiate(source, holder.transform, false).Cast<GameObject>();
-        copy.name = source.name;
+        // 资源的名字就是路径的最后一段。游戏会拿模型的名字和"按当前武器外形号算出来的名字"比对
+        //（切枪时据此决定显示哪个、隐藏哪个），所以副本必须叫请求的那个名字，而不是 base 的。
+        copy.name = requested.Substring(requested.LastIndexOf('/') + 1);
         Apply(look, copy);
         Templates[requested] = copy;
         return copy;
