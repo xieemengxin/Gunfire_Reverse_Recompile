@@ -39,6 +39,7 @@ static class Looks
     static int tick;
 
     public static IEnumerable<Look> All => BySid.Values;
+    public static bool Empty => BySid.Count == 0;
 
     static bool ensured;
 
@@ -197,7 +198,9 @@ static class Looks
             }
         }
 
-        if (++tick % 600 != 0 || Applied.Count == 0) return;
+        tick++;
+        if (tick % 20 == 0) LookWeaponPatches.Recheck();
+        if (tick % 600 != 0 || Applied.Count == 0) return;
         var dead = new List<int>();
         foreach (var entry in Applied)
             if (entry.Value.Root == null)
@@ -215,12 +218,35 @@ public class LookUpdater : MonoBehaviour
 
 /// <summary>手上和背上的武器模型：玩家的武器表变化之后，逐个核对模型实例该用什么贴图。</summary>
 [HarmonyPatch]
-static class LookWeaponPatches
+internal static class LookWeaponPatches
 {
+    static readonly List<OCPlayerBase> Players = new();
+
+    /// <summary>
+    ///     武器表变化的那一刻，新武器对应的物品信息可能还没到，查不出它的 SID；所以除了当场核对一次，
+    ///     还记下这个玩家，之后每隔一小段时间再核对（核对是幂等的，没有变化时只是几次字典查询）。
+    /// </summary>
+    static void Track(OCPlayerBase player)
+    {
+        if (player == null) return;
+        for (var i = Players.Count - 1; i >= 0; i--)
+            if (Players[i].Pointer == player.Pointer)
+                Players.RemoveAt(i);
+        Players.Add(player);
+        while (Players.Count > 8) Players.RemoveAt(0);
+        SyncAll(player);
+    }
+
+    public static void Recheck()
+    {
+        foreach (var player in Players) SyncAll(player);
+    }
+
     static void SyncAll(OCPlayerBase player)
     {
         try
         {
+            if (Looks.Empty) return;
             var weapons = player?.m_weaponDict;
             if (weapons == null) return;
             foreach (var entry in weapons)
@@ -240,10 +266,10 @@ static class LookWeaponPatches
     }
 
     [HarmonyPostfix, HarmonyPatch(typeof(OC1stPlayer), nameof(OC1stPlayer.PropDescChange))]
-    static void FirstPerson(OC1stPlayer __instance) => SyncAll(__instance);
+    static void FirstPerson(OC1stPlayer __instance) => Track(__instance);
 
     [HarmonyPostfix, HarmonyPatch(typeof(OC3rdPlayer), nameof(OC3rdPlayer.PropDescChange))]
-    static void ThirdPerson(OC3rdPlayer __instance) => SyncAll(__instance);
+    static void ThirdPerson(OC3rdPlayer __instance) => Track(__instance);
 
     /// <summary>地上的掉落物：开始抛出时它的模型和物品都已就绪。</summary>
     [HarmonyPrefix, HarmonyPatch(typeof(OCDrop.OCDropBase), nameof(OCDrop.OCDropBase.OnStartThrow))]

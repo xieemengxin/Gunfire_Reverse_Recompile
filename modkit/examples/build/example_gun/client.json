@@ -67,7 +67,7 @@
       "effects": null,
       "look": {
         "textures": {
-          "*": "assets/proto3.png"
+          "weapon_1002_c": "assets/proto3.png"
         },
         "icon": "assets/proto3_icon.png"
       }
