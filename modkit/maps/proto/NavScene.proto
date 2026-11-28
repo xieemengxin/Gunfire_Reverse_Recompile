@@ -1,0 +1,72 @@
+// 自 m1logic4_dump.dll 偏移 0xc7e940 的嵌入描述符还原（确认，非推断）
+syntax = "proto2";
+package NavScene;
+enum ObstacleType {
+  DT_OBSTACLE_CYLINDER = 0;
+  DT_OBSTACLE_BOX = 1;
+  DT_OBSTACLE_ORIENTED_BOX = 2;
+}
+enum ProtoVersion {
+  VERSION = 103;
+}
+message Vector3 {
+  optional float x = 1 [default = 0];
+  optional float y = 2 [default = 0];
+  optional float z = 3 [default = 0];
+}
+message dtNavMeshParams {
+  optional NavScene.Vector3 orig = 1;
+  optional float tilewidth = 2;
+  optional float tileheight = 3;
+  optional int32 maxtiles = 4;
+  optional int32 maxpolys = 5;
+}
+message dtTileCacheParams {
+  optional NavScene.Vector3 orig = 1;
+  optional float cs = 2;
+  optional float ch = 3;
+  optional int32 width = 4;
+  optional int32 height = 5;
+  optional float walkableheight = 6;
+  optional float walkableradius = 7;
+  optional float walkableclimb = 8;
+  optional int32 maxobstacles = 9;
+  optional int32 maxtiles = 10;
+  optional float maxsimplificationerror = 11;
+  optional int32 volumetype = 12;
+  optional float volumeradius = 13;
+}
+message dtTileCacheTileData {
+  optional uint32 tileref = 1;
+  optional bytes data = 2;
+}
+message dtNavMeshTileData {
+  optional uint64 tileref = 1;
+  optional bytes data = 2;
+}
+message dtOffMeshConnectData {
+  optional NavScene.Vector3 spos = 1;
+  optional NavScene.Vector3 epos = 2;
+  optional float rad = 3;
+  optional int32 flags = 4;
+  optional int32 dir = 5;
+  optional int32 area = 6;
+  optional float offset = 7;
+}
+message dtAreaTilesIndex {
+  optional int32 area = 1;
+  repeated int32 tidx = 2;
+}
+message NavSceneHeader {
+  optional NavScene.ProtoVersion proto_version = 1;
+  optional int32 magic_version = 2;
+  optional int32 code_version = 3;
+  optional NavScene.dtNavMeshParams meshparams = 4;
+  optional NavScene.dtTileCacheParams cacheparams = 5;
+}
+message NavSceneData {
+  repeated NavScene.dtTileCacheTileData tilecachetile = 1;
+  repeated NavScene.dtNavMeshTileData navmeshtile = 2;
+  repeated NavScene.dtOffMeshConnectData offmeshcon = 3;
+  repeated NavScene.dtAreaTilesIndex areaindex = 4;
+}

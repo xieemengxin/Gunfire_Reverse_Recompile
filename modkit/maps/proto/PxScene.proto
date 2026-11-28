@@ -1,0 +1,149 @@
+// 自 m1logic4_dump.dll 偏移 0xc4a290 的嵌入描述符还原（确认，非推断）
+syntax = "proto2";
+package Collision;
+enum ProtoVersion {
+  VERSION = 104;
+}
+enum CombineMode {
+  Average = 0;
+  Multiply = 1;
+  Minimum = 2;
+  Maximum = 3;
+}
+enum ColliderType {
+  SPHERE = 1;
+  CAPSULE = 2;
+  BOX = 3;
+  CONVEX_MESH = 4;
+  TRIANGLE_MESH = 5;
+  HEIGHT_FIELD = 6;
+}
+enum ColliderMode {
+  BLOCK = 1;
+  AIRWALL = 2;
+  IMPENETRABLE = 3;
+}
+message SceneVersion {
+  optional int32 proto_version = 1;
+  optional int32 cook_version = 2;
+  optional int32 export_version = 3;
+}
+message Vector3 {
+  optional float x = 1 [default = 0];
+  optional float y = 2 [default = 0];
+  optional float z = 3 [default = 0];
+}
+message Vector4 {
+  optional float x = 1 [default = 0];
+  optional float y = 2 [default = 0];
+  optional float z = 3 [default = 0];
+  optional float w = 4 [default = 0];
+}
+message Bounds {
+  optional Collision.Vector3 minimal = 1;
+  optional Collision.Vector3 maximal = 2;
+}
+message Material {
+  optional float dynamic_friction = 1;
+  optional float static_friction = 2;
+  optional float bounciness = 3;
+  optional Collision.CombineMode bounce_combine = 4;
+  optional Collision.CombineMode friction_combine = 5;
+}
+message SphereCollider {
+  optional int32 id = 1;
+  optional Collision.ColliderType type = 2;
+  optional Collision.ColliderMode mode = 3;
+  optional float radius = 4;
+  optional Collision.Vector3 position = 5;
+  optional int32 material_prefab = 6;
+}
+message CapsuleCollider {
+  optional int32 id = 1;
+  optional Collision.ColliderType type = 2;
+  optional Collision.ColliderMode mode = 3;
+  optional float radius = 4;
+  optional float half_height = 5;
+  optional Collision.Vector3 position = 6;
+  optional Collision.Vector4 orientation = 7;
+  optional int32 material_prefab = 8;
+}
+message BoxCollider {
+  optional int32 id = 1;
+  optional Collision.ColliderType type = 2;
+  optional Collision.ColliderMode mode = 3;
+  optional Collision.Vector3 half_extents = 4;
+  optional Collision.Vector3 position = 5;
+  optional Collision.Vector4 orientation = 6;
+  optional int32 material_prefab = 7;
+}
+message ConvexMeshCollider {
+  optional int32 id = 1;
+  optional Collision.ColliderType type = 2;
+  optional Collision.ColliderMode mode = 3;
+  optional int32 cmesh_prefab = 4;
+  optional Collision.Vector3 position = 5;
+  optional Collision.Vector3 scale = 6;
+  optional Collision.Vector4 orientation = 7;
+  optional int32 material_prefab = 8;
+}
+message TriangleMeshCollider {
+  optional int32 id = 1;
+  optional Collision.ColliderType type = 2;
+  optional Collision.ColliderMode mode = 3;
+  optional int32 tmesh_prefab = 4;
+  optional Collision.Vector3 position = 5;
+  optional Collision.Vector3 scale = 6;
+  optional Collision.Vector4 orientation = 7;
+  optional int32 material_prefab = 8;
+}
+message EventBoxModel {
+  optional int32 id = 1;
+  optional int32 evttype = 3;
+  optional int32 evtid = 4;
+  optional Collision.Vector3 half_extents = 5;
+  optional Collision.Vector3 position = 6;
+  optional Collision.Vector4 orientation = 7;
+  optional int32 material_prefab = 8;
+}
+message TriangleMeshModel {
+  optional int32 id = 1;
+  optional int32 resid = 2;
+  optional int32 tmesh_prefab = 3;
+  optional int32 material_prefab = 4;
+}
+message Area {
+  optional int32 id = 1;
+  optional string area_name = 2;
+  repeated Collision.SphereCollider spheres = 3;
+  repeated Collision.CapsuleCollider capsules = 4;
+  repeated Collision.BoxCollider boxes = 5;
+  repeated Collision.ConvexMeshCollider convex_meshes = 6;
+  repeated Collision.TriangleMeshCollider triangle_meshes = 7;
+  optional Collision.Bounds bounds = 9;
+}
+message MaterialPrefab {
+  optional int32 id = 1;
+  optional int64 hashid = 2;
+  optional Collision.Material material = 3;
+}
+message ConvexMeshPrefab {
+  optional int32 id = 1;
+  optional int64 hashid = 2;
+  optional bytes sdata = 3;
+}
+message TriangleMeshPrefab {
+  optional int32 id = 1;
+  optional int64 hashid = 2;
+  optional bytes sdata = 3;
+}
+message Scene {
+  optional int32 id = 1;
+  optional string scene_name = 2;
+  repeated Collision.MaterialPrefab material_prefabs = 3;
+  repeated Collision.ConvexMeshPrefab cmesh_prefabs = 4;
+  repeated Collision.TriangleMeshPrefab tmesh_prefabs = 5;
+  repeated Collision.Area areas = 6;
+  repeated Collision.EventBoxModel eventbox_models = 7;
+  repeated Collision.TriangleMeshModel tmesh_models = 8;
+}

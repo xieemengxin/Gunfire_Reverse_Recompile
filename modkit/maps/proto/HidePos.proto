@@ -1,0 +1,30 @@
+// 自 m1logic4_dump.dll 偏移 0xc7f5f0 的嵌入描述符还原（确认，非推断）
+syntax = "proto2";
+package HidePos;
+enum ProtoVersion {
+  VERSION = 101;
+}
+message MapVersion {
+  optional int32 proto_version = 1;
+}
+message Vector3 {
+  optional float x = 1 [default = 0];
+  optional float y = 2 [default = 0];
+  optional float z = 3 [default = 0];
+}
+message Bounds {
+  optional HidePos.Vector3 minimal = 1;
+  optional HidePos.Vector3 maximal = 2;
+}
+message HidePosData {
+  optional int32 id = 1;
+  optional HidePos.Bounds bounds = 2;
+  optional float row_interval = 3;
+  optional float column_interval = 4;
+  optional int32 row = 5;
+  optional int32 column = 6;
+  optional int32 byteSize = 7;
+  repeated HidePos.Vector3 hide_pos = 8;
+  repeated HidePos.Vector3 att_pos = 9;
+  optional bytes grid_info = 10;
+}

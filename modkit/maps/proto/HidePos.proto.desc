@@ -1,0 +1,27 @@
+
+HidePos.protoHidePos"#
+
+MapVersion
+proto_version ("3
+Vector3
+x (:0
+y (:0
+z (:0"N
+Bounds!
+minimal (2.HidePos.Vector3!
+maximal (2.HidePos.Vector3"ò
+HidePosData
+
+id (
+bounds (2.HidePos.Bounds
+row_interval (
+column_interval (
+row (
+column (
+byteSize ("
+hide_pos (2.HidePos.Vector3!
+att_pos	 (2.HidePos.Vector3
+	grid_info
+ (*
+ProtoVersion
+VERSIONe
