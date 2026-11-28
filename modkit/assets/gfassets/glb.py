@@ -294,7 +294,30 @@ def node_local_matrix(node: dict) -> List[float]:
 #   树节点 {"name", "position", "rotation", "scale", "children": [...]}，变换是 Unity 的局部变换。
 
 
-def mesh_to_glb(md: dict, skeleton: Optional[dict] = None) -> bytes:
+LOCATOR_PREFIX = "locator_"
+
+
+def _tree_world_matrices(skeleton: dict) -> Dict[int, List[float]]:
+    """骨架树每个节点（按 id）的 Unity 世界矩阵。"""
+    out: Dict[int, List[float]] = {}
+
+    def walk(t, parent):
+        m = mat_mul(parent, mat_trs(t["position"], t["rotation"], t["scale"]))
+        out[id(t)] = m
+        for c in t.get("children", []):
+            walk(c, m)
+
+    for r in skeleton["nodes"]:
+        walk(r, IDENTITY)
+    return out
+
+
+def mesh_to_glb(md: dict, skeleton: Optional[dict] = None, locators: Optional[Dict[str, Sequence[float]]] = None) -> bytes:
+    """MeshData -> glb。locators: {名字: 网格空间位置（Unity 坐标）}，写成场景根下的空节点 `locator_<名字>`。
+
+    定位点节点的位置是它在 glTF 世界里的位置，与蒙皮后顶点所在的世界一致：蒙皮网格的世界位置是
+    (关节世界矩阵 × inverseBindMatrix) × 顶点，所以取第 0 个关节算出这个矩阵 C，节点位置 = C × 网格空间位置。
+    """
     b = GlbBuilder()
     n = len(md["positions"])
     if n == 0:
@@ -362,5 +385,83 @@ def mesh_to_glb(md: dict, skeleton: Optional[dict] = None) -> bytes:
         b.gltf["skins"] = [{"name": md.get("name") or "skin", "joints": joint_ids, "inverseBindMatrices": iba}]
         mesh_node["skin"] = 0
     scene_nodes.append(b.add_node(mesh_node))
+    c = IDENTITY
+    if locators and skinned:
+        jt = ((skeleton or {}).get("joints") or [None])[0]
+        world = _tree_world_matrices(skeleton)[id(jt)] if jt is not None and skeleton else IDENTITY
+        c = mat_mul(world, md["bones"][0]["bindpose"])
+    for lname, lpos in sorted((locators or {}).items()):
+        world_pos = (c[0] * lpos[0] + c[1] * lpos[1] + c[2] * lpos[2] + c[3],
+                     c[4] * lpos[0] + c[5] * lpos[1] + c[6] * lpos[2] + c[7],
+                     c[8] * lpos[0] + c[9] * lpos[1] + c[10] * lpos[2] + c[11])
+        scene_nodes.append(b.add_node({"name": LOCATOR_PREFIX + lname, "translation": list(flip_vec3(world_pos))}))
     gltf, binary = b.finish()
     return write_glb(gltf, binary)
+
+
+# ====================================================================== glb -> 定位点（打包方向）
+
+
+def _world_fn(gltf: dict):
+    nodes = gltf.get("nodes") or []
+    parent: Dict[int, int] = {}
+    for i, n in enumerate(nodes):
+        for c in n.get("children", []):
+            if isinstance(c, int) and 0 <= c < len(nodes):
+                parent[c] = i
+
+    def world(i: int) -> List[float]:
+        chain, seen = [], set()
+        while i is not None and i not in seen:
+            seen.add(i)
+            chain.append(i)
+            i = parent.get(i)
+        m = list(IDENTITY)
+        for j in reversed(chain):
+            m = mat_mul(m, node_local_matrix(nodes[j]))
+        return m
+
+    return world
+
+
+def mesh_world_matrix(gltf: dict, bin_data: bytes) -> List[float]:
+    """网格空间 -> glTF 世界的矩阵 C（行主序）：蒙皮网格取第 0 个关节的 世界矩阵 × inverseBindMatrix，静态网格为单位阵
+    （静态网格的节点变换在转 .gfmesh 时已烘进顶点，所以 .gfmesh 的网格空间就是世界）。"""
+    world = _world_fn(gltf)
+    skins = gltf.get("skins") or []
+    for n in gltf.get("nodes") or []:
+        if "mesh" in n and n.get("skin") is not None and 0 <= n["skin"] < len(skins):
+            skin = skins[n["skin"]]
+            if skin.get("joints"):
+                ibm0 = (gltf_matrix_to_rows(read_accessor(gltf, bin_data, skin["inverseBindMatrices"])[0])
+                        if skin.get("inverseBindMatrices") is not None else IDENTITY)
+                return mat_mul(world(skin["joints"][0]), ibm0)
+    return list(IDENTITY)
+
+
+def read_locators(data: bytes) -> Dict[str, Tuple[float, float, float]]:
+    """读 glb 里的 `locator_<名字>` 节点，返回 {名字: 网格空间位置（Unity 坐标，与 .gfmesh 的顶点同一空间）}。
+
+    取节点的世界位置（Blender 导出会给场景加整体变换）。网格空间位置 = C^-1 × 世界位置，C 见 mesh_world_matrix。
+    没有 locator_ 节点时返回空字典。
+    """
+    gltf, bin_data = read_glb(data)
+    nodes = gltf.get("nodes") or []
+    found = {}
+    for i, n in enumerate(nodes):
+        name = n.get("name") or ""
+        if name.startswith(LOCATOR_PREFIX) and len(name) > len(LOCATOR_PREFIX) and "mesh" not in n:
+            found[name[len(LOCATOR_PREFIX):]] = i
+    if not found:
+        return {}
+    world = _world_fn(gltf)
+    c_inv = mat_inv(mesh_world_matrix(gltf, bin_data))
+    out = {}
+    for name, i in found.items():
+        w = world(i)
+        p = (w[3], w[7], w[11])
+        p = (c_inv[0] * p[0] + c_inv[1] * p[1] + c_inv[2] * p[2] + c_inv[3],
+             c_inv[4] * p[0] + c_inv[5] * p[1] + c_inv[6] * p[2] + c_inv[7],
+             c_inv[8] * p[0] + c_inv[9] * p[1] + c_inv[10] * p[2] + c_inv[11])
+        out[name] = flip_vec3(p)
+    return out

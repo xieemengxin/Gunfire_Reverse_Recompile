@@ -56,3 +56,7 @@ n = vertexCount。各段按上面的顺序紧挨着排列，没有对齐填充�
 索引 u8/u16/u32；JOINTS u8/u16；WEIGHTS 浮点或归一化整数；一个 mesh 多个 primitive（各自的顶点依次追加并重定位下标；多个 primitive 引用同一组属性 accessor 时共用一份顶点）；JOINTS_1/WEIGHTS_1（超过 4 个影响）；COLOR_0 为 VEC3/VEC4；节点用 TRS 或 matrix。
 
 会报错的情形：没有法线（提示导出时勾选法线）；稀疏 accessor；Draco / meshopt 压缩；形态键；非三角形 primitive；一个 glb 里有多个网格节点；各 primitive 属性不一致；骨骼名重复；glb 的 buffer 不是内嵌的单个 BIN 块。
+
+## glb 里的定位点
+
+glb 的场景根下可以有名为 `locator_<名字>` 的空节点（没有 `mesh`），表示网格空间里的一个点（如枪口）。它不进入 `.gfmesh`；打包器单独读它，与 `model.json` 的 `locators` 比较后生成各预制体节点的新位置（见 `modkit/assets/README.md` 的“定位点”一节）。位置取节点世界位置：静态网格直接是世界（Unity 转换为 x 取反）；蒙皮网格要乘 `(第 0 个关节世界矩阵 × inverseBindMatrix)^-1` 才是 `.gfmesh` 顶点所在的网格空间，这样 Blender 往返里对整个网格的整体旋转不影响结果。

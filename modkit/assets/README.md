@@ -66,6 +66,7 @@ container 路径有三种写法并存：`res/characters/weapons/1002/1002`（Res
 - `meshes`：网格键 -> 模型目录内的 glb 路径。键就是模板预制体里网格的名字，打包后加载器替换模板里同名网格。同名不同内容的网格（1002 有两个都叫 `weapon_1002`：蒙皮的那个和 `1002_Show` 预制体用的静态的那个）用键区分：蒙皮的 / 主要的那个键是 `<网格名>`，另一个是 `<网格名>@<所在预制体名>`（如 `weapon_1002@1002_Show`）；每个键对应哪些预制体的哪个渲染器节点，见 `reference/manifest.json` 的 `mesh_keys`。
 - `mesh_origins`：glb 路径 -> 导出时文件内容的 sha1。打包时内容 sha1 与它相同表示“没改”，该网格不进入 mod；没有 `mesh_origins` 条目的 glb 一律视为已改。
 - 打包规则：文件内容的 sha1 与 `origin` 相同表示“没改”，该槽 / 图标不进入 mod，加载时保持模板原样；`textures` 条目缺省或没有 `origin` 时，视为已改（`srgb` 缺省为 true）。`materials` / 槽 / `icon` 可以删掉不打算改的条目，没列出的一律保持原样。
+- `locators`：定位点（枪口等）的换算关系，见下面“定位点”一节。
 - `reference/` 内的文件、没被保留的文件不会被复制进产物。
 - 保留下来的网格由 `gfmod build` 转成 `.gfmesh`（路径 = glb 路径换扩展名，`.glb` 不进产物），`client.json` 的 `model.meshes` 为 `{键: "assets/.../x.gfmesh"}`。格式见 `modkit/docs/gfmesh_format.md`。
 
@@ -75,6 +76,34 @@ container 路径有三种写法并存：`res/characters/weapons/1002/1002`（Res
 - 坐标系：Unity 左手系 -> glTF 右手系，沿 X 镜像（位置/法线/切线 x 取反，切线 w 取反，三角形 (a,b,c)->(c,b,a)，UV 的 v -> 1-v，节点平移 x 取反，四元数 (x,y,z,w)->(x,-y,-z,w)，矩阵 S·M·S）。打包时用同一组对合变换转回。
 - 节点层级：骨骼节点名取该网格在第一人称预制体（名字等于外形号；没有则任一用到它的预制体）里 SkinnedMeshRenderer 的 bones 对应节点名，按预制体的父子关系与局部变换建节点，包含全部骨骼及其到预制体根的祖先链（比“到公共祖先”多几层：这样 `节点世界矩阵 × inverseBindMatrix` 对所有骨骼等于渲染器世界矩阵，Blender 里骨架与蒙皮位置一致；导出测试里有校验）。骨骼名对应 gfmesh 里的骨骼名，加载时按名字对应模板的骨骼，所以不要改骨骼名。
 - 在 Blender 里：导入这个 glb、改网格、导出 glb（勾选法线；切线/顶点色/UV 按需）。Blender 会按法线/UV 接缝拆顶点、重排骨骼顺序、把网格空间转成 Z 向上再转回，这些不影响蒙皮结果：打包器取 glb 里的 inverseBindMatrices，骨骼局部空间里的顶点位置不变（冒烟测试验证：1002 经 Blender 无界面导入再导出后，骨骼局部顶点集合与三角形完全一致）。不要改骨骼的朝向/父子关系。
+
+### 定位点（枪口等）
+
+模板预制体里有些小节点（枪口 `muzzle`，枪口火焰从这里出）不属于网格也不是骨骼，网格改了形状后它们要跟着挪。导出时把它们放进网格的 glb，作者在 Blender 里拖就行，打包时由工具换算成每个预制体里该节点的新局部坐标，写进 `client.json` 的 `model.nodes`（加载器按 `nodes` 在动画之后写回）。
+
+**作者怎么用**：在 Blender 里导入 `meshes/weapon_1002.glb`，会看到一个名为 `locator_muzzle` 的空物体（Empty），就在枪口处。改完网格后把它拖到新枪口位置（只移动位置，别改名、别删、别加父级），再导出 glb（保持原文件名与目录）。`gfmod build` 发现它相对导出时的位置动了，就给每个用到这张网格的预制体里的 `muzzle` 生成 `nodes`。没动、或 glb 整个没改，什么都不生成。想自己指定某个节点时，在 `model.json` 的 `nodes` 里显式写同一路径的 `position`，显式的优先。
+
+**识别规则**（导出时）：对每张网格，在每个用到它的预制体里，取含根骨骼（静态网格取渲染器节点）的那个预制体根的直接子节点之下（该节点本身就是直接子节点时取整个预制体）的节点，排除骨骼、任何渲染器、名字以 `Bip` 或 `hero_` 开头的节点及它们的子孙、以及它们的祖先（`Home`、`1002_Skin` 这类纯容器），再只留顶层的（`muzzle` 的子节点 `FireLight` 跟着走）。1002 上得到第一人称主手/副手的 `1002/1002_Right|Left/Home/muzzle` 和第三人称 `1002_TPP/Pos/muzzle`；同名的归为同一个逻辑定位点。
+
+**换算**：网格空间 -> 目标节点父节点局部空间的矩阵 `M = (父节点世界)^-1 × 根骨骼世界 × bindpose[根骨骼]`（静态网格：`(父节点世界)^-1 × 渲染器节点世界`），世界姿态取参考姿态：目标所在预制体里带 Animator 时，取其 controller 第 0 层默认状态（1002 第一人称是 `stand`/`LeftHold`）的 clip 在 t=0 的姿态（override controller 按覆盖对照取原版 clip 的替换者：`(1002_Pose)--1002_Pose`、`(1002_L_Pose)--1002_L_Pose`），否则用预制体里的静态变换。定位点在网格空间的位置 = `M^-1 × 节点局部位置`，各目标算出的位置应基本重合（导出时取均值作 `origin`；相差超过 1e-3 记入 `problems`，各目标的值与相差记在 `reference/manifest.json` 的 `locators`）。
+
+```json
+"locators": {
+  "muzzle": {
+    "mesh": "weapon_1002",
+    "origin": [x, y, z],
+    "targets": [
+      {"node": "1002/1002_Right/Home/muzzle", "local": [x, y, z], "matrix": [9 个数]},
+      {"node": "1002/1002_Left/Home/muzzle", "local": [...], "matrix": [...]},
+      {"node": "1002_TPP/Pos/muzzle", "local": [...], "matrix": [...]}
+    ]
+  }
+}
+```
+
+- `mesh`：网格键（`meshes` 里的键）；`origin`：导出时定位点的网格空间位置（Unity 坐标系，与 `.gfmesh` 顶点同一空间）；`local`：目标节点导出时的局部位置；`matrix`：行主序 3x3，网格空间位移 -> 该节点父节点局部空间位移。
+- 打包：读 glb 里的 `locator_<名字>` 节点，换回网格空间位置 `p`，`delta = p - origin`，`|delta| < 1e-5` 视为没动；否则每个目标 `nodes[node].position = local + matrix × delta`。glb 的 sha1 等于 `mesh_origins`（没改）或 glb 里没有该节点时视为没动，不报错。结构/数值类型不对报 `DeclarationError`。
+- glb 里的写法：`locator_<名字>` 是场景根下的空节点（无网格），位置 = 在“蒙皮后顶点所在世界”里的位置。蒙皮网格的顶点世界位置是 `(关节世界 × inverseBindMatrix) × 顶点`，取第 0 个关节算出矩阵 C，节点位置 = C × 网格空间位置（再做 Unity -> glTF 的 x 取反）。读回时用 `C^-1 × 节点世界位置`，所以 Blender 导出时给场景/网格加的整体旋转（Z 向上）会同时作用在顶点和定位点上，结果不变。静态网格 C 为单位阵。Blender 往返后节点名 `locator_muzzle` 保持不变。
 
 ### reference/ 内容
 

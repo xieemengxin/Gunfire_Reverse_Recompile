@@ -117,3 +117,19 @@ def test_file_sha1(tmp_path):
     p = tmp_path / "f"
     p.write_bytes(b"abc")
     assert ew.file_sha1(str(p)) == "a9993e364706816aba3e25717850c26c9cd0d89d"
+
+
+def test_default_clip_of_picks_default_state_clip():
+    def state(cid):
+        return {"data": {"m_BlendTreeConstantArray": [{"data": {"m_NodeArray": [{"data": {"m_ClipID": cid}}]}}]}}
+    tr = {"m_Controller": {"m_LayerArray": [{"data": {"m_StateMachineIndex": 0}}],
+                           "m_StateMachineArray": [{"data": {"m_DefaultState": 1, "m_StateConstantArray": [state(0), state(1)]}}]}}
+    assert ew.default_clip_of(tr, ["Fire", "Pose"]) == "Pose"
+    assert ew.default_clip_of({}, ["a"]) is None
+
+
+def test_build_model_json_writes_locators_when_given():
+    loc = {"muzzle": {"mesh": "m", "origin": [0, 0, 1], "targets": []}}
+    doc, _ = ew.build_model_json(1002, [], {}, {}, None, locators=loc)
+    assert doc["locators"] == loc
+    assert "locators" not in ew.build_model_json(1002, [], {}, {}, None)[0]

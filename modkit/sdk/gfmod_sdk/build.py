@@ -227,6 +227,86 @@ def _load_bundle(doc, mdir, mrel, where):
     return out
 
 
+LOCATOR_EPS = 1e-5
+
+
+def _finite_list(v, n):
+    return (isinstance(v, list) and len(v) == n
+            and all(not isinstance(x, bool) and isinstance(x, (int, float)) and x == x and x not in (float("inf"), float("-inf"))
+                    for x in v))
+
+
+def _load_locators(doc, mdir, where):
+    """model.json 的 locators：glb 里的定位点（`locator_<名字>` 节点）被挪动后，换算成各预制体目标节点的新局部位置。
+
+    返回 {节点路径: {"position": [x,y,z]}}。glb 没改（sha1 等于 mesh_origins）、glb 里没有该定位点、位移小于 1e-5 都视为没动。
+    """
+    locs = doc.get("locators", {})
+    if not isinstance(locs, dict):
+        raise _ModelError("%s 的 locators 必须是 {定位点名: {mesh, origin, targets}} 字典" % where)
+    meshes = doc.get("meshes", {})
+    origins = doc.get("mesh_origins", {})
+    if not isinstance(meshes, dict) or not isinstance(origins, dict):
+        return {}
+    origin_by_file = {}
+    for k, v in origins.items():
+        if isinstance(v, str) and isinstance(k, str):
+            origin_by_file[os.path.normpath(k).replace(os.sep, "/")] = v.lower()
+    out = {}
+    for name in sorted(locs, key=str):
+        what = "%s 的 locators[%r]" % (where, name)
+        spec = locs[name]
+        if not isinstance(name, str) or not name:
+            raise _ModelError("%s 的 locators 键必须是非空字符串" % where)
+        if not isinstance(spec, dict):
+            raise _ModelError("%s 必须是字典" % what)
+        unknown = sorted(set(spec) - {"mesh", "origin", "targets"})
+        if unknown:
+            raise _ModelError("%s 里有不认识的键: %s" % (what, ", ".join(map(str, unknown))))
+        mkey = spec.get("mesh")
+        if not isinstance(mkey, str) or mkey not in meshes:
+            raise _ModelError("%s.mesh 必须是 meshes 里的网格键，实际为 %r" % (what, mkey))
+        if not _finite_list(spec.get("origin"), 3):
+            raise _ModelError("%s.origin 必须是 3 个有限数字" % what)
+        targets = spec.get("targets")
+        if not isinstance(targets, list) or not targets:
+            raise _ModelError("%s.targets 必须是非空列表" % what)
+        for i, t in enumerate(targets):
+            tw = "%s.targets[%d]" % (what, i)
+            if not isinstance(t, dict):
+                raise _ModelError("%s 必须是字典" % tw)
+            extra = sorted(set(t) - {"node", "local", "matrix"})
+            if extra:
+                raise _ModelError("%s 里有不认识的键: %s" % (tw, ", ".join(map(str, extra))))
+            node = t.get("node")
+            if not isinstance(node, str) or node.count("/") < 1 or any(not seg for seg in node.split("/")):
+                raise _ModelError("%s.node 必须是 \"预制体名/节点/…\" 形式的路径: %r" % (tw, node))
+            if not _finite_list(t.get("local"), 3):
+                raise _ModelError("%s.local 必须是 3 个有限数字" % tw)
+            if not _finite_list(t.get("matrix"), 9):
+                raise _ModelError("%s.matrix 必须是 9 个有限数字（行主序 3x3）" % tw)
+        norm = _inside(mdir, meshes[mkey], "%s 的 meshes[%r]" % (where, mkey))
+        full = os.path.join(mdir, norm)
+        _check_glb(full, norm, "meshes[%r]" % mkey)
+        if origin_by_file.get(norm) == _sha1(full):
+            continue
+        with open(full, "rb") as f:
+            try:
+                pos = mesh.glb.read_locators(f.read()).get(name)
+            except mesh.glb.GlbError as e:
+                raise _ModelError("%s：读取 %s 失败: %s" % (what, norm, e))
+        if pos is None:
+            continue
+        delta = [pos[i] - spec["origin"][i] for i in range(3)]
+        if sum(d * d for d in delta) ** 0.5 < LOCATOR_EPS:
+            continue
+        for t in targets:
+            m, loc = t["matrix"], t["local"]
+            out[t["node"]] = {"position": [float(loc[r] + m[r * 3] * delta[0] + m[r * 3 + 1] * delta[1] + m[r * 3 + 2] * delta[2])
+                                           for r in range(3)]}
+    return out
+
+
 def _load_meshes(doc, mdir, mrel, where):
     """校验并转换 model.json 的 meshes：返回 (键 -> 产物路径, {产物路径: gfmesh 字节})。"""
     meshes = doc.get("meshes", {})
@@ -277,7 +357,7 @@ def _load_model(src_dir, model_rel):
     where = "%s/model.json" % mrel
     if not isinstance(doc, dict):
         raise _ModelError("%s 必须是 JSON 对象" % where)
-    unknown = sorted(set(doc) - {"format", "motion", "icon", "materials", "textures", "meshes", "mesh_origins", "bundle", "nodes"})
+    unknown = sorted(set(doc) - {"format", "motion", "icon", "materials", "textures", "meshes", "mesh_origins", "bundle", "nodes", "locators"})
     if unknown:
         raise _ModelError("%s 里有不认识的键: %s" % (where, ", ".join(unknown)))
     if not _is_int(doc.get("format")) or doc["format"] != MODEL_FORMAT:
@@ -343,7 +423,10 @@ def _load_model(src_dir, model_rel):
             files.append(icon_path)
     mesh_files, generated = _load_meshes(doc, mdir, mrel, where)
     result = {"motion": motion, "icon": icon_path, "materials": materials, "meshes": mesh_files}
-    nodes = _load_nodes(doc, where)
+    nodes = _load_locators(doc, mdir, where)
+    for path, spec in _load_nodes(doc, where).items():      # 作者显式写的 nodes 优先
+        nodes.setdefault(path, {}).update(spec)
+    nodes = {k: nodes[k] for k in sorted(nodes)}
     if nodes:
         result["nodes"] = nodes
     bundle = _load_bundle(doc, mdir, mrel, where)

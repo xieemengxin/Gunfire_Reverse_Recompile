@@ -12,7 +12,7 @@ import traceback
 from typing import Dict, List, Optional, Tuple
 
 from . import bundle as bundle_mod
-from . import animclip, glb, hierarchy, meshdata, paths
+from . import animclip, glb, hierarchy, locators as locmod, meshdata, paths
 from .index import Index
 
 WEAPON_DIR = "res/characters/weapons/%s"
@@ -73,12 +73,14 @@ def file_sha1(path: str) -> str:
 
 def build_model_json(motion: int, materials: List[dict], tex_srgb: Dict[str, Optional[bool]],
                      sha1s: Dict[str, str], icon: Optional[str], meshes: Optional[Dict[str, str]] = None,
-                     mesh_origins: Optional[Dict[str, str]] = None) -> Tuple[dict, List[str]]:
+                     mesh_origins: Optional[Dict[str, str]] = None,
+                     locators: Optional[Dict[str, dict]] = None) -> Tuple[dict, List[str]]:
     """生成 model.json 的内容（格式见 modkit/assets/README.md）。
 
     materials: 每项含 name 与 texture_files（槽 -> 模型目录内文件名或 None）；
     tex_srgb: 文件 -> 贴图对象的 sRGB 标记（None 表示取不到）；sha1s: 文件 -> 内容 sha1；
-    meshes: 网格键 -> 模型目录内的 glb 路径；mesh_origins: glb 路径 -> 导出时内容的 sha1（给了才写入对应键）。
+    meshes: 网格键 -> 模型目录内的 glb 路径；mesh_origins: glb 路径 -> 导出时内容的 sha1（给了才写入对应键）；
+    locators: 定位点名 -> {"mesh", "origin", "targets"}（有才写入）。
     返回 (文档, 问题列表)。
     """
     problems: List[str] = []
@@ -107,6 +109,8 @@ def build_model_json(motion: int, materials: List[dict], tex_srgb: Dict[str, Opt
         doc["meshes"] = dict(sorted(meshes.items()))
     if mesh_origins is not None:
         doc["mesh_origins"] = dict(sorted(mesh_origins.items()))
+    if locators:
+        doc["locators"] = dict(sorted(locators.items()))
     return doc, problems
 
 
@@ -227,6 +231,22 @@ def get_tree(o):
     return o.read_typetree()
 
 
+def default_clip_of(tr: dict, clip_names: List[Optional[str]]) -> Optional[str]:
+    """AnimatorController 第 0 层的默认状态播放的 clip 名（状态里只有一个 clip 时；混合树等取不到返回 None）。"""
+    d = lambda x: x.get("data", x) if isinstance(x, dict) else x  # noqa: E731
+    try:
+        ctrl = tr["m_Controller"]
+        layer = d(ctrl["m_LayerArray"][0])
+        sm = d(ctrl["m_StateMachineArray"][layer["m_StateMachineIndex"]])
+        state = d(sm["m_StateConstantArray"][sm["m_DefaultState"]])
+        nodes = [d(n) for tree in state["m_BlendTreeConstantArray"] for n in d(tree)["m_NodeArray"]]
+        if len(nodes) != 1:
+            return None
+        return clip_names[nodes[0]["m_ClipID"]]
+    except (KeyError, IndexError, TypeError):
+        return None
+
+
 class Exporter:
     def __init__(self, model: str, outdir: str, idx: Index, cache_dir: str):
         self.model = str(model)
@@ -249,6 +269,8 @@ class Exporter:
         self.clip_objs: Dict[tuple, animclip.Clip] = {}    # clip key -> 解码后的曲线
         self.avatar_tos: Dict[int, str] = {}               # Avatar 的 m_TOS（路径哈希 -> 路径）
         self._tos_scanned: set = set()
+        self.locators: Dict[str, dict] = {}                # 定位点名 -> model.json 里的 locators 项
+        self.locator_info: Dict[str, dict] = {}            # 定位点名 -> 诊断信息（写进 manifest）
 
     # ---------------------------------------------------------------- 组件
     def describe_component(self, sf, o) -> Optional[dict]:
@@ -468,6 +490,10 @@ class Exporter:
                 self._note_clip(sf, c["m_OriginalClip"])
                 self._note_clip(sf, c["m_OverrideClip"])
             d["overrides"] = ov
+            if base:
+                base_info = self.controllers.get((base[0].name, base[1].path_id)) or {}
+                dc = base_info.get("default_clip")
+                d["default_clip"] = next((o["override"] for o in ov if o["original"] == dc and o["override"]), dc)
             return d
         clips = []
         for c in tr.get("m_AnimationClips", []):
@@ -475,6 +501,7 @@ class Exporter:
             self._note_clip(sf, c)
         d["clips"] = clips
         d["layers"] = self._layers(tr)
+        d["default_clip"] = default_clip_of(tr, clips)
         return d
 
     @staticmethod
@@ -619,8 +646,20 @@ class Exporter:
                 "node_count": doc["node_count"], "summary": hierarchy.summarize(tree, 2)}
 
     # ---------------------------------------------------------------- 网格 glb
+    def _idle_clip(self, animator: dict):
+        """Animator 的 controller 默认状态播放的 clip（解码后的曲线）；取不到返回 None。"""
+        ck = animator.get("controller_key")
+        info = next((v for v in self.controllers.values()
+                     if v and "%s:%d" % (v.get("bundle"), v.get("path_id")) == ck), None)
+        name = info.get("default_clip") if info else None
+        return next((c for c in self.clip_objs.values() if c.name == name), None) if name else None
+
     def export_glbs(self) -> Tuple[Dict[str, str], Dict[str, str], Dict[str, dict]]:
-        """每个网格写一个 meshes/<键>.glb。返回 (键 -> glb 相对路径, glb 路径 -> sha1, 键 -> manifest 记录)。"""
+        """每个网格写一个 meshes/<键>.glb。返回 (键 -> glb 相对路径, glb 路径 -> sha1, 键 -> manifest 记录)。
+
+        定位点（muzzle 等）同时写进对应 glb 的 `locator_<名字>` 节点，换算关系存在 self.locators（写进 model.json）。
+        """
+        self.locators: Dict[str, dict] = {}
         st = self.store
         groups: Dict[str, dict] = {}    # 内容哈希 -> 汇总（同内容的多个对象并成一个）
         for k, rec in self.meshes.items():
@@ -667,7 +706,27 @@ class Exporter:
                 if len(set(names)) != len(names):
                     st.problem("网格 %s 的骨骼名有重复（%s），加载时按名字对应骨骼会有歧义" % (key, ", ".join(sorted({n for n in names if names.count(n) > 1}))))
             rel = "meshes/%s.glb" % safe_name(key)
-            data = glb.mesh_to_glb(md, skeleton)
+            found = {}
+            try:
+                found = locmod.compute_mesh_locators(
+                    self.prefab_trees, g["usages"], [b["bindpose"] for b in md["bones"]] if md["bones"] else None,
+                    self._idle_clip, self.model)
+            except Exception as e:
+                st.problem("网格 %s 的定位点计算失败: %s: %s" % (key, type(e).__name__, e))
+            for lname, loc in found.items():
+                if lname in self.locators:
+                    st.problem("定位点名 %s 在多张网格里重复，只保留第一张（%s）" % (lname, self.locators[lname]["mesh"]))
+                    continue
+                if loc["spread"] > 1e-3:
+                    st.problem("定位点 %s 在各预制体换到网格空间后相差 %.4f（应基本重合）" % (lname, loc["spread"]))
+                r7 = lambda v: [round(x, 7) for x in v]  # noqa: E731
+                self.locators[lname] = {
+                    "mesh": key, "origin": r7(loc["origin"]),
+                    "targets": [{"node": t["node"], "local": r7(t["local"]), "matrix": r7(t["matrix"])} for t in loc["targets"]]}
+                self.locator_info[lname] = {"spread": loc["spread"], "targets": [
+                    {"node": t["node"], "mesh_position": t["mesh_position"], "pose": t["pose"]} for t in loc["targets"]]}
+            data = glb.mesh_to_glb(md, skeleton, {n: self.locators[n]["origin"] for n in found if n in self.locators
+                                                  and self.locators[n]["mesh"] == key})
             with open(os.path.join(self.out, rel), "wb") as f:
                 f.write(data)
             files[key] = rel
@@ -749,7 +808,7 @@ class Exporter:
         sha1s = {f: file_sha1(os.path.join(self.out, f)) for f in sorted(files | ({icon_file} if icon_file else set()))}
         mesh_files, mesh_origins, mesh_records = self.export_glbs()
         model_doc, model_problems = build_model_json(int(self.model), mats, tex_srgb, sha1s, icon_file,
-                                                     meshes=mesh_files, mesh_origins=mesh_origins)
+                                                     meshes=mesh_files, mesh_origins=mesh_origins, locators=self.locators)
         st.problems.extend(model_problems)
         with open(os.path.join(self.out, "model.json"), "w", encoding="utf-8", newline="\n") as f:
             json.dump(model_doc, f, ensure_ascii=False, indent=2)
@@ -765,6 +824,7 @@ class Exporter:
             "textures": [v for v in self.textures.values() if v],
             "meshes": [v for v in self.meshes.values() if v],
             "mesh_keys": mesh_records,
+            "locators": self.locator_info,
             "materials": [{"name": v["name"], "shader": (v["shader"] or {}).get("name"), "file": "materials.json"} for v in mats],
             "controllers": [{"name": v.get("name"), "type": v.get("type"), "bundle": v.get("bundle")} for v in ctrls],
             "clips": [{"name": v.get("name"), "legacy": v.get("legacy"), "length": v.get("length"), "bundle": v.get("bundle")} for v in clips],

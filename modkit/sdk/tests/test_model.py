@@ -409,3 +409,137 @@ def test_no_nodes_key_when_not_declared(tmp_path):
 ])
 def test_nodes_errors(tmp_path, nodes, msg):
     fails(tmp_path, model_mod(tmp_path, doc(nodes=nodes)), msg)
+
+
+# ---- 定位点 ----
+
+def loc_glb(pos_gltf, name="locator_muzzle", extra_nodes=()):
+    nodes = [{"name": name, "translation": list(pos_gltf)}] + list(extra_nodes)
+    return make_glb(lambda b: [quad_prim(b)], nodes=nodes, scene_nodes=lambda mi: list(range(len(nodes))) + [mi])
+
+
+IDENT9 = [1, 0, 0, 0, 1, 0, 0, 0, 1]
+R = "1002/1002_Right/Home/muzzle"
+
+
+def loc_doc(glb_bytes, origin=(0, 0, 0), targets=None, sha=False, **kw):
+    spec = {"mesh": "w", "origin": list(origin),
+            "targets": targets or [{"node": R, "local": [1, 2, 3], "matrix": IDENT9}]}
+    j = doc(meshes={"w": "m.glb"}, locators={"muzzle": spec}, **kw)
+    if sha:
+        j["mesh_origins"] = {"m.glb": sha1(glb_bytes)}
+    return j
+
+
+def loc_nodes(tmp_path, j, g):
+    out, c = built(tmp_path, model_mod(tmp_path, j, {"textures/c.png": PNG, "m.glb": g}))
+    return c["weapons"][0]["model"]
+
+
+def test_locator_moved_generates_nodes_identity(tmp_path):
+    # glTF x 取反：(-0.5, 0.25, 1) -> Unity (0.5, 0.25, 1)
+    m = loc_nodes(tmp_path, loc_doc(GLB), loc_glb((-0.5, 0.25, 1)))
+    assert m["nodes"] == {R: {"position": [1.5, 2.25, 4.0]}}
+
+
+def test_locator_matrix_with_rotation_and_scale(tmp_path):
+    # 局部 x = 2*mesh z，局部 y = -mesh x，局部 z = 0.5*mesh y
+    mat = [0, 0, 2, -1, 0, 0, 0, 0.5, 0]
+    tg = [{"node": R, "local": [1, 2, 3], "matrix": mat},
+          {"node": "1002_TPP/Pos/muzzle", "local": [0, 0, 0], "matrix": IDENT9}]
+    j = loc_doc(GLB, origin=(1, 1, 1), targets=tg)
+    m = loc_nodes(tmp_path, j, loc_glb((-2, 3, 4)))           # Unity (2,3,4)，delta (1,2,3)
+    assert m["nodes"][R]["position"] == pytest.approx([1 + 6, 2 - 1, 3 + 1])
+    assert m["nodes"]["1002_TPP/Pos/muzzle"]["position"] == pytest.approx([1, 2, 3])
+
+
+def test_locator_explicit_node_position_wins(tmp_path):
+    j = loc_doc(GLB, nodes={R: {"position": [9, 9, 9], "scale": [1, 1, 1]}})
+    m = loc_nodes(tmp_path, j, loc_glb((-0.5, 0, 0)))
+    assert m["nodes"][R] == {"position": [9.0, 9.0, 9.0], "scale": [1.0, 1.0, 1.0]}
+
+
+def test_locator_explicit_rotation_merges_with_generated_position(tmp_path):
+    j = loc_doc(GLB, nodes={R: {"rotation": [0, 0, 0, 1]}})
+    m = loc_nodes(tmp_path, j, loc_glb((-1, 0, 0)))
+    assert m["nodes"][R] == {"position": [2.0, 2.0, 3.0], "rotation": [0.0, 0.0, 0.0, 1.0]}
+
+
+def test_locator_not_moved_generates_nothing(tmp_path):
+    m = loc_nodes(tmp_path, loc_doc(GLB, origin=(0.5, 0.25, 1)), loc_glb((-0.5, 0.25, 1 + 5e-6)))
+    assert "nodes" not in m
+
+
+def test_locator_unchanged_glb_is_ignored(tmp_path):
+    g = loc_glb((-5, 0, 0))
+    m = loc_nodes(tmp_path, loc_doc(g, sha=True), g)
+    assert "nodes" not in m and m["meshes"] == {}
+
+
+def test_locator_moved_even_if_mesh_itself_unchanged_in_shape(tmp_path):
+    # glb 内容变了（sha1 不同）但顶点没动：网格照常进产物，定位点动了照样生成 nodes
+    g0, g1 = loc_glb((0, 0, 0)), loc_glb((-1, 0, 0))
+    j = loc_doc(g1)
+    j["mesh_origins"] = {"m.glb": sha1(g0)}
+    m = loc_nodes(tmp_path, j, g1)
+    assert m["nodes"][R]["position"] == [2.0, 2.0, 3.0] and "w" in m["meshes"]
+
+
+def test_locator_node_missing_in_glb_is_ignored(tmp_path):
+    m = loc_nodes(tmp_path, loc_doc(GLB), GLB)
+    assert "nodes" not in m
+    m = loc_nodes(tmp_path, loc_doc(GLB), loc_glb((-1, 0, 0), name="locator_other"))
+    assert "nodes" not in m
+
+
+def test_locator_uses_world_position_of_nested_node(tmp_path):
+    # 定位点挂在带平移的父节点下（Blender 可能给场景加整体变换）：取世界位置
+    nodes = [{"name": "locator_muzzle", "translation": [-0.5, 0, 0]}, {"name": "root", "translation": [0, 1, 0], "children": [0]}]
+    g = make_glb(lambda b: [quad_prim(b)], nodes=nodes, scene_nodes=lambda mi: [1, mi])
+    m = loc_nodes(tmp_path, loc_doc(GLB), g)
+    assert m["nodes"][R]["position"] == pytest.approx([1.5, 3.0, 3.0])
+
+
+def test_locator_in_skinned_glb_is_expressed_relative_to_bind_pose():
+    # 蒙皮网格：关节世界 × ibm 把网格空间摆到世界里；整体旋转（Blender 的 Z 向上）下，换回网格空间的结果应跟着转
+    from gfmod_sdk import mesh as sm
+    g = glb
+    rot = g.mat_trs((0, 0, 0), (0.7071067811865476, 0, 0, 0.7071067811865476), (1, 1, 1))   # 绕 x 转 90 度（glTF 里）
+    ibm = g.rows_to_gltf_matrix(g.IDENTITY)
+    # 关节世界 = rot，ibm = 单位 => C = rot；定位点世界位置 P = rot * p
+    p = (1.0, 2.0, 3.0)
+    P = (rot[0] * p[0] + rot[1] * p[1] + rot[2] * p[2], rot[4] * p[0] + rot[5] * p[1] + rot[6] * p[2],
+         rot[8] * p[0] + rot[9] * p[1] + rot[10] * p[2])
+    b = g.GlbBuilder()
+    pr = quad_prim(b, joints=[(0, 0, 0, 0)] * 4, weights=[(1, 0, 0, 0)] * 4)
+    b.gltf["meshes"] = [{"name": "M", "primitives": [pr]}]
+    jn = b.add_node({"name": "j", "matrix": g.rows_to_gltf_matrix(rot)})
+    ln = b.add_node({"name": "locator_muzzle", "translation": list(P)})
+    mn = b.add_node({"name": "obj", "mesh": 0, "skin": 0})
+    iba = b.add_accessor([tuple(ibm)], 5126, "MAT4")
+    b.gltf["skins"] = [{"joints": [jn], "inverseBindMatrices": iba}]
+    b.gltf["scenes"][0]["nodes"] = [jn, ln, mn]
+    gl, bn = b.finish()
+    got = g.read_locators(g.write_glb(gl, bn))["muzzle"]
+    assert got == pytest.approx((-p[0], p[1], p[2]), abs=1e-6)       # glTF -> Unity：x 取反
+
+
+@pytest.mark.parametrize("locs,msg", [
+    ([], "locators 必须是"),
+    ({"": {}}, "非空字符串"),
+    ({"m": []}, "必须是字典"),
+    ({"m": {"mesh": "w", "origin": [0, 0, 0], "targets": [{"node": R, "local": [0, 0, 0], "matrix": IDENT9}], "x": 1}}, "不认识的键"),
+    ({"m": {"mesh": "nope", "origin": [0, 0, 0], "targets": [{"node": R, "local": [0, 0, 0], "matrix": IDENT9}]}}, ".mesh 必须是 meshes"),
+    ({"m": {"mesh": "w", "origin": [0, 0], "targets": [{"node": R, "local": [0, 0, 0], "matrix": IDENT9}]}}, ".origin 必须是 3 个"),
+    ({"m": {"mesh": "w", "origin": [0, True, 0], "targets": [{"node": R, "local": [0, 0, 0], "matrix": IDENT9}]}}, ".origin 必须是 3 个"),
+    ({"m": {"mesh": "w", "origin": [0, 0, 0], "targets": []}}, "targets 必须是非空列表"),
+    ({"m": {"mesh": "w", "origin": [0, 0, 0], "targets": [5]}}, "targets[0] 必须是字典"),
+    ({"m": {"mesh": "w", "origin": [0, 0, 0], "targets": [{"node": "muzzle", "local": [0, 0, 0], "matrix": IDENT9}]}}, ".node 必须是"),
+    ({"m": {"mesh": "w", "origin": [0, 0, 0], "targets": [{"node": R, "local": [0, 0, "x"], "matrix": IDENT9}]}}, ".local 必须是 3 个"),
+    ({"m": {"mesh": "w", "origin": [0, 0, 0], "targets": [{"node": R, "local": [0, 0, 0], "matrix": [1, 0, 0]}]}}, ".matrix 必须是 9 个"),
+    ({"m": {"mesh": "w", "origin": [0, 0, 0], "targets": [{"node": R, "local": [0, 0, 0], "matrix": IDENT9, "q": 1}]}}, "不认识的键"),
+])
+def test_locators_errors(tmp_path, locs, msg):
+    j = doc(meshes={"w": "m.glb"}, locators=locs)
+    src = model_mod(tmp_path, j, {"textures/c.png": PNG, "m.glb": GLB})
+    fails(tmp_path, src, msg)
