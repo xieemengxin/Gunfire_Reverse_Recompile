@@ -1,0 +1,11 @@
+GFModAssets/Library/
+GFModAssets/Temp/
+GFModAssets/obj/
+GFModAssets/Logs/
+GFModAssets/*.csproj
+GFModAssets/*.sln
+GFModAssets/UserSettings/
+GFModAssets/.vs/
+out/
+logs/
+*.log
