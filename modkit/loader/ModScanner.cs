@@ -43,6 +43,9 @@ public sealed class WeaponModel
     public string Icon;                                    // mod 目录内的 PNG；null 表示沿用模板武器的图标
     public Dictionary<string, Dictionary<string, ModelTexture>> Materials = new();   // 材质名 -> 贴图槽 -> 贴图
     public Dictionary<string, string> Meshes = new();     // 网格名（或 网格名@预制体名）-> mod 目录内的 .gfmesh
+    public string Bundle;                                  // mod 目录内的 Unity 2018.4 资源包；null 表示没有
+    public Dictionary<string, string> Animations = new(); // 模板里的动画片段名 -> 资源包里的片段名
+    public Dictionary<string, string> Prefabs = new();    // 模板预制体名（如 1002、1002_TPP）-> 资源包里的预制体名
 }
 
 public sealed class ModelTexture
@@ -212,6 +215,13 @@ public static class ModScanner
 
         if (m.TryGetProperty("meshes", out var meshes) && meshes.ValueKind == JsonValueKind.Object)
             model.Meshes = StrMap(m, "meshes");
+        if (m.TryGetProperty("bundle", out var bundle) && bundle.ValueKind == JsonValueKind.Object)
+        {
+            model.Bundle = Str(bundle, "file");
+            if (bundle.TryGetProperty("animations", out var an) && an.ValueKind == JsonValueKind.Object) model.Animations = StrMap(bundle, "animations");
+            if (bundle.TryGetProperty("prefabs", out var pf) && pf.ValueKind == JsonValueKind.Object) model.Prefabs = StrMap(bundle, "prefabs");
+        }
+
         return model;
     }
 

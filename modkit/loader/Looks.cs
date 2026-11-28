@@ -22,6 +22,9 @@ sealed class Look
     public string Icon => Model.Icon;
     public readonly Dictionary<string, Texture2D> Loaded = new();
     public readonly Dictionary<string, GfMesh> Meshes = new();
+    public AssetBundle Bundle;
+    public bool BundleTried;
+    public readonly Dictionary<int, RuntimeAnimatorController> Controllers = new();   // 模板 controller 的实例 ID -> 换好动画的
     public Sprite Sprite;
     public bool Described;
 }
@@ -91,6 +94,17 @@ static class Looks
         if (Templates.TryGetValue(requested, out var cached) && cached != null) return cached;
         var source = prefab.TryCast<GameObject>();
         if (source == null) return prefab;
+        var prefabKey = PrefabKey(look, requested);
+        if (look.Model.Prefabs.TryGetValue(prefabKey, out var own))
+        {
+            // 这个预制体整个由 mod 的资源包提供；材质的 shader 指回游戏自己的
+            var mine = LoadFromBundle<GameObject>(look, own);
+            if (mine != null)
+            {
+                FixShaders(look, mine, source);
+                source = mine;
+            }
+        }
 
         if (holder == null)
         {
@@ -104,7 +118,8 @@ static class Looks
         //（切枪时据此决定显示哪个、隐藏哪个），所以副本必须叫请求的那个名字，而不是 base 的。
         copy.name = requested.Substring(requested.LastIndexOf('/') + 1);
         Rename(look, copy);
-        ApplyMeshes(look, copy, PrefabKey(look, requested));
+        ApplyMeshes(look, copy, prefabKey);
+        ApplyAnimations(look, copy);
         Apply(look, copy);
         Templates[requested] = copy;
         return copy;
@@ -130,6 +145,137 @@ static class Looks
         var last = requested.Substring(requested.LastIndexOf('/') + 1);
         var mine = look.Sid.ToString();
         return last.StartsWith(mine, StringComparison.Ordinal) ? look.BaseShape + last.Substring(mine.Length) : last;
+    }
+
+    static T LoadFromBundle<T>(Look look, string name) where T : UnityEngine.Object
+    {
+        if (!look.BundleTried)
+        {
+            look.BundleTried = true;
+            if (look.Model.Bundle != null)
+            {
+                look.Bundle = AssetBundle.LoadFromFile(Path.Combine(look.ModDir, look.Model.Bundle));
+                if (look.Bundle == null) Plugin.L.LogError($"模型 {look.Sid}：资源包 {look.Model.Bundle} 加载失败（必须用 Unity 2018.4 打包，目标平台 Windows）");
+            }
+        }
+
+        if (look.Bundle == null) return null;
+        var asset = look.Bundle.LoadAsset(name, Il2CppInterop.Runtime.Il2CppType.Of<T>());
+        var typed = asset?.TryCast<T>();
+        if (typed == null) Plugin.L.LogError($"模型 {look.Sid}：资源包里没有名为 {name} 的 {typeof(T).Name}");
+        else typed.hideFlags = HideFlags.DontUnloadUnusedAsset;
+        return typed;
+    }
+
+    /// <summary>资源包里的材质用的是作者工程里的同名替身 shader，在游戏里不可用；换成游戏自己的同名 shader，找不到就用模板预制体的。</summary>
+    static void FixShaders(Look look, GameObject mine, GameObject template)
+    {
+        Shader fallback = null;
+        foreach (var r in template.GetComponentsInChildren<Renderer>(true))
+        {
+            var m = r.sharedMaterial;
+            if (m != null && m.shader != null && m.shader.isSupported)
+            {
+                fallback = m.shader;
+                break;
+            }
+        }
+
+        foreach (var r in mine.GetComponentsInChildren<Renderer>(true))
+        foreach (var m in r.sharedMaterials)
+        {
+            if (m == null || (m.shader != null && m.shader.isSupported && !m.shader.name.StartsWith("Hidden/", StringComparison.Ordinal))) continue;
+            var real = m.shader == null ? null : Shader.Find(m.shader.name);
+            if (real == null || !real.isSupported) real = fallback;
+            if (real == null)
+            {
+                Plugin.L.LogWarning($"模型 {look.Sid}：材质 {m.name} 的 shader 不可用，也找不到可替代的");
+                continue;
+            }
+
+            m.shader = real;
+        }
+    }
+
+    /// <summary>
+    ///     用资源包里的片段覆盖模板的动画。键是模板里实际播放的片段名（可能本身就是覆盖在基础 controller 上的片段）。
+    ///     每个 controller 只重建一次。
+    /// </summary>
+    public static void ApplyAnimations(Look look, GameObject go)
+    {
+        if (look.Model.Animations.Count == 0) return;
+        foreach (var animator in go.GetComponentsInChildren<Animator>(true))
+        {
+            var current = animator.runtimeAnimatorController;
+            if (current == null) continue;
+            var id = current.GetInstanceID();
+            var done = false;
+            foreach (var made in look.Controllers.Values)
+                if (made != null && made.GetInstanceID() == id)
+                    done = true;
+            if (done) continue;
+            if (!look.Controllers.TryGetValue(id, out var replaced))
+                look.Controllers[id] = replaced = BuildController(look, current);
+            if (replaced != null) animator.runtimeAnimatorController = replaced;
+        }
+    }
+
+    static RuntimeAnimatorController BuildController(Look look, RuntimeAnimatorController current)
+    {
+        try
+        {
+            // 引擎里 AnimatorOverrideController 的构造函数被裁剪了，只能克隆一个现成的再改。
+            var existing = current.TryCast<AnimatorOverrideController>();
+            var root = existing != null ? existing.runtimeAnimatorController : current;
+            if (root == null) return null;
+            AnimatorOverrideController made;
+            if (existing != null)
+            {
+                made = UnityEngine.Object.Instantiate(existing);       // 已有的覆盖关系随克隆保留
+            }
+            else
+            {
+                var any = Resources.FindObjectsOfTypeAll<AnimatorOverrideController>();
+                if (any == null || any.Length == 0)
+                {
+                    Plugin.L.LogError($"模型 {look.Sid}：找不到可供克隆的动画覆盖控制器，无法覆盖 {current.name} 的动画");
+                    return null;
+                }
+
+                made = UnityEngine.Object.Instantiate(any[0]);
+                made.runtimeAnimatorController = root;                 // 换基础 controller 会清掉原来的覆盖关系
+            }
+
+            made.name = current.name;
+            var hits = 0;
+            foreach (var original in root.animationClips)
+            {
+                if (original == null) continue;
+                var effective = existing != null ? existing[original] : original;
+                if (effective == null) effective = original;
+                if (!look.Model.Animations.TryGetValue(effective.name, out var mineName) &&
+                    !look.Model.Animations.TryGetValue(original.name, out mineName)) continue;
+                var mine = LoadFromBundle<AnimationClip>(look, mineName);
+                if (mine == null) continue;
+                made[original] = mine;
+                hits++;
+            }
+
+            if (hits == 0)
+            {
+                UnityEngine.Object.Destroy(made);      // 这个 controller 里没有要换的片段，保持原样
+                return null;
+            }
+
+            made.hideFlags = HideFlags.DontUnloadUnusedAsset;
+            Plugin.L.LogInfo($"模型 {look.Sid}：动画控制器 {current.name} 已覆盖 {hits} 个片段");
+            return made;
+        }
+        catch (Exception e)
+        {
+            Plugin.L.LogError($"模型 {look.Sid}：覆盖动画控制器 {current.name} 失败: {e.Message}");
+            return null;
+        }
     }
 
     static GfMesh LoadMesh(Look look, string file, string name)
@@ -327,6 +473,7 @@ static class Looks
         var renderers = go.GetComponentsInChildren<Renderer>(true);
         if (renderers == null || renderers.Length == 0) return false;
         ApplyMeshes(look, go, prefabKey);
+        ApplyAnimations(look, go);
         return Apply(look, go);
     }
 
