@@ -32,6 +32,11 @@ class Prototype1:
 
 - `sid`：1001–1999 里游戏没占用的号（建议 1900–1997），跨 mod 不能重复。客户端用这个范围判断是不是武器，
   超出范围的武器丢到地上会显示错乱。`base`：一把现有武器的 SID，外观和图标沿用它。
+- `model`（可选）：模型目录，给武器换一套自己的外观。流程：`modkit/sdk/gfmod export weapon 1002 -o mygun/assets/proto3`
+  把原版武器的外观导出成目录（`model.json`、`textures/*.png`、`icon.png`，参考资料在 `reference/`，需要 UnityPy 和游戏资源索引，
+  见 `modkit/assets/README.md`）→ 改里面的 PNG → 声明 `model="assets/proto3"`。没改过的图和 `model.json` 里没列出的条目保持原样；
+  声明了 `model` 的武器有自己的外形号（= `sid`），`model.json` 的 `motion` 指明动作、骨架、持握沿用哪个原版外形号。
+  旧的 `look=` 参数已取消。示例见 `modkit/examples/example_gun/logic/models.py`。
 - 装饰器参数必须是字面量（打包工具静态读取它们生成客户端数据，不执行你的代码）。
 - 文本的键是语言代号：`SimpleCN`、`TraditionCN`、`English`、`Japanese` 等（游戏文本表 `normaltextdata_<代号>` 的后缀）。
 - `on_game_start(fn)` / `on_game_end(fn)`：每局开始 / 结束的回调；`wrap(模块名, 属性)`：包装游戏函数。

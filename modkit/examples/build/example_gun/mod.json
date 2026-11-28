@@ -6,7 +6,7 @@
   "modules": [
     "bombs",
     "guns",
-    "looks"
+    "models"
   ],
   "gfmod": 1
 }

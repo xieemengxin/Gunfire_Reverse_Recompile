@@ -25,7 +25,7 @@
       },
       "skills": {},
       "effects": null,
-      "look": null
+      "model": null
     },
     {
       "sid": 1902,
@@ -50,7 +50,7 @@
         }
       },
       "effects": 1404,
-      "look": null
+      "model": null
     },
     {
       "sid": 1903,
@@ -66,11 +66,17 @@
       },
       "skills": {},
       "effects": null,
-      "look": {
-        "textures": {
-          "weapon_1002_c": "assets/proto3.png"
-        },
-        "icon": "assets/proto3_icon.png"
+      "model": {
+        "motion": 1002,
+        "icon": "assets/proto3/icon.png",
+        "materials": {
+          "1002": {
+            "_MainTex": {
+              "file": "assets/proto3/textures/weapon_1002_c.png",
+              "srgb": true
+            }
+          }
+        }
       }
     }
   ]
