@@ -22,7 +22,8 @@
         "SimpleCN": "GFMod 示例武器：射速更快、弹匣更大的铁骑改型。",
         "English": "GFMod sample weapon: a faster Iron Rider with a bigger magazine."
       },
-      "skills": {}
+      "skills": {},
+      "effects": null
     },
     {
       "sid": 1902,
@@ -45,7 +46,8 @@
           "skill": 9050,
           "trigger": "TRIGGER_SINGLE"
         }
-      }
+      },
+      "effects": 1404
     }
   ]
 }

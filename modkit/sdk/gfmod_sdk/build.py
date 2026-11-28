@@ -134,7 +134,8 @@ def build(src_dir, out_dir, compile_file=None):
         ],
         "weapons": [
             {"sid": d["sid"], "base": d["base"], "name": d["name"], "desc": d["desc"],
-             "skills": {str(k): d["skills"][k] for k in sorted(d["skills"])}}
+             "skills": {str(k): d["skills"][k] for k in sorted(d["skills"])},
+             "effects": d["effects"]}
             for d in sorted((d for d in decls if d["kind"] == "weapon"), key=lambda d: d["sid"])
         ],
     }

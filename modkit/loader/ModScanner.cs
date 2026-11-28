@@ -22,6 +22,7 @@ public sealed class WeaponRow
     public Dictionary<string, string> Name = new();
     public Dictionary<string, string> Desc = new();
     public SortedDictionary<int, SkillSlot> Skills = new();
+    public int EffectsFrom;   // 命中特效沿用哪把武器的；0 表示沿用 Base
 }
 
 public sealed class AttackRow
@@ -137,7 +138,8 @@ public static class ModScanner
                         Sid = w.GetProperty("sid").GetInt32(),
                         Base = w.GetProperty("base").GetInt32(),
                         Name = StrMap(w, "name"),
-                        Desc = StrMap(w, "desc")
+                        Desc = StrMap(w, "desc"),
+                        EffectsFrom = w.TryGetProperty("effects", out var fx) && fx.ValueKind == JsonValueKind.Number ? fx.GetInt32() : 0
                     };
                     if (w.TryGetProperty("skills", out var skills) && skills.ValueKind == JsonValueKind.Object)
                         foreach (var slot in skills.EnumerateObject())

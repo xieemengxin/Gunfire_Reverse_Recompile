@@ -11,7 +11,7 @@ class DeclarationError(Exception):
         Exception.__init__(self, "%s:%s: %s" % (self.path, lineno, message))
 
 
-_WEAPON_PARAMS = ("sid", "base", "name", "desc", "skills")
+_WEAPON_PARAMS = ("sid", "base", "name", "desc", "skills", "effects")
 _ATTACK_PARAMS = ("sid", "base", "name")
 _NODE_RE = re.compile(r"^Node([0-9]+)$")
 
@@ -99,9 +99,19 @@ def _weapon(call, cls, path, lineno):
         "name": _text_map(args["name"], path, lineno, "name"),
         "desc": {} if desc is None else _text_map(desc, path, lineno, "desc"),
         "skills": _skills(args["skills"], path, lineno) if "skills" in args else {},
+        "effects": _effects(args.get("effects"), path, lineno),
         "class_name": cls.name,
         "lineno": lineno,
     }
+
+
+def _effects(value, path, lineno):
+    # 命中特效沿用哪把武器的（客户端有几张按武器 ID 查的特效表）；缺省即沿用 base
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise DeclarationError(path, lineno, "weapon 的 effects 必须是一把现有武器的 SID（int）")
+    return value
 
 
 def _attack(call, cls, path, lineno):

@@ -30,7 +30,8 @@ class TestBomb:
         desc={"SimpleCN": "GFMod 示例武器：铁骑的外形，打出的是会弹跳的爆炸弹。",
               "English": "GFMod sample weapon: looks like an Iron Rider, fires bouncing bombs."},
         skills={0: {"skill": 9050, "trigger": "TRIGGER_SINGLE"},
-                1: {"skill": 9050, "trigger": "TRIGGER_SINGLE"}})
+                1: {"skill": 9050, "trigger": "TRIGGER_SINGLE"}},
+        effects=1404)     # 命中/爆炸特效沿用狂鲨的（它才是打榴弹的武器）
 class Prototype2:
     m_ItemAttr = {'Att': 20000, 'AttSpeed': 150, 'Radius': 4, 'BulletSpeed': 35}
     m_ComponentAttr = {'Bullet': {'MaxBullet': 12}}

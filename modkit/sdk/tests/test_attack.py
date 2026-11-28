@@ -163,7 +163,7 @@ def test_weapon_skills_value_non_literal(tmp_path):
 
 
 def test_weapon_too_many_positional(tmp_path):
-    assert err(tmp_path, '@weapon(1, 2, "n", "d", {}, 6)\nclass P: pass\n').lineno == 1
+    assert err(tmp_path, '@weapon(1, 2, "n", "d", {}, 6, 7)\nclass P: pass\n').lineno == 1
 
 
 # ---- build 校验 ----
@@ -249,8 +249,8 @@ class Prototype2:
             {"sid": 1902, "base": 1002, "name": {"SimpleCN": "试作二型"}, "desc": {},
              "skills": {"0": {"skill": 9050, "trigger": "TRIGGER_SINGLE"},
                         "1": {"skill": 9050, "trigger": None},
-                        "10": {"skill": 9060, "trigger": None}}},
-            {"sid": 1903, "base": 1002, "name": {"default": "三"}, "desc": {}, "skills": {}},
+                        "10": {"skill": 9060, "trigger": None}}, "effects": None},
+            {"sid": 1903, "base": 1002, "name": {"default": "三"}, "desc": {}, "skills": {}, "effects": None},
         ],
     }
     # 槽号按数值升序（不是字符串序）写出
@@ -302,3 +302,12 @@ def test_cli_no_skill_line_without_attacks(tmp_path, capsys, monkeypatch):
     s = make_mod(tmp_path / "s")
     assert cli.main(["build", str(s), "-o", str(tmp_path / "o")]) == 0
     assert "技能" not in capsys.readouterr().out
+
+
+def test_weapon_effects_param(tmp_path):
+    from gfmod_sdk.extract import read_declarations
+    p = tmp_path / "a.py"
+    p.write_text('@weapon(sid=1902, base=1002, name="n", effects=1404)\nclass P: pass\n', encoding="utf-8")
+    assert read_declarations(str(p))[0]["effects"] == 1404
+    assert err(tmp_path, '@weapon(sid=1902, base=1002, name="n", effects="1404")\nclass P: pass\n').lineno == 1
+    assert err(tmp_path, '@weapon(sid=1902, base=1002, name="n", effects=True)\nclass P: pass\n').lineno == 1

@@ -21,7 +21,8 @@ def _mod_id_of(cls):
     return lParts[1]
 
 
-def weapon(sid, base, name, desc=None, skills=None):
+def weapon(sid, base, name, desc=None, skills=None, effects=None):
+    # effects：命中特效沿用哪把武器的，只有客户端用，逻辑层忽略
     def deco(cls):
         _registry.declare('weapon', _mod_id_of(cls), sid, base, cls,
                           {'name': name, 'desc': desc, 'skills': skills})
