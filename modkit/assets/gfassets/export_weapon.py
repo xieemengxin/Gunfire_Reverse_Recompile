@@ -12,7 +12,7 @@ import traceback
 from typing import Dict, List, Optional, Tuple
 
 from . import bundle as bundle_mod
-from . import hierarchy, paths
+from . import glb, hierarchy, meshdata, paths
 from .index import Index
 
 WEAPON_DIR = "res/characters/weapons/%s"
@@ -72,11 +72,13 @@ def file_sha1(path: str) -> str:
 
 
 def build_model_json(motion: int, materials: List[dict], tex_srgb: Dict[str, Optional[bool]],
-                     sha1s: Dict[str, str], icon: Optional[str]) -> Tuple[dict, List[str]]:
+                     sha1s: Dict[str, str], icon: Optional[str], meshes: Optional[Dict[str, str]] = None,
+                     mesh_origins: Optional[Dict[str, str]] = None) -> Tuple[dict, List[str]]:
     """生成 model.json 的内容（格式见 modkit/assets/README.md）。
 
     materials: 每项含 name 与 texture_files（槽 -> 模型目录内文件名或 None）；
-    tex_srgb: 文件 -> 贴图对象的 sRGB 标记（None 表示取不到）；sha1s: 文件 -> 内容 sha1。
+    tex_srgb: 文件 -> 贴图对象的 sRGB 标记（None 表示取不到）；sha1s: 文件 -> 内容 sha1；
+    meshes: 网格键 -> 模型目录内的 glb 路径；mesh_origins: glb 路径 -> 导出时内容的 sha1（给了才写入对应键）。
     返回 (文档, 问题列表)。
     """
     problems: List[str] = []
@@ -101,6 +103,10 @@ def build_model_json(motion: int, materials: List[dict], tex_srgb: Dict[str, Opt
     if icon:
         texs[icon] = {"srgb": True, "origin": sha1s[icon]}
     doc = {"format": MODEL_FORMAT, "motion": int(motion), "icon": icon or None, "materials": mats, "textures": texs}
+    if meshes is not None:
+        doc["meshes"] = dict(sorted(meshes.items()))
+    if mesh_origins is not None:
+        doc["mesh_origins"] = dict(sorted(mesh_origins.items()))
     return doc, problems
 
 
@@ -237,6 +243,9 @@ class Exporter:
         self.clips: Dict[tuple, dict] = {}
         self.prefabs: List[dict] = []
         self.skinned: Dict[tuple, dict] = {}  # mesh key -> {bones:set}
+        self.mesh_data: Dict[tuple, Optional[dict]] = {}   # (cab, path_id) -> MeshData（读失败为 None）
+        self.mesh_usages: Dict[str, List[dict]] = {}       # "bundle:pathid" -> 用到它的预制体节点
+        self.prefab_trees: Dict[str, dict] = {}            # 预制体名 -> 层级树
 
     # ---------------------------------------------------------------- 组件
     def describe_component(self, sf, o) -> Optional[dict]:
@@ -330,6 +339,11 @@ class Exporter:
         os.makedirs(os.path.join(self.ref, "meshes"), exist_ok=True)
         with open(os.path.join(self.ref, "meshes", fn), "w", encoding="utf-8") as f:
             f.write(obj)
+        try:
+            self.mesh_data[k] = meshdata.from_unity_mesh(m)
+        except Exception as e:
+            self.mesh_data[k] = None
+            self.store.problem("网格 %s (path_id=%d) 无法读出顶点数据，没有导出 glb: %s: %s" % (m.m_Name, mo.path_id, type(e).__name__, e))
         self.meshes[k] = {
             "name": m.m_Name, "file": "meshes/" + fn, "bundle": self.store.where(sf2), "path_id": mo.path_id,
             "vertex_count": sum(1 for ln in obj.splitlines() if ln.startswith("v ")),
@@ -553,11 +567,81 @@ class Exporter:
         doc = {"resource_path": res_path, "container_path": container_path, "bundle": bundle_name, "root_go_path_id": root_go.path_id,
                "node_count": hierarchy.count_nodes(tree), "root": tree}
         name = tree["name"]  # 根节点原大小写（路径是小写的）
+        self.prefab_trees[name] = tree
+        for node in hierarchy.walk(tree):
+            for comp in node["components"]:
+                if comp.get("mesh_key"):
+                    self.mesh_usages.setdefault(comp["mesh_key"], []).append(
+                        {"prefab": name, "node": node["path"], "renderer": comp["type"],
+                         "bones": comp.get("bones"), "root_bone": comp.get("root_bone")})
         os.makedirs(os.path.join(self.ref, "prefabs"), exist_ok=True)
         with open(os.path.join(self.ref, "prefabs", safe_name(name) + ".json"), "w", encoding="utf-8") as f:
             json.dump(doc, f, ensure_ascii=False, indent=1)
         return {"name": name, "resource_path": res_path, "bundle": bundle_name, "file": "prefabs/%s.json" % safe_name(name),
                 "node_count": doc["node_count"], "summary": hierarchy.summarize(tree, 2)}
+
+    # ---------------------------------------------------------------- 网格 glb
+    def export_glbs(self) -> Tuple[Dict[str, str], Dict[str, str], Dict[str, dict]]:
+        """每个网格写一个 meshes/<键>.glb。返回 (键 -> glb 相对路径, glb 路径 -> sha1, 键 -> manifest 记录)。"""
+        st = self.store
+        groups: Dict[str, dict] = {}    # 内容哈希 -> 汇总（同内容的多个对象并成一个）
+        for k, rec in self.meshes.items():
+            md = self.mesh_data.get(k)
+            if not rec or md is None:
+                continue
+            mkey = "%s:%d" % (rec["bundle"], rec["path_id"])
+            g = groups.setdefault(meshdata.digest(md), {"md": md, "name": rec["name"], "mkeys": [], "recs": []})
+            g["mkeys"].append(mkey)
+            g["recs"].append(rec)
+        entries = []
+        for dg, g in groups.items():
+            usages = [u for mk in g["mkeys"] for u in self.mesh_usages.get(mk, [])]
+            g["usages"] = usages
+            entries.append({"id": dg, "name": g["name"], "skinned": bool(g["md"]["bones"]),
+                            "in_main": any(u["prefab"] == self.model for u in usages),
+                            "prefabs": sorted({u["prefab"] for u in usages})})
+        keys = meshdata.assign_mesh_keys(entries)
+        files: Dict[str, str] = {}
+        origins: Dict[str, str] = {}
+        records: Dict[str, dict] = {}
+        os.makedirs(os.path.join(self.out, "meshes"), exist_ok=True)
+        for dg, g in groups.items():
+            key = keys[dg]
+            md = dict(g["md"])
+            skeleton = None
+            if md["bones"]:
+                # 骨架取自第一人称预制体（名字等于外形号）里的渲染器，没有就取任一用到它的预制体
+                skinned_uses = [u for u in g["usages"] if u.get("bones")]
+                skinned_uses.sort(key=lambda u: (u["prefab"] != self.model, u["prefab"]))
+                use = skinned_uses[0] if skinned_uses else None
+                paths_ = list(use["bones"]) if use else []
+                if len(paths_) != len(md["bones"]):
+                    st.problem("网格 %s：渲染器的骨骼数 %d 与 bindpose 数 %d 不一致，骨骼节点平铺在场景根下"
+                               % (key, len(paths_), len(md["bones"])))
+                    paths_ = [None] * len(md["bones"])
+                    use = None
+                if use:
+                    skeleton = hierarchy.skeleton_from_prefab(self.prefab_trees[use["prefab"]], paths_)
+                names = []
+                for i, p in enumerate(paths_):
+                    names.append(p.rsplit("/", 1)[-1] if p else "bone_%d" % i)
+                md["bones"] = [{"name": n, "bindpose": b["bindpose"]} for n, b in zip(names, md["bones"])]
+                if len(set(names)) != len(names):
+                    st.problem("网格 %s 的骨骼名有重复（%s），加载时按名字对应骨骼会有歧义" % (key, ", ".join(sorted({n for n in names if names.count(n) > 1}))))
+            rel = "meshes/%s.glb" % safe_name(key)
+            data = glb.mesh_to_glb(md, skeleton)
+            with open(os.path.join(self.out, rel), "wb") as f:
+                f.write(data)
+            files[key] = rel
+            origins[rel] = hashlib.sha1(data).hexdigest()
+            for rec in g["recs"]:
+                rec["key"] = key
+                rec["glb"] = rel
+            records[key] = {"mesh": g["name"], "glb": rel, "skinned": bool(md["bones"]), "vertex_count": len(md["positions"]),
+                            "triangle_count": sum(len(s) // 3 for s in md["submeshes"]),
+                            "bones": [b["name"] for b in md["bones"]],
+                            "usages": [{k: u[k] for k in ("prefab", "node", "renderer")} for u in g["usages"]]}
+        return files, origins, dict(sorted(records.items()))
 
     # ---------------------------------------------------------------- 图标
     def export_icon(self) -> Optional[dict]:
@@ -624,7 +708,9 @@ class Exporter:
         files = {f for m in mats for f in (m.get("texture_files") or {}).values() if f}
         tex_srgb = {v["file"]: v.get("srgb") for v in self.textures.values() if v and v.get("file")}
         sha1s = {f: file_sha1(os.path.join(self.out, f)) for f in sorted(files | ({icon_file} if icon_file else set()))}
-        model_doc, model_problems = build_model_json(int(self.model), mats, tex_srgb, sha1s, icon_file)
+        mesh_files, mesh_origins, mesh_records = self.export_glbs()
+        model_doc, model_problems = build_model_json(int(self.model), mats, tex_srgb, sha1s, icon_file,
+                                                     meshes=mesh_files, mesh_origins=mesh_origins)
         st.problems.extend(model_problems)
         with open(os.path.join(self.out, "model.json"), "w", encoding="utf-8", newline="\n") as f:
             json.dump(model_doc, f, ensure_ascii=False, indent=2)
@@ -639,6 +725,7 @@ class Exporter:
             "icon": icon,
             "textures": [v for v in self.textures.values() if v],
             "meshes": [v for v in self.meshes.values() if v],
+            "mesh_keys": mesh_records,
             "materials": [{"name": v["name"], "shader": (v["shader"] or {}).get("name"), "file": "materials.json"} for v in mats],
             "controllers": [{"name": v.get("name"), "type": v.get("type"), "bundle": v.get("bundle")} for v in ctrls],
             "clips": [{"name": v.get("name"), "legacy": v.get("legacy"), "length": v.get("length"), "bundle": v.get("bundle")} for v in clips],

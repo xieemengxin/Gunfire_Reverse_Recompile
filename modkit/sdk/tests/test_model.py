@@ -7,7 +7,9 @@ import pytest
 from gfmod_sdk import cli
 from gfmod_sdk.build import build
 from gfmod_sdk.extract import DeclarationError, read_declarations
+from glbhelpers import glb, make_glb, quad_prim
 from helpers import fake_compile, make_mod
+from gfmod_sdk.mesh import read_gfmesh
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"x" * 16
 PNG2 = b"\x89PNG\r\n\x1a\n" + b"y" * 16
@@ -91,7 +93,7 @@ def test_client_json_full_content_and_copy_scope(tmp_path):
                                   "icon.png": PNG, "textures/unused.png": PNG, "reference/big.png": PNG})
     out, c = built(tmp_path, src)
     assert c["weapons"][0]["model"] == {
-        "motion": 1002, "icon": "assets/m/icon.png",
+        "motion": 1002, "icon": "assets/m/icon.png", "meshes": {},
         "materials": {
             "a": {"_EmissionMap": {"file": "assets/m/textures/s.png", "srgb": True}},
             "b": {"_BumpMap": {"file": "assets/m/textures/n.png", "srgb": False},
@@ -118,7 +120,7 @@ def test_unchanged_entries_are_dropped(tmp_path):
     src = model_mod(tmp_path, j, {"textures/c.png": PNG, "textures/s.png": PNG2, "icon.png": PNG})
     out, c = built(tmp_path, src)
     assert c["weapons"][0]["model"] == {
-        "motion": 1002, "icon": None,
+        "motion": 1002, "icon": None, "meshes": {},
         "materials": {"m": {"_MetallicGlossMap": {"file": "assets/m/textures/s.png", "srgb": False}},
                       "untouched": {"_MainTex": {"file": "assets/m/textures/s.png", "srgb": False}}}}
     assert not (out / "example_gun/assets/m/textures/c.png").exists()
@@ -130,7 +132,7 @@ def test_all_unchanged_still_outputs_model(tmp_path):
     j = doc(textures={"textures/c.png": {"origin": sha1(PNG)}})
     src = model_mod(tmp_path, j)
     out, c = built(tmp_path, src)
-    assert c["weapons"][0]["model"] == {"motion": 1002, "icon": None, "materials": {}}
+    assert c["weapons"][0]["model"] == {"motion": 1002, "icon": None, "materials": {}, "meshes": {}}
     assert not (out / "example_gun/assets").exists()
 
 
@@ -147,7 +149,7 @@ def test_missing_origin_or_meta_counts_as_changed(tmp_path):
 def test_materials_may_be_omitted_or_empty(tmp_path):
     j = {"format": 1, "motion": 1005}
     _, c = built(tmp_path, model_mod(tmp_path, j, {}))
-    assert c["weapons"][0]["model"] == {"motion": 1005, "icon": None, "materials": {}}
+    assert c["weapons"][0]["model"] == {"motion": 1005, "icon": None, "materials": {}, "meshes": {}}
 
 
 def test_two_weapons_share_model_dir_copy_once(tmp_path):
@@ -157,6 +159,62 @@ def test_two_weapons_share_model_dir_copy_once(tmp_path):
     out, c = built(tmp_path, src)
     assert [w["model"]["motion"] for w in c["weapons"]] == [1002, 1002]
     assert (out / "example_gun/assets/m/textures/c.png").exists()
+
+
+# ---- 构建：网格 ----
+
+GLB = make_glb(lambda b: [quad_prim(b)])
+GLB_NO_NORMALS = make_glb(lambda b: [quad_prim(b, normals=None)])
+
+
+def test_meshes_are_converted_and_glb_not_shipped(tmp_path):
+    j = doc(meshes={"zeta": "meshes/z.glb", "weapon_1002": "meshes/weapon_1002.glb", "w@x": "./meshes/sub/w.glb"})
+    src = model_mod(tmp_path, j, {"textures/c.png": PNG, "meshes/z.glb": GLB, "meshes/weapon_1002.glb": GLB,
+                                  "meshes/sub/w.glb": GLB, "meshes/unused.glb": GLB})
+    out, c = built(tmp_path, src)
+    assert c["weapons"][0]["model"]["meshes"] == {
+        "w@x": "assets/m/meshes/sub/w.gfmesh", "weapon_1002": "assets/m/meshes/weapon_1002.gfmesh",
+        "zeta": "assets/m/meshes/z.gfmesh"}
+    assert list(c["weapons"][0]["model"]["meshes"]) == sorted(c["weapons"][0]["model"]["meshes"])
+    got = sorted(os.path.relpath(os.path.join(r, f), out / "example_gun").replace(os.sep, "/")
+                 for r, _, fs in os.walk(out / "example_gun" / "assets") for f in fs)
+    assert [g for g in got if "meshes" in g] == ["assets/m/meshes/sub/w.gfmesh", "assets/m/meshes/weapon_1002.gfmesh",
+                                                   "assets/m/meshes/z.gfmesh"]
+    r = read_gfmesh(str(out / "example_gun/assets/m/meshes/z.gfmesh"))
+    assert r["vertex_count"] == 4 and r["submeshes"] == [[2, 1, 0, 3, 2, 0]]
+
+
+def test_unchanged_mesh_is_dropped_by_origin(tmp_path):
+    other = make_glb(lambda b: [quad_prim(b, pos=[(0, 0, 0), (2, 0, 0), (2, 2, 0), (0, 2, 0)])])
+    j = doc(meshes={"a": "meshes/a.glb", "b": "meshes/b.glb", "c": "meshes/c.glb"},
+            mesh_origins={"meshes/a.glb": sha1(GLB).upper(), "meshes/b.glb": sha1(GLB)})   # a 未改；b 的 origin 与内容不同
+    src = model_mod(tmp_path, j, {"textures/c.png": PNG, "meshes/a.glb": GLB, "meshes/b.glb": other, "meshes/c.glb": GLB})
+    out, c = built(tmp_path, src)
+    assert c["weapons"][0]["model"]["meshes"] == {"b": "assets/m/meshes/b.gfmesh", "c": "assets/m/meshes/c.gfmesh"}
+    assert not (out / "example_gun/assets/m/meshes/a.gfmesh").exists()
+
+
+def test_mesh_only_model_without_textures(tmp_path):
+    j = {"format": 1, "motion": 1002, "meshes": {"k": "m.glb"}}
+    out, c = built(tmp_path, model_mod(tmp_path, j, {"m.glb": GLB}))
+    assert c["weapons"][0]["model"] == {"motion": 1002, "icon": None, "materials": {}, "meshes": {"k": "assets/m/m.gfmesh"}}
+    assert (out / "example_gun/assets/m/m.gfmesh").read_bytes()[:8] == b"GFMESH1\0"
+
+
+def test_two_weapons_share_mesh_output(tmp_path):
+    src = model_mod(tmp_path, doc(meshes={"k": "m.glb"}), {"textures/c.png": PNG, "m.glb": GLB})
+    (src / "logic/b.py").write_text('@weapon(sid=1904, base=1002, name="m", model="assets/m/")\nclass Q: pass\n', encoding="utf-8")
+    out, c = built(tmp_path, src)
+    assert [w["model"]["meshes"] for w in c["weapons"]] == [{"k": "assets/m/m.gfmesh"}] * 2
+
+
+def test_mesh_conversion_error_is_reported_with_key_and_file(tmp_path):
+    src = model_mod(tmp_path, doc(meshes={"gun": "meshes/g.glb"}), {"textures/c.png": PNG, "meshes/g.glb": GLB_NO_NORMALS})
+    with pytest.raises(DeclarationError) as e:
+        build(str(src), str(tmp_path / "o"), fake_compile)
+    msg = str(e.value)
+    assert "gun" in msg and "meshes/g.glb" in msg and "法线" in msg and e.value.lineno == 1
+    assert not (tmp_path / "o").exists()
 
 
 # ---- 构建：非法输入 ----
@@ -199,6 +257,17 @@ BAD = [
     ('model="assets/m"', doc(textures={"textures/c.png": {"origin": 5}}), None, "origin"),
     ('model="assets/m"', doc(textures={"textures/c.png": {"x": 1}}), None, "不认识的键"),
     ('model="assets/m"', doc(textures={"../c.png": {}}), None, "不能超出"),
+    ('model="assets/m"', doc(meshes=[]), None, "meshes"),
+    ('model="assets/m"', doc(meshes={"": "a.glb"}), None, "meshes"),
+    ('model="assets/m"', doc(meshes={"k": 5}), None, "meshes"),
+    ('model="assets/m"', doc(meshes={"k": "none.glb"}), None, "不存在"),
+    ('model="assets/m"', doc(meshes={"k": "../x.glb"}), None, "不能超出"),
+    ('model="assets/m"', doc(meshes={"k": "/abs.glb"}), None, "相对路径"),
+    ('model="assets/m"', doc(meshes={"k": "textures/c.png"}), None, "不是 glb"),
+    ('model="assets/m"', doc(meshes={"k": "a.glb"}, mesh_origins=[]), {"a.glb": GLB, "textures/c.png": PNG}, "mesh_origins"),
+    ('model="assets/m"', doc(meshes={"k": "a.glb"}, mesh_origins={"a.glb": 5}), {"a.glb": GLB, "textures/c.png": PNG}, "mesh_origins"),
+    ('model="assets/m"', doc(meshes={"k": "a.glb"}, mesh_origins={"../a.glb": "x"}), {"a.glb": GLB, "textures/c.png": PNG}, "不能超出"),
+    ('model="assets/m"', doc(meshes={"k": "a.glb"}), {"a.glb": b"glTF-but-garbage", "textures/c.png": PNG}, "转换失败"),
 ]
 
 

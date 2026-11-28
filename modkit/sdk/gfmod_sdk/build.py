@@ -6,6 +6,7 @@ import re
 import shutil
 import tempfile
 
+from . import mesh
 from .errors import BuildError
 from .extract import DeclarationError, read_declarations
 
@@ -113,6 +114,7 @@ def _swap_in(tmp_target, final):
 
 
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+GLB_MAGIC = b"glTF"
 MODEL_FORMAT = 1
 MOTION_RANGE = (1001, 1999)
 
@@ -150,8 +152,49 @@ def _sha1(full):
         return hashlib.sha1(f.read()).hexdigest()
 
 
+def _check_glb(full, shown, what):
+    if not os.path.isfile(full):
+        raise _ModelError("%s 引用的文件不存在: %s" % (what, shown))
+    with open(full, "rb") as f:
+        if f.read(4) != GLB_MAGIC:
+            raise _ModelError("%s 引用的文件不是 glb（缺少 glTF 魔数）: %s" % (what, shown))
+
+
+def _load_meshes(doc, mdir, mrel, where):
+    """校验并转换 model.json 的 meshes：返回 (键 -> 产物路径, {产物路径: gfmesh 字节})。"""
+    meshes = doc.get("meshes", {})
+    if not isinstance(meshes, dict):
+        raise _ModelError("%s 的 meshes 必须是 {网格键: glb 路径} 字典" % where)
+    origins = doc.get("mesh_origins", {})
+    if not isinstance(origins, dict):
+        raise _ModelError("%s 的 mesh_origins 必须是 {glb 路径: sha1} 字典" % where)
+    origin_by_file = {}
+    for k, v in origins.items():
+        if not isinstance(v, str) or not v:
+            raise _ModelError("%s 的 mesh_origins[%r] 必须是 sha1 字符串" % (where, k))
+        origin_by_file[_inside(mdir, k, "%s 的 mesh_origins 键" % where)] = v.lower()
+    out, generated = {}, {}
+    for key in sorted(meshes, key=lambda k: str(k)):
+        if not isinstance(key, str) or not key:
+            raise _ModelError("%s 的 meshes 键必须是非空字符串" % where)
+        what = "meshes[%r]" % key
+        norm = _inside(mdir, meshes[key], "%s 的 %s" % (where, what))
+        full = os.path.join(mdir, norm)
+        _check_glb(full, norm, what)
+        if origin_by_file.get(norm) == _sha1(full):
+            continue                                            # 没改：沿用模板里的网格
+        out_rel = "%s/%s.gfmesh" % (mrel, os.path.splitext(norm)[0])
+        with open(full, "rb") as f:
+            try:
+                generated[out_rel] = mesh.glb_to_gfmesh(f.read())
+            except BuildError as e:
+                raise _ModelError("%s（%s）转换失败: %s" % (what, norm, e))
+        out[key] = out_rel
+    return out, generated
+
+
 def _load_model(src_dir, model_rel):
-    """读并校验模型目录，返回 (client.json 里的 model 项, 要复制的文件列表（相对 mod 根）)。"""
+    """读并校验模型目录，返回 (client.json 里的 model 项, 要复制的文件列表（相对 mod 根）, {产物路径: 生成的字节})。"""
     mrel = _inside(src_dir, model_rel, "model", "mod 目录")
     mdir = os.path.join(src_dir, mrel)
     if not os.path.isdir(mdir):
@@ -167,7 +210,7 @@ def _load_model(src_dir, model_rel):
     where = "%s/model.json" % mrel
     if not isinstance(doc, dict):
         raise _ModelError("%s 必须是 JSON 对象" % where)
-    unknown = sorted(set(doc) - {"format", "motion", "icon", "materials", "textures"})
+    unknown = sorted(set(doc) - {"format", "motion", "icon", "materials", "textures", "meshes", "mesh_origins"})
     if unknown:
         raise _ModelError("%s 里有不认识的键: %s" % (where, ", ".join(unknown)))
     if not _is_int(doc.get("format")) or doc["format"] != MODEL_FORMAT:
@@ -231,21 +274,24 @@ def _load_model(src_dir, model_rel):
         if kept(norm, "icon"):
             icon_path = "%s/%s" % (mrel, norm)
             files.append(icon_path)
-    return {"motion": motion, "icon": icon_path, "materials": materials}, files
+    mesh_files, generated = _load_meshes(doc, mdir, mrel, where)
+    return {"motion": motion, "icon": icon_path, "materials": materials, "meshes": mesh_files}, files, generated
 
 
 def _collect_models(src_dir, decls):
-    """给每个声明了 model 的武器读好模型目录，写进 d["model_data"]；返回要复制的文件（相对 mod 根）。"""
+    """给每个声明了 model 的武器读好模型目录，写进 d["model_data"]；返回 (要复制的文件（相对 mod 根）, {产物路径: 生成的字节})。"""
     out = set()
+    generated = {}
     for d in decls:
         if d["kind"] != "weapon" or not d.get("model"):
             continue
         try:
-            d["model_data"], files = _load_model(src_dir, d["model"])
+            d["model_data"], files, gen = _load_model(src_dir, d["model"])
         except _ModelError as e:
             raise DeclarationError(d["path"], d["lineno"], str(e))
         out.update(files)
-    return sorted(out)
+        generated.update(gen)
+    return sorted(out), generated
 
 
 def build(src_dir, out_dir, compile_file=None):
@@ -270,7 +316,7 @@ def build(src_dir, out_dir, compile_file=None):
     _validate(decls)
 
     modules = sorted(m for m in (_module_name(rel) for _, rel in sources) if m)
-    assets = _collect_models(src_dir, decls)
+    assets, generated = _collect_models(src_dir, decls)
     final_meta = dict(meta)
     final_meta["modules"] = modules
     final_meta["gfmod"] = 1
@@ -307,6 +353,11 @@ def build(src_dir, out_dir, compile_file=None):
             dst = os.path.join(stage, rel)
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             shutil.copyfile(os.path.join(src_dir, rel), dst)
+        for rel in sorted(generated):
+            dst = os.path.join(stage, rel)
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            with open(dst, "wb") as f:
+                f.write(generated[rel])
         for name, data in (("mod.json", final_meta), ("client.json", client)):
             with open(os.path.join(stage, name), "w", encoding="utf-8", newline="\n") as f:
                 json.dump(data, f, ensure_ascii=False, indent=2)

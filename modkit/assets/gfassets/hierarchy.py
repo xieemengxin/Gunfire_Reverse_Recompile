@@ -82,3 +82,29 @@ def summarize(node: dict, depth: int = 2, _d: int = 0) -> List[str]:
     elif node["children"]:
         out.append("  " * (_d + 1) + "... (%d 个子节点)" % sum(count_nodes(c) for c in node["children"]))
     return out
+
+
+def skeleton_from_prefab(root: dict, bone_paths: List[Optional[str]]) -> dict:
+    """从预制体层级里抽出骨架：骨骼节点及其到预制体根的祖先链（保留局部变换），供导出 glb 的节点层级用。
+
+    bone_paths: 渲染器的骨骼路径（与 Transform.path 同写法；None 表示没解析出来）。
+    返回 {"nodes": [根节点树], "joints": [与 bone_paths 一一对应的树节点或 None]}；
+    树节点 {"name", "position", "rotation", "scale", "children"}（Unity 局部变换，原样）。
+    """
+    want = {p for p in bone_paths if p}
+    joint_of: Dict[str, dict] = {}
+
+    def build(n: dict) -> Optional[dict]:
+        kids = [k for k in (build(c) for c in n["children"]) if k is not None]
+        hit = n["path"] in want
+        if not kids and not hit:
+            return None
+        loc = n["local"]
+        t = {"name": n["name"], "position": list(loc["position"]), "rotation": list(loc["rotation"]),
+             "scale": list(loc["scale"]), "children": kids}
+        if hit:
+            joint_of.setdefault(n["path"], t)
+        return t
+
+    top = build(root)
+    return {"nodes": [top] if top else [], "joints": [joint_of.get(p) if p else None for p in bone_paths]}

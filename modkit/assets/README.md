@@ -11,6 +11,8 @@ modkit/sdk/gfmod export weapon <外形号> -o <模型目录>      # 作者用的
 python3 -m pytest modkit/assets/tests
 ```
 
+`gfassets/glb.py` 是只依赖标准库的 glb 读写与坐标系转换（SDK 的 `gfmod_sdk/mesh.py` 复用它）；`gfassets/meshdata.py` 负责从 UnityPy 的 Mesh 取数据与网格键分配。`tests/test_mesh_roundtrip.py` 是依赖真实游戏文件的回环测试（导出 1002 -> glb -> gfmesh -> 与 UnityPy 原始数据比较；本机有 Blender 时再做一次无界面导入导出冒烟）。
+
 - `index`：扫描资源包，写 `modkit/dev/build/assets/index.json`。增量、可中断续跑（每 300 个包落盘一次；大小/mtime 未变的包跳过）。全量约 4 分钟（零售版 3535 个包，16 线程；网络盘延迟是瓶颈，所以用线程池）。
 - `--only 子串`：只保留 container 路径含子串的包的详情，其余记为“跳过桩”（下次不带 `--only` 或换条件会重读）。注意：要知道某包的 container 就必须读它的头部，所以 `--only` 并不比全量快多少，主要用来得到更小的索引。
 - `export weapon`：先要有索引。`-o` 就是模型目录本身（默认 `modkit/dev/build/assets/export/weapon_<外形号>`）；`gfmod export weapon` 要求目标目录不存在或为空，导入 gfassets 失败（缺 UnityPy）时给出中文提示。需要的包会被整包拷到 `modkit/dev/build/assets/cache/`（已存在且大小一致则复用）再处理。1002 约 28 MB，首次拷贝约 40 秒，之后 1~2 秒。
@@ -37,6 +39,7 @@ container 路径有三种写法并存：`res/characters/weapons/1002/1002`（Res
 <目录>/
   model.json          模型目录的描述（见下）
   textures/*.png      材质用到的贴图（文件名取贴图名；同名不同内容追加 __<哈希前8位>）
+  meshes/<网格键>.glb  网格（glTF 二进制，可在 Blender 里打开编辑；带骨骼与蒙皮权重）
   icon.png            武器图标
   reference/          参考资料，不参与打包
     manifest.json  materials.json  animations.json  meshes/*.obj  prefabs/<根节点名>.json
@@ -51,21 +54,33 @@ container 路径有三种写法并存：`res/characters/weapons/1002/1002`（Res
   "icon": "icon.png",
   "materials": {"1002": {"textures": {"_MainTex": "textures/weapon_1002_c.png"}}},
   "textures": {"textures/weapon_1002_c.png": {"srgb": true, "origin": "<导出时该文件的 sha1>"},
-               "icon.png": {"srgb": true, "origin": "<sha1>"}}
+               "icon.png": {"srgb": true, "origin": "<sha1>"}},
+  "meshes": {"weapon_1002": "meshes/weapon_1002.glb", "weapon_1002@1002_Show": "meshes/weapon_1002@1002_Show.glb"},
+  "mesh_origins": {"meshes/weapon_1002.glb": "<导出时该文件的 sha1>", "meshes/weapon_1002@1002_Show.glb": "<sha1>"}
 }
 ```
 
 - `motion`：动作、骨架、持握沿用哪个原版外形号（1001–1999）。新武器自己的外形号是它的 `sid`。
 - `materials`：材质名 -> `textures`（贴图槽即 shader 属性名 -> 模型目录内的 PNG 相对路径）。导出时取全部材质，只列有贴图的槽。
 - `textures`：每个文件的元信息。`srgb` 取自 Texture2D 的 `m_ColorSpace`（1 为 sRGB，0 为线性）；取不到时 `_MainTex`/`_EmissionMap` 槽用到的贴图视为 sRGB，其余线性，并在 `reference/manifest.json` 的 `problems` 记一条。`origin` 是导出时文件内容（PNG 字节）的 sha1。
+- `meshes`：网格键 -> 模型目录内的 glb 路径。键就是模板预制体里网格的名字，打包后加载器替换模板里同名网格。同名不同内容的网格（1002 有两个都叫 `weapon_1002`：蒙皮的那个和 `1002_Show` 预制体用的静态的那个）用键区分：蒙皮的 / 主要的那个键是 `<网格名>`，另一个是 `<网格名>@<所在预制体名>`（如 `weapon_1002@1002_Show`）；每个键对应哪些预制体的哪个渲染器节点，见 `reference/manifest.json` 的 `mesh_keys`。
+- `mesh_origins`：glb 路径 -> 导出时文件内容的 sha1。打包时内容 sha1 与它相同表示“没改”，该网格不进入 mod；没有 `mesh_origins` 条目的 glb 一律视为已改。
 - 打包规则：文件内容的 sha1 与 `origin` 相同表示“没改”，该槽 / 图标不进入 mod，加载时保持模板原样；`textures` 条目缺省或没有 `origin` 时，视为已改（`srgb` 缺省为 true）。`materials` / 槽 / `icon` 可以删掉不打算改的条目，没列出的一律保持原样。
 - `reference/` 内的文件、没被保留的文件不会被复制进产物。
+- 保留下来的网格由 `gfmod build` 转成 `.gfmesh`（路径 = glb 路径换扩展名，`.glb` 不进产物），`client.json` 的 `model.meshes` 为 `{键: "assets/.../x.gfmesh"}`。格式见 `modkit/docs/gfmesh_format.md`。
+
+### 网格 glb
+
+- 内容：位置、法线、切线（有则）、UV0/UV1（有则）、顶点色（有则，浮点）、每个子网格一个 primitive（共用同一份顶点属性）、蒙皮（JOINTS_0/WEIGHTS_0、skin、inverseBindMatrices）。没有蒙皮的网格是普通网格节点。
+- 坐标系：Unity 左手系 -> glTF 右手系，沿 X 镜像（位置/法线/切线 x 取反，切线 w 取反，三角形 (a,b,c)->(c,b,a)，UV 的 v -> 1-v，节点平移 x 取反，四元数 (x,y,z,w)->(x,-y,-z,w)，矩阵 S·M·S）。打包时用同一组对合变换转回。
+- 节点层级：骨骼节点名取该网格在第一人称预制体（名字等于外形号；没有则任一用到它的预制体）里 SkinnedMeshRenderer 的 bones 对应节点名，按预制体的父子关系与局部变换建节点，包含全部骨骼及其到预制体根的祖先链（比“到公共祖先”多几层：这样 `节点世界矩阵 × inverseBindMatrix` 对所有骨骼等于渲染器世界矩阵，Blender 里骨架与蒙皮位置一致；导出测试里有校验）。骨骼名对应 gfmesh 里的骨骼名，加载时按名字对应模板的骨骼，所以不要改骨骼名。
+- 在 Blender 里：导入这个 glb、改网格、导出 glb（勾选法线；切线/顶点色/UV 按需）。Blender 会按法线/UV 接缝拆顶点、重排骨骼顺序、把网格空间转成 Z 向上再转回，这些不影响蒙皮结果：打包器取 glb 里的 inverseBindMatrices，骨骼局部空间里的顶点位置不变（冒烟测试验证：1002 经 Blender 无界面导入再导出后，骨骼局部顶点集合与三角形完全一致）。不要改骨骼的朝向/父子关系。
 
 ### reference/ 内容
 
 - `manifest.json`：用到的包、声明的依赖、两个目录（`res/characters/weapons/<id>`、`arts/artres/characters/weapons/<id>`）下的全部资源、预制体入口与层级缩略、贴图/网格/材质/controller/clip 清单、`problems`。其中贴图与图标的 `file` 相对模型目录，网格与预制体的 `file` 相对 `reference/`。
 - `prefabs/<根节点名>.json`：完整层级。节点：name/path/active/layer/tag/local(position, rotation[xyzw], scale)/components/children。组件：MeshFilter(mesh)、MeshRenderer(materials)、SkinnedMeshRenderer(mesh, materials, bones 路径, root_bone)、Animator(controller, avatar)、MonoBehaviour(script.class/namespace/assembly + data_size)、其它只记类型。`data_size` 是对象头之后序列化数据的字节数，不解析字段。
-- `meshes/*.obj`：UnityPy 导出；同名不同内容追加 `__<哈希前8位>`。清单里有顶点数、子网格数、bindpose 数、蒙皮骨骼路径。
+- `meshes/*.obj`：UnityPy 导出（只作参考）；同名不同内容追加 `__<哈希前8位>`。清单里有顶点数、子网格数、bindpose 数、蒙皮骨骼路径，以及对应的网格键 `key` 与 glb 路径 `glb`。`manifest.json` 的 `mesh_keys` 记每个网格键的 glb、是否蒙皮、顶点/三角形数、骨骼名，以及用到它的 `usages`（预制体、渲染器节点路径、组件类型）。
 - `materials.json`：shader 名（取 Shader 解析形式的 `m_Name`，如 `Lightweight Render Pipeline/M1/Character`；解析不到记 path_id 与外部文件）、贴图槽（属性 -> 贴图名；`texture_files` 为属性 -> 模型目录内文件）含 scale/offset、floats、colors、关键字。
 - `animations.json`：AnimatorController（clip 列表、层与状态名）、AnimatorOverrideController（基 controller 与 clip 覆盖对照）、AnimationClip（名字、长度、legacy）。不含曲线。
 - `icon.png`（模型目录根下）：取自 `res/atlas/weaponicon/weaponicon` 所在包里名为 `<外形号>` 的 Sprite（图集是逐图打包的，每个子图有自己的 Texture2D；输出为 UnityPy 按 Sprite 渲染的结果，可能是裁掉透明边的尺寸）。
@@ -75,6 +90,7 @@ container 路径有三种写法并存：`res/characters/weapons/1002/1002`（Res
 - 第一人称预制体里的手臂 SkinnedMeshRenderer（`hero_fpp_*`）网格和材质引用为空，应是运行时由代码赋值，导出里没有手臂模型。
 - 只导出预制体直接引用到的网格/材质/贴图；脚本字段里引用的资源（MonoBehaviour 序列化数据）没有解析，因此看不到脚本引用的特效、音频等。
 - AnimationClip 的长度取自 `m_MuscleClip.m_StopTime`，legacy 剪辑可能为 0 或不准。
+- 网格 glb 的子网格一律按三角形列表导出（条带/四边形拓扑由 UnityPy 展开成三角形）。网格读不出顶点数据时在 `problems` 里记一条并且不导出 glb。
 - 外观（Prefab Variant / 嵌套预制体）未做特殊处理；预制体层级只沿 Transform 树展开。
 - 不要用 UnityPy 的 `env.container`：它对外部引用会在当前工作目录里满盘搜索（在仓库根目录下一次要 40 秒），本工具自己读 AssetBundle 对象的 `m_Container`。
 - 未处理 LZMA 压缩的包、块目录在文件末尾的包（零售版没有）；会回退到整包读取。

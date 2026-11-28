@@ -12,5 +12,8 @@
   "textures": {
     "textures/weapon_1002_c.png": {"srgb": true},
     "icon.png": {"srgb": true}
+  },
+  "meshes": {
+    "weapon_1002": "meshes/weapon_1002.glb"
   }
 }

@@ -76,6 +76,9 @@
               "srgb": true
             }
           }
+        },
+        "meshes": {
+          "weapon_1002": "assets/proto3/meshes/weapon_1002.gfmesh"
         }
       }
     }
