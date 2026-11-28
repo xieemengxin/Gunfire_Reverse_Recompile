@@ -90,6 +90,107 @@ static class ClientTables
         }
     }
 
+    /// <summary>
+    ///     新怪物的 monsterdata 行（五个模式各一张表，行类型相同）：克隆 base 行，改名字、DataSID（= SID / 10）和模型号。
+    ///     这个模式的表里没有 base 的话不补（该模式里这只怪不会出现）。
+    /// </summary>
+    public static void InjectMonsterData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.monsterdataclass> table, string source)
+    {
+        if (!Plugin.Active || table == null) return;
+        try
+        {
+            var lang = CurrentLanguage();
+            var added = 0;
+            foreach (var mod in Plugin.Scan.Mods)
+            foreach (var m in mod.Monsters)
+            {
+                if (table.ContainsKey(m.Sid) || !table.ContainsKey(m.Base)) continue;
+                var row = table[m.Base].MemberwiseClone().Cast<DataHelper.monsterdataclass>();
+                var name = Pick(m.Name, lang);
+                if (name != null) row.Name = name;
+                row.DataSID = m.DataSid;
+                if (m.Shape > 0) row.ModelID = m.Shape;
+                table[m.Sid] = row;
+                added++;
+            }
+
+            if (added > 0) Plugin.L.LogMessage($"客户端怪物表 {source}：补入 {added} 行");
+        }
+        catch (Exception e)
+        {
+            Plugin.L.LogError($"写怪物表失败（{source}）: {e}");
+        }
+    }
+
+    /// <summary>按 DataSID 的 monsterconfig_16：关卡预加载按 DataSID 查模型号，新怪的 DataSID 需要有行。行克隆自 base 怪的 DataSID。</summary>
+    public static void InjectMonsterConfig(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.monsterconfigclass> table, string source)
+    {
+        if (!Plugin.Active || table == null) return;
+        try
+        {
+            var lang = CurrentLanguage();
+            var added = 0;
+            foreach (var mod in Plugin.Scan.Mods)
+            foreach (var m in mod.Monsters)
+            {
+                var baseDataSid = BaseDataSid(m.Base);
+                if (table.ContainsKey(m.DataSid) || baseDataSid == 0 || !table.ContainsKey(baseDataSid)) continue;
+                var row = table[baseDataSid].MemberwiseClone().Cast<DataHelper.monsterconfigclass>();
+                var name = Pick(m.Name, lang);
+                if (name != null) row.Name = name;
+                if (m.Shape > 0) row.Shape = m.Shape;
+                table[m.DataSid] = row;
+                added++;
+            }
+
+            if (added > 0) Plugin.L.LogMessage($"客户端表 monsterconfig_16（{source}）：补入 {added} 行");
+        }
+        catch (Exception e)
+        {
+            Plugin.L.LogError($"写 monsterconfig_16 失败（{source}）: {e}");
+        }
+    }
+
+    public static void InjectMonsterFlaw(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.monsterflawdataclass> table, string source)
+    {
+        if (!Plugin.Active || table == null) return;
+        try
+        {
+            var added = 0;
+            foreach (var mod in Plugin.Scan.Mods)
+            foreach (var m in mod.Monsters)
+            {
+                var baseDataSid = BaseDataSid(m.Base);
+                if (table.ContainsKey(m.DataSid) || baseDataSid == 0 || !table.ContainsKey(baseDataSid)) continue;
+                table[m.DataSid] = table[baseDataSid].MemberwiseClone().Cast<DataHelper.monsterflawdataclass>();
+                added++;
+            }
+
+            if (added > 0) Plugin.L.LogMessage($"客户端表 monsterflawdata（{source}）：补入 {added} 行");
+        }
+        catch (Exception e)
+        {
+            Plugin.L.LogError($"写 monsterflawdata 失败（{source}）: {e}");
+        }
+    }
+
+    /// <summary>base 怪（实例 SID）的 DataSID：从 monsterdata 表里读，任何一个模式有它就行。</summary>
+    static int BaseDataSid(int baseSid)
+    {
+        foreach (var get in new Func<Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.monsterdataclass>>[]
+                 {
+                     TableData.monsterdata_3001.GetNormalData, TableData.monsterdata_3004.GetNormalData,
+                     TableData.monsterdata_3008.GetNormalData, TableData.monsterdata_3011.GetNormalData,
+                     TableData.monsterdata_3020.GetNormalData
+                 })
+        {
+            var table = get();
+            if (table != null && table.ContainsKey(baseSid)) return table[baseSid].DataSID;
+        }
+
+        return 0;
+    }
+
     const string TextTablePrefix = "normaltextdata_";
     const int SampleSize = 64;
 
@@ -290,4 +391,61 @@ static class SkillInfoTablePatch
     [HarmonyPatch(nameof(TableData.skillinfo.GetPressData))]
     static void GetPressData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.skillinfoclass> __result) =>
         ClientTables.InjectSkillInfo(__result, "GetPressData");
+}
+
+[HarmonyPatch]
+static class MonsterTablePatch
+{
+    static IEnumerable<MethodBase> TargetMethods()
+    {
+        foreach (var type in new[]
+                 {
+                     typeof(TableData.monsterdata_3001), typeof(TableData.monsterdata_3004), typeof(TableData.monsterdata_3008),
+                     typeof(TableData.monsterdata_3011), typeof(TableData.monsterdata_3020)
+                 })
+        foreach (var name in new[] { "GetData", "GetNormalData", "GetPressData" })
+            yield return AccessTools.Method(type, name);
+    }
+
+    [HarmonyPostfix]
+    static void Post(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.monsterdataclass> __result, MethodBase __originalMethod) =>
+        ClientTables.InjectMonsterData(__result, __originalMethod.DeclaringType?.Name + "." + __originalMethod.Name);
+}
+
+[HarmonyPatch(typeof(TableData.monsterconfig_16))]
+static class MonsterConfigTablePatch
+{
+    [HarmonyPostfix]
+    [HarmonyPatch(nameof(TableData.monsterconfig_16.GetData))]
+    static void GetData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.monsterconfigclass> __result) =>
+        ClientTables.InjectMonsterConfig(__result, "GetData");
+
+    [HarmonyPostfix]
+    [HarmonyPatch(nameof(TableData.monsterconfig_16.GetNormalData))]
+    static void GetNormalData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.monsterconfigclass> __result) =>
+        ClientTables.InjectMonsterConfig(__result, "GetNormalData");
+
+    [HarmonyPostfix]
+    [HarmonyPatch(nameof(TableData.monsterconfig_16.GetPressData))]
+    static void GetPressData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.monsterconfigclass> __result) =>
+        ClientTables.InjectMonsterConfig(__result, "GetPressData");
+}
+
+[HarmonyPatch(typeof(TableData.monsterflawdata))]
+static class MonsterFlawTablePatch
+{
+    [HarmonyPostfix]
+    [HarmonyPatch(nameof(TableData.monsterflawdata.GetData))]
+    static void GetData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.monsterflawdataclass> __result) =>
+        ClientTables.InjectMonsterFlaw(__result, "GetData");
+
+    [HarmonyPostfix]
+    [HarmonyPatch(nameof(TableData.monsterflawdata.GetNormalData))]
+    static void GetNormalData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.monsterflawdataclass> __result) =>
+        ClientTables.InjectMonsterFlaw(__result, "GetNormalData");
+
+    [HarmonyPostfix]
+    [HarmonyPatch(nameof(TableData.monsterflawdata.GetPressData))]
+    static void GetPressData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.monsterflawdataclass> __result) =>
+        ClientTables.InjectMonsterFlaw(__result, "GetPressData");
 }

@@ -140,5 +140,39 @@ string W(int sid) => $"{{\"sid\":{sid},\"base\":1002,\"name\":{{\"English\":\"g\
           !w[0].Model.Materials["1002"]["_MetallicGlossMap"].Srgb && w[1].Model == null, r.Error);
 }
 
+
+{
+    var root = NewRoot(); var d = Path.Combine(root, "m"); Directory.CreateDirectory(d);
+    File.WriteAllText(Path.Combine(d, "mod.json"), "{\"id\":\"m\",\"version\":\"1\"}");
+    File.WriteAllText(Path.Combine(d, "client.json"),
+        "{\"attacks\":[],\"patches\":[],\"weapons\":[]," +
+        "\"monsters\":[{\"sid\":40011,\"base\":21013,\"name\":{\"English\":\"Proto\"},\"shape\":null},{\"sid\":40021,\"base\":21013,\"name\":{},\"shape\":3083}]}");
+    var r = ModScanner.Scan(root);
+    var m = r.Ok ? r.Mods[0] : null;
+    Check("读取怪物声明", r.Ok && m.Monsters.Count == 2 && m.Monsters[0].Sid == 40011 && m.Monsters[0].DataSid == 4001 &&
+          m.Monsters[0].Base == 21013 && m.Monsters[0].Shape == 0 && m.Monsters[0].Name["English"] == "Proto" && m.Monsters[1].Shape == 3083, r.Error);
+}
+{
+    string M(string id, int sid) => $"{{\"id\":\"{id}\",\"version\":\"1\"}}|{{\"monsters\":[{{\"sid\":{sid},\"base\":21013,\"name\":{{}},\"shape\":null}}]}}";
+    ScanResult Two(string a, string b)
+    {
+        var root = NewRoot();
+        foreach (var (id, parts) in new[] { ("a", a.Split('|')), ("b", b.Split('|')) })
+        {
+            var d = Path.Combine(root, id); Directory.CreateDirectory(d);
+            File.WriteAllText(Path.Combine(d, "mod.json"), parts[0]);
+            File.WriteAllText(Path.Combine(d, "client.json"), parts[1]);
+        }
+        return ModScanner.Scan(root);
+    }
+
+    var r1 = Two(M("a", 40011), M("b", 40011));
+    Check("跨 mod 怪物 SID 冲突", !r1.Ok && r1.Error.Contains("40011") && r1.Error.Contains("'a'") && r1.Error.Contains("'b'"), r1.Error);
+    var r2 = Two(M("a", 40011), M("b", 40012));
+    Check("跨 mod 怪物 DataSID 冲突", !r2.Ok && r2.Error.Contains("DataSID 4001"), r2.Error);
+    var r3 = Two(M("a", 40011), M("b", 40021));
+    Check("不同 DataSID 的怪物可以共存", r3.Ok, r3.Error);
+}
+
 Console.WriteLine(failures == 0 ? "ALL PASSED" : $"{failures} FAILED");
 return failures == 0 ? 0 : 1;

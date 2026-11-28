@@ -1,4 +1,4 @@
-# 长期进度过滤：mod 内容的 SID 不写进图鉴统计、英雄战绩、近期战绩。
+# 长期进度过滤：mod 内容的 SID 不写进图鉴统计、英雄战绩、近期战绩；mod 怪物不进击杀统计 / 图鉴 / 解锁进度。
 # 做法是在这三处写入函数外面包一层，把传入的战报换成去掉 mod SID 的副本；
 # 原战报对象不动，所以结算界面等其它读者不受影响。局内中途存档不经过这里，照常保存。
 from . import _hooks
@@ -14,6 +14,22 @@ def is_mod_sid(sid):
         if dDecl['sid'] == sid:
             return True
     return False
+
+
+def is_mod_monster(key):
+    # 战报里怪物有两种键：DataSID（击杀统计 / 图鉴 / 解锁进度）和 SID（Boss 击杀明细）。mod 怪物的两种都在这里
+    if not isinstance(key, int) or isinstance(key, bool):
+        return False
+    for dDecl in _registry.declarations('monster'):
+        if dDecl['sid'] == key or dDecl['sid'] // 10 == key:
+            return True
+    return False
+
+
+def scrub_monster_keys(mapping):
+    if not isinstance(mapping, dict):
+        return mapping
+    return dict((k, v) for k, v in mapping.items() if not is_mod_monster(k))
 
 
 def scrub_keys(mapping):
@@ -61,7 +77,25 @@ def _recent_level_report(orig, self, dInfo, *args, **kwargs):
     return orig(self, dInfo, *args, **kwargs)
 
 
+def _illus_monster(orig, self, dKilled, *args, **kwargs):
+    return orig(self, scrub_monster_keys(dKilled), *args, **kwargs)
+
+
+def _unlock_report2(orig, self, who, dAdd, *args, **kwargs):
+    return orig(self, who, scrub_monster_keys(dAdd), *args, **kwargs)
+
+
+def _kill_boss_detail(orig, self, dData, dReport, *args, **kwargs):
+    if isinstance(dReport, dict) and isinstance(dReport.get('KillBossDetail'), dict):
+        dReport = dict(dReport)
+        dReport['KillBossDetail'] = scrub_monster_keys(dReport['KillBossDetail'])
+    return orig(self, dData, dReport, *args, **kwargs)
+
+
 def install():
     _hooks.wrap('container.illustration', 'CWeaponIllustration.UpdateWarData')(_illus_update)
     _hooks.wrap('container.warresultcon', 'CPlayerInfo.LevelReport')(_player_level_report)
     _hooks.wrap('container.warresultcon', 'CSingleWarInfo.DealLevelReport')(_recent_level_report)
+    _hooks.wrap('container.illustration', 'CMonsterIllustration.UpdateWarBackData')(_illus_monster)
+    _hooks.wrap('container.unlockprogresscon', 'CUnlockProgressContainer.LevelReport2')(_unlock_report2)
+    _hooks.wrap('container.warresultcon', 'CPlayerInfo.AddKillBossDetail')(_kill_boss_detail)

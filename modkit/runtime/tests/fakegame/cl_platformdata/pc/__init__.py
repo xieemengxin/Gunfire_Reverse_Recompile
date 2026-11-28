@@ -30,3 +30,27 @@ def GetUnlockWeapon():
 
 def GetPerformPath(sid):
     return g_PerformPath.get(sid)
+
+
+g_MonsterConfigModule = ReadOnly([2101, 2102])
+g_MonsterAttrClassify = ReadOnly({2101: 3})
+g_MonsterFlaw = {}
+g_MonsterFlawRange = {45: [2101, 2102], 30: [2102]}
+g_WeaknessFlawMonster = [2101]
+g_ShareFlawCountMonster = []
+g_ImmuneExecuteMonster = [2102]
+
+
+def ValidMonsterConfig(iDataSID):
+    return iDataSID in g_MonsterConfigModule
+
+
+def GetMonsterAttrClassify():
+    return g_MonsterAttrClassify
+
+
+def GetMonsterFlaw():
+    global g_MonsterFlaw
+    if not g_MonsterFlaw:
+        g_MonsterFlaw = {2101: {'KillLine': 5000, 'Coldtime': lambda *a: 300}}
+    return g_MonsterFlaw

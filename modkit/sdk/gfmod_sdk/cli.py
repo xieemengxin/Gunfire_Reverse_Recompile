@@ -57,6 +57,7 @@ def cmd_build(args):
         sids = [w["sid"] for w in client["weapons"]]
         skill_sids = [a["sid"] for a in client["attacks"]]
         patched = sorted({p["sid"] for p in client["patches"]})
+        monsters = [m["sid"] for m in client.get("monsters", [])]
     except (DeclarationError, BuildError) as e:
         return _fail(str(e))
     print("产物: %s" % os.path.join(out, meta["id"]))
@@ -65,6 +66,8 @@ def cmd_build(args):
         print("技能 sid: %s" % ", ".join(str(s) for s in skill_sids))
     if patched:
         print("修改武器 sid: %s" % ", ".join(str(s) for s in patched))
+    if monsters:
+        print("怪物 sid: %s" % ", ".join(str(s) for s in monsters))
     return 0
 
 

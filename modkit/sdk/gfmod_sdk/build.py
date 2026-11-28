@@ -10,11 +10,13 @@ from . import mesh
 from .errors import BuildError
 from .extract import DeclarationError, read_declarations
 
-__all__ = ["BuildError", "WEAPON_SID_RANGE", "ATTACK_SID_RANGE", "ID_RE", "build", "load_mod_json"]
+__all__ = ["BuildError", "WEAPON_SID_RANGE", "ATTACK_SID_RANGE", "MONSTER_SID_RANGE", "ID_RE", "build", "load_mod_json"]
 
 # 客户端按 1001 <= id <= 1999 判断是不是武器，所以只能用这个范围；是否与游戏现有武器冲突在加载时检查
 WEAPON_SID_RANGE = (1001, 1999)
 ATTACK_SID_RANGE = (9000, 9999)
+# 游戏现有怪物实例 SID 最大 39992、DataSID 最大 4000；mod 怪物 SID 取 40010–49999，DataSID = SID // 10（各 mod 怪物不能共用）
+MONSTER_SID_RANGE = (40010, 49999)
 ID_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 
 
@@ -68,8 +70,9 @@ def _module_name(rel):
 
 def _validate(decls):
     ranges = {"weapon": ("武器", WEAPON_SID_RANGE), "attack": ("攻击技能", ATTACK_SID_RANGE),
-              "patch_weapon": ("武器", WEAPON_SID_RANGE)}
-    seen = {"weapon": {}, "attack": {}}
+              "patch_weapon": ("武器", WEAPON_SID_RANGE), "monster": ("怪物", MONSTER_SID_RANGE)}
+    seen = {"weapon": {}, "attack": {}, "monster": {}}
+    data_sids = {}
     for d in decls:
         label, (lo, hi) = ranges[d["kind"]]
         where = "%s:%s" % (d["path"], d["lineno"])
@@ -86,6 +89,13 @@ def _validate(decls):
             raise DeclarationError(d["path"], d["lineno"],
                                    "sid %d 重复，另一处在 %s" % (d["sid"], seen[d["kind"]][d["sid"]]))
         seen[d["kind"]][d["sid"]] = where
+        if d["kind"] == "monster":
+            ds = d["sid"] // 10
+            if ds in data_sids:
+                raise DeclarationError(d["path"], d["lineno"],
+                                       "怪物 sid %d 与另一处的 sid 共用 DataSID %d（sid // 10），每个 mod 怪物需要各自的 sid // 10，另一处在 %s"
+                                       % (d["sid"], ds, data_sids[ds]))
+            data_sids[ds] = where
     for d in decls:
         if d["kind"] == "patch_weapon" and d["sid"] in seen["weapon"]:
             raise DeclarationError(d["path"], d["lineno"],
@@ -494,6 +504,10 @@ def build(src_dir, out_dir, compile_file=None):
              "skills": {str(k): d["skills"][k] for k in sorted(d["skills"])},
              "effects": d["effects"], "model": d.get("model_data")}
             for d in sorted((d for d in decls if d["kind"] == "weapon"), key=lambda d: d["sid"])
+        ],
+        "monsters": [
+            {"sid": d["sid"], "base": d["base"], "name": d["name"], "shape": d["shape"]}
+            for d in sorted((d for d in decls if d["kind"] == "monster"), key=lambda d: d["sid"])
         ],
     }
 

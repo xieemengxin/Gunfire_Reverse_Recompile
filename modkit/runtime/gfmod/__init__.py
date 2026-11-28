@@ -4,13 +4,14 @@ import sys
 import traceback
 
 from . import _apply
+from . import _monster
 from . import _hooks
 from . import _log
 from . import _netcheck
 from . import _registry
 from ._hooks import on_game_end, on_game_start, wrap
 
-__all__ = ['weapon', 'patch_weapon', 'attack', 'on_game_start', 'on_game_end', 'wrap']
+__all__ = ['weapon', 'patch_weapon', 'attack', 'monster', 'on_game_start', 'on_game_end', 'wrap']
 
 
 def _mod_id_of(cls):
@@ -47,6 +48,14 @@ def attack(sid, base, name=None):
     return deco
 
 
+def monster(sid, base, name=None):
+    # 新增怪物。sid 取 40010–49999，DataSID = sid // 10（各 mod 怪物不能共用）；类体覆盖实例层，嵌套类 Config 覆盖模板层
+    def deco(cls):
+        _registry.declare('monster', _mod_id_of(cls), sid, base, cls, {'name': name})
+        return cls
+    return deco
+
+
 def _purge_mod_modules():
     for sName in list(sys.modules):
         if sName.startswith('gfmods.'):
@@ -55,8 +64,9 @@ def _purge_mod_modules():
 
 def _result(session):
     dState = _registry.state()
-    _log.write('boot ok=%s mods=%s weapons=%s attacks=%s%s' % (
-        dState['ok'], dState['mods'], dState['weapons'], dState['attacks'], ('\n' + dState['error']) if dState['error'] else ''))
+    _log.write('boot ok=%s mods=%s weapons=%s attacks=%s monsters=%s%s' % (
+        dState['ok'], dState['mods'], dState['weapons'], dState['attacks'], dState['monsters'],
+        ('\n' + dState['error']) if dState['error'] else ''))
     dState['fingerprint'] = session.get('fingerprint')
     dState['hook_errors'] = list(_hooks.g_Errors)
     dState['wraps'] = ['%s.%s' % (t[0], t[1]) for t in _hooks.g_Wraps]
@@ -70,6 +80,12 @@ def _result(session):
     try:
         for iSID in dState['patches']:
             dState['inspect_patches'][str(iSID)] = _apply.inspect_patch(iSID)
+    except Exception:
+        dState['inspect_error'] = traceback.format_exc()
+    dState['inspect_monsters'] = {}
+    try:
+        for iSID in dState['monsters']:
+            dState['inspect_monsters'][str(iSID)] = _monster.inspect_monster(iSID)
     except Exception:
         dState['inspect_error'] = traceback.format_exc()
     dState['inspect_attacks'] = {}
@@ -100,6 +116,7 @@ def _boot(session):
         _registry.set_status(False, sErr)
         return _result(session)
     _registry.set_loaded_mods(lLoaded)
+    _registry.set_mod_dirs(session['mods'])
     _netcheck.configure(session.get('fingerprint'), session['mods'])
     try:
         _registry.apply()

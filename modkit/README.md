@@ -8,7 +8,7 @@
 | `loader/` | BepInEx 插件：发现 mod、算指纹、往客户端表加行、把引导代码送进逻辑层 |
 | `runtime/` | 游戏解释器里运行的 Python 包 `gfmod`：模块查找器、注册表、写表、每局钩子、联机握手 |
 | `sdk/` | 打包工具 `gfmod new / build / install` |
-| `examples/` | 示例 mod |
+| `examples/` | 示例 mod（`example_gun` 武器、`example_patch` 改原版武器、`example_stage` 怪物） |
 | `probe/` | 一次性探针插件（确认游戏侧事实用） |
 | `dev/` | 远程部署/启动脚本 `win.sh`、demo 打包、BepInEx 补丁 |
 | `docs/` | 武器表清单、demo 测试说明 |
@@ -42,6 +42,24 @@ class Prototype1:
 - `on_game_start(fn)` / `on_game_end(fn)`：每局开始 / 结束的回调；`wrap(模块名, 属性)`：包装游戏函数。
 - 分发的是构建产物（`build/<id>/`）。联机比对的指纹按文件内容算，各人自己从源码构建不保证字节相同。
 - 任何一个 mod 加载出错，整套 mod 都不启用，游戏按原版运行；原因在 `BepInEx/LogOutput.log` 和 `BepInEx/gfmod/report.json`。
+
+## 新增怪物
+
+```python
+from gfmod import monster
+
+@monster(sid=40011, base=21013, name={"SimpleCN": "试作兵", "English": "Prototype Grunt"})
+class ProtoGrunt:
+    m_BaseAttrInfo = {1: {'HPMax': 120000}}     # 类体覆盖"实例层"（cl_wardata.w3001 的 CMonsterData<SID>），dict 与 base 递归合并
+    class Config:                               # 可选：覆盖"模板层"（monsterconfig 的 CMonsterData：技能、行为树、AI）
+        m_PerformList = (38011,)
+```
+
+- 怪物 `sid`：**40010–49999**，`DataSID = sid // 10`（4001–4999），**每个 mod 怪物的 `sid // 10` 必须各不相同**。`base` 是一个原版怪物实例 SID（不能以 mod 怪物为底）。
+  外观沿用 base 的模型（`Config.m_Shape` 写了就用那个模型号）。新怪不进随机刷怪池，要在关卡线路里显式安排：线路 `monsterspawn` 的区域里
+  `CustomAI[<原版 BaseSID>].MonsterSID` 填新怪的 sid（`AssignSID` 仍写原版 BaseSID）。依据与登记的表见 `modkit/docs/monster_tables.md`。
+- 存档：mod 怪物的 SID / DataSID 不进击杀统计、图鉴、解锁进度。
+- 示例：`modkit/examples/example_stage`（一只血量更高、跑得更快的"试作兵"）。
 
 ## 测试
 

@@ -14,6 +14,7 @@ class DeclarationError(Exception):
 _WEAPON_PARAMS = ("sid", "base", "name", "desc", "skills", "effects", "model")
 _ATTACK_PARAMS = ("sid", "base", "name")
 _PATCH_PARAMS = ("sid", "name", "desc", "skills", "effects")
+_MONSTER_PARAMS = ("sid", "base", "name")
 _NODE_RE = re.compile(r"^Node([0-9]+)$")
 
 
@@ -171,6 +172,30 @@ def _attack(call, cls, path, lineno):
     }
 
 
+def _monster(call, cls, path, lineno):
+    args = _parse_args("monster", _MONSTER_PARAMS, ("sid", "base"), call, path, lineno)
+    name = args.get("name")
+    shape = None
+    for item in cls.body:
+        if isinstance(item, ast.ClassDef) and item.name == "Config":
+            for stmt in item.body:
+                if (isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name)
+                        and stmt.targets[0].id == "m_Shape"):
+                    value = _literal(stmt.value, path, stmt.lineno, "Config.m_Shape")
+                    if not _is_int(value):
+                        raise DeclarationError(path, stmt.lineno, "Config.m_Shape 必须是整数（模型号）")
+                    shape = value
+    return {
+        "kind": "monster",
+        "sid": args["sid"],
+        "base": args["base"],
+        "name": {} if name is None else _text_map(name, path, lineno, "name"),
+        "shape": shape,
+        "class_name": cls.name,
+        "lineno": lineno,
+    }
+
+
 def read_declarations(py_path):
     with open(str(py_path), "rb") as f:
         source = f.read()
@@ -191,5 +216,7 @@ def read_declarations(py_path):
                 result.append(_patch_weapon(deco, node, py_path, deco.lineno))
             elif isinstance(deco, ast.Call) and _deco_name(deco.func) == "attack":
                 result.append(_attack(deco, node, py_path, deco.lineno))
+            elif isinstance(deco, ast.Call) and _deco_name(deco.func) == "monster":
+                result.append(_monster(deco, node, py_path, deco.lineno))
     result.sort(key=lambda d: d["lineno"])
     return result

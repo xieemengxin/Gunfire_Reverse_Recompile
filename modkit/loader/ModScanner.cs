@@ -67,6 +67,16 @@ public sealed class AttackRow
     public Dictionary<string, string> Name = new();
 }
 
+/// <summary>新增怪物（客户端一侧）：按 SID 的 monsterdata 行，加上按 DataSID（= SID / 10）的 monsterconfig_16 与 monsterflawdata 行。</summary>
+public sealed class MonsterRow
+{
+    public int Sid;
+    public int Base;
+    public Dictionary<string, string> Name = new();
+    public int Shape;                      // 模型号；0 表示沿用 base 行的
+    public int DataSid => Sid / 10;
+}
+
 public sealed class ModInfo
 {
     public string Id;
@@ -78,6 +88,7 @@ public sealed class ModInfo
     public List<WeaponRow> Weapons = new();
     public List<AttackRow> Attacks = new();
     public List<PatchRow> Patches = new();
+    public List<MonsterRow> Monsters = new();
 }
 
 public sealed class ScanResult
@@ -179,6 +190,16 @@ public static class ModScanner
                     ReadSkills(p, patch.Skills);
                     mod.Patches.Add(patch);
                 }
+
+            if (client.TryGetProperty("monsters", out var monsters))
+                foreach (var m in monsters.EnumerateArray())
+                    mod.Monsters.Add(new MonsterRow
+                    {
+                        Sid = m.GetProperty("sid").GetInt32(),
+                        Base = m.GetProperty("base").GetInt32(),
+                        Name = StrMap(m, "name"),
+                        Shape = m.TryGetProperty("shape", out var shape) && shape.ValueKind == JsonValueKind.Number ? shape.GetInt32() : 0
+                    });
 
             if (client.TryGetProperty("weapons", out var weapons))
                 foreach (var w in weapons.EnumerateArray())
@@ -287,6 +308,19 @@ public static class ModScanner
             if (attackOwner.TryGetValue(row.Sid, out var owner))
                 return $"技能 SID {row.Sid} 冲突: '{owner}' 与 '{mod.Id}'";
             attackOwner[row.Sid] = mod.Id;
+        }
+
+        var monsterOwner = new Dictionary<int, string>();
+        var dataSidOwner = new Dictionary<int, string>();
+        foreach (var mod in mods)
+        foreach (var row in mod.Monsters)
+        {
+            if (monsterOwner.TryGetValue(row.Sid, out var owner))
+                return $"怪物 SID {row.Sid} 冲突: '{owner}' 与 '{mod.Id}'";
+            monsterOwner[row.Sid] = mod.Id;
+            if (dataSidOwner.TryGetValue(row.DataSid, out owner))
+                return $"怪物 DataSID {row.DataSid}（SID / 10）冲突: '{owner}' 与 '{mod.Id}'";
+            dataSidOwner[row.DataSid] = mod.Id;
         }
 
         return null;

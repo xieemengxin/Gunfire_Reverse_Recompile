@@ -3,6 +3,10 @@
 import copy
 import types
 
+# 事务记录：begin_journal() 之后所有经本模块改写的"模块全局 / 类属性"都记下旧值，rollback() 按相反顺序还原，
+# 用来保证一轮 apply 中途出错时不留下写了一半的表。
+g_Journal = None
+
 
 def _thaw(obj):
     # 取一份可改的拷贝
@@ -28,6 +32,29 @@ def _refreeze(orig, new):
     return new
 
 
+def begin_journal():
+    global g_Journal
+    g_Journal = []
+
+
+def end_journal():
+    global g_Journal
+    g_Journal = None
+
+
+def rollback():
+    global g_Journal
+    lJournal, g_Journal = g_Journal or [], None
+    for oOwner, sName, oOld in reversed(lJournal):
+        setattr(oOwner, sName, oOld)
+
+
+def _bind(module, name, value):
+    if g_Journal is not None:
+        g_Journal.append((module, name, getattr(module, name)))
+    setattr(module, name, value)
+
+
 def _with_member(container, value):
     # 返回加入 value 后的新容器；已有则返回 None
     if value in container:
@@ -46,13 +73,13 @@ def set_item(module, name, key, value):
         return
     oNew = _thaw(oCur)
     oNew[key] = value
-    setattr(module, name, _refreeze(oCur, oNew))
+    _bind(module, name, _refreeze(oCur, oNew))
 
 
 def add_member(module, name, value):
     oNew = _with_member(getattr(module, name), value)
     if oNew is not None:
-        setattr(module, name, oNew)
+        _bind(module, name, oNew)
 
 
 def add_to_group(module, name, key, value):
@@ -66,7 +93,7 @@ def add_to_group(module, name, key, value):
             return
     oNew = _thaw(oCur)
     oNew[key] = oNewGroup
-    setattr(module, name, _refreeze(oCur, oNew))
+    _bind(module, name, _refreeze(oCur, oNew))
 
 
 def rebind_item(module, name, key, obj):
@@ -75,4 +102,4 @@ def rebind_item(module, name, key, obj):
         return
     oNew = _thaw(oCur)
     oNew[key] = obj
-    setattr(module, name, _refreeze(oCur, oNew))
+    _bind(module, name, _refreeze(oCur, oNew))

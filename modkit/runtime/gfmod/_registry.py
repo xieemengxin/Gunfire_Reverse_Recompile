@@ -4,6 +4,7 @@ g_Finalizers = []   # [(key, fn)]，apply 收尾时各执行一次
 g_Ok = True
 g_Error = ''
 g_Mods = []
+g_ModDirs = {}   # mod id -> mod 目录
 
 
 def declare(kind, mod_id, sid, base, cls, meta):
@@ -25,6 +26,18 @@ def clear():
     del g_Decls[:]
     del g_Finalizers[:]
     del g_Mods[:]
+    g_ModDirs.clear()
+
+
+def set_mod_dirs(mods):
+    g_ModDirs.clear()
+    for dMod in mods:
+        if dMod.get('dir'):
+            g_ModDirs[dMod['id']] = dMod['dir']
+
+
+def mod_dir(mod_id):
+    return g_ModDirs.get(mod_id)
 
 
 def add_finalizer(key, fn):
@@ -37,21 +50,31 @@ def add_finalizer(key, fn):
 
 def apply():
     from . import _apply
+    from . import _tables
     del g_Finalizers[:]
     _apply.begin_round()
-    lSids = []
     lOrder = list(_apply.KIND_ORDER)
     lOrdered = sorted(g_Decls, key=lambda d: lOrder.index(d['kind']) if d['kind'] in lOrder else len(lOrder))
     for dDecl in lOrdered:
-        fn = _apply.HANDLERS.get(dDecl['kind'])
-        if fn is None:
+        if dDecl['kind'] not in _apply.HANDLERS:
             raise ValueError('unknown declaration kind: %r' % (dDecl['kind'],))
-        fn(dDecl)
-        lSids.append(dDecl['sid'])
-    lFinal = list(g_Finalizers)
-    del g_Finalizers[:]
-    for _, fn in lFinal:
-        fn()
+    # 先把怪物声明全部校验并建好（不写任何表），任何一个有问题就整轮不动
+    _apply.prepare(lOrdered)
+    lSids = []
+    _tables.begin_journal()
+    try:
+        for dDecl in lOrdered:
+            _apply.HANDLERS[dDecl['kind']](dDecl)
+            lSids.append(dDecl['sid'])
+        lFinal = list(g_Finalizers)
+        del g_Finalizers[:]
+        for _, fn in lFinal:
+            fn()
+    except BaseException:
+        _tables.rollback()
+        _apply.rollback_round()
+        raise
+    _tables.end_journal()
     return lSids
 
 
@@ -85,5 +108,6 @@ def state():
         'weapons': [d['sid'] for d in g_Decls if d['kind'] == 'weapon'],
         'attacks': [d['sid'] for d in g_Decls if d['kind'] == 'attack'],
         'patches': _unique([d['sid'] for d in g_Decls if d['kind'] == 'patch_weapon']),
+        'monsters': [d['sid'] for d in g_Decls if d['kind'] == 'monster'],
         'mods': lMods,
     }

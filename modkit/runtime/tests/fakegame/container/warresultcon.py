@@ -1,6 +1,11 @@
 class CPlayerInfo(object):
     def __init__(self):
         self.m_WP = {}
+        self.m_KBD = {}
+
+    def AddKillBossDetail(self, dData, dReport):
+        for iSID, iCnt in dReport.get('KillBossDetail', {}).items():
+            dData[iSID] = dData.get(iSID, 0) + iCnt
 
     def LevelReport(self, dInfo):
         for iWeapon, iValue in dInfo['Report']['Weapon'].items():
