@@ -96,6 +96,7 @@ def _boot(session):
         sErr = traceback.format_exc()
         _registry.clear()
         _purge_mod_modules()
+        _apply.begin_round()      # 整套不启用：上一次改过的原版内容也还原
         _registry.set_status(False, sErr)
         return _result(session)
     _registry.set_loaded_mods(lLoaded)
@@ -104,5 +105,7 @@ def _boot(session):
         _registry.apply()
         _hooks.install_game_hooks()
     except Exception:
-        _registry.set_status(False, traceback.format_exc())
+        sErr = traceback.format_exc()
+        _apply.restore_patches()  # 整套不启用：本轮已经改到原版内容上的补丁撤回
+        _registry.set_status(False, sErr)
     return _result(session)

@@ -192,3 +192,21 @@ def test_mod_sid_filter_unaffected(game):
     apply(game)
     assert _savefilter.is_mod_sid(1002) is False
     assert _savefilter.is_mod_sid(1901) is True
+
+
+def test_boot_failure_restores_patched_weapons(game, finder_mod, tmp_path):
+    # 任何 mod 出错时整套不启用：之前改过的原版武器也要回到原样
+    orig = rifle(game).m_Type
+    good = add_mods(tmp_path, finder_mod, [('alpha', {'p.py': MOD})])
+    assert game.gfmod._boot(session(good))['ok'] and rifle(game).m_Type == 4
+    # 导入阶段失败
+    bad = add_mods(tmp_path, finder_mod, [('alpha', {'p.py': MOD}),
+                                          ('beta', {'bad.py': 'raise RuntimeError("boom")\n'})])
+    st = game.gfmod._boot(session(bad))
+    assert not st['ok'] and rifle(game).m_Type == orig
+    # 应用阶段失败（补丁先于武器应用，武器的 sid 越界）
+    assert game.gfmod._boot(session(good))['ok'] and rifle(game).m_Type == 4
+    bad = add_mods(tmp_path, finder_mod, [('alpha', {'p.py': MOD}),
+                                          ('gamma', {'g.py': 'from gfmod import weapon\n@weapon(sid=5, base=1002, name="x")\nclass G: pass\n'})])
+    st = game.gfmod._boot(session(bad))
+    assert not st['ok'] and rifle(game).m_Type == orig

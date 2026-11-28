@@ -327,6 +327,11 @@ def _restore(oOnlyCls=None):
             setattr(oCls, sName, oVal)
 
 
+def restore_patches():
+    # 把所有补丁改过的属性还原为修改前的值（登记表保留，下一轮照常重放）
+    _restore()
+
+
 def begin_round():
     # 每轮 _registry.apply() 开始时调用：把上一轮所有补丁改过的属性还原，之后按声明顺序重新叠加。
     # 无论本轮还有没有补丁声明都要还原（去掉补丁、游戏重置过类属性两种情形都靠它）
