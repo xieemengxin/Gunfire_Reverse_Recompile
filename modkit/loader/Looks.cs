@@ -1,7 +1,8 @@
 // 外观：换贴图与换图标。
-// 外形号不动（很多东西按外形号取：动作、持握方式、模型路径），换贴图发生在"模型实例"上：
-// 游戏把一个模型实例交给某件物品时，按物品的 SID 决定这个实例该是什么贴图——是 mod 武器就换上，
-// 不是就还原（游戏会复用模型实例，上一任主人可能是 mod 武器）。游戏的资源包与 base 的预制体都不动。
+// 换了贴图的武器使用自己的外形号（= 武器 SID）。游戏按外形号拼出模型路径去加载；这里把路径换回动作模板
+//（目前就是 base）的，拿到模板的模型后做一份副本：子节点按新外形号改名、贴图换掉，再交还给游戏。
+// 游戏按 "<外形号>_Right" / "<外形号>_Left" / "<外形号>_OtherShow" 这些名字找子节点，所以改名是必须的。
+// 游戏的资源包与模板的预制体都不动。
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -14,6 +15,7 @@ namespace GFMod.Loader;
 sealed class Look
 {
     public int Sid;
+    public int BaseShape;
     public int BaseIcon;
     public string ModDir;
     public Dictionary<string, string> Textures = new();
@@ -23,23 +25,15 @@ sealed class Look
     public bool Described;
 }
 
-sealed class AppliedLook
-{
-    public GameObject Root;
-    public Look Look;
-    public readonly List<(Renderer renderer, Il2CppReferenceArray<Material> original)> Originals = new();
-}
-
 static class Looks
 {
     public const string IconMarker = "gfmodicon_";
     static readonly Dictionary<int, Look> BySid = new();
-    static readonly Dictionary<int, AppliedLook> Applied = new();          // 模型实例 ID -> 当前换上的外观
-    static readonly List<(GameObject go, int sid, int tries)> Pending = new();
-    static int tick;
+    static readonly Dictionary<string, UnityEngine.Object> Templates = new();
+    static readonly List<(GameObject go, Look look, int tries)> Pending = new();
+    static GameObject holder;
 
     public static IEnumerable<Look> All => BySid.Values;
-    public static bool Empty => BySid.Count == 0;
 
     static bool ensured;
 
@@ -51,12 +45,18 @@ static class Looks
         TableData.weapondata.GetData();
     }
 
-    /// <summary>在武器行被补入客户端表时调用。换图标的武器用自己的图标号。幂等。</summary>
+    /// <summary>在武器行被补入客户端表时调用：记下 base 的外形号/图标号，并把这一行改成用自己的。幂等。</summary>
     public static void Register(ModInfo mod, WeaponRow w, DataHelper.itemdataclass row)
     {
         if (w.Textures.Count == 0 && w.Icon == null) return;
         if (!BySid.TryGetValue(w.Sid, out var look))
             BySid[w.Sid] = look = new Look { Sid = w.Sid, ModDir = mod.Dir, Textures = w.Textures, Icon = w.Icon };
+
+        if (w.Textures.Count > 0)
+        {
+            look.BaseShape = row.Shape;
+            row.Shape = w.Sid;
+        }
 
         if (w.Icon != null)
         {
@@ -65,64 +65,98 @@ static class Looks
         }
     }
 
-    /// <summary>让一个模型实例的贴图与"它现在属于 SID 为 sid 的物品"一致。sid 不是换贴图的 mod 武器时还原。</summary>
-    public static void Sync(GameObject root, int sid)
+    /// <summary>路径里的 /Weapons/&lt;自己的外形号&gt;/&lt;自己的外形号&gt;… 换成 base 的。</summary>
+    public static Look Rewrite(ref string path)
     {
-        if (root == null) return;
-        BySid.TryGetValue(sid, out var desired);
-        if (desired != null && desired.Textures.Count == 0) desired = null;
-        var id = root.GetInstanceID();
-        Applied.TryGetValue(id, out var current);
-        if (current?.Look == desired) return;
-
-        if (current != null)
+        if (path == null || BySid.Count == 0) return null;
+        foreach (var look in BySid.Values)
         {
-            foreach (var (renderer, original) in current.Originals)
-                if (renderer != null)
-                    renderer.sharedMaterials = original;
-            Applied.Remove(id);
+            if (look.BaseShape == 0) continue;
+            var mine = "/Weapons/" + look.Sid + "/" + look.Sid;
+            var at = path.IndexOf(mine, StringComparison.Ordinal);
+            if (at < 0) continue;
+            path = path.Substring(0, at) + "/Weapons/" + look.BaseShape + "/" + look.BaseShape + path.Substring(at + mine.Length);
+            return look;
         }
 
-        if (desired == null) return;
-        var renderers = root.GetComponentsInChildren<Renderer>(true);
-        if (renderers == null || renderers.Length == 0)
+        return null;
+    }
+
+    /// <summary>base 的预制体 -> 换好贴图的副本（每个路径只做一次）。副本挂在一个未激活的节点下，自身保持激活，
+    /// 这样游戏再从它实例化出来的对象是正常激活的。</summary>
+    public static UnityEngine.Object Template(Look look, string requested, UnityEngine.Object prefab)
+    {
+        if (Templates.TryGetValue(requested, out var cached) && cached != null) return cached;
+        var source = prefab.TryCast<GameObject>();
+        if (source == null) return prefab;
+
+        if (holder == null)
         {
-            Pending.Add((root, sid, 0));        // 模型还没异步加载出来，稍后再试
-            return;
+            holder = new GameObject("GFModTemplates");
+            UnityEngine.Object.DontDestroyOnLoad(holder);
+            holder.SetActive(false);
         }
 
-        var applied = new AppliedLook { Root = root, Look = desired };
-        var seen = desired.Described ? null : new List<string>();
+        var copy = UnityEngine.Object.Instantiate(source, holder.transform, false).Cast<GameObject>();
+        // 资源的名字就是路径的最后一段。游戏会拿模型的名字和"按当前武器外形号算出来的名字"比对
+        //（切枪时据此决定显示哪个、隐藏哪个），所以副本必须叫请求的那个名字，而不是 base 的。
+        copy.name = requested.Substring(requested.LastIndexOf('/') + 1);
+        Rename(look, copy);
+        Apply(look, copy);
+        Templates[requested] = copy;
+        return copy;
+    }
+
+    /// <summary>根节点下名字以 "&lt;模板外形号&gt;_" 开头的子节点，改成以新外形号开头。幂等。</summary>
+    public static void Rename(Look look, GameObject go)
+    {
+        var from = look.BaseShape + "_";
+        var root = go.transform;
+        for (var i = 0; i < root.childCount; i++)
+        {
+            var child = root.GetChild(i);
+            var name = child.name;
+            if (name.StartsWith(from, StringComparison.Ordinal))
+                child.name = look.Sid + "_" + name.Substring(from.Length);
+        }
+    }
+
+    /// <summary>把对象上所有材质里被声明替换的贴图换掉。返回对象上有没有渲染器（没有说明模型还没加载出来）。</summary>
+    public static bool Apply(Look look, GameObject go)
+    {
+        var renderers = go.GetComponentsInChildren<Renderer>(true);
+        if (renderers == null || renderers.Length == 0) return false;
+        var seen = look.Described ? null : new List<string>();
         var replaced = 0;
+
         foreach (var renderer in renderers)
+        foreach (var material in renderer.materials)
         {
-            applied.Originals.Add((renderer, renderer.sharedMaterials));
-            foreach (var material in renderer.materials)        // 取 materials 会给这个渲染器换上材质的私有副本
+            if (material == null) continue;
+            foreach (var prop in material.GetTexturePropertyNames())
             {
-                if (material == null) continue;
-                foreach (var prop in material.GetTexturePropertyNames())
-                {
-                    var texture = material.GetTexture(prop);
-                    if (texture == null) continue;
-                    seen?.Add($"{material.shader?.name}:{prop}={texture.name}");
-                    var file = desired.Textures.TryGetValue(texture.name, out var byName) ? byName
-                               : IsMainTexture(prop) && desired.Textures.TryGetValue("*", out var any) ? any
-                               : null;
-                    var replacement = file == null ? null : LoadTexture(desired, file);
-                    if (replacement == null) continue;
-                    material.SetTexture(prop, replacement);
-                    replaced++;
-                }
+                var current = material.GetTexture(prop);
+                if (current == null) continue;
+                seen?.Add($"{material.shader?.name}:{prop}={current.name}");
+                var file = look.Textures.TryGetValue(current.name, out var byName) ? byName
+                           : IsMainTexture(prop) && look.Textures.TryGetValue("*", out var any) ? any
+                           : null;
+                if (file == null) continue;
+                var texture = LoadTexture(look, file);
+                if (texture == null) continue;
+                material.SetTexture(prop, texture);
+                replaced++;
             }
         }
 
-        Applied[id] = applied;
         if (seen != null)
         {
-            desired.Described = true;
-            Plugin.L.LogInfo($"外观 {desired.Sid} 所用模型的贴图：{string.Join("；", new HashSet<string>(seen))}");
-            if (replaced == 0) Plugin.L.LogWarning($"外观 {desired.Sid}：没有任何贴图被替换，检查 textures 的键是否与上面列出的贴图名一致");
+            look.Described = true;
+            Plugin.L.LogInfo($"外观 {look.Sid}（base 外形 {look.BaseShape}）的贴图：{string.Join("；", new HashSet<string>(seen))}");
+            if (replaced == 0) Plugin.L.LogWarning($"外观 {look.Sid}：没有任何贴图被替换，检查 textures 的键是否与上面列出的贴图名一致");
         }
+
+        return true;
     }
 
     static bool IsMainTexture(string prop) => prop == "_MainTex" || prop == "_BaseMap";
@@ -179,33 +213,32 @@ static class Looks
         return look.Sprite;
     }
 
-    /// <summary>每帧：补做异步加载出来的模型；定期清掉已销毁实例的记录。</summary>
+    public static void ApplyLater(Look look, GameObject go)
+    {
+        if (go == null) return;
+        Rename(look, go);
+        if (Apply(look, go)) return;
+        Pending.Add((go, look, 0));
+    }
+
+    /// <summary>每帧：异步加载的模型出来之后补做换贴图。</summary>
     public static void Tick()
     {
         for (var i = Pending.Count - 1; i >= 0; i--)
         {
-            var (go, sid, tries) = Pending[i];
-            Pending.RemoveAt(i);
-            if (go == null || tries > 600) continue;
+            var (go, look, tries) = Pending[i];
             try
             {
-                if (go.GetComponentsInChildren<Renderer>(true).Length > 0) Sync(go, sid);
-                else Pending.Add((go, sid, tries + 1));
+                if (go != null) Rename(look, go);
+                if (go == null || Apply(look, go) || tries > 600) Pending.RemoveAt(i);
+                else Pending[i] = (go, look, tries + 1);
             }
             catch (Exception e)
             {
-                Plugin.L.LogWarning($"外观 {sid}：补做换贴图失败: {e.Message}");
+                Pending.RemoveAt(i);
+                Plugin.L.LogWarning($"外观 {look.Sid}：补做换贴图失败: {e.Message}");
             }
         }
-
-        tick++;
-        if (tick % 20 == 0) LookWeaponPatches.Recheck();
-        if (tick % 600 != 0 || Applied.Count == 0) return;
-        var dead = new List<int>();
-        foreach (var entry in Applied)
-            if (entry.Value.Root == null)
-                dead.Add(entry.Key);
-        foreach (var id in dead) Applied.Remove(id);
     }
 }
 
@@ -221,80 +254,75 @@ public class LookUpdater : MonoBehaviour
     }
 }
 
-/// <summary>手上和背上的武器模型：玩家的武器表变化之后，逐个核对模型实例该用什么贴图。</summary>
-[HarmonyPatch]
-internal static class LookWeaponPatches
+sealed class LookState
 {
-    static readonly List<OCPlayerBase> Players = new();
-
-    /// <summary>
-    ///     武器表变化的那一刻，新武器对应的物品信息可能还没到，查不出它的 SID；所以除了当场核对一次，
-    ///     还记下这个玩家，之后每隔一小段时间再核对（核对是幂等的，没有变化时只是几次字典查询）。
-    /// </summary>
-    static void Track(OCPlayerBase player)
-    {
-        if (player == null) return;
-        for (var i = Players.Count - 1; i >= 0; i--)
-            if (Players[i].Pointer == player.Pointer)
-                Players.RemoveAt(i);
-        Players.Add(player);
-        while (Players.Count > 8) Players.RemoveAt(0);
-        SyncAll(player);
-    }
-
-    public static void Recheck()
-    {
-        foreach (var player in Players) SyncAll(player);
-    }
-
-    static void SyncAll(OCPlayerBase player)
-    {
-        try
-        {
-            if (Looks.Empty) return;
-            var weapons = player?.m_weaponDict;
-            if (weapons == null) return;
-            foreach (var entry in weapons)
-            {
-                var weapon = entry.Value;
-                if (weapon == null) continue;
-                var sid = Item.ItemManager.GetItemByID(weapon.WeaponID)?.SID ?? 0;
-                foreach (var part in new[] { weapon.MainWeapon, weapon.DeputyWeapon, weapon.OtherShowWeapon, weapon.Weapon3rd, weapon.SpecialModel3rd })
-                    if (part != null)
-                        Looks.Sync(part.gameObject, sid);
-            }
-        }
-        catch (Exception e)
-        {
-            Plugin.L.LogError($"外观：核对武器模型失败: {e}");
-        }
-    }
-
-    [HarmonyPostfix, HarmonyPatch(typeof(OC1stPlayer), nameof(OC1stPlayer.PropDescChange))]
-    static void FirstPerson(OC1stPlayer __instance) => Track(__instance);
-
-    [HarmonyPostfix, HarmonyPatch(typeof(OC3rdPlayer), nameof(OC3rdPlayer.PropDescChange))]
-    static void ThirdPerson(OC3rdPlayer __instance) => Track(__instance);
-
-    /// <summary>地上的掉落物：开始抛出时它的模型和物品都已就绪。</summary>
-    [HarmonyPrefix, HarmonyPatch(typeof(OCDrop.OCDropBase), nameof(OCDrop.OCDropBase.OnStartThrow))]
-    static void Drop(OCDrop.OCDropBase __instance)
-    {
-        try
-        {
-            var root = __instance.gameTrans;
-            if (root != null) Looks.Sync(root.gameObject, __instance.DropFirstItemSID);
-        }
-        catch (Exception e)
-        {
-            Plugin.L.LogError($"外观：核对掉落物模型失败: {e}");
-        }
-    }
+    public Look Look;
+    public string Requested;
 }
 
 [HarmonyPatch(typeof(GameCoder.Engine.DYResourceManager))]
-static class LookIconPatches
+static class LookResourcePatches
 {
+    static LookState Enter(ref string path)
+    {
+        var requested = path;
+        var look = Looks.Rewrite(ref path);
+        return look == null ? null : new LookState { Look = look, Requested = requested };
+    }
+
+    [HarmonyPrefix, HarmonyPatch(nameof(GameCoder.Engine.DYResourceManager.Load))]
+    static void LoadPrefix(ref string __0, out LookState __state) => __state = Enter(ref __0);
+
+    [HarmonyPostfix, HarmonyPatch(nameof(GameCoder.Engine.DYResourceManager.Load))]
+    static void LoadPostfix(ref UnityEngine.Object __result, LookState __state)
+    {
+        if (__state == null || __result == null) return;
+        try
+        {
+            __result = Looks.Template(__state.Look, __state.Requested, __result);
+        }
+        catch (Exception e)
+        {
+            Plugin.L.LogError($"外观 {__state.Look.Sid}：处理 {__state.Requested} 失败: {e}");
+        }
+    }
+
+    [HarmonyPrefix, HarmonyPatch(nameof(GameCoder.Engine.DYResourceManager.CreateGameObject))]
+    static void CreatePrefix(ref string __0, out LookState __state) => __state = Enter(ref __0);
+
+    [HarmonyPostfix, HarmonyPatch(nameof(GameCoder.Engine.DYResourceManager.CreateGameObject))]
+    static void CreatePostfix(GameObject __result, LookState __state)
+    {
+        if (__state != null) Looks.ApplyLater(__state.Look, __result);
+    }
+
+    [HarmonyPrefix, HarmonyPatch(nameof(GameCoder.Engine.DYResourceManager.CreateObjectAsync))]
+    static void AsyncPrefix(ref string __0, out LookState __state) => __state = Enter(ref __0);
+
+    [HarmonyPostfix, HarmonyPatch(nameof(GameCoder.Engine.DYResourceManager.CreateObjectAsync))]
+    static void AsyncPostfix(Transform __result, LookState __state)
+    {
+        if (__state != null && __result != null) Looks.ApplyLater(__state.Look, __result.gameObject);
+    }
+
+    [HarmonyPrefix, HarmonyPatch(nameof(GameCoder.Engine.DYResourceManager.CreateObjectAsyncRight))]
+    static void AsyncRightPrefix(ref string __0, out LookState __state) => __state = Enter(ref __0);
+
+    [HarmonyPostfix, HarmonyPatch(nameof(GameCoder.Engine.DYResourceManager.CreateObjectAsyncRight))]
+    static void AsyncRightPostfix(GameCoder.Engine.DYResourceManager.CreateObjectResult __result, LookState __state)
+    {
+        if (__state != null) Looks.ApplyLater(__state.Look, __result.go);
+    }
+
+    [HarmonyPrefix, HarmonyPatch(nameof(GameCoder.Engine.DYResourceManager.IsAssetExists))]
+    static void ExistsPrefix(ref string __0) => Looks.Rewrite(ref __0);
+
+    [HarmonyPrefix, HarmonyPatch(nameof(GameCoder.Engine.DYResourceManager.LoadAsync))]
+    static void LoadAsyncPrefix(ref string __0) => Looks.Rewrite(ref __0);
+
+    [HarmonyPrefix, HarmonyPatch(nameof(GameCoder.Engine.DYResourceManager.CanAsyncLoad))]
+    static void CanAsyncPrefix(ref string __0) => Looks.Rewrite(ref __0);
+
     [HarmonyPrefix, HarmonyPatch(nameof(GameCoder.Engine.DYResourceManager.LoadSubSpriteInAtlas))]
     static bool AtlasPrefix(string __0, ref Sprite __result)
     {
