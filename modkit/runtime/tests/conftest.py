@@ -1,7 +1,9 @@
+import importlib
 import importlib.util
 import os
 import py_compile
 import sys
+import types
 
 import pytest
 
@@ -43,3 +45,36 @@ def runtime_dir(tmp_path):
     out = tmp_path / 'runtime'
     compile_tree(RUNTIME_SRC, str(out / 'gfmod'))
     return str(out)
+
+
+RUNTIME_DIR = os.path.dirname(HERE)
+FAKE_ROOTS = ('cl_only', 'cl_commondefines', 'cl_platformdata', 'cl_item', 'cl_putdata',
+              'cl_interface', 'gfmod', 'gfmods')
+
+
+def _purge():
+    for name in list(sys.modules):
+        if name.split('.')[0] in FAKE_ROOTS:
+            del sys.modules[name]
+
+
+@pytest.fixture(params=[True, False], ids=['stable', 'readonly'])
+def game(request, monkeypatch):
+    """全新的假游戏 + gfmod（从源码导入）；stable 表为普通容器，readonly 表经 ReadOnly 包装。"""
+    monkeypatch.syspath_prepend(RUNTIME_DIR)
+    saved_meta = list(sys.meta_path)
+    _purge()
+    cl_only = importlib.import_module('cl_only')
+    cl_only.g_IsStableRun = request.param
+    ns = types.SimpleNamespace(
+        stable=request.param,
+        cl_only=cl_only,
+        pc=importlib.import_module('cl_platformdata.pc'),
+        cl_item=importlib.import_module('cl_item'),
+        cl_putdata=importlib.import_module('cl_putdata'),
+        cl_interface=importlib.import_module('cl_interface'),
+        gfmod=importlib.import_module('gfmod'),
+    )
+    yield ns
+    sys.meta_path[:] = saved_meta
+    _purge()

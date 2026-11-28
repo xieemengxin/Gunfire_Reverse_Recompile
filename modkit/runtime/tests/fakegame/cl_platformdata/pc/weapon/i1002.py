@@ -1,0 +1,13 @@
+from .weapondata import CWeaponData
+
+
+class CItem(CWeaponData):
+    m_SID = 1002
+    m_Name = 'Rifle'
+    m_Type = 1
+    m_ClassifyTag = [10, 11]
+    m_CBFuncAction = 'Shoot'
+    m_ComponentAttr = {
+        'Bullet': {'BulletType': 4502, 'Speed': 10, 'Damage': {'Base': 5, 'Crit': 1}},
+        'Fire': {'Rate': 3},
+    }

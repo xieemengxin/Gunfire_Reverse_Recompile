@@ -1,0 +1,11 @@
+class CWeaponData(object):
+    m_SID = 0
+    m_Name = ''
+    m_Type = 0
+    m_ClassifyTag = ()
+    m_bCanSell = True
+    m_ComponentAttr = {}
+
+    @classmethod
+    def GetBulletType(cls):
+        return cls.m_ComponentAttr.get('Bullet', {}).get('BulletType')

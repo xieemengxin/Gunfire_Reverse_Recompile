@@ -1,0 +1,63 @@
+# gfmod：mod 作者的公开接口与引导入口。
+import importlib
+import sys
+import traceback
+
+from . import _apply
+from . import _hooks
+from . import _registry
+from ._hooks import on_game_end, on_game_start, wrap
+
+__all__ = ['weapon', 'on_game_start', 'on_game_end', 'wrap']
+
+
+def _mod_id_of(cls):
+    lParts = cls.__module__.split('.')
+    if len(lParts) < 2 or lParts[0] != 'gfmods':
+        raise ValueError('gfmod: class %r is not inside a gfmods.<id> package (module %r)'
+                         % (cls.__name__, cls.__module__))
+    return lParts[1]
+
+
+def weapon(sid, base, name, desc=None):
+    def deco(cls):
+        _registry.declare('weapon', _mod_id_of(cls), sid, base, cls, {'name': name, 'desc': desc})
+        return cls
+    return deco
+
+
+def _purge_mod_modules():
+    for sName in list(sys.modules):
+        if sName.startswith('gfmods.'):
+            del sys.modules[sName]
+
+
+def _result(session):
+    dState = _registry.state()
+    dState['fingerprint'] = session.get('fingerprint')
+    return dState
+
+
+def _boot(session):
+    _registry.clear()
+    _registry.set_status(True, '')
+    _purge_mod_modules()
+    lLoaded = []
+    try:
+        for dMod in session['mods']:
+            for sMod in dMod['modules']:
+                importlib.import_module('gfmods.%s.%s' % (dMod['id'], sMod))
+            lLoaded.append(dMod['id'])
+    except Exception:
+        sErr = traceback.format_exc()
+        _registry.clear()
+        _purge_mod_modules()
+        _registry.set_status(False, sErr)
+        return _result(session)
+    _registry.set_loaded_mods(lLoaded)
+    try:
+        _registry.apply()
+        _hooks.install_game_hooks()
+    except Exception:
+        _registry.set_status(False, traceback.format_exc())
+    return _result(session)
