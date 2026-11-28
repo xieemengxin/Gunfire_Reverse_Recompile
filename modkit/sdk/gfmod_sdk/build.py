@@ -103,6 +103,37 @@ def _swap_in(tmp_target, final):
         shutil.rmtree(backup, ignore_errors=True)
 
 
+PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+
+
+def _collect_assets(src_dir, decls):
+    """声明里引用的资源文件（相对 mod 根目录、用 / 分隔），校验存在且是 PNG；并把声明里的路径规范化成同一写法。"""
+    out = []
+    for d in decls:
+        look = d.get("look")
+        if not look:
+            continue
+        refs = [("textures", k) for k in look["textures"]] + ([("icon", None)] if look["icon"] else [])
+        for field, key in refs:
+            raw = look["textures"][key] if field == "textures" else look["icon"]
+            rel = os.path.normpath(raw).replace(os.sep, "/")
+            if os.path.isabs(raw) or rel.startswith("../") or rel == "..":
+                raise DeclarationError(d["path"], d["lineno"], "look 引用的文件必须在 mod 目录内: %s" % raw)
+            full = os.path.join(src_dir, rel)
+            if not os.path.isfile(full):
+                raise DeclarationError(d["path"], d["lineno"], "look 引用的文件不存在: %s" % raw)
+            with open(full, "rb") as f:
+                if f.read(8) != PNG_MAGIC:
+                    raise DeclarationError(d["path"], d["lineno"], "look 引用的文件不是 PNG: %s" % raw)
+            if field == "textures":
+                look["textures"][key] = rel
+            else:
+                look["icon"] = rel
+            if rel not in out:
+                out.append(rel)
+    return sorted(out)
+
+
 def build(src_dir, out_dir, compile_file=None):
     if compile_file is None:
         compile_file = _default_compile
@@ -135,10 +166,12 @@ def build(src_dir, out_dir, compile_file=None):
         "weapons": [
             {"sid": d["sid"], "base": d["base"], "name": d["name"], "desc": d["desc"],
              "skills": {str(k): d["skills"][k] for k in sorted(d["skills"])},
-             "effects": d["effects"]}
+             "effects": d["effects"], "look": d["look"]}
             for d in sorted((d for d in decls if d["kind"] == "weapon"), key=lambda d: d["sid"])
         ],
     }
+
+    assets = _collect_assets(src_dir, decls)
 
     created_out = not os.path.isdir(out_dir)
     os.makedirs(out_dir, exist_ok=True)
@@ -150,6 +183,10 @@ def build(src_dir, out_dir, compile_file=None):
             pyc = os.path.join(stage, "logic", rel[:-3] + ".pyc")
             os.makedirs(os.path.dirname(pyc), exist_ok=True)
             compile_file(full, pyc, "gfmods/%s/%s" % (mid, rel))
+        for rel in assets:
+            dst = os.path.join(stage, rel)
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            shutil.copyfile(os.path.join(src_dir, rel), dst)
         for name, data in (("mod.json", final_meta), ("client.json", client)):
             with open(os.path.join(stage, name), "w", encoding="utf-8", newline="\n") as f:
                 json.dump(data, f, ensure_ascii=False, indent=2)

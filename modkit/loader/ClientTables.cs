@@ -132,6 +132,7 @@ static class ClientTables
                 if (name != null) row.Name = name;
                 if (desc != null) row.Desc = desc;
                 ApplySkills(row, w);
+                Looks.Register(mod, w, row);
                 table[w.Sid] = row;
                 added++;
             }

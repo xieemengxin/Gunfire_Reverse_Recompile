@@ -155,3 +155,17 @@ def test_sid_outside_client_weapon_range_is_rejected(game, sid):
     declare_weapon(game, sid)
     with pytest.raises(ValueError, match='out of range 1001-1999'):
         game.gfmod._registry.apply()
+
+
+def test_look_with_textures_gives_weapon_its_own_shape(game):
+    reg = game.gfmod._registry
+    mk = lambda n: type(n, (), {'__module__': 'gfmods.alpha.x'})
+    reg.declare('weapon', 'alpha', 1901, 1002, mk('A'), {'name': 'a', 'look': {'textures': {'*': 'a.png'}, 'icon': None}})
+    reg.declare('weapon', 'alpha', 1902, 1002, mk('B'), {'name': 'b', 'look': {'textures': {}, 'icon': 'i.png'}})
+    reg.declare('weapon', 'alpha', 1903, 1002, mk('C'), {'name': 'c'})
+    reg.apply()
+    g = game.cl_item.GetItemCls
+    base_shape = g(1002).m_Shape
+    assert g(1901).m_Shape == 1901                       # 换贴图：自己的外形号
+    assert g(1902).m_Shape == base_shape                 # 只换图标：模型不变
+    assert g(1903).m_Shape == base_shape

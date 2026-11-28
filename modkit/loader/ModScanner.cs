@@ -23,6 +23,8 @@ public sealed class WeaponRow
     public Dictionary<string, string> Desc = new();
     public SortedDictionary<int, SkillSlot> Skills = new();
     public int EffectsFrom;   // 命中特效沿用哪把武器的；0 表示沿用 Base
+    public Dictionary<string, string> Textures = new();   // 原贴图名或 "*" -> mod 目录内的 PNG
+    public string Icon;                                    // mod 目录内的 PNG；null 表示沿用 base 的图标
 }
 
 public sealed class AttackRow
@@ -141,6 +143,12 @@ public static class ModScanner
                         Desc = StrMap(w, "desc"),
                         EffectsFrom = w.TryGetProperty("effects", out var fx) && fx.ValueKind == JsonValueKind.Number ? fx.GetInt32() : 0
                     };
+                    if (w.TryGetProperty("look", out var look) && look.ValueKind == JsonValueKind.Object)
+                    {
+                        row.Textures = StrMap(look, "textures");
+                        row.Icon = Str(look, "icon");
+                    }
+
                     if (w.TryGetProperty("skills", out var skills) && skills.ValueKind == JsonValueKind.Object)
                         foreach (var slot in skills.EnumerateObject())
                             row.Skills[int.Parse(slot.Name)] = new SkillSlot

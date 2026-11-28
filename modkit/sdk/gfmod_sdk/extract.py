@@ -11,7 +11,7 @@ class DeclarationError(Exception):
         Exception.__init__(self, "%s:%s: %s" % (self.path, lineno, message))
 
 
-_WEAPON_PARAMS = ("sid", "base", "name", "desc", "skills", "effects")
+_WEAPON_PARAMS = ("sid", "base", "name", "desc", "skills", "effects", "look")
 _ATTACK_PARAMS = ("sid", "base", "name")
 _NODE_RE = re.compile(r"^Node([0-9]+)$")
 
@@ -100,9 +100,31 @@ def _weapon(call, cls, path, lineno):
         "desc": {} if desc is None else _text_map(desc, path, lineno, "desc"),
         "skills": _skills(args["skills"], path, lineno) if "skills" in args else {},
         "effects": _effects(args.get("effects"), path, lineno),
+        "look": _look(args.get("look"), path, lineno),
         "class_name": cls.name,
         "lineno": lineno,
     }
+
+
+def _look(value, path, lineno):
+    # 外观：{"textures": {原贴图名或 "*": "相对 mod 根目录的 PNG"}, "icon": "PNG"}，两项都可省
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise DeclarationError(path, lineno, "weapon 的 look 必须是字典")
+    extra = sorted(set(value) - {"textures", "icon"})
+    if extra:
+        raise DeclarationError(path, lineno, "look 里有不认识的键: %s" % ", ".join(map(str, extra)))
+    textures = value.get("textures", {})
+    if not isinstance(textures, dict) or any(
+            not isinstance(k, str) or not isinstance(v, str) or not k or not v for k, v in textures.items()):
+        raise DeclarationError(path, lineno, "look 的 textures 必须是 {贴图名: PNG 路径}，键和值都是非空字符串")
+    icon = value.get("icon")
+    if icon is not None and (not isinstance(icon, str) or not icon):
+        raise DeclarationError(path, lineno, "look 的 icon 必须是 PNG 路径字符串")
+    if not textures and icon is None:
+        raise DeclarationError(path, lineno, "look 至少要有 textures 或 icon 之一")
+    return {"textures": dict(textures), "icon": icon}
 
 
 def _effects(value, path, lineno):

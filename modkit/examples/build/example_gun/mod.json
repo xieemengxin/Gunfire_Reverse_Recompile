@@ -5,7 +5,8 @@
   "requires": [],
   "modules": [
     "bombs",
-    "guns"
+    "guns",
+    "looks"
   ],
   "gfmod": 1
 }

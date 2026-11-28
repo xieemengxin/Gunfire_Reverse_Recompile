@@ -111,6 +111,10 @@ def _build_weapon(decl):
         _set_att_skills(iSID, dComp, dSkills)
         dBody['m_ComponentAttr'] = dComp
     dBody['m_SID'] = iSID
+    dLook = decl['meta'].get('look')
+    if dLook and dLook.get('textures'):
+        # 换了贴图的武器用自己的外形号，客户端按外形号加载模型时才能和 base 区分开
+        dBody['m_Shape'] = iSID
     sName = _pick_name(decl['meta'].get('name'))
     if sName is not None:
         dBody['m_Name'] = sName

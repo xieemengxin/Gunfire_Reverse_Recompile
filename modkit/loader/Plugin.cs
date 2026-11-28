@@ -47,5 +47,6 @@ public class Plugin : BasePlugin
         harmony.PatchAll();
         Diagnostics.Install(harmony);
         ResTrace.Install(harmony);
+        AddComponent<LookUpdater>();
     }
 }

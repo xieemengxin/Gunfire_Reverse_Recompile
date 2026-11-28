@@ -1,0 +1,361 @@
+// 外观：换贴图与换图标。
+// 换了贴图的武器使用自己的外形号（= 武器 SID）。游戏按外形号拼出模型路径去加载；这里把路径换回 base 的，
+// 拿到 base 的模型后做一份副本并把贴图换掉，再交还给游戏。游戏的资源包不动，base 的模型也不动。
+using System;
+using System.Collections.Generic;
+using System.IO;
+using HarmonyLib;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
+using UnityEngine;
+
+namespace GFMod.Loader;
+
+sealed class Look
+{
+    public int Sid;
+    public int BaseShape;
+    public int BaseIcon;
+    public string ModDir;
+    public Dictionary<string, string> Textures = new();
+    public string Icon;
+    public readonly Dictionary<string, Texture2D> Loaded = new();
+    public Sprite Sprite;
+    public bool Described;
+}
+
+static class Looks
+{
+    public const string IconMarker = "gfmodicon_";
+    static readonly Dictionary<int, Look> BySid = new();
+    static readonly Dictionary<string, UnityEngine.Object> Templates = new();
+    static readonly List<(GameObject go, Look look, int tries)> Pending = new();
+    static GameObject holder;
+
+    public static IEnumerable<Look> All => BySid.Values;
+
+    static bool ensured;
+
+    /// <summary>图标表可能比武器表先被读取；外观是在补武器行时登记的，所以这里主动取一次武器表。</summary>
+    public static void EnsureRegistered()
+    {
+        if (ensured) return;
+        ensured = true;
+        TableData.weapondata.GetData();
+    }
+
+    /// <summary>在武器行被补入客户端表时调用：记下 base 的外形号/图标号，并把这一行改成用自己的。幂等。</summary>
+    public static void Register(ModInfo mod, WeaponRow w, DataHelper.itemdataclass row)
+    {
+        if (w.Textures.Count == 0 && w.Icon == null) return;
+        if (!BySid.TryGetValue(w.Sid, out var look))
+            BySid[w.Sid] = look = new Look { Sid = w.Sid, ModDir = mod.Dir, Textures = w.Textures, Icon = w.Icon };
+
+        if (w.Textures.Count > 0)
+        {
+            look.BaseShape = row.Shape;
+            row.Shape = w.Sid;
+        }
+
+        if (w.Icon != null)
+        {
+            look.BaseIcon = row.IconID;
+            row.IconID = w.Sid;
+        }
+    }
+
+    /// <summary>路径里的 /Weapons/&lt;自己的外形号&gt;/&lt;自己的外形号&gt;… 换成 base 的。</summary>
+    public static Look Rewrite(ref string path)
+    {
+        if (path == null || BySid.Count == 0) return null;
+        foreach (var look in BySid.Values)
+        {
+            if (look.BaseShape == 0) continue;
+            var mine = "/Weapons/" + look.Sid + "/" + look.Sid;
+            var at = path.IndexOf(mine, StringComparison.Ordinal);
+            if (at < 0) continue;
+            path = path.Substring(0, at) + "/Weapons/" + look.BaseShape + "/" + look.BaseShape + path.Substring(at + mine.Length);
+            return look;
+        }
+
+        return null;
+    }
+
+    /// <summary>base 的预制体 -> 换好贴图的副本（每个路径只做一次）。副本挂在一个未激活的节点下，自身保持激活，
+    /// 这样游戏再从它实例化出来的对象是正常激活的。</summary>
+    public static UnityEngine.Object Template(Look look, string requested, UnityEngine.Object prefab)
+    {
+        if (Templates.TryGetValue(requested, out var cached) && cached != null) return cached;
+        var source = prefab.TryCast<GameObject>();
+        if (source == null) return prefab;
+
+        if (holder == null)
+        {
+            holder = new GameObject("GFModTemplates");
+            UnityEngine.Object.DontDestroyOnLoad(holder);
+            holder.SetActive(false);
+        }
+
+        var copy = UnityEngine.Object.Instantiate(source, holder.transform, false).Cast<GameObject>();
+        copy.name = source.name;
+        Apply(look, copy);
+        Templates[requested] = copy;
+        return copy;
+    }
+
+    /// <summary>把对象上所有材质里被声明替换的贴图换掉。返回对象上有没有渲染器（没有说明模型还没加载出来）。</summary>
+    public static bool Apply(Look look, GameObject go)
+    {
+        var renderers = go.GetComponentsInChildren<Renderer>(true);
+        if (renderers == null || renderers.Length == 0) return false;
+        var seen = look.Described ? null : new List<string>();
+        var replaced = 0;
+
+        foreach (var renderer in renderers)
+        foreach (var material in renderer.materials)
+        {
+            if (material == null) continue;
+            foreach (var prop in material.GetTexturePropertyNames())
+            {
+                var current = material.GetTexture(prop);
+                if (current == null) continue;
+                seen?.Add($"{material.shader?.name}:{prop}={current.name}");
+                var file = look.Textures.TryGetValue(current.name, out var byName) ? byName
+                           : IsMainTexture(prop) && look.Textures.TryGetValue("*", out var any) ? any
+                           : null;
+                if (file == null) continue;
+                var texture = LoadTexture(look, file);
+                if (texture == null) continue;
+                material.SetTexture(prop, texture);
+                replaced++;
+            }
+        }
+
+        if (seen != null)
+        {
+            look.Described = true;
+            Plugin.L.LogInfo($"外观 {look.Sid}（base 外形 {look.BaseShape}）的贴图：{string.Join("；", new HashSet<string>(seen))}");
+            if (replaced == 0) Plugin.L.LogWarning($"外观 {look.Sid}：没有任何贴图被替换，检查 textures 的键是否与上面列出的贴图名一致");
+        }
+
+        return true;
+    }
+
+    static bool IsMainTexture(string prop) => prop == "_MainTex" || prop == "_BaseMap";
+
+    static Texture2D LoadTexture(Look look, string file)
+    {
+        if (look.Loaded.TryGetValue(file, out var cached)) return cached;
+        Texture2D texture = null;
+        try
+        {
+            var bytes = File.ReadAllBytes(Path.Combine(look.ModDir, file));
+            texture = new Texture2D(2, 2);
+            if (!ImageConversion.LoadImage(texture, (Il2CppStructArray<byte>)bytes))
+            {
+                Plugin.L.LogError($"外观 {look.Sid}：无法解码 {file}");
+                texture = null;
+            }
+            else
+            {
+                texture.name = Path.GetFileNameWithoutExtension(file);
+                texture.hideFlags = HideFlags.DontUnloadUnusedAsset;
+            }
+        }
+        catch (Exception e)
+        {
+            Plugin.L.LogError($"外观 {look.Sid}：读取 {file} 失败: {e.Message}");
+        }
+
+        look.Loaded[file] = texture;
+        return texture;
+    }
+
+    /// <summary>图标路径里带标记的就是 mod 的图标。</summary>
+    public static Sprite IconFor(string text)
+    {
+        if (text == null) return null;
+        var at = text.IndexOf(IconMarker, StringComparison.Ordinal);
+        if (at < 0) return null;
+        var digits = at + IconMarker.Length;
+        var end = digits;
+        while (end < text.Length && char.IsDigit(text[end])) end++;
+        if (end == digits || !BySid.TryGetValue(int.Parse(text.Substring(digits, end - digits)), out var look) || look.Icon == null)
+            return null;
+
+        if (look.Sprite == null)
+        {
+            var texture = LoadTexture(look, look.Icon);
+            if (texture == null) return null;
+            look.Sprite = Sprite.Create(texture, new Rect(0, 0, texture.width, texture.height), new Vector2(0.5f, 0.5f), 100f, 0);
+            look.Sprite.name = IconMarker + look.Sid;
+            look.Sprite.hideFlags = HideFlags.DontUnloadUnusedAsset;
+        }
+
+        return look.Sprite;
+    }
+
+    public static void ApplyLater(Look look, GameObject go)
+    {
+        if (go == null || Apply(look, go)) return;
+        Pending.Add((go, look, 0));
+    }
+
+    /// <summary>每帧：异步加载的模型出来之后补做换贴图。</summary>
+    public static void Tick()
+    {
+        for (var i = Pending.Count - 1; i >= 0; i--)
+        {
+            var (go, look, tries) = Pending[i];
+            try
+            {
+                if (go == null || Apply(look, go) || tries > 600) Pending.RemoveAt(i);
+                else Pending[i] = (go, look, tries + 1);
+            }
+            catch (Exception e)
+            {
+                Pending.RemoveAt(i);
+                Plugin.L.LogWarning($"外观 {look.Sid}：补做换贴图失败: {e.Message}");
+            }
+        }
+    }
+}
+
+public class LookUpdater : MonoBehaviour
+{
+    public LookUpdater(IntPtr ptr) : base(ptr) { }
+
+    void Update() => Looks.Tick();
+}
+
+sealed class LookState
+{
+    public Look Look;
+    public string Requested;
+}
+
+[HarmonyPatch(typeof(GameCoder.Engine.DYResourceManager))]
+static class LookResourcePatches
+{
+    static LookState Enter(ref string path)
+    {
+        var requested = path;
+        var look = Looks.Rewrite(ref path);
+        return look == null ? null : new LookState { Look = look, Requested = requested };
+    }
+
+    [HarmonyPrefix, HarmonyPatch(nameof(GameCoder.Engine.DYResourceManager.Load))]
+    static void LoadPrefix(ref string __0, out LookState __state) => __state = Enter(ref __0);
+
+    [HarmonyPostfix, HarmonyPatch(nameof(GameCoder.Engine.DYResourceManager.Load))]
+    static void LoadPostfix(ref UnityEngine.Object __result, LookState __state)
+    {
+        if (__state == null || __result == null) return;
+        try
+        {
+            __result = Looks.Template(__state.Look, __state.Requested, __result);
+        }
+        catch (Exception e)
+        {
+            Plugin.L.LogError($"外观 {__state.Look.Sid}：处理 {__state.Requested} 失败: {e}");
+        }
+    }
+
+    [HarmonyPrefix, HarmonyPatch(nameof(GameCoder.Engine.DYResourceManager.CreateGameObject))]
+    static void CreatePrefix(ref string __0, out LookState __state) => __state = Enter(ref __0);
+
+    [HarmonyPostfix, HarmonyPatch(nameof(GameCoder.Engine.DYResourceManager.CreateGameObject))]
+    static void CreatePostfix(GameObject __result, LookState __state)
+    {
+        if (__state != null) Looks.ApplyLater(__state.Look, __result);
+    }
+
+    [HarmonyPrefix, HarmonyPatch(nameof(GameCoder.Engine.DYResourceManager.CreateObjectAsync))]
+    static void AsyncPrefix(ref string __0, out LookState __state) => __state = Enter(ref __0);
+
+    [HarmonyPostfix, HarmonyPatch(nameof(GameCoder.Engine.DYResourceManager.CreateObjectAsync))]
+    static void AsyncPostfix(Transform __result, LookState __state)
+    {
+        if (__state != null && __result != null) Looks.ApplyLater(__state.Look, __result.gameObject);
+    }
+
+    [HarmonyPrefix, HarmonyPatch(nameof(GameCoder.Engine.DYResourceManager.CreateObjectAsyncRight))]
+    static void AsyncRightPrefix(ref string __0, out LookState __state) => __state = Enter(ref __0);
+
+    [HarmonyPostfix, HarmonyPatch(nameof(GameCoder.Engine.DYResourceManager.CreateObjectAsyncRight))]
+    static void AsyncRightPostfix(GameCoder.Engine.DYResourceManager.CreateObjectResult __result, LookState __state)
+    {
+        if (__state != null) Looks.ApplyLater(__state.Look, __result.go);
+    }
+
+    [HarmonyPrefix, HarmonyPatch(nameof(GameCoder.Engine.DYResourceManager.IsAssetExists))]
+    static void ExistsPrefix(ref string __0) => Looks.Rewrite(ref __0);
+
+    [HarmonyPrefix, HarmonyPatch(nameof(GameCoder.Engine.DYResourceManager.LoadAsync))]
+    static void LoadAsyncPrefix(ref string __0) => Looks.Rewrite(ref __0);
+
+    [HarmonyPrefix, HarmonyPatch(nameof(GameCoder.Engine.DYResourceManager.CanAsyncLoad))]
+    static void CanAsyncPrefix(ref string __0) => Looks.Rewrite(ref __0);
+
+    [HarmonyPrefix, HarmonyPatch(nameof(GameCoder.Engine.DYResourceManager.LoadSubSpriteInAtlas))]
+    static bool AtlasPrefix(string __0, ref Sprite __result)
+    {
+        var sprite = Looks.IconFor(__0);
+        if (sprite == null) return true;
+        __result = sprite;
+        return false;
+    }
+
+    [HarmonyPrefix, HarmonyPatch(nameof(GameCoder.Engine.DYResourceManager.LoadSubSprite))]
+    static bool SubSpritePrefix(string __0, string __1, ref Sprite __result)
+    {
+        var sprite = Looks.IconFor(__1) ?? Looks.IconFor(__0);
+        if (sprite == null) return true;
+        __result = sprite;
+        return false;
+    }
+}
+
+[HarmonyPatch(typeof(TableData.icondata))]
+static class IconTablePatch
+{
+    /// <summary>图标表：给换了图标的武器补一行，路径的最后一段换成带标记的名字，加载时据此交出 mod 的图标。</summary>
+    static void Inject(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.icondataclass> table)
+    {
+        if (!Plugin.Active || table == null) return;
+        try
+        {
+            Looks.EnsureRegistered();
+            foreach (var look in Looks.All)
+            {
+                if (look.Icon == null || look.BaseIcon == 0 || table.ContainsKey(look.Sid) || !table.ContainsKey(look.BaseIcon)) continue;
+                var row = table[look.BaseIcon].MemberwiseClone().Cast<DataHelper.icondataclass>();
+                row.IconPath = Mark(row.IconPath, look.Sid);
+                row.BigIconPath = Mark(row.BigIconPath, look.Sid);
+                row.ShopIconPath = Mark(row.ShopIconPath, look.Sid);
+                row.LockedIconPath = Mark(row.LockedIconPath, look.Sid);
+                table[look.Sid] = row;
+                Plugin.L.LogMessage($"客户端图标表：补入 {look.Sid}（IconPath={row.IconPath}）");
+            }
+        }
+        catch (Exception e)
+        {
+            Plugin.L.LogError($"写图标表失败: {e}");
+        }
+    }
+
+    static string Mark(string path, int sid)
+    {
+        if (string.IsNullOrEmpty(path)) return path;
+        var slash = path.LastIndexOf('/');
+        return path.Substring(0, slash + 1) + Looks.IconMarker + sid;
+    }
+
+    [HarmonyPostfix, HarmonyPatch(nameof(TableData.icondata.GetData))]
+    static void GetData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.icondataclass> __result) => Inject(__result);
+
+    [HarmonyPostfix, HarmonyPatch(nameof(TableData.icondata.GetNormalData))]
+    static void GetNormalData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.icondataclass> __result) => Inject(__result);
+
+    [HarmonyPostfix, HarmonyPatch(nameof(TableData.icondata.GetPressData))]
+    static void GetPressData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.icondataclass> __result) => Inject(__result);
+}

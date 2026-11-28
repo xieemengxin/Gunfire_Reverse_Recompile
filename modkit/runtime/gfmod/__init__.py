@@ -21,11 +21,12 @@ def _mod_id_of(cls):
     return lParts[1]
 
 
-def weapon(sid, base, name, desc=None, skills=None, effects=None):
+def weapon(sid, base, name, desc=None, skills=None, effects=None, look=None):
     # effects：命中特效沿用哪把武器的，只有客户端用，逻辑层忽略
+    # look：换贴图 / 图标；换了贴图的武器用自己的外形号（= sid），客户端据此区分模型
     def deco(cls):
         _registry.declare('weapon', _mod_id_of(cls), sid, base, cls,
-                          {'name': name, 'desc': desc, 'skills': skills})
+                          {'name': name, 'desc': desc, 'skills': skills, 'look': look})
         return cls
     return deco
 

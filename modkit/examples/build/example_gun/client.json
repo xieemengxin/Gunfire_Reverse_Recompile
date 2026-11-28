@@ -23,7 +23,8 @@
         "English": "GFMod sample weapon: a faster Iron Rider with a bigger magazine."
       },
       "skills": {},
-      "effects": null
+      "effects": null,
+      "look": null
     },
     {
       "sid": 1902,
@@ -47,7 +48,29 @@
           "trigger": "TRIGGER_SINGLE"
         }
       },
-      "effects": 1404
+      "effects": 1404,
+      "look": null
+    },
+    {
+      "sid": 1903,
+      "base": 1002,
+      "name": {
+        "SimpleCN": "试作三型",
+        "TraditionCN": "試作三型",
+        "English": "Prototype III"
+      },
+      "desc": {
+        "SimpleCN": "GFMod 示例武器：换了贴图和图标的铁骑。",
+        "English": "GFMod sample weapon: an Iron Rider with a new texture and icon."
+      },
+      "skills": {},
+      "effects": null,
+      "look": {
+        "textures": {
+          "*": "assets/proto3.png"
+        },
+        "icon": "assets/proto3_icon.png"
+      }
     }
   ]
 }
