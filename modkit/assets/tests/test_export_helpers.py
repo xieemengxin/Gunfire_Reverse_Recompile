@@ -61,3 +61,59 @@ def test_store_resolve_reports_missing_external():
     assert any("缺失的依赖" in p for p in st.problems)
     assert st.resolve(SF(), {"m_FileID": 0, "m_PathID": 0}) is None  # 空引用不算问题
     assert len(st.problems) == 1
+
+
+# ---- model.json ----
+
+def test_color_space_srgb():
+    class T:
+        pass
+    t = T()
+    assert ew.color_space_srgb(t) is None
+    t.m_ColorSpace = 1
+    assert ew.color_space_srgb(t) is True
+    t.m_ColorSpace = 0
+    assert ew.color_space_srgb(t) is False
+    t.m_ColorSpace = None
+    assert ew.color_space_srgb(t) is None
+
+
+def test_build_model_json_structure():
+    mats = [{"name": "1002", "texture_files": {
+        "_MainTex": "textures/c.png", "_MetallicGlossMap": "textures/s.png", "_EmissionMap": "textures/s.png",
+        "_AnimationTex": None}},
+        {"name": "empty", "texture_files": {"_MainTex": None}}]
+    doc, problems = ew.build_model_json(
+        1002, mats, {"textures/c.png": True, "textures/s.png": False},
+        {"textures/c.png": "aa", "textures/s.png": "bb", "icon.png": "cc"}, "icon.png")
+    assert problems == []
+    assert doc == {
+        "format": 1, "motion": 1002, "icon": "icon.png",
+        "materials": {
+            "1002": {"textures": {"_EmissionMap": "textures/s.png", "_MainTex": "textures/c.png",
+                                  "_MetallicGlossMap": "textures/s.png"}},
+            "empty": {"textures": {}}},
+        "textures": {"textures/c.png": {"srgb": True, "origin": "aa"},
+                     "textures/s.png": {"srgb": False, "origin": "bb"},
+                     "icon.png": {"srgb": True, "origin": "cc"}}}
+
+
+def test_build_model_json_fallback_srgb_and_problem():
+    mats = [{"name": "m", "texture_files": {"_MainTex": "a.png", "_OcclusionMap": "b.png"}}]
+    doc, problems = ew.build_model_json(1002, mats, {}, {"a.png": "1", "b.png": "2"}, None)
+    assert doc["icon"] is None
+    assert doc["textures"]["a.png"]["srgb"] is True and doc["textures"]["b.png"]["srgb"] is False
+    assert len(problems) == 2 and "a.png" in problems[0]
+
+
+def test_build_model_json_duplicate_material_name():
+    mats = [{"name": "m", "texture_files": {"_MainTex": "a.png"}}, {"name": "m", "texture_files": {"_MainTex": "b.png"}}]
+    doc, problems = ew.build_model_json(1002, mats, {"a.png": True}, {"a.png": "1"}, None)
+    assert doc["materials"]["m"]["textures"]["_MainTex"] == "a.png" and "b.png" not in doc["textures"]
+    assert any("重复" in p for p in problems)
+
+
+def test_file_sha1(tmp_path):
+    p = tmp_path / "f"
+    p.write_bytes(b"abc")
+    assert ew.file_sha1(str(p)) == "a9993e364706816aba3e25717850c26c9cd0d89d"

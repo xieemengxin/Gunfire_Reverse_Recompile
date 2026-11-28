@@ -11,7 +11,7 @@ class DeclarationError(Exception):
         Exception.__init__(self, "%s:%s: %s" % (self.path, lineno, message))
 
 
-_WEAPON_PARAMS = ("sid", "base", "name", "desc", "skills", "effects", "look")
+_WEAPON_PARAMS = ("sid", "base", "name", "desc", "skills", "effects", "model")
 _ATTACK_PARAMS = ("sid", "base", "name")
 _PATCH_PARAMS = ("sid", "name", "desc", "skills", "effects")
 _NODE_RE = re.compile(r"^Node([0-9]+)$")
@@ -45,6 +45,9 @@ def _text_map(value, path, lineno, what):
 
 def _parse_args(kind, params, required, call, path, lineno):
     args = {}
+    if kind == "weapon" and any(k.arg == "look" for k in call.keywords):
+        raise DeclarationError(path, lineno, "weapon 的 look 参数已改为 model=（模型目录），"
+                                             "用 gfmod export weapon <外形号> -o <目录> 导出后声明 model=\"<目录>\"")
     if any(isinstance(a, ast.Starred) for a in call.args) or any(k.arg is None for k in call.keywords):
         raise DeclarationError(path, lineno, "%s 参数不能使用 * / ** 展开" % kind)
     if len(call.args) > len(params):
@@ -101,7 +104,7 @@ def _weapon(call, cls, path, lineno):
         "desc": {} if desc is None else _text_map(desc, path, lineno, "desc"),
         "skills": _skills(args["skills"], path, lineno) if "skills" in args else {},
         "effects": _effects(args.get("effects"), path, lineno),
-        "look": _look(args.get("look"), path, lineno),
+        "model": _model(args.get("model"), path, lineno),
         "class_name": cls.name,
         "lineno": lineno,
     }
@@ -124,25 +127,13 @@ def _patch_weapon(call, cls, path, lineno):
     }
 
 
-def _look(value, path, lineno):
-    # 外观：{"textures": {原贴图名或 "*": "相对 mod 根目录的 PNG"}, "icon": "PNG"}，两项都可省
+def _model(value, path, lineno):
+    # 模型目录：相对 mod 根目录的目录路径，里面有 model.json（内容由 build 校验）
     if value is None:
         return None
-    if not isinstance(value, dict):
-        raise DeclarationError(path, lineno, "weapon 的 look 必须是字典")
-    extra = sorted(set(value) - {"textures", "icon"})
-    if extra:
-        raise DeclarationError(path, lineno, "look 里有不认识的键: %s" % ", ".join(map(str, extra)))
-    textures = value.get("textures", {})
-    if not isinstance(textures, dict) or any(
-            not isinstance(k, str) or not isinstance(v, str) or not k or not v for k, v in textures.items()):
-        raise DeclarationError(path, lineno, "look 的 textures 必须是 {贴图名: PNG 路径}，键和值都是非空字符串")
-    icon = value.get("icon")
-    if icon is not None and (not isinstance(icon, str) or not icon):
-        raise DeclarationError(path, lineno, "look 的 icon 必须是 PNG 路径字符串")
-    if not textures and icon is None:
-        raise DeclarationError(path, lineno, "look 至少要有 textures 或 icon 之一")
-    return {"textures": dict(textures), "icon": icon}
+    if not isinstance(value, str) or not value:
+        raise DeclarationError(path, lineno, "weapon 的 model 必须是模型目录的路径字符串（相对 mod 根目录）")
+    return value
 
 
 def _effects(value, path, lineno):

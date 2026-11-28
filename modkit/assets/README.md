@@ -6,13 +6,14 @@
 
 ```
 python3 modkit/assets/gfassets.py index  [--bundles 目录] [--only 子串] [--workers 16]
-python3 modkit/assets/gfassets.py export weapon <外形号> [-o 输出目录]
+python3 modkit/assets/gfassets.py export weapon <外形号> [-o 模型目录]
+modkit/sdk/gfmod export weapon <外形号> -o <模型目录>      # 作者用的入口，同一个导出
 python3 -m pytest modkit/assets/tests
 ```
 
 - `index`：扫描资源包，写 `modkit/dev/build/assets/index.json`。增量、可中断续跑（每 300 个包落盘一次；大小/mtime 未变的包跳过）。全量约 4 分钟（零售版 3535 个包，16 线程；网络盘延迟是瓶颈，所以用线程池）。
 - `--only 子串`：只保留 container 路径含子串的包的详情，其余记为“跳过桩”（下次不带 `--only` 或换条件会重读）。注意：要知道某包的 container 就必须读它的头部，所以 `--only` 并不比全量快多少，主要用来得到更小的索引。
-- `export weapon`：先要有索引。需要的包会被整包拷到 `modkit/dev/build/assets/cache/`（已存在且大小一致则复用）再处理。1002 约 28 MB，首次拷贝约 40 秒，之后 1~2 秒。
+- `export weapon`：先要有索引。`-o` 就是模型目录本身（默认 `modkit/dev/build/assets/export/weapon_<外形号>`）；`gfmod export weapon` 要求目标目录不存在或为空，导入 gfassets 失败（缺 UnityPy）时给出中文提示。需要的包会被整包拷到 `modkit/dev/build/assets/cache/`（已存在且大小一致则复用）再处理。1002 约 28 MB，首次拷贝约 40 秒，之后 1~2 秒。
 
 ## 资源包格式
 
@@ -28,17 +29,46 @@ container 路径有三种写法并存：`res/characters/weapons/1002/1002`（Res
 
 `index.json` 含：`bundles`（包名 -> size/mtime_ns/container/deps/cabs/mode）、`path_to_bundle`、`dir_to_bundles`（目录 -> 包，对应游戏“按目录小写找包”）、`collisions`。
 
-## 导出目录结构
+## 导出目录结构（模型目录）
 
-`<输出>/weapon_<外形号>/`
+`gfmod export weapon <外形号> -o <目录>` 把原版武器的外观导出成一个“模型目录”，作者改里面的图片，再用 `@weapon(..., model="<目录>")` 声明。
 
-- `manifest.json`：用到的包、声明的依赖、两个目录（`res/characters/weapons/<id>`、`arts/artres/characters/weapons/<id>`）下的全部资源、预制体入口与层级缩略、贴图/网格/材质/controller/clip 清单、`problems`。
+```
+<目录>/
+  model.json          模型目录的描述（见下）
+  textures/*.png      材质用到的贴图（文件名取贴图名；同名不同内容追加 __<哈希前8位>）
+  icon.png            武器图标
+  reference/          参考资料，不参与打包
+    manifest.json  materials.json  animations.json  meshes/*.obj  prefabs/<根节点名>.json
+```
+
+### model.json（format 1）
+
+```json
+{
+  "format": 1,
+  "motion": 1002,
+  "icon": "icon.png",
+  "materials": {"1002": {"textures": {"_MainTex": "textures/weapon_1002_c.png"}}},
+  "textures": {"textures/weapon_1002_c.png": {"srgb": true, "origin": "<导出时该文件的 sha1>"},
+               "icon.png": {"srgb": true, "origin": "<sha1>"}}
+}
+```
+
+- `motion`：动作、骨架、持握沿用哪个原版外形号（1001–1999）。新武器自己的外形号是它的 `sid`。
+- `materials`：材质名 -> `textures`（贴图槽即 shader 属性名 -> 模型目录内的 PNG 相对路径）。导出时取全部材质，只列有贴图的槽。
+- `textures`：每个文件的元信息。`srgb` 取自 Texture2D 的 `m_ColorSpace`（1 为 sRGB，0 为线性）；取不到时 `_MainTex`/`_EmissionMap` 槽用到的贴图视为 sRGB，其余线性，并在 `reference/manifest.json` 的 `problems` 记一条。`origin` 是导出时文件内容（PNG 字节）的 sha1。
+- 打包规则：文件内容的 sha1 与 `origin` 相同表示“没改”，该槽 / 图标不进入 mod，加载时保持模板原样；`textures` 条目缺省或没有 `origin` 时，视为已改（`srgb` 缺省为 true）。`materials` / 槽 / `icon` 可以删掉不打算改的条目，没列出的一律保持原样。
+- `reference/` 内的文件、没被保留的文件不会被复制进产物。
+
+### reference/ 内容
+
+- `manifest.json`：用到的包、声明的依赖、两个目录（`res/characters/weapons/<id>`、`arts/artres/characters/weapons/<id>`）下的全部资源、预制体入口与层级缩略、贴图/网格/材质/controller/clip 清单、`problems`。其中贴图与图标的 `file` 相对模型目录，网格与预制体的 `file` 相对 `reference/`。
 - `prefabs/<根节点名>.json`：完整层级。节点：name/path/active/layer/tag/local(position, rotation[xyzw], scale)/components/children。组件：MeshFilter(mesh)、MeshRenderer(materials)、SkinnedMeshRenderer(mesh, materials, bones 路径, root_bone)、Animator(controller, avatar)、MonoBehaviour(script.class/namespace/assembly + data_size)、其它只记类型。`data_size` 是对象头之后序列化数据的字节数，不解析字段。
 - `meshes/*.obj`：UnityPy 导出；同名不同内容追加 `__<哈希前8位>`。清单里有顶点数、子网格数、bindpose 数、蒙皮骨骼路径。
-- `textures/*.png`：同上规则。
-- `materials.json`：shader 名（取 Shader 解析形式的 `m_Name`，如 `Lightweight Render Pipeline/M1/Character`；解析不到记 path_id 与外部文件）、贴图槽（属性 -> 贴图名，含 scale/offset）、floats、colors、关键字。
+- `materials.json`：shader 名（取 Shader 解析形式的 `m_Name`，如 `Lightweight Render Pipeline/M1/Character`；解析不到记 path_id 与外部文件）、贴图槽（属性 -> 贴图名；`texture_files` 为属性 -> 模型目录内文件）含 scale/offset、floats、colors、关键字。
 - `animations.json`：AnimatorController（clip 列表、层与状态名）、AnimatorOverrideController（基 controller 与 clip 覆盖对照）、AnimationClip（名字、长度、legacy）。不含曲线。
-- `icon.png`：取自 `res/atlas/weaponicon/weaponicon` 所在包里名为 `<外形号>` 的 Sprite（图集是逐图打包的，每个子图有自己的 Texture2D；输出为 UnityPy 按 Sprite 渲染的结果，可能是裁掉透明边的尺寸）。
+- `icon.png`（模型目录根下）：取自 `res/atlas/weaponicon/weaponicon` 所在包里名为 `<外形号>` 的 Sprite（图集是逐图打包的，每个子图有自己的 Texture2D；输出为 UnityPy 按 Sprite 渲染的结果，可能是裁掉透明边的尺寸）。
 
 ## 已知限制
 

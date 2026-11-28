@@ -24,11 +24,14 @@ def test_real_prefix_and_container():
 def test_real_export_weapon_1002(tmp_path):
     idx = index.Index.load()
     assert idx.bundle_for("Res/Characters/Weapons/1002/1002") is not None
-    ex = export_weapon.Exporter("1002", str(tmp_path), idx, paths.CACHE_DIR)
+    ex = export_weapon.Exporter("1002", str(tmp_path / "m"), idx, paths.CACHE_DIR)
     man = ex.run()
-    out = tmp_path / "weapon_1002"
+    out = tmp_path / "m"
     assert (out / "icon.png").exists()
     names = {p["name"] for p in man["prefabs"]}
     assert {"1002", "1002_Drop", "1002_Drop_Show"} <= names
     assert man["problems"] == []
-    assert json.load(open(out / "materials.json"))["materials"]
+    assert json.load(open(out / "reference" / "materials.json"))["materials"]
+    model = json.load(open(out / "model.json"))
+    assert model["format"] == 1 and model["motion"] == 1002 and model["icon"] == "icon.png"
+    assert "_MainTex" in model["materials"]["1002"]["textures"]

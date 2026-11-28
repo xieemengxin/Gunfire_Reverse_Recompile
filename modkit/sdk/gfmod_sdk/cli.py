@@ -86,6 +86,34 @@ def cmd_install(args):
     return 0
 
 
+def _load_gfassets():
+    """gfassets 在仓库的 modkit/assets 下，且依赖 UnityPy；只在导出时才导入。返回 (export_weapon, paths)。"""
+    here = os.path.dirname(os.path.abspath(__file__))
+    assets_dir = os.path.normpath(os.path.join(here, "..", "..", "assets"))
+    if os.path.isdir(os.path.join(assets_dir, "gfassets")) and assets_dir not in sys.path:
+        sys.path.insert(0, assets_dir)
+    try:
+        from gfassets import export_weapon, paths
+    except ImportError as e:
+        raise BuildError("无法加载导出工具（%s）。导出需要仓库里的 modkit/assets/gfassets 和 UnityPy，"
+                         "请先安装: pip install UnityPy" % e)
+    return export_weapon, paths
+
+
+def cmd_export(args):
+    out = args.output
+    if os.path.exists(out) and (not os.path.isdir(out) or os.listdir(out)):
+        return _fail("错误: 目录已存在且非空: %s" % out)
+    try:
+        export_weapon, paths = _load_gfassets()
+    except BuildError as e:
+        return _fail("错误: %s" % e)
+    rc = export_weapon.run(str(args.model), out, paths.INDEX_PATH, paths.CACHE_DIR)
+    if rc == 0:
+        print("模型目录: %s（改里面的图片，然后在 @weapon 里声明 model=\"<该目录相对 mod 根的路径>\"）" % out)
+    return rc
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="gfmod", description="gfmod 打包工具")
     sub = p.add_subparsers(dest="cmd")
@@ -102,5 +130,12 @@ def main(argv=None):
     i.add_argument("built_mod_dir")
     i.add_argument("game_dir")
     i.set_defaults(fn=cmd_install)
+    e = sub.add_parser("export", help="从游戏资源导出")
+    esub = e.add_subparsers(dest="what")
+    esub.required = True
+    ew = esub.add_parser("weapon", help="把原版武器的外观导出成模型目录")
+    ew.add_argument("model", type=int, help="外形号，如 1002")
+    ew.add_argument("-o", "--output", required=True, help="模型目录")
+    ew.set_defaults(fn=cmd_export)
     args = p.parse_args(argv)
     return args.fn(args)

@@ -250,8 +250,8 @@ class Prototype2:
             {"sid": 1902, "base": 1002, "name": {"SimpleCN": "试作二型"}, "desc": {},
              "skills": {"0": {"skill": 9050, "trigger": "TRIGGER_SINGLE"},
                         "1": {"skill": 9050, "trigger": None},
-                        "10": {"skill": 9060, "trigger": None}}, "effects": None, "look": None},
-            {"sid": 1903, "base": 1002, "name": {"default": "三"}, "desc": {}, "skills": {}, "effects": None, "look": None},
+                        "10": {"skill": 9060, "trigger": None}}, "effects": None, "model": None},
+            {"sid": 1903, "base": 1002, "name": {"default": "三"}, "desc": {}, "skills": {}, "effects": None, "model": None},
         ],
     }
     # 槽号按数值升序（不是字符串序）写出
@@ -312,44 +312,3 @@ def test_weapon_effects_param(tmp_path):
     assert read_declarations(str(p))[0]["effects"] == 1404
     assert err(tmp_path, '@weapon(sid=1902, base=1002, name="n", effects="1404")\nclass P: pass\n').lineno == 1
     assert err(tmp_path, '@weapon(sid=1902, base=1002, name="n", effects=True)\nclass P: pass\n').lineno == 1
-
-
-PNG = b"\x89PNG\r\n\x1a\n" + b"x" * 16
-
-
-def look_mod(tmp_path, look, files=None):
-    src = make_mod(tmp_path / "s", files={"logic/a.py": '@weapon(sid=1903, base=1002, name="n", look=%s)\nclass P: pass\n' % look})
-    for rel, data in (files or {}).items():
-        p = src / rel
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_bytes(data)
-    return src
-
-
-def test_look_assets_are_copied_and_listed(tmp_path):
-    src = look_mod(tmp_path, '{"textures": {"*": "assets/./gun.png"}, "icon": "assets/icon.png"}',
-                   {"assets/gun.png": PNG, "assets/icon.png": PNG, "assets/unused.png": PNG})
-    out = tmp_path / "o"
-    build(str(src), str(out), fake_compile)
-    c = json.loads((out / "example_gun/client.json").read_text(encoding="utf-8"))
-    assert c["weapons"][0]["look"] == {"textures": {"*": "assets/gun.png"}, "icon": "assets/icon.png"}
-    assert (out / "example_gun/assets/gun.png").read_bytes() == PNG
-    assert (out / "example_gun/assets/icon.png").exists()
-    assert not (out / "example_gun/assets/unused.png").exists()      # 只带声明里引用的文件
-
-
-@pytest.mark.parametrize("look,files,msg", [
-    ('{"textures": {"*": "assets/gun.png"}}', {}, "不存在"),
-    ('{"textures": {"*": "assets/gun.png"}}', {"assets/gun.png": b"not a png at all"}, "不是 PNG"),
-    ('{"icon": "../outside.png"}', {}, "mod 目录内"),
-    ('{}', {}, "至少"),
-    ('{"textures": {"*": 5}}', {}, "textures"),
-    ('{"model": "x.glb"}', {}, "不认识的键"),
-    ('"gun.png"', {}, "字典"),
-])
-def test_look_errors(tmp_path, look, files, msg):
-    src = look_mod(tmp_path, look, files)
-    with pytest.raises(DeclarationError) as e:
-        build(str(src), str(tmp_path / "o"), fake_compile)
-    assert msg in str(e.value) and e.value.lineno == 1
-    assert not (tmp_path / "o").exists()

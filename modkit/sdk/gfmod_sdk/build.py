@@ -1,4 +1,5 @@
 """把 mod 源码目录编译成可分发的 mod 文件夹。"""
+import hashlib
 import json
 import os
 import re
@@ -112,33 +113,138 @@ def _swap_in(tmp_target, final):
 
 
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+MODEL_FORMAT = 1
+MOTION_RANGE = (1001, 1999)
 
 
-def _collect_assets(src_dir, decls):
-    """声明里引用的资源文件（相对 mod 根目录、用 / 分隔），校验存在且是 PNG；并把声明里的路径规范化成同一写法。"""
-    out = []
+class _ModelError(Exception):
+    pass
+
+
+def _inside(base, rel, what, boundary="模型目录"):
+    """rel（相对 base 的路径）规范化成 / 写法，必须不逃出 base（含符号链接）。"""
+    if not isinstance(rel, str) or not rel:
+        raise _ModelError("%s 必须是非空路径字符串" % what)
+    if os.path.isabs(rel) or rel.startswith(("/", "\\")) or (len(rel) > 1 and rel[1] == ":"):
+        raise _ModelError("%s 必须是相对路径: %s" % (what, rel))
+    norm = os.path.normpath(rel).replace(os.sep, "/")
+    if norm == ".." or norm.startswith("../") or norm == ".":
+        raise _ModelError("%s 不能超出%s: %s" % (what, boundary, rel))
+    real_base = os.path.realpath(base)
+    real = os.path.realpath(os.path.join(base, norm))
+    if real != real_base and not real.startswith(real_base + os.sep):
+        raise _ModelError("%s 不能超出%s: %s" % (what, boundary, rel))
+    return norm
+
+
+def _check_png(full, shown, what):
+    if not os.path.isfile(full):
+        raise _ModelError("%s 引用的文件不存在: %s" % (what, shown))
+    with open(full, "rb") as f:
+        if f.read(8) != PNG_MAGIC:
+            raise _ModelError("%s 引用的文件不是 PNG: %s" % (what, shown))
+
+
+def _sha1(full):
+    with open(full, "rb") as f:
+        return hashlib.sha1(f.read()).hexdigest()
+
+
+def _load_model(src_dir, model_rel):
+    """读并校验模型目录，返回 (client.json 里的 model 项, 要复制的文件列表（相对 mod 根）)。"""
+    mrel = _inside(src_dir, model_rel, "model", "mod 目录")
+    mdir = os.path.join(src_dir, mrel)
+    if not os.path.isdir(mdir):
+        raise _ModelError("model 目录不存在: %s" % model_rel)
+    mj = os.path.join(mdir, "model.json")
+    if not os.path.isfile(mj):
+        raise _ModelError("找不到 %s/model.json" % mrel)
+    try:
+        with open(mj, encoding="utf-8") as f:
+            doc = json.load(f)
+    except (ValueError, OSError) as e:
+        raise _ModelError("无法读取 %s/model.json: %s" % (mrel, e))
+    where = "%s/model.json" % mrel
+    if not isinstance(doc, dict):
+        raise _ModelError("%s 必须是 JSON 对象" % where)
+    unknown = sorted(set(doc) - {"format", "motion", "icon", "materials", "textures"})
+    if unknown:
+        raise _ModelError("%s 里有不认识的键: %s" % (where, ", ".join(unknown)))
+    if not _is_int(doc.get("format")) or doc["format"] != MODEL_FORMAT:
+        raise _ModelError("%s 的 format 必须是 %d，实际为 %r" % (where, MODEL_FORMAT, doc.get("format")))
+    motion = doc.get("motion")
+    if not _is_int(motion) or not MOTION_RANGE[0] <= motion <= MOTION_RANGE[1]:
+        raise _ModelError("%s 的 motion 必须是 %d-%d 的整数（沿用哪个原版外形号的动作），实际为 %r"
+                          % (where, MOTION_RANGE[0], MOTION_RANGE[1], motion))
+    metas = doc.get("textures", {})
+    if not isinstance(metas, dict):
+        raise _ModelError("%s 的 textures 必须是 {文件: {srgb, origin}} 字典" % where)
+    meta_by_file = {}
+    for k, v in metas.items():
+        nk = _inside(mdir, k, "%s 的 textures 键" % where)
+        if not isinstance(v, dict):
+            raise _ModelError("%s 的 textures[%r] 必须是字典" % (where, k))
+        extra = sorted(set(v) - {"srgb", "origin"})
+        if extra:
+            raise _ModelError("%s 的 textures[%r] 里有不认识的键: %s" % (where, k, ", ".join(extra)))
+        if "srgb" in v and not isinstance(v["srgb"], bool):
+            raise _ModelError("%s 的 textures[%r].srgb 必须是 true/false" % (where, k))
+        if "origin" in v and (not isinstance(v["origin"], str) or not v["origin"]):
+            raise _ModelError("%s 的 textures[%r].origin 必须是 sha1 字符串" % (where, k))
+        meta_by_file[nk] = v
+
+    def kept(norm, what):
+        full = os.path.join(mdir, norm)
+        _check_png(full, norm, what)
+        origin = meta_by_file.get(norm, {}).get("origin")
+        return origin is None or _sha1(full) != origin.lower()
+
+    files = []
+    materials = {}
+    mats = doc.get("materials", {})
+    if not isinstance(mats, dict):
+        raise _ModelError("%s 的 materials 必须是 {材质名: {textures: {...}}} 字典" % where)
+    for mname in sorted(mats):
+        entry = mats[mname]
+        if not isinstance(mname, str) or not mname:
+            raise _ModelError("%s 的材质名必须是非空字符串" % where)
+        if not isinstance(entry, dict) or set(entry) - {"textures"}:
+            raise _ModelError("%s 的材质 %r 必须是只含 textures 的字典" % (where, mname))
+        slots = entry.get("textures", {})
+        if not isinstance(slots, dict):
+            raise _ModelError("%s 的材质 %r 的 textures 必须是 {贴图槽: PNG 路径} 字典" % (where, mname))
+        out = {}
+        for slot in sorted(slots):
+            if not isinstance(slot, str) or not slot:
+                raise _ModelError("%s 的材质 %r 的贴图槽名必须是非空字符串" % (where, mname))
+            norm = _inside(mdir, slots[slot], "%s 的材质 %r 槽 %s" % (where, mname, slot))
+            if kept(norm, "材质 %r 槽 %s" % (mname, slot)):
+                path = "%s/%s" % (mrel, norm)
+                out[slot] = {"file": path, "srgb": meta_by_file.get(norm, {}).get("srgb", True)}
+                files.append(path)
+        if out:
+            materials[mname] = out
+    icon = doc.get("icon")
+    icon_path = None
+    if icon is not None:
+        norm = _inside(mdir, icon, "%s 的 icon" % where)
+        if kept(norm, "icon"):
+            icon_path = "%s/%s" % (mrel, norm)
+            files.append(icon_path)
+    return {"motion": motion, "icon": icon_path, "materials": materials}, files
+
+
+def _collect_models(src_dir, decls):
+    """给每个声明了 model 的武器读好模型目录，写进 d["model_data"]；返回要复制的文件（相对 mod 根）。"""
+    out = set()
     for d in decls:
-        look = d.get("look")
-        if not look:
+        if d["kind"] != "weapon" or not d.get("model"):
             continue
-        refs = [("textures", k) for k in look["textures"]] + ([("icon", None)] if look["icon"] else [])
-        for field, key in refs:
-            raw = look["textures"][key] if field == "textures" else look["icon"]
-            rel = os.path.normpath(raw).replace(os.sep, "/")
-            if os.path.isabs(raw) or rel.startswith("../") or rel == "..":
-                raise DeclarationError(d["path"], d["lineno"], "look 引用的文件必须在 mod 目录内: %s" % raw)
-            full = os.path.join(src_dir, rel)
-            if not os.path.isfile(full):
-                raise DeclarationError(d["path"], d["lineno"], "look 引用的文件不存在: %s" % raw)
-            with open(full, "rb") as f:
-                if f.read(8) != PNG_MAGIC:
-                    raise DeclarationError(d["path"], d["lineno"], "look 引用的文件不是 PNG: %s" % raw)
-            if field == "textures":
-                look["textures"][key] = rel
-            else:
-                look["icon"] = rel
-            if rel not in out:
-                out.append(rel)
+        try:
+            d["model_data"], files = _load_model(src_dir, d["model"])
+        except _ModelError as e:
+            raise DeclarationError(d["path"], d["lineno"], str(e))
+        out.update(files)
     return sorted(out)
 
 
@@ -164,6 +270,7 @@ def build(src_dir, out_dir, compile_file=None):
     _validate(decls)
 
     modules = sorted(m for m in (_module_name(rel) for _, rel in sources) if m)
+    assets = _collect_models(src_dir, decls)
     final_meta = dict(meta)
     final_meta["modules"] = modules
     final_meta["gfmod"] = 1
@@ -181,12 +288,10 @@ def build(src_dir, out_dir, compile_file=None):
         "weapons": [
             {"sid": d["sid"], "base": d["base"], "name": d["name"], "desc": d["desc"],
              "skills": {str(k): d["skills"][k] for k in sorted(d["skills"])},
-             "effects": d["effects"], "look": d["look"]}
+             "effects": d["effects"], "model": d.get("model_data")}
             for d in sorted((d for d in decls if d["kind"] == "weapon"), key=lambda d: d["sid"])
         ],
     }
-
-    assets = _collect_assets(src_dir, decls)
 
     created_out = not os.path.isdir(out_dir)
     os.makedirs(out_dir, exist_ok=True)

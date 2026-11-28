@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 
 from . import paths
@@ -20,7 +21,7 @@ def main(argv=None) -> int:
     esub = pe.add_subparsers(dest="what", required=True)
     pw = esub.add_parser("weapon", help="导出一把武器")
     pw.add_argument("model", help="外形号，如 1002")
-    pw.add_argument("-o", "--output", default=paths.EXPORT_DIR)
+    pw.add_argument("-o", "--output", default=None, help="模型目录（默认 %s/weapon_<外形号>）" % paths.EXPORT_DIR)
     pw.add_argument("--index", default=paths.INDEX_PATH)
     pw.add_argument("--cache", default=paths.CACHE_DIR, help="本地缓存目录（整包拷贝到这里再处理）")
 
@@ -37,5 +38,6 @@ def main(argv=None) -> int:
     if a.cmd == "export" and a.what == "weapon":
         from . import export_weapon
 
-        return export_weapon.run(a.model, a.output, a.index, a.cache)
+        out = a.output or os.path.join(paths.EXPORT_DIR, "weapon_%s" % a.model)
+        return export_weapon.run(a.model, out, a.index, a.cache)
     return 2

@@ -157,12 +157,22 @@ def test_sid_outside_client_weapon_range_is_rejected(game, sid):
         game.gfmod._registry.apply()
 
 
-def test_look_with_textures_gives_weapon_its_own_shape(game):
+def test_model_gives_weapon_its_own_shape(game):
     reg = game.gfmod._registry
     mk = lambda n: type(n, (), {'__module__': 'gfmods.alpha.x'})
-    reg.declare('weapon', 'alpha', 1901, 1002, mk('A'), {'name': 'a', 'look': {'textures': {'*': 'a.png'}, 'icon': None}})
-    reg.declare('weapon', 'alpha', 1902, 1002, mk('B'), {'name': 'b', 'look': {'textures': {}, 'icon': 'i.png'}})
+    reg.declare('weapon', 'alpha', 1901, 1002, mk('A'), {'name': 'a', 'model': 'assets/m'})
+    reg.declare('weapon', 'alpha', 1902, 1002, mk('B'), {'name': 'b', 'model': None})
+    reg.declare('weapon', 'alpha', 1903, 1002, mk('C'), {'name': 'c'})
     reg.apply()
     g = game.cl_item.GetItemCls
-    assert g(1901).m_Shape == 1901                       # 自己的外形号
-    assert g(1902).m_Shape == g(1002).m_Shape            # 只换图标：模型不变
+    assert g(1901).m_Shape == 1901                       # 自己的外形号（目录里没有被改的贴图也一样）
+    assert g(1902).m_Shape == g(1002).m_Shape            # 没声明 model：沿用原外形
+    assert g(1903).m_Shape == g(1002).m_Shape
+
+
+def test_weapon_decorator_records_model_in_meta(game):
+    cls = type('D', (), {'__module__': 'gfmods.alpha.x'})
+    game.gfmod.weapon(1904, 1002, 'd', model='assets/m')(cls)
+    assert game.gfmod._registry.declarations('weapon')[-1]['meta']['model'] == 'assets/m'
+    with pytest.raises(TypeError):
+        game.gfmod.weapon(1905, 1002, 'e', look={})

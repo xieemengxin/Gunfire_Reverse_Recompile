@@ -50,6 +50,60 @@ def texture_format_name(fmt) -> str:
         return "TextureFormat(%s)" % fmt
 
 
+SRGB_SLOTS = ("_MainTex", "_EmissionMap")
+MODEL_FORMAT = 1
+
+
+def color_space_srgb(tex) -> Optional[bool]:
+    """Texture2D 的色彩空间字段：1 为 sRGB，0 为线性；取不到返回 None。"""
+    v = getattr(tex, "m_ColorSpace", None)
+    if isinstance(v, bool) or v is None:
+        return None
+    try:
+        v = int(v)
+    except (TypeError, ValueError):
+        return None
+    return {1: True, 0: False}.get(v)
+
+
+def file_sha1(path: str) -> str:
+    with open(path, "rb") as f:
+        return hashlib.sha1(f.read()).hexdigest()
+
+
+def build_model_json(motion: int, materials: List[dict], tex_srgb: Dict[str, Optional[bool]],
+                     sha1s: Dict[str, str], icon: Optional[str]) -> Tuple[dict, List[str]]:
+    """生成 model.json 的内容（格式见 modkit/assets/README.md）。
+
+    materials: 每项含 name 与 texture_files（槽 -> 模型目录内文件名或 None）；
+    tex_srgb: 文件 -> 贴图对象的 sRGB 标记（None 表示取不到）；sha1s: 文件 -> 内容 sha1。
+    返回 (文档, 问题列表)。
+    """
+    problems: List[str] = []
+    mats: Dict[str, dict] = {}
+    slots_of: Dict[str, List[str]] = {}
+    for m in materials:
+        name = m.get("name")
+        slots = {k: v for k, v in sorted((m.get("texture_files") or {}).items()) if v}
+        if name in mats:
+            problems.append("材质名 %r 重复，model.json 只取第一个" % name)
+            continue
+        mats[name] = {"textures": slots}
+        for slot, f in slots.items():
+            slots_of.setdefault(f, []).append(slot)
+    texs: Dict[str, dict] = {}
+    for f in sorted(slots_of):
+        srgb = tex_srgb.get(f)
+        if srgb is None:
+            srgb = any(sl in SRGB_SLOTS for sl in slots_of[f])
+            problems.append("贴图 %s 取不到色彩空间字段，按用途推断为 %s" % (f, "sRGB" if srgb else "线性"))
+        texs[f] = {"srgb": srgb, "origin": sha1s[f]}
+    if icon:
+        texs[icon] = {"srgb": True, "origin": sha1s[icon]}
+    doc = {"format": MODEL_FORMAT, "motion": int(motion), "icon": icon or None, "materials": mats, "textures": texs}
+    return doc, problems
+
+
 def vec(d: dict, keys: str) -> List[float]:
     return [float(d[k]) for k in keys]
 
@@ -170,7 +224,8 @@ def get_tree(o):
 class Exporter:
     def __init__(self, model: str, outdir: str, idx: Index, cache_dir: str):
         self.model = str(model)
-        self.out = os.path.join(outdir, "weapon_%s" % self.model)
+        self.out = outdir  # 模型目录本身：model.json、textures/、icon.png 在根下，参考资料在 reference/ 下
+        self.ref = os.path.join(outdir, "reference")
         self.idx = idx
         self.store = Store(idx, cache_dir)
         self.tex_used: Dict[str, str] = {}
@@ -272,8 +327,8 @@ class Exporter:
         obj = m.export()
         digest = hashlib.sha1(obj.encode("utf-8")).hexdigest()
         fn = unique_name(self.mesh_used, m.m_Name or "mesh_%d" % mo.path_id, digest, ".obj")
-        os.makedirs(os.path.join(self.out, "meshes"), exist_ok=True)
-        with open(os.path.join(self.out, "meshes", fn), "w", encoding="utf-8") as f:
+        os.makedirs(os.path.join(self.ref, "meshes"), exist_ok=True)
+        with open(os.path.join(self.ref, "meshes", fn), "w", encoding="utf-8") as f:
             f.write(obj)
         self.meshes[k] = {
             "name": m.m_Name, "file": "meshes/" + fn, "bundle": self.store.where(sf2), "path_id": mo.path_id,
@@ -296,16 +351,17 @@ class Exporter:
         tr = get_tree(mo)
         props = tr.get("m_SavedProperties", {})
         textures = {}
+        tex_files = {}
         tex_meta = {}
         for name, env in props.get("m_TexEnvs", []):
             tname = st.name_of(sf2, env["m_Texture"])
             textures[name] = tname
+            tex_files[name] = self._note_texture(sf2, env["m_Texture"])
             tex_meta[name] = {"scale": vec(env["m_Scale"], "xy"), "offset": vec(env["m_Offset"], "xy")}
-            self._note_texture(sf2, env["m_Texture"])
         sh = self._shader_info(sf2, tr["m_Shader"])
         self.materials[k] = {
             "name": tr["m_Name"], "bundle": st.where(sf2), "path_id": mo.path_id, "shader": sh,
-            "textures": textures, "texture_transform": tex_meta,
+            "textures": textures, "texture_files": tex_files, "texture_transform": tex_meta,
             "floats": {n: float(v) for n, v in props.get("m_Floats", [])},
             "colors": {n: vec(c, "rgba") for n, c in props.get("m_Colors", [])},
             "keywords": tr.get("m_ShaderKeywords"), "render_queue": tr.get("m_CustomRenderQueue"),
@@ -338,13 +394,14 @@ class Exporter:
         return info
 
     def _note_texture(self, sf, pptr):
+        """导出一张贴图并返回它的文件名（相对模型目录）；失败或空引用返回 None。"""
         r = self.store.resolve(sf, pptr)
         if r is None:
-            return
+            return None
         sf2, to = r
         k = (sf2.name, to.path_id)
         if k in self.textures:
-            return
+            return self.textures[k].get("file")
         self.textures[k] = {}
         try:
             t = to.read()
@@ -356,10 +413,11 @@ class Exporter:
             self.textures[k] = {"name": t.m_Name, "file": "textures/" + fn, "width": t.m_Width, "height": t.m_Height,
                                 "format": texture_format_name(t.m_TextureFormat),
                                 "mip_count": getattr(t, "m_MipCount", None), "bundle": self.store.where(sf2),
-                                "path_id": to.path_id, "sha1": digest}
+                                "path_id": to.path_id, "sha1": digest, "srgb": color_space_srgb(t)}
         except Exception as e:
             self.store.problem("贴图导出失败 path_id=%d: %s: %s" % (to.path_id, type(e).__name__, e))
             self.textures[k] = {"name": to.peek_name(), "error": str(e), "path_id": to.path_id}
+        return self.textures[k].get("file")
 
     # ---------------------------------------------------------------- 动画
     def _note_controller(self, sf, pptr) -> dict:
@@ -495,8 +553,8 @@ class Exporter:
         doc = {"resource_path": res_path, "container_path": container_path, "bundle": bundle_name, "root_go_path_id": root_go.path_id,
                "node_count": hierarchy.count_nodes(tree), "root": tree}
         name = tree["name"]  # 根节点原大小写（路径是小写的）
-        os.makedirs(os.path.join(self.out, "prefabs"), exist_ok=True)
-        with open(os.path.join(self.out, "prefabs", safe_name(name) + ".json"), "w", encoding="utf-8") as f:
+        os.makedirs(os.path.join(self.ref, "prefabs"), exist_ok=True)
+        with open(os.path.join(self.ref, "prefabs", safe_name(name) + ".json"), "w", encoding="utf-8") as f:
             json.dump(doc, f, ensure_ascii=False, indent=1)
         return {"name": name, "resource_path": res_path, "bundle": bundle_name, "file": "prefabs/%s.json" % safe_name(name),
                 "node_count": doc["node_count"], "summary": hierarchy.summarize(tree, 2)}
@@ -554,14 +612,23 @@ class Exporter:
     def write_outputs(self, resources, prefab_results, icon) -> dict:
         st = self.store
         mats = [v for v in self.materials.values() if v]
-        with open(os.path.join(self.out, "materials.json"), "w", encoding="utf-8") as f:
+        with open(os.path.join(self.ref, "materials.json"), "w", encoding="utf-8") as f:
             json.dump({"materials": mats}, f, ensure_ascii=False, indent=1)
         ctrls = [v for v in self.controllers.values() if v]
         clips = [v for v in self.clips.values() if v]
-        with open(os.path.join(self.out, "animations.json"), "w", encoding="utf-8") as f:
+        with open(os.path.join(self.ref, "animations.json"), "w", encoding="utf-8") as f:
             json.dump({"controllers": ctrls, "clips": clips}, f, ensure_ascii=False, indent=1)
         main_bundles = sorted({r["bundle"] for r in resources})
         declared_deps = sorted({d for b in main_bundles for d in self.idx.deps_of(b)}, key=lambda s: (len(s), s))
+        icon_file = icon["file"] if icon else None
+        files = {f for m in mats for f in (m.get("texture_files") or {}).values() if f}
+        tex_srgb = {v["file"]: v.get("srgb") for v in self.textures.values() if v and v.get("file")}
+        sha1s = {f: file_sha1(os.path.join(self.out, f)) for f in sorted(files | ({icon_file} if icon_file else set()))}
+        model_doc, model_problems = build_model_json(int(self.model), mats, tex_srgb, sha1s, icon_file)
+        st.problems.extend(model_problems)
+        with open(os.path.join(self.out, "model.json"), "w", encoding="utf-8", newline="\n") as f:
+            json.dump(model_doc, f, ensure_ascii=False, indent=2)
+            f.write("\n")
         manifest = {
             "model": self.model,
             "bundles_used": sorted(st.used, key=lambda s: (len(s), s)),
@@ -577,19 +644,20 @@ class Exporter:
             "clips": [{"name": v.get("name"), "legacy": v.get("legacy"), "length": v.get("length"), "bundle": v.get("bundle")} for v in clips],
             "problems": st.problems,
         }
-        with open(os.path.join(self.out, "manifest.json"), "w", encoding="utf-8") as f:
+        with open(os.path.join(self.ref, "manifest.json"), "w", encoding="utf-8") as f:
             json.dump(manifest, f, ensure_ascii=False, indent=1)
         return manifest
 
 
 def run(model: str, outdir: str, index_path: str, cache_dir: str) -> int:
+    """outdir 就是模型目录本身。"""
     if not os.path.exists(index_path):
         print("没有索引 %s，请先运行 index" % index_path, file=sys.stderr)
         return 1
     idx = Index.load(index_path)
     ex = Exporter(model, outdir, idx, cache_dir)
     man = ex.run()
-    print("导出到 %s" % ex.out)
+    print("导出到 %s（参考资料在 reference/）" % ex.out)
     print("  预制体 %d  网格 %d  贴图 %d  材质 %d  controller %d  clip %d  问题 %d" % (
         len(man["prefabs"]), len(man["meshes"]), len(man["textures"]), len(man["materials"]),
         len(man["controllers"]), len(man["clips"]), len(man["problems"])))

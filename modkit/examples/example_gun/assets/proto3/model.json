@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "motion": 1002,
+  "icon": "icon.png",
+  "materials": {
+    "1002": {
+      "textures": {
+        "_MainTex": "textures/weapon_1002_c.png"
+      }
+    }
+  },
+  "textures": {
+    "textures/weapon_1002_c.png": {"srgb": true},
+    "icon.png": {"srgb": true}
+  }
+}

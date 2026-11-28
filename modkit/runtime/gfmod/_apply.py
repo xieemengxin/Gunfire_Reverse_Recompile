@@ -112,9 +112,8 @@ def _build_weapon(decl):
         _set_att_skills(iSID, dComp, dSkills)
         dBody['m_ComponentAttr'] = dComp
     dBody['m_SID'] = iSID
-    dLook = decl['meta'].get('look')
-    if dLook and dLook.get('textures'):
-        # 有自己模型外观的武器用自己的外形号（= sid）；客户端按外形号加载模型
+    if decl['meta'].get('model') is not None:
+        # 声明了模型目录的武器用自己的外形号（= sid）；客户端按外形号加载模型
         dBody['m_Shape'] = iSID
     sName = _pick_name(decl['meta'].get('name'))
     if sName is not None:
