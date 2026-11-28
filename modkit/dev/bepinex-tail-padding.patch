@@ -1,0 +1,27 @@
+diff --git a/Runtimes/Unity/BepInEx.Unity.IL2CPP/Metadata/MetadataHeaderRepair.cs b/Runtimes/Unity/BepInEx.Unity.IL2CPP/Metadata/MetadataHeaderRepair.cs
+index 219eb2e..9864633 100644
+--- a/Runtimes/Unity/BepInEx.Unity.IL2CPP/Metadata/MetadataHeaderRepair.cs
++++ b/Runtimes/Unity/BepInEx.Unity.IL2CPP/Metadata/MetadataHeaderRepair.cs
+@@ -25,6 +25,9 @@ internal static class MetadataHeaderRepair
+     public const int FieldCount = 68;
+     public const byte StringXorKey = 0x41;
+ 
++    /// <summary>Upper bound (exclusive) on trailing padding after the last region: one AES block.</summary>
++    private const uint TailPaddingLimit = 16;
++
+     private const int IndexSanity = 0;
+     private const int IndexStringLiteralDataOffset = 4;
+     private const int IndexStringLiteralDataCount = 5;
+@@ -140,7 +143,11 @@ internal static class MetadataHeaderRepair
+             var slot = slots[s];
+             var isIdentity = fields[slot] == offsets[k];
+             if ((pass == 0) != isIdentity) continue;
+-            if (fields[slot + 1] != required) continue;
++            // Interior regions must bridge exactly to the next offset. The final region may stop short of
++            // the end: the packed stream is padded up to the cipher block size.
++            var isLast = k + 1 == offsets.Count;
++            var count = fields[slot + 1];
++            if (isLast ? count > required || required - count >= TailPaddingLimit : count != required) continue;
+ 
+             used[s] = true;
+             assignment[k] = slot;

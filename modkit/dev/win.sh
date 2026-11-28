@@ -1,0 +1,49 @@
+#!/bin/bash
+# 远程 Windows 游戏机上的部署 / 启动 / 取日志。
+#   win.sh deploy <本地目录或文件> <游戏目录内的相对路径>
+#   win.sh launch            在交互会话里启动游戏（游戏会自己重启一次）
+#   win.sh running           游戏进程是否在
+#   win.sh kill              结束游戏进程
+#   win.sh log [文件]        打印 BepInEx/LogOutput.log（或游戏目录内的其它文件）
+#   win.sh wait <正则> [秒]   等日志里出现某行，超时返回 1
+set -euo pipefail
+
+HOST="${GFMOD_SSH_HOST:-CFT-Win}"
+SMB="${GFMOD_GAME_SMB:-/Volumes/192.168.100.249/SteamLibrary/steamapps/common/Gunfire Reborn}"
+WIN="${GFMOD_GAME_WIN:-G:\\SteamLibrary\\steamapps\\common\\Gunfire Reborn}"
+EXE="Gunfire Reborn.exe"
+TASK="GFModLaunch"
+
+rsh() { ssh -o BatchMode=yes -o ConnectTimeout=10 "$HOST" "chcp 65001 >nul & $1"; }
+
+case "${1:-}" in
+  deploy)
+    src="$2"; dst="$SMB/$3"
+    mkdir -p "$dst"
+    if [ -d "$src" ]; then cp -R "$src"/. "$dst"/; else cp "$src" "$dst"/; fi
+    echo "deployed -> $dst"
+    ;;
+  launch)
+    rsh "schtasks /create /tn $TASK /tr \"\\\"$WIN\\\\$EXE\\\"\" /sc once /st 00:00 /it /f >nul & schtasks /run /tn $TASK"
+    ;;
+  running)
+    rsh "tasklist /fi \"imagename eq $EXE\" /fo csv /nh" | grep -qi "gunfire" && echo yes || { echo no; exit 1; }
+    ;;
+  kill)
+    rsh "taskkill /f /im \"$EXE\" 2>nul & schtasks /delete /tn $TASK /f 2>nul" || true
+    ;;
+  log)
+    cat "$SMB/${2:-BepInEx/LogOutput.log}"
+    ;;
+  wait)
+    pat="$2"; limit="${3:-300}"; f="$SMB/${4:-BepInEx/LogOutput.log}"
+    for ((i = 0; i < limit; i += 5)); do
+      if [ -f "$f" ] && grep -qE "$pat" "$f"; then grep -E "$pat" "$f" | tail -3; exit 0; fi
+      sleep 5
+    done
+    echo "timeout waiting for: $pat" >&2; exit 1
+    ;;
+  *)
+    sed -n '2,9p' "$0"; exit 2
+    ;;
+esac
