@@ -5,6 +5,7 @@ import traceback
 
 from . import _apply
 from . import _hooks
+from . import _netcheck
 from . import _registry
 from ._hooks import on_game_end, on_game_start, wrap
 
@@ -61,6 +62,7 @@ def _boot(session):
         _registry.set_status(False, sErr)
         return _result(session)
     _registry.set_loaded_mods(lLoaded)
+    _netcheck.configure(session.get('fingerprint'), session['mods'])
     try:
         _registry.apply()
         _hooks.install_game_hooks()

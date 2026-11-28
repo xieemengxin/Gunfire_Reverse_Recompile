@@ -49,7 +49,7 @@ def runtime_dir(tmp_path):
 
 RUNTIME_DIR = os.path.dirname(HERE)
 FAKE_ROOTS = ('cl_only', 'cl_commondefines', 'cl_platformdata', 'cl_item', 'cl_putdata',
-              'cl_interface', 'gfmod', 'gfmods')
+              'cl_interface', 'player', 'notify', 'rpc', 'gfmod', 'gfmods')
 
 
 def _purge():

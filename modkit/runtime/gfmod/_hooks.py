@@ -40,13 +40,22 @@ def _make_wrapper(fn, orig):
     return wrapper
 
 
+def _owner(sModule, sAttr):
+    # attr 可以带点（'CPlayer.GetFightData'），用来包类上的方法
+    oOwner = importlib.import_module(sModule)
+    lParts = sAttr.split('.')
+    for sPart in lParts[:-1]:
+        oOwner = getattr(oOwner, sPart)
+    return oOwner, lParts[-1]
+
+
 def reinstall():
     for sModule, sAttr, fn in list(g_Wraps):
-        oModule = importlib.import_module(sModule)
-        oCur = getattr(oModule, sAttr)
+        oOwner, sName = _owner(sModule, sAttr)
+        oCur = oOwner.__dict__[sName] if isinstance(oOwner, type) else getattr(oOwner, sName)
         if _has_layer(oCur, fn):
             continue
-        setattr(oModule, sAttr, _make_wrapper(fn, oCur))
+        setattr(oOwner, sName, _make_wrapper(fn, oCur))
 
 
 def on_game_start(fn):
@@ -79,6 +88,9 @@ def _on_create(orig, *args, **kwargs):
         reinstall()
     except Exception:
         _record()
+    # 握手不一致会抛 ModMismatch：必须让它传出去，这一局才不会被创建
+    dData = args[2] if len(args) > 2 else kwargs.get('dData')
+    _netcheck.before_create(dData)
     oGame = orig(*args, **kwargs)
     _fire(g_StartCbs, oGame)
     return oGame
@@ -91,6 +103,10 @@ def _on_release(orig, *args, **kwargs):
 
 
 def install_game_hooks():
+    _netcheck.install()
     wrap('cl_interface', 'CreateLogicGame')(_on_create)
     wrap('cl_interface', 'ReleaseLogicGame')(_on_release)
     reinstall()
+
+
+from . import _netcheck  # noqa: E402  放在末尾：_netcheck 反过来用到本模块的 wrap
