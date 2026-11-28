@@ -10,7 +10,8 @@ from .extract import DeclarationError, read_declarations
 
 __all__ = ["BuildError", "WEAPON_SID_RANGE", "ID_RE", "build", "load_mod_json"]
 
-WEAPON_SID_RANGE = (20000, 32767)
+# 客户端按 1001 <= id <= 1999 判断是不是武器，所以只能用这个范围；是否与游戏现有武器冲突在加载时检查
+WEAPON_SID_RANGE = (1001, 1999)
 ID_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 
 

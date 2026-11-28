@@ -7,8 +7,11 @@ import types
 from . import _registry
 from . import _tables
 
-SID_MIN = 20000
-SID_MAX = 32767
+# 客户端用写死的范围判断一个 ID 是不是武器（WeaponDefine.IsWeapon: 1001 <= id <= 1999），
+# 掉落物模型、武器信息面板都依赖它，所以 mod 武器只能用这个范围里游戏没占用的 ID。
+SID_MIN = 1001
+SID_MAX = 1999
+OURS = '_gfmod'
 BULLET_TYPES = (4502, 4503, 4504)
 SKIP_ATTRS = ('__dict__', '__weakref__', '__qualname__')
 
@@ -53,6 +56,15 @@ def _check_bullet(dComp, sid):
             raise ValueError('weapon %d: BulletType %r not in %r' % (sid, iType, BULLET_TYPES))
 
 
+def _check_free(iSID):
+    # 这个 ID 不能已经是游戏自己的物品（游戏更新后新增的武器也可能占掉以前空着的 ID）
+    oMod = _game('cl_item').g_ItemModule.get(iSID)
+    if oMod is not None and getattr(oMod, OURS, False):
+        return
+    if oMod is not None or _platform().GetItemPath(iSID):
+        raise ValueError('weapon sid %d is already used by the game' % iSID)
+
+
 def _build_weapon(decl):
     # 校验并建出新配置类与平台模块；结果缓存在声明里，重复 apply 复用同一对象
     if 'built' in decl:
@@ -60,6 +72,7 @@ def _build_weapon(decl):
     iSID = decl['sid']
     if not isinstance(iSID, int) or not (SID_MIN <= iSID <= SID_MAX):
         raise ValueError('weapon sid %r out of range %d-%d' % (iSID, SID_MIN, SID_MAX))
+    _check_free(iSID)
     oBase = _game('cl_item').GetItemCls(decl['base'])
     if oBase is None:
         raise ValueError('weapon %d: base item %r not found' % (iSID, decl['base']))
@@ -80,6 +93,7 @@ def _build_weapon(decl):
     sModName = 'cl_platformdata.%s.weapon.i%d' % (_platform_name(), iSID)
     oMod = types.ModuleType(sModName)
     oMod.CItem = oCls
+    setattr(oMod, OURS, True)
     decl['built'] = (oCls, oMod)
     return decl['built']
 

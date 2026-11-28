@@ -3,7 +3,7 @@
 from gfmod import weapon
 
 
-@weapon(sid=20001, base=1002,
+@weapon(sid=1901, base=1002,
         name={"SimpleCN": "试作一型", "TraditionCN": "試作一型", "English": "Prototype I"},
         desc={"SimpleCN": "GFMod 示例武器：射速更快、弹匣更大的铁骑改型。",
               "English": "GFMod sample weapon: a faster Iron Rider with a bigger magazine."})

@@ -1,12 +1,19 @@
 # 长期进度过滤：mod 内容的 SID 不写进图鉴统计、英雄战绩、近期战绩。
 # 做法是在这三处写入函数外面包一层，把传入的战报换成去掉 mod SID 的副本；
 # 原战报对象不动，所以结算界面等其它读者不受影响。局内中途存档不经过这里，照常保存。
-from . import _apply
 from . import _hooks
+from . import _registry
 
 
 def is_mod_sid(sid):
-    return isinstance(sid, int) and not isinstance(sid, bool) and _apply.SID_MIN <= sid <= _apply.SID_MAX
+    # mod 武器的 ID 与官方武器在同一个区间里，只能按"是不是已声明的 mod 内容"来判断。
+    # 联机时队友的 mod 武器也在这个集合里：握手保证了双方的 mod 完全相同。
+    if not isinstance(sid, int) or isinstance(sid, bool):
+        return False
+    for dDecl in _registry.declarations('weapon'):
+        if dDecl['sid'] == sid:
+            return True
+    return False
 
 
 def scrub_keys(mapping):

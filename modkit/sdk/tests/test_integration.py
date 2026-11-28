@@ -13,7 +13,7 @@ pytestmark = pytest.mark.skipif(
 def test_real_compiler(tmp_path, monkeypatch):
     monkeypatch.delenv("GFMOD_COMPILER", raising=False)
     monkeypatch.setattr(compiler.sys, "platform", "darwin")
-    src = make_mod(tmp_path / "s", files={"logic/guns.py": GUN % (20001, 1), "logic/sub/x.py": "y = 1\n"})
+    src = make_mod(tmp_path / "s", files={"logic/guns.py": GUN % (1901, 1), "logic/sub/x.py": "y = 1\n"})
     build(str(src), str(tmp_path / "o"))
     for rel in ("guns.pyc", "sub/x.pyc"):
         with open(str(tmp_path / "o/example_gun/logic" / rel), "rb") as f:

@@ -10,7 +10,7 @@ from helpers import GUN, fake_compile, make_mod
 
 def test_output_structure(tmp_path):
     src = make_mod(tmp_path / "src", files={
-        "logic/guns.py": GUN % (20002, 2) + "\n" + (GUN % (20001, 1)).split("\n", 1)[1],
+        "logic/guns.py": GUN % (1902, 2) + "\n" + (GUN % (1901, 1)).split("\n", 1)[1],
         "logic/sub/__init__.py": "",
         "logic/sub/deep.py": "x = 1\n",
     })
@@ -26,7 +26,7 @@ def test_output_structure(tmp_path):
     assert m["modules"] == ["guns", "sub", "sub.deep"] and m["gfmod"] == 1
     assert m["requires"] == [] and m["name"] == "示例"
     c = json.loads((root / "client.json").read_text(encoding="utf-8"))
-    assert [w["sid"] for w in c["weapons"]] == [20001, 20002]
+    assert [w["sid"] for w in c["weapons"]] == [1901, 1902]
     assert c["weapons"][0]["name"] == {"SimpleCN": "n", "English": "N"}
     assert os.listdir(str(out)) == ["example_gun"]
 
@@ -48,7 +48,7 @@ def test_sid_out_of_range(tmp_path, sid):
 
 
 def test_duplicate_sid_reports_both(tmp_path):
-    src = make_mod(tmp_path / "s", files={"logic/a.py": GUN % (20001, 1), "logic/b.py": GUN % (20001, 2)})
+    src = make_mod(tmp_path / "s", files={"logic/a.py": GUN % (1901, 1), "logic/b.py": GUN % (1901, 2)})
     with pytest.raises(DeclarationError) as e:
         build(str(src), str(tmp_path / "o"), fake_compile)
     msg = str(e.value)

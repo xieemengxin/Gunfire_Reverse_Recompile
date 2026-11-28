@@ -24,7 +24,7 @@ def test_new_success_and_buildable(tmp_path, capsys):
     assert (d / "logic/guns.py").exists()
     assert cli.main(["build", str(d)]) == 0
     out = capsys.readouterr().out
-    assert "20001" in out and str(d / "build" / "my_mod") in out
+    assert "1901" in out and str(d / "build" / "my_mod") in out
 
 
 def test_new_default_dir_and_refusals(tmp_path, monkeypatch, capsys):

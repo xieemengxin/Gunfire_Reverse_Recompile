@@ -29,27 +29,27 @@ def add_mods(tmp_path, finder_mod, specs):
 
 
 def test_boot_ok(game, finder_mod, tmp_path):
-    mods = add_mods(tmp_path, finder_mod, [('alpha', {'guns.py': GOOD % 20001}),
-                                           ('beta', {'guns.py': GOOD % 20002})])
+    mods = add_mods(tmp_path, finder_mod, [('alpha', {'guns.py': GOOD % 1901}),
+                                           ('beta', {'guns.py': GOOD % 1902})])
     st = game.gfmod._boot(session(mods))
     assert st['ok'] and st['error'] == '' and st['fingerprint'] == 'fp1'
-    assert st['weapons'] == [20001, 20002] and st['mods'] == ['alpha', 'beta']
-    assert game.cl_item.GetItemCls(20001).m_ComponentAttr['Bullet']['Damage'] == {'Base': 7, 'Crit': 1}
-    assert 20002 in game.cl_putdata.GetAllPutWeapon()
+    assert st['weapons'] == [1901, 1902] and st['mods'] == ['alpha', 'beta']
+    assert game.cl_item.GetItemCls(1901).m_ComponentAttr['Bullet']['Damage'] == {'Base': 7, 'Crit': 1}
+    assert 1902 in game.cl_putdata.GetAllPutWeapon()
     # 再次 boot：重新执行 mod 模块，结果一致
     st = game.gfmod._boot(session(mods))
-    assert st['ok'] and st['weapons'] == [20001, 20002]
+    assert st['ok'] and st['weapons'] == [1901, 1902]
 
 
 def test_boot_import_failure_touches_nothing(game, finder_mod, tmp_path):
-    mods = add_mods(tmp_path, finder_mod, [('alpha', {'guns.py': GOOD % 20001}),
+    mods = add_mods(tmp_path, finder_mod, [('alpha', {'guns.py': GOOD % 1901}),
                                            ('beta', {'bad.py': 'raise RuntimeError("boom")\n'})])
     before = (game.pc.g_ItemPath, game.pc.g_WeaponUnlock, game.cl_putdata.GetAllPutWeapon())
     st = game.gfmod._boot(session(mods))
     assert not st['ok'] and 'Traceback' in st['error'] and 'boom' in st['error']
     assert st['weapons'] == []
-    assert game.cl_item.GetItemCls(20001) is None
-    assert 20001 not in game.pc.g_ItemPath
+    assert game.cl_item.GetItemCls(1901) is None
+    assert 1901 not in game.pc.g_ItemPath
     assert (game.pc.g_ItemPath, game.pc.g_WeaponUnlock, game.cl_putdata.GetAllPutWeapon()) == before
 
 

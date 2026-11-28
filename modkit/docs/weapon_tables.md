@@ -8,8 +8,14 @@
   bullet 4502–4520、keyitem 6001、rareitem 7001–7012；`g_KeyType` 用了 3101、3102。
 - 属性包里 SID 4 字节、Shape 2 字节（`CL/cs_propdata.py:338-339`），但有几个包把武器 SID 按 2 字节发
   （`cl_duonet/dn_cl_scene.py:51` 预加载列表、`dn_cl_notify.py:80`），有无符号未确认。
-- **mod 武器保留区间：20000–32767。** Shape 必须是现有武器的 Shape（本阶段）。
-- 代码里没有按武器 SID 数值范围做判断的地方；类别靠 `m_Type` 位掩码。
+- **客户端按写死的范围判断武器**：`CommonDefine.WeaponDefine.IsWeapon(id)` 就是 `1001 <= id <= 1999`
+  （旧版二进制里只有 4 条指令）。`NewPlayerObject.CreateModel` 用它决定掉落物走武器掉落模型还是按 Shape 查
+  模型表；不在范围内的武器丢到地上会变成模型表里同号的别的东西（实测 20001 + Shape 1002 显示成英雄模型），
+  也没有信息面板。
+- **所以 mod 武器的 SID 只能取 1001–1999 里游戏没占用的号**（官方用了 116 个，集中在各百位段的 01–21 和
+  1998、1999）。建议从 1900–1997 里取。加载时会检查是否与游戏现有物品冲突，冲突就整套不启用。
+  Shape 必须是现有武器的 Shape（本阶段）。
+- 逻辑层代码里没有按武器 SID 数值范围做判断的地方；类别靠 `m_Type` 位掩码。
 - 子弹类型 `m_ComponentAttr['Bullet']['BulletType']` 必须是 4502 / 4503 / 4504 之一，否则掉落分桶 KeyError。
 
 ## 要写的表（平台模块 P = `cl_platformdata.pc`；`cl_platformdata.IsRunPCData()` 为假时是 `cl_platformdata.mobile`）

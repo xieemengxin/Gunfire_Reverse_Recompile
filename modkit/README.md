@@ -25,12 +25,13 @@ modkit/sdk/gfmod install mygun/build/mygun "<游戏目录>"
 ```python
 from gfmod import weapon, on_game_start
 
-@weapon(sid=20001, base=1002, name={"SimpleCN": "试作一型", "English": "Prototype I"})
+@weapon(sid=1901, base=1002, name={"SimpleCN": "试作一型", "English": "Prototype I"})
 class Prototype1:
     m_ItemAttr = {'Att': 16000}          # 只写与 base 不同的部分，dict 会与 base 递归合并
 ```
 
-- `sid`：20000–32767，跨 mod 不能重复。`base`：一把现有武器的 SID，外观和图标沿用它。
+- `sid`：1001–1999 里游戏没占用的号（建议 1900–1997），跨 mod 不能重复。客户端用这个范围判断是不是武器，
+  超出范围的武器丢到地上会显示错乱。`base`：一把现有武器的 SID，外观和图标沿用它。
 - 装饰器参数必须是字面量（打包工具静态读取它们生成客户端数据，不执行你的代码）。
 - 文本的键是语言代号：`SimpleCN`、`TraditionCN`、`English`、`Japanese` 等（游戏文本表 `normaltextdata_<代号>` 的后缀）。
 - `on_game_start(fn)` / `on_game_end(fn)`：每局开始 / 结束的回调；`wrap(模块名, 属性)`：包装游戏函数。

@@ -4,15 +4,15 @@ from test_registry import declare_weapon
 def test_create_applies_then_calls_then_callbacks(game):
     h, ci = game.gfmod._hooks, game.cl_interface
     seen = []
-    h.on_game_start(lambda g: seen.append(('start', g.m_GameID, 20001 in game.pc.g_ItemPath)))
+    h.on_game_start(lambda g: seen.append(('start', g.m_GameID, 1901 in game.pc.g_ItemPath)))
     declare_weapon(game)
     h.install_game_hooks()
-    assert 20001 not in game.pc.g_ItemPath
+    assert 1901 not in game.pc.g_ItemPath
     g = ci.CreateLogicGame(7, 1, {})
     assert g.m_GameID == 7
     assert ci.g_Calls == [('create', 7, 1, {})]
     assert seen == [('start', 7, True)]
-    assert game.cl_item.GetItemCls(20001) is not None
+    assert game.cl_item.GetItemCls(1901) is not None
 
 
 def test_end_callbacks_and_errors_isolated(game):

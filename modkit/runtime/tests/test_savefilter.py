@@ -1,10 +1,13 @@
 import copy
 import importlib
 
-MOD, MOD2, VANILLA = 20001, 32767, 1002
+MOD, MOD2, VANILLA = 1901, 32767, 1002
 
 
 def install(game):
+    reg = importlib.import_module('gfmod._registry')
+    for sid in (MOD, MOD2):
+        reg.declare('weapon', 'alpha', sid, VANILLA, type('G', (), {}), {'name': 'g'})
     importlib.import_module('gfmod._hooks').install_game_hooks()
 
 
@@ -48,7 +51,8 @@ def test_vanilla_reports_pass_through_unchanged(game):
     assert war.m_Data['WP'] == [VANILLA, 3, 0]
 
 
-def test_range_boundaries(game):
+def test_only_declared_mod_sids_are_filtered(game):
+    install(game)
     sf = importlib.import_module('gfmod._savefilter')
-    assert [sf.is_mod_sid(x) for x in (19999, 20000, 32767, 32768, True, '20001')] == \
-        [False, True, True, False, False, False]
+    assert [sf.is_mod_sid(x) for x in (MOD, MOD2, VANILLA, 1900, True, str(MOD))] == \
+        [True, True, False, False, False, False]

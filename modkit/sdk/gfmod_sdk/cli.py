@@ -19,7 +19,7 @@ _MOD_JSON = '''{
 _GUNS = '''from gfmod import weapon
 
 
-@weapon(sid=20001, base=1002,
+@weapon(sid=1901, base=1002,
         name={"SimpleCN": "试作一型", "English": "Prototype I"},
         desc={"SimpleCN": "示例武器", "English": "Example weapon"})
 class Prototype1:

@@ -4,7 +4,7 @@ import sys
 import pytest
 
 
-def declare_weapon(game, sid=20001, mod='alpha', base=1002, attrs=None, name='Gun'):
+def declare_weapon(game, sid=1901, mod='alpha', base=1002, attrs=None, name='Gun'):
     body = {'__module__': 'gfmods.%s.x' % mod}
     body.update(attrs or {})
     cls = type('Gun%d' % sid, (object,), body)
@@ -24,7 +24,7 @@ AUTHOR = {
 }
 
 
-def check_applied(game, sid=20001):
+def check_applied(game, sid=1901):
     pc, ci = game.pc, game.cl_item
     cls = ci.GetItemCls(sid)
     base = ci.GetItemCls(1002)
@@ -54,17 +54,17 @@ def check_applied(game, sid=20001):
 
 def test_apply_weapon(game):
     declare_weapon(game, attrs=AUTHOR)
-    assert game.gfmod._registry.apply() == [20001]
+    assert game.gfmod._registry.apply() == [1901]
     check_applied(game)
 
 
 def test_name_dict_and_str(game):
-    declare_weapon(game, 20001, name={'EN': 'e', 'SimpleCN': '枪'})
-    declare_weapon(game, 20002, mod='beta', name={'EN': 'only'})
-    declare_weapon(game, 20003, mod='gamma', name='plain')
+    declare_weapon(game, 1901, name={'EN': 'e', 'SimpleCN': '枪'})
+    declare_weapon(game, 1902, mod='beta', name={'EN': 'only'})
+    declare_weapon(game, 1903, mod='gamma', name='plain')
     game.gfmod._registry.apply()
     g = game.cl_item.GetItemCls
-    assert (g(20001).m_Name, g(20002).m_Name, g(20003).m_Name) == ('枪', 'only', 'plain')
+    assert (g(1901).m_Name, g(1902).m_Name, g(1903).m_Name) == ('枪', 'only', 'plain')
 
 
 def test_apply_twice_same(game):
@@ -72,16 +72,16 @@ def test_apply_twice_same(game):
     r = game.gfmod._registry
     r.apply()
     first = table_snapshot(game.pc)
-    cls = game.cl_item.GetItemCls(20001)
+    cls = game.cl_item.GetItemCls(1901)
     r.apply()
     check_applied(game)
-    assert game.cl_item.GetItemCls(20001) is cls
+    assert game.cl_item.GetItemCls(1901) is cls
     second = table_snapshot(game.pc)
     for n in first:
         assert first[n] is second[n], n
-    assert list(game.pc.g_WeaponUnlock).count(20001) == 1
-    assert list(game.pc.g_WeaponInternalPut).count(20001) == 1
-    assert list(game.cl_putdata.GetAllPutWeapon()).count(20001) == 1
+    assert list(game.pc.g_WeaponUnlock).count(1901) == 1
+    assert list(game.pc.g_WeaponInternalPut).count(1901) == 1
+    assert list(game.cl_putdata.GetAllPutWeapon()).count(1901) == 1
 
 
 def test_apply_restores_after_table_rebuild(game):
@@ -93,16 +93,16 @@ def test_apply_restores_after_table_rebuild(game):
     for n, v in old.items():
         setattr(pc, n, RO(v if not hasattr(v, 'keys') else {k: (list(x) if isinstance(x, tuple) else x)
                                                            for k, x in v.items()}))
-    game.cl_item.g_ItemModule.pop(20001)
-    assert 20001 not in pc.GetUnlockWeapon()
+    game.cl_item.g_ItemModule.pop(1901)
+    assert 1901 not in pc.GetUnlockWeapon()
     game.gfmod._registry.apply()
     check_applied(game)
 
 
 def test_duplicate_sid(game):
-    declare_weapon(game, 20001, mod='alpha')
+    declare_weapon(game, 1901, mod='alpha')
     with pytest.raises(ValueError) as e:
-        declare_weapon(game, 20001, mod='beta')
+        declare_weapon(game, 1901, mod='beta')
     assert 'alpha' in str(e.value) and 'beta' in str(e.value)
 
 
@@ -118,13 +118,13 @@ def test_bad_bullet_type(game, bt):
     declare_weapon(game, attrs={'m_ComponentAttr': {'Bullet': {'BulletType': bt}}})
     with pytest.raises(ValueError):
         game.gfmod._registry.apply()
-    assert 20001 not in game.pc.g_ItemPath
+    assert 1901 not in game.pc.g_ItemPath
 
 
 def test_good_bullet_override(game):
     declare_weapon(game, attrs={'m_ComponentAttr': {'Bullet': {'BulletType': 4503}}})
     game.gfmod._registry.apply()
-    assert game.cl_item.GetItemCls(20001).GetBulletType() == 4503
+    assert game.cl_item.GetItemCls(1901).GetBulletType() == 4503
 
 
 def test_missing_base(game):
@@ -137,7 +137,21 @@ def test_state_and_clear(game):
     r = game.gfmod._registry
     declare_weapon(game)
     st = r.state()
-    assert st == {'ok': True, 'error': '', 'weapons': [20001], 'mods': ['alpha']}
+    assert st == {'ok': True, 'error': '', 'weapons': [1901], 'mods': ['alpha']}
     assert len(r.declarations('weapon')) == 1 and r.declarations('other') == []
     r.clear()
     assert r.declarations() == []
+
+
+def test_sid_already_used_by_game_is_rejected(game):
+    declare_weapon(game, 1003)                      # 1003 是游戏自己的武器
+    with pytest.raises(ValueError, match='already used by the game'):
+        game.gfmod._registry.apply()
+    assert game.pc.g_ItemPath[1003] == 'weapon' and 1003 not in game.cl_item.g_ItemModule
+
+
+@pytest.mark.parametrize('sid', [1000, 2000, 20001])
+def test_sid_outside_client_weapon_range_is_rejected(game, sid):
+    declare_weapon(game, sid)
+    with pytest.raises(ValueError, match='out of range 1001-1999'):
+        game.gfmod._registry.apply()

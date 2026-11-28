@@ -117,10 +117,9 @@ BepInEx/mods/example_gun/
 # src/logic/guns.py
 from gfmod import weapon
 
-@weapon(sid=910001, base=1002,
+@weapon(sid=1901, base=1002,
         name={"SimpleCN": "试作一型", "English": "Prototype I"},
-        desc={"SimpleCN": "……", "English": "…"},
-        drop_weight=10)
+        desc={"SimpleCN": "……", "English": "…"})
 class Prototype1:
     m_ItemAttr = {...}        # 只写与 base 不同的部分
 ```
@@ -180,8 +179,9 @@ Windows x64 版，从 `m1logic_recompiler/` 同一份源码构建，并用现有
 
 - 作者在声明里写固定 SID。不做自动分配：SID 会出现在双方的网络包和本局状态里，必须在
   所有机器、所有 mod 组合下都相同。
-- 平台划一段保留区间给 mod（高于所有官方武器 SID，且满足该类内容在网络包里的位宽）。
-  区间的具体数值由实现时统计现有 SID 后确定，并写进 SDK 文档；打包工具和加载器都校验。
+- 武器的可用区间是 1001–1999 里游戏没占用的号：客户端用写死的范围判断一个 ID 是不是武器
+  （实测结论，见 `modkit/docs/weapon_tables.md`），所以不能另划一段。加载时检查与游戏现有物品是否冲突。
+- 掉落权重不能按武器指定：游戏的掉落池对可用武器等权重，声明里不提供这个参数。
 - 跨 mod 冲突在加载时报错，指出是哪两个 mod。
 
 ### 5.6 存档

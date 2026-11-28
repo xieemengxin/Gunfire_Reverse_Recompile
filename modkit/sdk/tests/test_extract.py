@@ -13,16 +13,16 @@ def test_keyword_and_positional_and_multiple(tmp_path):
     p = w(tmp_path, '''from gfmod import weapon
 import gfmod
 
-@weapon(sid=20001, base=1002, name={"SimpleCN": "甲", "English": "A"}, desc={"SimpleCN": "d"})
+@weapon(sid=1901, base=1002, name={"SimpleCN": "甲", "English": "A"}, desc={"SimpleCN": "d"})
 class A:
     pass
 
-@gfmod.weapon(20002, 1003, {"English": "B"})
+@gfmod.weapon(1902, 1003, {"English": "B"})
 class B:
     pass
 ''')
     r = read_declarations(p)
-    assert [d["sid"] for d in r] == [20001, 20002]
+    assert [d["sid"] for d in r] == [1901, 1902]
     assert r[0]["kind"] == "weapon" and r[0]["class_name"] == "A" and r[0]["lineno"] == 4
     assert r[0]["name"] == {"SimpleCN": "甲", "English": "A"}
     assert r[1]["base"] == 1003 and r[1]["desc"] == {} and r[1]["class_name"] == "B"

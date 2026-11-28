@@ -1,7 +1,7 @@
 # GFMod 第一阶段 demo：测试说明
 
 demo 包：`modkit/dev/make_demo.sh` 生成 `modkit/dev/dist/gfmod-demo.zip`，内容是 BepInEx（本仓库从你的分支
-源码构建，带一处补丁）、GFMod 加载器、示例 mod `example_gun`（武器"试作一型"，SID 20001，以铁骑 1002 为基础：
+源码构建，带一处补丁）、GFMod 加载器、示例 mod `example_gun`（武器"试作一型"，SID 1901，以铁骑 1002 为基础：
 攻击 16000、射击间隔 200、弹匣 60）。
 
 ## 安装
@@ -17,7 +17,7 @@ demo 包：`modkit/dev/make_demo.sh` 生成 `modkit/dev/dist/gfmod-demo.zip`，�
 ```
 [Message:GFMod Loader] mod example_gun@0.1.0 武器 1 把
 [Message:GFMod Loader] 客户端武器表（TableDataManager.Init，语言 SimpleCN）：新增 1，刷新 0，总行数 74
-[Message:GFMod Loader] 逻辑层已加载 mod：武器 [20001]
+[Message:GFMod Loader] 逻辑层已加载 mod：武器 [1901]
 ```
 
 逻辑层的事件记在 `BepInEx/gfmod/runtime.log`（开局、结束、拒绝开局、异常）。
@@ -27,7 +27,7 @@ demo 包：`modkit/dev/make_demo.sh` 生成 `modkit/dev/dist/gfmod-demo.zip`，�
 | # | 操作 | 预期 | 出问题时看 |
 |---|---|---|---|
 | 1 | 单机开一局 | 正常进入；`runtime.log` 出现 `game created id=… players=1` | `runtime.log`、`LogOutput.log` |
-| 2 | 拿到"试作一型"：掉落 / 武器箱里随机出现（与其它约 70 把武器同权重）；装了 GuGuMod 的话在 GMPro 面板执行 `from Utils import Utils; Utils.addWeapon(heroId, 20001, 1)` | 名称显示"试作一型"，描述是示例文字，外观和图标是铁骑；弹匣 60 发，射速明显快于铁骑 | 名称/描述不对 → `LogOutput.log` 里"客户端武器表"那行；拿不到 → `report.json` |
+| 2 | 拿到"试作一型"：掉落 / 武器箱里随机出现（与其它约 70 把武器同权重）；装了 GuGuMod 的话在 GMPro 面板执行 `from Utils import Utils; Utils.addWeapon(heroId, 1901, 1)` | 名称显示"试作一型"，描述是示例文字，外观和图标是铁骑；弹匣 60 发，射速明显快于铁骑 | 名称/描述不对 → `LogOutput.log` 里"客户端武器表"那行；拿不到 → `report.json` |
 | 3 | 打完或退出这一局，再开一局 | 第二局里武器仍然可用；`runtime.log` 有两次 `game created` | `runtime.log` |
 | 4 | 退出游戏，删掉 `BepInEx/mods/example_gun`，再进游戏 | 与原版一致；图鉴、解锁、存档正常 | 游戏表现 |
 | 5 | 两台机器装相同的 demo，P2P 联机开一局 | 正常开局，双方都能看到并使用该武器；主机的 `runtime.log` 有 `players=2` | 两边的 `runtime.log` |
@@ -50,4 +50,4 @@ demo 包：`modkit/dev/make_demo.sh` 生成 `modkit/dev/dist/gfmod-demo.zip`，�
   因为逻辑层不会引用它，这一行不起作用。
 - 打包工具在 macOS 和 Windows 上都能编译 mod。两个平台的产物语义相同，但个别文件的字节可能不同
   （marshal 的引用标记取决于解释器内部的引用计数），所以联机双方要用**同一份构建产物**，不要各自从源码构建。
-- mod 武器的 SID 必须在 20000–32767，外观只能复用现有武器。
+- mod 武器的 SID 必须在 1001–1999 里游戏没占用的号（客户端按这个范围判断武器），外观只能复用现有武器。

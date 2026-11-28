@@ -20,7 +20,7 @@ def make_mod(root, mod_id="example_gun", files=None, meta=None):
     m = {"id": mod_id, "name": "示例", "version": "0.1.0", "requires": []}
     m.update(meta or {})
     (root / "mod.json").write_text(json.dumps(m), encoding="utf-8")
-    for rel, text in (files if files is not None else {"logic/guns.py": GUN % (20001, 1)}).items():
+    for rel, text in (files if files is not None else {"logic/guns.py": GUN % (1901, 1)}).items():
         p = root / rel
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(text, encoding="utf-8")
