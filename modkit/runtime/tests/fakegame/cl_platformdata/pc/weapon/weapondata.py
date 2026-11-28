@@ -7,6 +7,7 @@ class CWeaponData(object):
     m_Shape = (1, 1)
     m_ItemAttr = {}
     m_ComponentAttr = {}
+    m_Rarity = 1   # 只在基类上：继承来的默认属性
 
     @classmethod
     def GetBulletType(cls):

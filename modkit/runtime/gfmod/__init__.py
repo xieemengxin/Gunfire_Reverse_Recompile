@@ -10,7 +10,7 @@ from . import _netcheck
 from . import _registry
 from ._hooks import on_game_end, on_game_start, wrap
 
-__all__ = ['weapon', 'attack', 'on_game_start', 'on_game_end', 'wrap']
+__all__ = ['weapon', 'patch_weapon', 'attack', 'on_game_start', 'on_game_end', 'wrap']
 
 
 def _mod_id_of(cls):
@@ -27,6 +27,15 @@ def weapon(sid, base, name, desc=None, skills=None, effects=None, look=None):
     def deco(cls):
         _registry.declare('weapon', _mod_id_of(cls), sid, base, cls,
                           {'name': name, 'desc': desc, 'skills': skills, 'look': look})
+        return cls
+    return deco
+
+
+def patch_weapon(sid, name=None, desc=None, skills=None, effects=None):
+    # 就地修改游戏原有的武器（不登记新 SID）；多个声明按顺序叠加。desc / effects 只有客户端用
+    def deco(cls):
+        _registry.declare('patch_weapon', _mod_id_of(cls), sid, None, cls,
+                          {'name': name, 'desc': desc, 'skills': skills, 'effects': effects})
         return cls
     return deco
 
@@ -55,6 +64,12 @@ def _result(session):
     try:
         for iSID in dState['weapons']:
             dState['inspect'][str(iSID)] = _apply.inspect_weapon(iSID)
+    except Exception:
+        dState['inspect_error'] = traceback.format_exc()
+    dState['inspect_patches'] = {}
+    try:
+        for iSID in dState['patches']:
+            dState['inspect_patches'][str(iSID)] = _apply.inspect_patch(iSID)
     except Exception:
         dState['inspect_error'] = traceback.format_exc()
     dState['inspect_attacks'] = {}

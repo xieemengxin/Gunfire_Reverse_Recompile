@@ -86,8 +86,9 @@ def _set_att_skills(iSID, dComp, dSkills):
 
 
 def _build_weapon(decl):
-    # 校验并建出新配置类与平台模块；结果缓存在声明里，重复 apply 复用同一对象
-    if 'built' in decl:
+    # 校验并建出新配置类与平台模块；结果缓存在声明里，重复 apply 复用同一对象。
+    # 缓存按 g_Epoch 失效：被修改的原版武器变了（begin_round 里递增），以它为 base 的新类要重建
+    if 'built' in decl and decl.get('built_epoch') == g_Epoch:
         return decl['built']
     iSID = decl['sid']
     if not isinstance(iSID, int) or not (SID_MIN <= iSID <= SID_MAX):
@@ -121,6 +122,7 @@ def _build_weapon(decl):
     oMod.CItem = oCls
     setattr(oMod, OURS, True)
     decl['built'] = (oCls, oMod)
+    decl['built_epoch'] = g_Epoch
     return decl['built']
 
 
@@ -299,9 +301,102 @@ def inspect_attack(sid):
     return dInfo
 
 
-KIND_ORDER = ['attack', 'weapon']   # 先应用的在前：武器引用技能
+# ---- 修改现有武器 ----
+# 键 (类对象, 属性名) -> 第一次修改前的值（_ABSENT：原本不在类自己的 __dict__ 里，是继承来的）
+_ABSENT = object()
+g_Saved = {}
+g_Epoch = 0   # 被修改的类有变化时递增，使以它们为 base 的新武器重建
+
+
+def _remember(oCls, sName):
+    key = (oCls, sName)
+    if key not in g_Saved:
+        g_Saved[key] = oCls.__dict__.get(sName, _ABSENT)
+
+
+def _restore(oOnlyCls=None):
+    for key in list(g_Saved):
+        oCls, sName = key
+        if oOnlyCls is not None and oCls is not oOnlyCls:
+            continue
+        oVal = g_Saved[key]
+        if oVal is _ABSENT:
+            if sName in oCls.__dict__:
+                delattr(oCls, sName)
+        else:
+            setattr(oCls, sName, oVal)
+
+
+def begin_round():
+    # 每轮 _registry.apply() 开始时调用：把上一轮所有补丁改过的属性还原，之后按声明顺序重新叠加。
+    # 无论本轮还有没有补丁声明都要还原（去掉补丁、游戏重置过类属性两种情形都靠它）
+    global g_Epoch
+    bHad = bool(g_Saved)
+    _restore()
+    if bHad or _registry.declarations('patch_weapon'):
+        g_Epoch += 1
+
+
+def apply_patch_weapon(decl):
+    iSID = decl['sid']
+    oItem = _game('cl_item')
+    oCls = oItem.GetItemCls(iSID)
+    if oCls is None:
+        raise ValueError('patch_weapon: weapon sid %r not found' % (iSID,))
+    oMod = oItem.g_ItemModule.get(iSID)
+    if oMod is not None and getattr(oMod, OURS, False):
+        raise ValueError('patch_weapon: sid %r is a weapon added by a mod; only the game\'s own '
+                         'weapons can be patched, write changes directly in the new weapon\'s declaration' % (iSID,))
+    # 先在暂存区算出全部新值并校验，通过后才动类
+    dNew = {}
+    for k, v in decl['cls'].__dict__.items():
+        if k in SKIP_ATTRS or (k.startswith('__') and k.endswith('__')):
+            continue
+        oCur = getattr(oCls, k, None)
+        if isinstance(v, dict) and isinstance(oCur, dict):
+            v = _merge(oCur, v)
+        else:
+            v = copy.deepcopy(v)
+        dNew[k] = v
+    dSkills = decl['meta'].get('skills')
+    if dSkills:
+        dComp = copy.deepcopy(dNew.get('m_ComponentAttr', getattr(oCls, 'm_ComponentAttr', None)))
+        _set_att_skills(iSID, dComp, dSkills)
+        dNew['m_ComponentAttr'] = dComp
+    sName = _pick_name(decl['meta'].get('name'))
+    if sName is not None:
+        dNew['m_Name'] = sName
+    for k, v in dNew.items():
+        _remember(oCls, k)
+        setattr(oCls, k, v)
+    try:
+        _check_bullet(getattr(oCls, 'm_ComponentAttr', None), iSID)
+    except ValueError:
+        _restore(oCls)
+        raise
+
+
+def inspect_patch(sid):
+    oCls = _game('cl_item').GetItemCls(sid)
+    dInfo = {'found': oCls is not None}
+    if oCls is None:
+        return dInfo
+    dInfo['name'] = oCls.m_Name
+    dInfo['patched_attrs'] = sorted(set(k[1] for k in g_Saved if k[0] is oCls))
+    dAtt = getattr(oCls, 'm_ComponentAttr', {}).get('Perform', {}).get('AttPerform', {})
+    dInfo['att_perform'] = {str(k): v[0] for k, v in dAtt.items()}
+    return dInfo
+
+
+# 先应用的在前：武器引用技能，所以 attack 最前。
+# patch_weapon 在 weapon 之前：以被修改的原版武器为 base 的新武器，继承的是修改后的结果
+# （_build_weapon 在建类时就把 base 的 dict 合并进去，必须晚于补丁）。
+KIND_ORDER = ['attack', 'patch_weapon', 'weapon']
+# 允许同一 (kind, sid) 多次声明的 kind（多个 mod / 同一 mod 多次），按声明顺序依次应用
+REPEATABLE_KINDS = frozenset(['patch_weapon'])
 
 HANDLERS = {
     'attack': apply_attack,
+    'patch_weapon': apply_patch_weapon,
     'weapon': apply_weapon,
 }

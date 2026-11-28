@@ -7,7 +7,8 @@ g_Mods = []
 
 
 def declare(kind, mod_id, sid, base, cls, meta):
-    for dOld in g_Decls:
+    from . import _apply
+    for dOld in ([] if kind in _apply.REPEATABLE_KINDS else g_Decls):
         if dOld['kind'] == kind and dOld['sid'] == sid:
             raise ValueError('duplicate %s sid %s: declared by mod %r and mod %r'
                              % (kind, sid, dOld['mod_id'], mod_id))
@@ -37,6 +38,7 @@ def add_finalizer(key, fn):
 def apply():
     from . import _apply
     del g_Finalizers[:]
+    _apply.begin_round()
     lSids = []
     lOrder = list(_apply.KIND_ORDER)
     lOrdered = sorted(g_Decls, key=lambda d: lOrder.index(d['kind']) if d['kind'] in lOrder else len(lOrder))
@@ -64,6 +66,14 @@ def set_loaded_mods(ids):
     g_Mods.extend(ids)
 
 
+def _unique(lSids):
+    lOut = []
+    for iSid in lSids:
+        if iSid not in lOut:
+            lOut.append(iSid)
+    return lOut
+
+
 def state():
     lMods = list(g_Mods)
     for dDecl in g_Decls:
@@ -74,5 +84,6 @@ def state():
         'error': g_Error,
         'weapons': [d['sid'] for d in g_Decls if d['kind'] == 'weapon'],
         'attacks': [d['sid'] for d in g_Decls if d['kind'] == 'attack'],
+        'patches': _unique([d['sid'] for d in g_Decls if d['kind'] == 'patch_weapon']),
         'mods': lMods,
     }
