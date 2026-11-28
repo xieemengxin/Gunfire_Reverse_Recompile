@@ -245,6 +245,7 @@ class Prototype2:
             {"sid": 9050, "base": 9404, "name": {"SimpleCN": "试爆弹", "English": "Test Bomb"}},
             {"sid": 9060, "base": 9405, "name": {}},
         ],
+        "patches": [],
         "weapons": [
             {"sid": 1902, "base": 1002, "name": {"SimpleCN": "试作二型"}, "desc": {},
              "skills": {"0": {"skill": 9050, "trigger": "TRIGGER_SINGLE"},

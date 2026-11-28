@@ -56,12 +56,15 @@ def cmd_build(args):
             client = json.load(f)
         sids = [w["sid"] for w in client["weapons"]]
         skill_sids = [a["sid"] for a in client["attacks"]]
+        patched = sorted({p["sid"] for p in client["patches"]})
     except (DeclarationError, BuildError) as e:
         return _fail(str(e))
     print("产物: %s" % os.path.join(out, meta["id"]))
     print("武器 sid: %s" % (", ".join(str(s) for s in sids) or "(无)"))
     if skill_sids:
         print("技能 sid: %s" % ", ".join(str(s) for s in skill_sids))
+    if patched:
+        print("修改武器 sid: %s" % ", ".join(str(s) for s in patched))
     return 0
 
 

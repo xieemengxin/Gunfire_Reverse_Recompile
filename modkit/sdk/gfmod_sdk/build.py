@@ -65,7 +65,8 @@ def _module_name(rel):
 
 
 def _validate(decls):
-    ranges = {"weapon": ("武器", WEAPON_SID_RANGE), "attack": ("攻击技能", ATTACK_SID_RANGE)}
+    ranges = {"weapon": ("武器", WEAPON_SID_RANGE), "attack": ("攻击技能", ATTACK_SID_RANGE),
+              "patch_weapon": ("武器", WEAPON_SID_RANGE)}
     seen = {"weapon": {}, "attack": {}}
     for d in decls:
         label, (lo, hi) = ranges[d["kind"]]
@@ -75,12 +76,19 @@ def _validate(decls):
         if not lo <= d["sid"] <= hi:
             raise DeclarationError(d["path"], d["lineno"],
                                    "sid %d 超出%s区间 [%d, %d]" % (d["sid"], label, lo, hi))
+        if d["kind"] == "patch_weapon":
+            continue        # 同一 mod 内可对同一 sid 写多个 patch，按声明顺序叠加
         if not _is_int(d["base"]):
             raise DeclarationError(d["path"], d["lineno"], "base 必须是整数")
         if d["sid"] in seen[d["kind"]]:
             raise DeclarationError(d["path"], d["lineno"],
                                    "sid %d 重复，另一处在 %s" % (d["sid"], seen[d["kind"]][d["sid"]]))
         seen[d["kind"]][d["sid"]] = where
+    for d in decls:
+        if d["kind"] == "patch_weapon" and d["sid"] in seen["weapon"]:
+            raise DeclarationError(d["path"], d["lineno"],
+                                   "sid %d 是本 mod 新增的武器（另一处在 %s），新增的武器直接在它自己的声明里写，不用 patch_weapon"
+                                   % (d["sid"], seen["weapon"][d["sid"]]))
 
 
 def _default_compile(py_path, pyc_path, dfile):
@@ -151,6 +159,7 @@ def build(src_dir, out_dir, compile_file=None):
     for full, rel in sources:
         for d in read_declarations(full):
             d["path"] = full
+            d["rel"] = rel
             decls.append(d)
     _validate(decls)
 
@@ -162,6 +171,12 @@ def build(src_dir, out_dir, compile_file=None):
         "attacks": [
             {"sid": d["sid"], "base": d["base"], "name": d["name"]}
             for d in sorted((d for d in decls if d["kind"] == "attack"), key=lambda d: d["sid"])
+        ],
+        "patches": [
+            {"sid": d["sid"], "name": d["name"], "desc": d["desc"],
+             "skills": {str(k): d["skills"][k] for k in sorted(d["skills"])}, "effects": d["effects"]}
+            for d in sorted((d for d in decls if d["kind"] == "patch_weapon"),
+                            key=lambda d: (d["sid"], d["rel"], d["lineno"]))
         ],
         "weapons": [
             {"sid": d["sid"], "base": d["base"], "name": d["name"], "desc": d["desc"],

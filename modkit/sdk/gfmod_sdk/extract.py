@@ -13,6 +13,7 @@ class DeclarationError(Exception):
 
 _WEAPON_PARAMS = ("sid", "base", "name", "desc", "skills", "effects", "look")
 _ATTACK_PARAMS = ("sid", "base", "name")
+_PATCH_PARAMS = ("sid", "name", "desc", "skills", "effects")
 _NODE_RE = re.compile(r"^Node([0-9]+)$")
 
 
@@ -106,6 +107,23 @@ def _weapon(call, cls, path, lineno):
     }
 
 
+def _patch_weapon(call, cls, path, lineno):
+    # 修改一把原版武器；name / desc 缺省为 None（不改），与 weapon 缺省成 {} 不同
+    args = _parse_args("patch_weapon", _PATCH_PARAMS, ("sid",), call, path, lineno)
+    name = args.get("name")
+    desc = args.get("desc")
+    return {
+        "kind": "patch_weapon",
+        "sid": args["sid"],
+        "name": None if name is None else _text_map(name, path, lineno, "name"),
+        "desc": None if desc is None else _text_map(desc, path, lineno, "desc"),
+        "skills": _skills(args["skills"], path, lineno) if "skills" in args else {},
+        "effects": _effects(args.get("effects"), path, lineno),
+        "class_name": cls.name,
+        "lineno": lineno,
+    }
+
+
 def _look(value, path, lineno):
     # 外观：{"textures": {原贴图名或 "*": "相对 mod 根目录的 PNG"}, "icon": "PNG"}，两项都可省
     if value is None:
@@ -178,6 +196,8 @@ def read_declarations(py_path):
         for deco in node.decorator_list:
             if isinstance(deco, ast.Call) and _deco_name(deco.func) == "weapon":
                 result.append(_weapon(deco, node, py_path, deco.lineno))
+            elif isinstance(deco, ast.Call) and _deco_name(deco.func) == "patch_weapon":
+                result.append(_patch_weapon(deco, node, py_path, deco.lineno))
             elif isinstance(deco, ast.Call) and _deco_name(deco.func) == "attack":
                 result.append(_attack(deco, node, py_path, deco.lineno))
     result.sort(key=lambda d: d["lineno"])
