@@ -34,3 +34,10 @@ def test_missing_compiler(tmp_path, monkeypatch):
     with pytest.raises(BuildError) as e:
         compiler.compile_file("a.py", "a.pyc", "a.py")
     assert "nope" in str(e.value)
+
+
+def test_windows_compiler_path(monkeypatch):
+    monkeypatch.delenv("GFMOD_COMPILER", raising=False)
+    monkeypatch.setattr(compiler.sys, "platform", "win32")
+    monkeypatch.setattr(compiler.Path, "is_file", lambda self: True)
+    assert compiler.find_compiler() == compiler.TOOLS_DIR / "m1logic_python3.6_win64" / "python.exe"
