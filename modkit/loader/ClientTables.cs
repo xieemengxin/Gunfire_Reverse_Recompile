@@ -2,12 +2,25 @@
 // 行以 base 行的浅拷贝为起点，只覆盖声明里给出的字段。
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using HarmonyLib;
+using Il2CppInterop.Runtime.InteropTypes;
 
 namespace GFMod.Loader;
 
 static class ClientTables
 {
+    const string TextTablePrefix = "normaltextdata_";
+    const int SampleSize = 64;
+
+    static bool SameEntries(Il2CppSystem.Collections.Generic.Dictionary<string, string> table,
+                            List<KeyValuePair<string, string>> sample)
+    {
+        foreach (var entry in sample)
+            if (!table.ContainsKey(entry.Key) || table[entry.Key] != entry.Value)
+                return false;
+        return true;
+    }
     static readonly string[] Fallback = { "default", "English", "SimpleCN" };
 
     /// <summary>幂等：行不在就加，在就只刷新文本（语言切换后再调一次即可）。</summary>
@@ -57,14 +70,59 @@ static class ClientTables
         }
     }
 
+    static readonly Dictionary<int, string> LanguageCodes = new();
+
+    /// <summary>
+    ///     当前语言的代号（SimpleCN / English / ...），即游戏文本表 TableData.normaltextdata_&lt;代号&gt; 的后缀。
+    ///     游戏只给语言版本号和显示名，这里靠"当前语言的文本字典就是哪张表的数据"来反查，不维护对照表。
+    /// </summary>
     static string CurrentLanguage()
     {
         try
         {
-            return UI.LanguageManager.Instance?.GetCurLanguageName() ?? "";
+            var manager = UI.LanguageManager.Instance;
+            if (manager == null) return "";
+            var version = manager.LanguageVersion;
+            if (LanguageCodes.TryGetValue(version, out var cached)) return cached;
+
+            // 游戏给当前语言的是一份拷贝，所以按内容比：取当前字典的前若干条，哪张文本表里这些条目完全相同就是哪种语言
+            var code = "";
+            var current = Singleton<DataHelper.MultilanguageData>.Instance?.GetNormalTextData(version, false);
+            if (current != null && current.Count > 0)
+            {
+                var sample = new List<KeyValuePair<string, string>>();
+                foreach (var entry in current)
+                {
+                    sample.Add(new KeyValuePair<string, string>(entry.Key, entry.Value));
+                    if (sample.Count >= SampleSize) break;
+                }
+
+                var candidates = new List<Type>();
+                foreach (var type in typeof(TableData.weapondata).Assembly.GetTypes())
+                    if (type.Namespace == "TableData" && type.Name.StartsWith(TextTablePrefix))
+                        candidates.Add(type);
+                candidates.Sort((a, b) => a.Name.Length != b.Name.Length
+                                              ? a.Name.Length.CompareTo(b.Name.Length)
+                                              : string.CompareOrdinal(a.Name, b.Name));
+
+                foreach (var type in candidates)
+                {
+                    var data = (type.GetMethod("GetData", BindingFlags.Public | BindingFlags.Static)?.Invoke(null, null)
+                                    as Il2CppObjectBase)?.Cast<Il2CppSystem.Collections.Generic.Dictionary<string, string>>();
+                    if (data == null || !SameEntries(data, sample)) continue;
+                    code = type.Name.Substring(TextTablePrefix.Length).Split('_')[0];
+                    break;
+                }
+            }
+
+            if (code == "")
+                Plugin.L.LogWarning($"没能确定当前语言的代号（版本 {version}，显示名 {manager.GetCurLanguageName()}），文本按回退顺序选取");
+            LanguageCodes[version] = code;
+            return code;
         }
-        catch
+        catch (Exception e)
         {
+            Plugin.L.LogWarning($"读取当前语言失败: {e.Message}");
             return "";
         }
     }
