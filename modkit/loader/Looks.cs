@@ -506,6 +506,7 @@ public class LookUpdater : MonoBehaviour
         Looks.Tick();
         IdSurvey.TickResourceIndex();
         BundleProbe.Tick();
+        SwitchTrace.Tick();
     }
 }
 

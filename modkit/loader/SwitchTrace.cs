@@ -11,6 +11,50 @@ static class SwitchTrace
     static bool? on;
     static bool On => on ??= File.Exists(Path.Combine(Plugin.StateDir, "trace_switch"));
 
+    static HeroMotionCtrl ctrl;
+    static string lastPose;
+    static int budget;
+
+    /// <summary>每帧：手持节点 Home 下各子节点的姿态有变化就记一行（每次切枪后最多 80 行）。用来看动画实际把骨骼摆到了哪。</summary>
+    public static void Tick()
+    {
+        if (!On || ctrl == null || budget <= 0) return;
+        try
+        {
+            var real = ctrl.GetWeaponHold("MainWeapon")?.CurRealWeapon;
+            var home = real == null ? null : real.Find("Home");
+            if (home == null) return;
+            var sb = new System.Text.StringBuilder();
+            for (var i = 0; i < home.childCount; i++)
+            {
+                var c = home.GetChild(i);
+                if (c.name.StartsWith("Bip") || c.name.StartsWith("hero_")) continue;
+                var p = c.localPosition;
+                var q = c.localRotation;
+                var k = c.localScale;
+                sb.Append($"{c.name}{(c.gameObject.activeInHierarchy ? "" : "(隐藏)")} p=({p.x:F3},{p.y:F3},{p.z:F3}) q=({q.x:F3},{q.y:F3},{q.z:F3},{q.w:F3}) s=({k.x:F2},{k.y:F2},{k.z:F2}) ");
+            }
+
+            var animator = real.GetComponent<UnityEngine.Animator>();
+            if (animator != null)
+            {
+                var st = animator.GetCurrentAnimatorStateInfo(0);
+                sb.Append($"| 状态 {st.shortNameHash} t={st.normalizedTime:F2}");
+            }
+
+            var pose = sb.ToString();
+            var key = pose.Substring(0, pose.IndexOf('|') < 0 ? pose.Length : pose.IndexOf('|'));
+            if (key == lastPose) return;
+            lastPose = key;
+            budget--;
+            Plugin.L.LogInfo($"姿态跟踪 {real.name}: {pose}");
+        }
+        catch (Exception)
+        {
+            budget = 0;
+        }
+    }
+
     static string N(UnityEngine.Transform t) => t == null ? "null" : t.name + (t.gameObject.activeSelf ? "" : "(隐藏)");
 
     static string Hold(HeroMotionCtrl ctrl)
@@ -49,6 +93,8 @@ static class SwitchTrace
     [HarmonyPostfix, HarmonyPatch(typeof(HeroMotionCtrl), nameof(HeroMotionCtrl.SetCurWeapon))]
     static void SetPost(HeroMotionCtrl __instance)
     {
+        ctrl = __instance;
+        budget = 80;
         if (On) Plugin.L.LogInfo($"切枪跟踪 SetCurWeapon 之后：{Hold(__instance)}");
     }
 
