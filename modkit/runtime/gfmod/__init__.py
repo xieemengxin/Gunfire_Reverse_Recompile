@@ -10,7 +10,7 @@ from . import _netcheck
 from . import _registry
 from ._hooks import on_game_end, on_game_start, wrap
 
-__all__ = ['weapon', 'on_game_start', 'on_game_end', 'wrap']
+__all__ = ['weapon', 'attack', 'on_game_start', 'on_game_end', 'wrap']
 
 
 def _mod_id_of(cls):
@@ -21,9 +21,17 @@ def _mod_id_of(cls):
     return lParts[1]
 
 
-def weapon(sid, base, name, desc=None):
+def weapon(sid, base, name, desc=None, skills=None):
     def deco(cls):
-        _registry.declare('weapon', _mod_id_of(cls), sid, base, cls, {'name': name, 'desc': desc})
+        _registry.declare('weapon', _mod_id_of(cls), sid, base, cls,
+                          {'name': name, 'desc': desc, 'skills': skills})
+        return cls
+    return deco
+
+
+def attack(sid, base, name=None):
+    def deco(cls):
+        _registry.declare('attack', _mod_id_of(cls), sid, base, cls, {'name': name})
         return cls
     return deco
 
@@ -36,8 +44,8 @@ def _purge_mod_modules():
 
 def _result(session):
     dState = _registry.state()
-    _log.write('boot ok=%s mods=%s weapons=%s%s' % (
-        dState['ok'], dState['mods'], dState['weapons'], ('\n' + dState['error']) if dState['error'] else ''))
+    _log.write('boot ok=%s mods=%s weapons=%s attacks=%s%s' % (
+        dState['ok'], dState['mods'], dState['weapons'], dState['attacks'], ('\n' + dState['error']) if dState['error'] else ''))
     dState['fingerprint'] = session.get('fingerprint')
     dState['hook_errors'] = list(_hooks.g_Errors)
     dState['wraps'] = ['%s.%s' % (t[0], t[1]) for t in _hooks.g_Wraps]
@@ -45,6 +53,12 @@ def _result(session):
     try:
         for iSID in dState['weapons']:
             dState['inspect'][str(iSID)] = _apply.inspect_weapon(iSID)
+    except Exception:
+        dState['inspect_error'] = traceback.format_exc()
+    dState['inspect_attacks'] = {}
+    try:
+        for iSID in dState['attacks']:
+            dState['inspect_attacks'][str(iSID)] = _apply.inspect_attack(iSID)
     except Exception:
         dState['inspect_error'] = traceback.format_exc()
     return dState

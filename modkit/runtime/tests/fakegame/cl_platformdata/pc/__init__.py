@@ -9,6 +9,8 @@ g_WeaponTypeBySID = ReadOnly({1002: 1, 1003: 1, 1004: 2})
 g_WeaponSIDByType = ReadOnly({1: [1002, 1003], 2: [1004]})
 g_WeaponClassifyTag = ReadOnly({10: [1002, 1003], 11: [1002]})
 
+g_PerformPath = ReadOnly({9002: 'attack', 9404: 'attack'})
+
 
 def GetItemPath(sid):
     return g_ItemPath.get(sid)
@@ -24,3 +26,7 @@ def GetWeaponInternalPut():
 
 def GetUnlockWeapon():
     return g_WeaponUnlock
+
+
+def GetPerformPath(sid):
+    return g_PerformPath.get(sid)

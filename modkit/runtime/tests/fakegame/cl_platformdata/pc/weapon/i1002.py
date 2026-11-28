@@ -10,4 +10,5 @@ class CItem(CWeaponData):
     m_ComponentAttr = {
         'Bullet': {'BulletType': 4502, 'Speed': 10, 'Damage': {'Base': 5, 'Crit': 1}},
         'Fire': {'Rate': 3},
+        'Perform': {'AttPerform': {0: (9002, 3, 200, 0), 1: (9002, 3, 125, 0)}},
     }

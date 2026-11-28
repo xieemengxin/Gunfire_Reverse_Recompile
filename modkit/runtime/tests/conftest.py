@@ -49,7 +49,7 @@ def runtime_dir(tmp_path):
 
 RUNTIME_DIR = os.path.dirname(HERE)
 FAKE_ROOTS = ('cl_only', 'cl_commondefines', 'cl_platformdata', 'cl_item', 'cl_putdata',
-              'cl_interface', 'player', 'notify', 'rpc', 'container', 'gfmod', 'gfmods')
+              'cl_interface', 'player', 'notify', 'rpc', 'container', 'cl_perform', 'gfmod', 'gfmods', 'gfmods_gen')
 
 
 def _purge():
@@ -73,6 +73,7 @@ def game(request, monkeypatch):
         cl_item=importlib.import_module('cl_item'),
         cl_putdata=importlib.import_module('cl_putdata'),
         cl_interface=importlib.import_module('cl_interface'),
+        cl_perform=importlib.import_module('cl_perform'),
         gfmod=importlib.import_module('gfmod'),
     )
     yield ns

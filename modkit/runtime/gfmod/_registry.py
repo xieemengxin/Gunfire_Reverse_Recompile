@@ -38,7 +38,9 @@ def apply():
     from . import _apply
     del g_Finalizers[:]
     lSids = []
-    for dDecl in list(g_Decls):
+    lOrder = list(_apply.KIND_ORDER)
+    lOrdered = sorted(g_Decls, key=lambda d: lOrder.index(d['kind']) if d['kind'] in lOrder else len(lOrder))
+    for dDecl in lOrdered:
         fn = _apply.HANDLERS.get(dDecl['kind'])
         if fn is None:
             raise ValueError('unknown declaration kind: %r' % (dDecl['kind'],))
@@ -71,5 +73,6 @@ def state():
         'ok': g_Ok,
         'error': g_Error,
         'weapons': [d['sid'] for d in g_Decls if d['kind'] == 'weapon'],
+        'attacks': [d['sid'] for d in g_Decls if d['kind'] == 'attack'],
         'mods': lMods,
     }
