@@ -23,50 +23,44 @@ static class ClientTables
     }
     static readonly string[] Fallback = { "default", "English", "SimpleCN" };
 
-    /// <summary>幂等：行不在就加，在就只刷新文本（语言切换后再调一次即可）。</summary>
-    public static void Apply(string when)
+    /// <summary>
+    ///     把 mod 的行加进一份武器表。游戏每次取表拿到的都是新字典，所以不能改一次了事，
+    ///     而是在取表函数返回时补进去（见下面的补丁）。幂等。
+    /// </summary>
+    public static void Inject(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.itemdataclass> table, string source)
     {
-        if (!Plugin.Active) return;
+        if (!Plugin.Active || table == null) return;
         try
         {
             var lang = CurrentLanguage();
-            var table = TableData.weapondata.GetData();
-            int added = 0, refreshed = 0;
+            var added = 0;
 
             foreach (var mod in Plugin.Scan.Mods)
             foreach (var w in mod.Weapons)
             {
-                DataHelper.itemdataclass row;
-                if (table.ContainsKey(w.Sid))
+                if (table.ContainsKey(w.Sid)) continue;
+                if (!table.ContainsKey(w.Base))
                 {
-                    row = table[w.Sid];
-                    refreshed++;
-                }
-                else
-                {
-                    if (!table.ContainsKey(w.Base))
-                    {
-                        Plugin.L.LogError($"mod '{mod.Id}' 武器 {w.Sid}: 客户端表里没有 base {w.Base}");
-                        continue;
-                    }
-
-                    row = table[w.Base].MemberwiseClone().Cast<DataHelper.itemdataclass>();
-                    row.ID = w.Sid;
-                    table[w.Sid] = row;
-                    added++;
+                    Plugin.L.LogError($"mod '{mod.Id}' 武器 {w.Sid}: 客户端表里没有 base {w.Base}");
+                    continue;
                 }
 
+                var row = table[w.Base].MemberwiseClone().Cast<DataHelper.itemdataclass>();
+                row.ID = w.Sid;
                 var name = Pick(w.Name, lang);
                 var desc = Pick(w.Desc, lang);
                 if (name != null) row.Name = name;
                 if (desc != null) row.Desc = desc;
+                table[w.Sid] = row;
+                added++;
             }
 
-            Plugin.L.LogMessage($"客户端武器表（{when}，语言 {lang}）：新增 {added}，刷新 {refreshed}，总行数 {table.Count}");
+            if (added > 0)
+                Plugin.L.LogMessage($"客户端武器表（{source}，语言 {lang}）：补入 {added} 行，总行数 {table.Count}");
         }
         catch (Exception e)
         {
-            Plugin.L.LogError($"写客户端表失败（{when}）: {e}");
+            Plugin.L.LogError($"写客户端表失败（{source}）: {e}");
         }
     }
 
@@ -139,20 +133,21 @@ static class ClientTables
     }
 }
 
-[HarmonyPatch(typeof(DataHelper.TableDataManager), nameof(DataHelper.TableDataManager.Init))]
-static class TableInitPatch
+[HarmonyPatch(typeof(TableData.weapondata))]
+static class WeaponTablePatch
 {
-    static void Postfix() => ClientTables.Apply("TableDataManager.Init");
-}
+    [HarmonyPostfix]
+    [HarmonyPatch(nameof(TableData.weapondata.GetData))]
+    static void GetData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.itemdataclass> __result) =>
+        ClientTables.Inject(__result, "GetData");
 
-[HarmonyPatch(typeof(DataHelper.ItemData), nameof(DataHelper.ItemData.Init))]
-static class ItemDataInitPatch
-{
-    static void Prefix() => ClientTables.Apply("ItemData.Init");
-}
+    [HarmonyPostfix]
+    [HarmonyPatch(nameof(TableData.weapondata.GetNormalData))]
+    static void GetNormalData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.itemdataclass> __result) =>
+        ClientTables.Inject(__result, "GetNormalData");
 
-[HarmonyPatch(typeof(DataHelper.TableDataManager), nameof(DataHelper.TableDataManager.UpdateLanguage))]
-static class UpdateLanguagePatch
-{
-    static void Postfix() => ClientTables.Apply("UpdateLanguage");
+    [HarmonyPostfix]
+    [HarmonyPatch(nameof(TableData.weapondata.GetPressData))]
+    static void GetPressData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.itemdataclass> __result) =>
+        ClientTables.Inject(__result, "GetPressData");
 }
