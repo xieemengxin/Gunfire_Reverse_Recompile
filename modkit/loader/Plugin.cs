@@ -1,0 +1,48 @@
+using System;
+using System.IO;
+using BepInEx;
+using BepInEx.Logging;
+using BepInEx.Unity.IL2CPP;
+using HarmonyLib;
+
+namespace GFMod.Loader;
+
+[BepInPlugin("gfmod.loader", "GFMod Loader", "0.1.0")]
+public class Plugin : BasePlugin
+{
+    internal static ManualLogSource L;
+    internal static ScanResult Scan;
+    internal static string PluginDir;
+    internal static string StateDir;
+
+    /// <summary>整套 mod 是否启用。扫描出错、或没有任何 mod 时为假，此时插件什么都不做。</summary>
+    internal static bool Active => Scan != null && Scan.Ok && Scan.Mods.Count > 0;
+
+    public override void Load()
+    {
+        L = Log;
+        PluginDir = Path.GetDirectoryName(typeof(Plugin).Assembly.Location);
+        StateDir = Path.Combine(Paths.BepInExRootPath, "gfmod");
+        Directory.CreateDirectory(StateDir);
+
+        Scan = ModScanner.Scan(Path.Combine(Paths.BepInExRootPath, "mods"));
+        if (!Scan.Ok)
+        {
+            L.LogError($"mod 未启用: {Scan.Error}");
+            return;
+        }
+
+        if (Scan.Mods.Count == 0)
+        {
+            L.LogMessage("没有发现 mod");
+            return;
+        }
+
+        foreach (var mod in Scan.Mods)
+            L.LogMessage($"mod {mod.Id}@{mod.Version} 武器 {mod.Weapons.Count} 把");
+        L.LogMessage($"指纹 {Scan.Fingerprint}");
+
+        Bootstrap.WriteSession();
+        new Harmony("gfmod.loader").PatchAll();
+    }
+}

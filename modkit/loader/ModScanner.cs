@@ -1,0 +1,219 @@
+// 发现 mod、校验、排序、算指纹。纯托管逻辑，不碰游戏类型，可离线测试。
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+
+namespace GFMod.Loader;
+
+public sealed class WeaponRow
+{
+    public int Sid;
+    public int Base;
+    public Dictionary<string, string> Name = new();
+    public Dictionary<string, string> Desc = new();
+}
+
+public sealed class ModInfo
+{
+    public string Id;
+    public string Name;
+    public string Version;
+    public string Dir;
+    public List<string> Requires = new();
+    public List<string> Modules = new();
+    public List<WeaponRow> Weapons = new();
+}
+
+public sealed class ScanResult
+{
+    public List<ModInfo> Mods = new();   // 已按依赖排序
+    public string Fingerprint = "";
+    public string Error;                 // 非空表示整套 mod 不启用
+    public bool Ok => Error == null;
+}
+
+public static class ModScanner
+{
+    public const int Protocol = 1;
+
+    public static ScanResult Scan(string modsDir)
+    {
+        var result = new ScanResult();
+        if (!Directory.Exists(modsDir)) return result;
+
+        var mods = new List<ModInfo>();
+        try
+        {
+            foreach (var dir in Directory.GetDirectories(modsDir).OrderBy(d => d, StringComparer.Ordinal))
+            {
+                if (!File.Exists(Path.Combine(dir, "mod.json"))) continue;
+                mods.Add(ReadMod(dir));
+            }
+        }
+        catch (Exception e)
+        {
+            result.Error = e.Message;
+            return result;
+        }
+
+        var error = Validate(mods) ?? Sort(mods, out mods);
+        if (error != null)
+        {
+            result.Error = error;
+            return result;
+        }
+
+        result.Mods = mods;
+        result.Fingerprint = mods.Count == 0 ? "" : Fingerprint(mods);
+        return result;
+    }
+
+    static ModInfo ReadMod(string dir)
+    {
+        var folder = Path.GetFileName(dir);
+        JsonElement root;
+        try
+        {
+            root = JsonDocument.Parse(File.ReadAllText(Path.Combine(dir, "mod.json"))).RootElement;
+        }
+        catch (Exception e)
+        {
+            throw new InvalidDataException($"mod '{folder}': mod.json 无法解析: {e.Message}");
+        }
+
+        var mod = new ModInfo { Dir = dir };
+        mod.Id = Str(root, "id") ?? throw new InvalidDataException($"mod '{folder}': mod.json 缺少 id");
+        mod.Version = Str(root, "version") ?? throw new InvalidDataException($"mod '{mod.Id}': mod.json 缺少 version");
+        mod.Name = Str(root, "name") ?? mod.Id;
+        mod.Requires = StrList(root, "requires");
+        mod.Modules = StrList(root, "modules");
+
+        var clientPath = Path.Combine(dir, "client.json");
+        if (File.Exists(clientPath))
+        {
+            JsonElement client;
+            try
+            {
+                client = JsonDocument.Parse(File.ReadAllText(clientPath)).RootElement;
+            }
+            catch (Exception e)
+            {
+                throw new InvalidDataException($"mod '{mod.Id}': client.json 无法解析: {e.Message}");
+            }
+
+            if (client.TryGetProperty("weapons", out var weapons))
+                foreach (var w in weapons.EnumerateArray())
+                    mod.Weapons.Add(new WeaponRow
+                    {
+                        Sid = w.GetProperty("sid").GetInt32(),
+                        Base = w.GetProperty("base").GetInt32(),
+                        Name = StrMap(w, "name"),
+                        Desc = StrMap(w, "desc")
+                    });
+        }
+
+        return mod;
+    }
+
+    static string Validate(List<ModInfo> mods)
+    {
+        var byId = new Dictionary<string, ModInfo>(StringComparer.Ordinal);
+        foreach (var mod in mods)
+        {
+            if (byId.TryGetValue(mod.Id, out var other))
+                return $"mod id 重复: '{mod.Id}' 同时出现在 {Path.GetFileName(other.Dir)} 和 {Path.GetFileName(mod.Dir)}";
+            byId[mod.Id] = mod;
+        }
+
+        foreach (var mod in mods)
+        foreach (var dep in mod.Requires)
+            if (!byId.ContainsKey(dep))
+                return $"mod '{mod.Id}' 依赖的 '{dep}' 未安装";
+
+        var weaponOwner = new Dictionary<int, string>();
+        foreach (var mod in mods)
+        foreach (var row in mod.Weapons)
+        {
+            if (weaponOwner.TryGetValue(row.Sid, out var owner))
+                return $"武器 SID {row.Sid} 冲突: '{owner}' 与 '{mod.Id}'";
+            weaponOwner[row.Sid] = mod.Id;
+        }
+
+        return null;
+    }
+
+    // 依赖在前；无依赖关系的按 id 排，保证所有机器上顺序一致
+    static string Sort(List<ModInfo> mods, out List<ModInfo> sorted)
+    {
+        sorted = new List<ModInfo>();
+        var byId = mods.ToDictionary(m => m.Id, StringComparer.Ordinal);
+        var state = new Dictionary<string, int>(StringComparer.Ordinal);
+        var output = sorted;
+
+        string Visit(ModInfo mod, List<string> trail)
+        {
+            state.TryGetValue(mod.Id, out var s);
+            if (s == 2) return null;
+            trail.Add(mod.Id);
+            if (s == 1) return "mod 依赖成环: " + string.Join(" -> ", trail.Skip(trail.IndexOf(mod.Id)));
+            state[mod.Id] = 1;
+            foreach (var dep in mod.Requires.OrderBy(d => d, StringComparer.Ordinal))
+            {
+                var err = Visit(byId[dep], trail);
+                if (err != null) return err;
+            }
+
+            trail.RemoveAt(trail.Count - 1);
+            state[mod.Id] = 2;
+            output.Add(mod);
+            return null;
+        }
+
+        foreach (var mod in mods.OrderBy(m => m.Id, StringComparer.Ordinal))
+        {
+            var err = Visit(mod, new List<string>());
+            if (err != null) return err;
+        }
+
+        return null;
+    }
+
+    public static string Fingerprint(IEnumerable<ModInfo> mods)
+    {
+        var sb = new StringBuilder();
+        sb.Append("gfmod:").Append(Protocol).Append('\n');
+        using var sha = SHA256.Create();
+        foreach (var mod in mods.OrderBy(m => m.Id, StringComparer.Ordinal))
+        {
+            sb.Append(mod.Id).Append('@').Append(mod.Version).Append('\n');
+            var files = Directory.GetFiles(mod.Dir, "*", SearchOption.AllDirectories)
+                                 .Select(f => (Rel: Path.GetRelativePath(mod.Dir, f).Replace('\\', '/'), Full: f))
+                                 .OrderBy(f => f.Rel, StringComparer.Ordinal);
+            foreach (var (rel, full) in files)
+                sb.Append(rel).Append(':').Append(Convert.ToHexString(sha.ComputeHash(File.ReadAllBytes(full)))).Append('\n');
+        }
+
+        return Convert.ToHexString(sha.ComputeHash(Encoding.UTF8.GetBytes(sb.ToString()))).ToLowerInvariant();
+    }
+
+    static string Str(JsonElement e, string name) =>
+        e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+
+    static List<string> StrList(JsonElement e, string name) =>
+        e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Array
+            ? v.EnumerateArray().Select(x => x.GetString()).ToList()
+            : new List<string>();
+
+    static Dictionary<string, string> StrMap(JsonElement e, string name)
+    {
+        var map = new Dictionary<string, string>();
+        if (e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Object)
+            foreach (var p in v.EnumerateObject())
+                map[p.Name] = p.Value.GetString();
+        return map;
+    }
+}

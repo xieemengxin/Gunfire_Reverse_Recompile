@@ -1,0 +1,91 @@
+// ModScanner 的离线测试：dotnet run，全部通过退出码 0。
+using System;
+using System.Collections.Generic;
+using System.IO;
+using GFMod.Loader;
+
+var failures = 0;
+void Check(string name, bool ok, string detail = "")
+{
+    Console.WriteLine($"{(ok ? "ok  " : "FAIL")} {name} {(ok ? "" : detail)}");
+    if (!ok) failures++;
+}
+
+string NewRoot()
+{
+    var d = Path.Combine(Path.GetTempPath(), "gfmod-tests-" + Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(d);
+    return d;
+}
+
+void Mod(string root, string folder, string id, string requires = "", string weapons = "", string version = "1.0", string extra = "x")
+{
+    var d = Path.Combine(root, folder);
+    Directory.CreateDirectory(Path.Combine(d, "logic"));
+    File.WriteAllText(Path.Combine(d, "mod.json"),
+        $"{{\"id\":\"{id}\",\"version\":\"{version}\",\"requires\":[{requires}],\"modules\":[\"guns\"]}}");
+    File.WriteAllText(Path.Combine(d, "client.json"), $"{{\"weapons\":[{weapons}]}}");
+    File.WriteAllText(Path.Combine(d, "logic", "guns.pyc"), extra);
+}
+
+string W(int sid) => $"{{\"sid\":{sid},\"base\":1002,\"name\":{{\"English\":\"g\"}},\"desc\":{{}}}}";
+
+{
+    var r = ModScanner.Scan(Path.Combine(NewRoot(), "missing"));
+    Check("目录不存在 -> 空且无错", r.Ok && r.Mods.Count == 0 && r.Fingerprint == "");
+}
+{
+    var root = NewRoot();
+    Mod(root, "c", "c", "\"a\",\"b\""); Mod(root, "b", "b", "\"a\""); Mod(root, "a", "a"); Mod(root, "z", "z");
+    var r = ModScanner.Scan(root);
+    var order = string.Join(",", r.Mods.ConvertAll(m => m.Id));
+    Check("依赖排序", r.Ok && order == "a,b,c,z", order + " " + r.Error);
+}
+{
+    var root = NewRoot(); Mod(root, "a", "a", "\"nope\"");
+    var r = ModScanner.Scan(root);
+    Check("缺依赖", !r.Ok && r.Error.Contains("'a'") && r.Error.Contains("'nope'") && r.Mods.Count == 0, r.Error);
+}
+{
+    var root = NewRoot(); Mod(root, "a", "a", "\"b\""); Mod(root, "b", "b", "\"a\"");
+    var r = ModScanner.Scan(root);
+    Check("依赖成环", !r.Ok && r.Error.Contains("成环") && r.Error.Contains("a -> b -> a"), r.Error);
+}
+{
+    var root = NewRoot(); Mod(root, "dir1", "same"); Mod(root, "dir2", "same");
+    var r = ModScanner.Scan(root);
+    Check("id 重复", !r.Ok && r.Error.Contains("dir1") && r.Error.Contains("dir2"), r.Error);
+}
+{
+    var root = NewRoot(); Mod(root, "a", "a", weapons: W(20001)); Mod(root, "b", "b", weapons: W(20001));
+    var r = ModScanner.Scan(root);
+    Check("跨 mod SID 冲突", !r.Ok && r.Error.Contains("20001") && r.Error.Contains("'a'") && r.Error.Contains("'b'"), r.Error);
+}
+{
+    var root = NewRoot(); Directory.CreateDirectory(Path.Combine(root, "bad"));
+    File.WriteAllText(Path.Combine(root, "bad", "mod.json"), "{not json");
+    var r = ModScanner.Scan(root);
+    Check("坏的 mod.json", !r.Ok && r.Error.Contains("bad"), r.Error);
+}
+{
+    var r1 = NewRoot(); Mod(r1, "a", "a", weapons: W(20001)); Mod(r1, "b", "b");
+    var r2 = NewRoot(); Mod(r2, "b", "b"); Mod(r2, "a", "a", weapons: W(20001));
+    var r3 = NewRoot(); Mod(r3, "a", "a", weapons: W(20001)); Mod(r3, "b", "b", extra: "y");
+    var r4 = NewRoot(); Mod(r4, "a", "a", weapons: W(20001)); Mod(r4, "b", "b", version: "1.1");
+    var r5 = NewRoot(); Mod(r5, "a", "a", weapons: W(20001));
+    string F(string root) => ModScanner.Scan(root).Fingerprint;
+    Check("指纹与创建顺序无关", F(r1) == F(r2) && F(r1).Length == 64);
+    Check("指纹对文件内容敏感", F(r1) != F(r3));
+    Check("指纹对版本敏感", F(r1) != F(r4));
+    Check("指纹对 mod 集合敏感", F(r1) != F(r5));
+}
+{
+    var root = NewRoot(); Mod(root, "a", "a", weapons: W(20001));
+    Directory.CreateDirectory(Path.Combine(root, "not_a_mod"));
+    var r = ModScanner.Scan(root);
+    Check("读取武器行、忽略非 mod 目录", r.Ok && r.Mods.Count == 1 && r.Mods[0].Weapons[0].Sid == 20001 &&
+          r.Mods[0].Weapons[0].Name["English"] == "g" && r.Mods[0].Modules[0] == "guns", r.Error);
+}
+
+Console.WriteLine(failures == 0 ? "ALL PASSED" : $"{failures} FAILED");
+return failures == 0 ? 0 : 1;

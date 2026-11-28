@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <AssemblyName>GFMod.Loader</AssemblyName>
+    <RootNamespace>GFMod.Loader</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <Core>../dev/dist/BepInEx-Unity.IL2CPP-win-x64/BepInEx/core</Core>
+    <Interop>../dev/interop</Interop>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="$(Core)/BepInEx.Core.dll" Private="false" />
+    <Reference Include="$(Core)/BepInEx.Unity.IL2CPP.dll" Private="false" />
+    <Reference Include="$(Core)/Il2CppInterop.Runtime.dll" Private="false" />
+    <Reference Include="$(Core)/0Harmony.dll" Private="false" />
+    <Reference Include="$(Interop)/Assembly-CSharp.dll" Private="false" />
+    <Reference Include="$(Interop)/Il2Cppmscorlib.dll" Private="false" />
+    <Reference Include="$(Interop)/UnityEngine.CoreModule.dll" Private="false" />
+  </ItemGroup>
+</Project>

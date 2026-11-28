@@ -110,6 +110,23 @@ def apply_weapon(decl):
     _registry.add_finalizer('cl_putdata.Init', _init_putdata)
 
 
+def inspect_weapon(sid):
+    # 从游戏自己的查找入口读回一把武器的状态，供启动回报核对
+    oCls = _game('cl_item').GetItemCls(sid)
+    dInfo = {'found': oCls is not None}
+    if oCls is None:
+        return dInfo
+    dInfo['class'] = '%s(%s)' % (oCls.__name__, oCls.__mro__[1].__module__)
+    dInfo['name'] = oCls.m_Name
+    dInfo['shape'] = oCls.m_Shape
+    dInfo['item_attr'] = dict(oCls.m_ItemAttr)
+    dInfo['bullet'] = dict(oCls.m_ComponentAttr.get('Bullet', {}))
+    dInfo['put'] = sid in _game('cl_putdata').GetAllPutWeapon()
+    dInfo['unlocked'] = sid in _platform().GetUnlockWeapon()
+    dInfo['path'] = _platform().GetItemPath(sid)
+    return dInfo
+
+
 HANDLERS = {
     'weapon': apply_weapon,
 }

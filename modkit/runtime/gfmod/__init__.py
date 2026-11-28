@@ -35,6 +35,12 @@ def _purge_mod_modules():
 def _result(session):
     dState = _registry.state()
     dState['fingerprint'] = session.get('fingerprint')
+    dState['inspect'] = {}
+    try:
+        for iSID in dState['weapons']:
+            dState['inspect'][str(iSID)] = _apply.inspect_weapon(iSID)
+    except Exception:
+        dState['inspect_error'] = traceback.format_exc()
     return dState
 
 
