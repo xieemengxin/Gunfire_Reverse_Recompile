@@ -46,5 +46,6 @@ public class Plugin : BasePlugin
         var harmony = new Harmony("gfmod.loader");
         harmony.PatchAll();
         Diagnostics.Install(harmony);
+        ResTrace.Install(harmony);
     }
 }
