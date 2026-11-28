@@ -17,6 +17,7 @@
     <Reference Include="$(Interop)/Assembly-CSharp.dll" Private="false" />
     <Reference Include="$(Interop)/Il2Cppmscorlib.dll" Private="false" />
     <Reference Include="$(Interop)/UnityEngine.CoreModule.dll" Private="false" />
+    <Reference Include="$(Interop)/UnityEngine.AssetBundleModule.dll" Private="false" />
     <Reference Include="$(Interop)/UnityEngine.ImageConversionModule.dll" Private="false" />
     <Reference Include="$(Interop)/Newtonsoft.Json.dll" Private="false" />
     <Reference Include="$(Interop)/UnityEngine.PhysicsModule.dll" Private="false" />
