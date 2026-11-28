@@ -35,6 +35,9 @@ static class Looks
 
     public static IEnumerable<Look> All => BySid.Values;
 
+    /// <summary>shape 是某把 mod 武器自己的外形号时，返回它的动作模板的外形号；否则 0。</summary>
+    public static int BaseShapeOf(int shape) => BySid.TryGetValue(shape, out var look) ? look.BaseShape : 0;
+
     static bool ensured;
 
     /// <summary>图标表可能比武器表先被读取；外观是在补武器行时登记的，所以这里主动取一次武器表。</summary>
@@ -339,6 +342,17 @@ static class LookResourcePatches
         if (sprite == null) return true;
         __result = sprite;
         return false;
+    }
+}
+
+/// <summary>准星界面按外形号取（Panel_Sight_&lt;准星号&gt;，准星号由外形号查出）。新外形号沿用动作模板的准星。</summary>
+[HarmonyPatch(typeof(PCWeaponInfoManager), nameof(PCWeaponInfoManager.GetWeaponSkinSightID))]
+static class LookSightPatch
+{
+    static void Prefix(ref int shape)
+    {
+        var baseShape = Looks.BaseShapeOf(shape);
+        if (baseShape != 0) shape = baseShape;
     }
 }
 
