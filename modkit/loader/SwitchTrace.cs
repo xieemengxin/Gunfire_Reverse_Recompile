@@ -55,7 +55,49 @@ static class SwitchTrace
     [HarmonyPostfix, HarmonyPatch(typeof(HeroMotion.CurQieQiangState), nameof(HeroMotion.CurQieQiangState.finish))]
     static void Finish(HeroMotion.CurQieQiangState __instance)
     {
-        if (On) Plugin.L.LogInfo($"切枪跟踪 切枪状态结束(type={__instance.type})：{Hold(__instance.hmCtrl)}");
+        if (!On) return;
+        Plugin.L.LogInfo($"切枪跟踪 切枪状态结束(type={__instance.type})：{Hold(__instance.hmCtrl)}");
+        try
+        {
+            var real = __instance.hmCtrl.GetWeaponHold("MainWeapon")?.CurRealWeapon;
+            if (real != null) Plugin.L.LogInfo("切枪跟踪 " + Describe(real));
+        }
+        catch (Exception e)
+        {
+            Plugin.L.LogInfo("切枪跟踪 描述手持节点失败: " + e.Message);
+        }
+    }
+
+    /// <summary>手持节点的动画控制器（及其中各片段实际播放的是谁）与 Home 下各子节点的当前局部姿态。</summary>
+    public static string Describe(UnityEngine.Transform real)
+    {
+        var sb = new System.Text.StringBuilder($"手持节点 {real.name}：");
+        var animator = real.GetComponent<UnityEngine.Animator>();
+        var rc = animator == null ? null : animator.runtimeAnimatorController;
+        if (rc == null) sb.Append("无动画控制器");
+        else
+        {
+            var aoc = rc.TryCast<UnityEngine.AnimatorOverrideController>();
+            sb.Append($"控制器 {rc.name}#{rc.GetInstanceID()} {(aoc != null ? "覆盖型，基础=" + aoc.runtimeAnimatorController?.name : "普通")}；片段：");
+            if (aoc != null && aoc.runtimeAnimatorController != null)
+                foreach (var o in aoc.runtimeAnimatorController.animationClips)
+                    sb.Append($"{o.name}=>{aoc[o]?.name}({aoc[o]?.length:F2}s) ");
+        }
+
+        var home = real.Find("Home");
+        if (home != null)
+        {
+            sb.Append("；Home 下：");
+            for (var i = 0; i < home.childCount; i++)
+            {
+                var c = home.GetChild(i);
+                var p = c.localPosition;
+                var q = c.localRotation;
+                sb.Append($"{c.name} pos=({p.x:R},{p.y:R},{p.z:R}) rot=({q.x:R},{q.y:R},{q.z:R},{q.w:R}) ");
+            }
+        }
+
+        return sb.ToString();
     }
 
     [HarmonyPostfix, HarmonyPatch(typeof(OC1stPlayer), nameof(OC1stPlayer.PropCurWeaponChange))]
