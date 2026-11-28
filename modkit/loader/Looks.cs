@@ -21,6 +21,7 @@ sealed class Look
     public WeaponModel Model;
     public string Icon => Model.Icon;
     public readonly Dictionary<string, Texture2D> Loaded = new();
+    public readonly Dictionary<string, GfMesh> Meshes = new();
     public Sprite Sprite;
     public bool Described;
 }
@@ -30,7 +31,7 @@ static class Looks
     public const string IconMarker = "gfmodicon_";
     static readonly Dictionary<int, Look> BySid = new();
     static readonly Dictionary<string, UnityEngine.Object> Templates = new();
-    static readonly List<(GameObject go, Look look, int tries)> Pending = new();
+    static readonly List<(GameObject go, Look look, string key, int tries)> Pending = new();
     static GameObject holder;
 
     public static IEnumerable<Look> All => BySid.Values;
@@ -103,6 +104,7 @@ static class Looks
         //（切枪时据此决定显示哪个、隐藏哪个），所以副本必须叫请求的那个名字，而不是 base 的。
         copy.name = requested.Substring(requested.LastIndexOf('/') + 1);
         Rename(look, copy);
+        ApplyMeshes(look, copy, PrefabKey(look, requested));
         Apply(look, copy);
         Templates[requested] = copy;
         return copy;
@@ -120,6 +122,101 @@ static class Looks
             if (name.StartsWith(from, StringComparison.Ordinal))
                 child.name = look.Sid + "_" + name.Substring(from.Length);
         }
+    }
+
+    /// <summary>请求路径的最后一段，换回模板的外形号：".../1903/1903_Show" -> "1002_Show"。</summary>
+    static string PrefabKey(Look look, string requested)
+    {
+        var last = requested.Substring(requested.LastIndexOf('/') + 1);
+        var mine = look.Sid.ToString();
+        return last.StartsWith(mine, StringComparison.Ordinal) ? look.BaseShape + last.Substring(mine.Length) : last;
+    }
+
+    static GfMesh LoadMesh(Look look, string file, string name)
+    {
+        if (look.Meshes.TryGetValue(file, out var cached)) return cached;
+        GfMesh mesh = null;
+        try
+        {
+            mesh = GfMesh.Load(Path.Combine(look.ModDir, file), name);
+        }
+        catch (Exception e)
+        {
+            Plugin.L.LogError($"模型 {look.Sid}：读取网格 {file} 失败: {e.Message}");
+        }
+
+        look.Meshes[file] = mesh;
+        return mesh;
+    }
+
+    /// <summary>
+    ///     按网格名替换。键 "名字@预制体名" 只对那个预制体生效；键 "名字" 对其余预制体里同名、且蒙皮与否一致的网格生效
+    ///     （同一把武器里常有同名的蒙皮网格和静态展示网格）。
+    /// </summary>
+    public static void ApplyMeshes(Look look, GameObject go, string prefabKey)
+    {
+        if (look.Model.Meshes.Count == 0) return;
+        foreach (var renderer in go.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+        {
+            var current = renderer.sharedMesh;
+            if (current == null) continue;
+            var mesh = Pick(look, current.name, prefabKey, true);
+            if (mesh == null) continue;
+
+            var byName = new Dictionary<string, Transform>();
+            foreach (var bone in renderer.bones)
+                if (bone != null)
+                    byName[bone.name] = bone;
+            var scope = renderer.transform.parent != null ? renderer.transform.parent : renderer.transform;
+            var bones = new Transform[mesh.BoneNames.Length];
+            var missing = new List<string>();
+            for (var i = 0; i < bones.Length; i++)
+            {
+                if (!byName.TryGetValue(mesh.BoneNames[i], out bones[i])) bones[i] = FindDeep(scope, mesh.BoneNames[i]);
+                if (bones[i] == null) missing.Add(mesh.BoneNames[i]);
+            }
+
+            if (missing.Count > 0)
+            {
+                Plugin.L.LogError($"模型 {look.Sid}：网格 {current.name}（{prefabKey}）需要的骨骼在模板里找不到: {string.Join(", ", missing)}；保持原网格");
+                continue;
+            }
+
+            renderer.sharedMesh = mesh.Mesh;
+            renderer.bones = bones;
+            renderer.localBounds = mesh.Mesh.bounds;
+            Plugin.L.LogInfo($"模型 {look.Sid}：{prefabKey} 的蒙皮网格 {current.name} 已替换（顶点 {mesh.Mesh.vertexCount}，骨骼 {bones.Length}）");
+        }
+
+        foreach (var filter in go.GetComponentsInChildren<MeshFilter>(true))
+        {
+            var current = filter.sharedMesh;
+            if (current == null) continue;
+            var mesh = Pick(look, current.name, prefabKey, false);
+            if (mesh == null) continue;
+            filter.sharedMesh = mesh.Mesh;
+            Plugin.L.LogInfo($"模型 {look.Sid}：{prefabKey} 的网格 {current.name} 已替换（顶点 {mesh.Mesh.vertexCount}）");
+        }
+    }
+
+    static GfMesh Pick(Look look, string meshName, string prefabKey, bool skinned)
+    {
+        if (look.Model.Meshes.TryGetValue(meshName + "@" + prefabKey, out var exact)) return LoadMesh(look, exact, meshName);
+        if (!look.Model.Meshes.TryGetValue(meshName, out var file)) return null;
+        var mesh = LoadMesh(look, file, meshName);
+        return mesh != null && mesh.Skinned == skinned ? mesh : null;
+    }
+
+    static Transform FindDeep(Transform root, string name)
+    {
+        if (root.name == name) return root;
+        for (var i = 0; i < root.childCount; i++)
+        {
+            var found = FindDeep(root.GetChild(i), name);
+            if (found != null) return found;
+        }
+
+        return null;
     }
 
     /// <summary>把对象上所有材质里被声明替换的贴图换掉。返回对象上有没有渲染器（没有说明模型还没加载出来）。</summary>
@@ -216,12 +313,21 @@ static class Looks
         return look.Sprite;
     }
 
-    public static void ApplyLater(Look look, GameObject go)
+    /// <summary>游戏直接按路径创建出来的实例（没经过预制体副本）：改名、换网格、换贴图；模型还没加载出来就稍后再试。</summary>
+    public static void ApplyLater(Look look, GameObject go, string requested)
     {
         if (go == null) return;
+        if (Finish(look, go, PrefabKey(look, requested))) return;
+        Pending.Add((go, look, PrefabKey(look, requested), 0));
+    }
+
+    static bool Finish(Look look, GameObject go, string prefabKey)
+    {
         Rename(look, go);
-        if (Apply(look, go)) return;
-        Pending.Add((go, look, 0));
+        var renderers = go.GetComponentsInChildren<Renderer>(true);
+        if (renderers == null || renderers.Length == 0) return false;
+        ApplyMeshes(look, go, prefabKey);
+        return Apply(look, go);
     }
 
     /// <summary>每帧：异步加载的模型出来之后补做换贴图。</summary>
@@ -229,12 +335,11 @@ static class Looks
     {
         for (var i = Pending.Count - 1; i >= 0; i--)
         {
-            var (go, look, tries) = Pending[i];
+            var (go, look, key, tries) = Pending[i];
             try
             {
-                if (go != null) Rename(look, go);
-                if (go == null || Apply(look, go) || tries > 600) Pending.RemoveAt(i);
-                else Pending[i] = (go, look, tries + 1);
+                if (go == null || Finish(look, go, key) || tries > 600) Pending.RemoveAt(i);
+                else Pending[i] = (go, look, key, tries + 1);
             }
             catch (Exception e)
             {
@@ -296,7 +401,7 @@ static class LookResourcePatches
     [HarmonyPostfix, HarmonyPatch(nameof(GameCoder.Engine.DYResourceManager.CreateGameObject))]
     static void CreatePostfix(GameObject __result, LookState __state)
     {
-        if (__state != null) Looks.ApplyLater(__state.Look, __result);
+        if (__state != null) Looks.ApplyLater(__state.Look, __result, __state.Requested);
     }
 
     [HarmonyPrefix, HarmonyPatch(nameof(GameCoder.Engine.DYResourceManager.CreateObjectAsync))]
@@ -305,7 +410,7 @@ static class LookResourcePatches
     [HarmonyPostfix, HarmonyPatch(nameof(GameCoder.Engine.DYResourceManager.CreateObjectAsync))]
     static void AsyncPostfix(Transform __result, LookState __state)
     {
-        if (__state != null && __result != null) Looks.ApplyLater(__state.Look, __result.gameObject);
+        if (__state != null && __result != null) Looks.ApplyLater(__state.Look, __result.gameObject, __state.Requested);
     }
 
     [HarmonyPrefix, HarmonyPatch(nameof(GameCoder.Engine.DYResourceManager.CreateObjectAsyncRight))]
@@ -314,7 +419,7 @@ static class LookResourcePatches
     [HarmonyPostfix, HarmonyPatch(nameof(GameCoder.Engine.DYResourceManager.CreateObjectAsyncRight))]
     static void AsyncRightPostfix(GameCoder.Engine.DYResourceManager.CreateObjectResult __result, LookState __state)
     {
-        if (__state != null) Looks.ApplyLater(__state.Look, __result.go);
+        if (__state != null) Looks.ApplyLater(__state.Look, __result.go, __state.Requested);
     }
 
     [HarmonyPrefix, HarmonyPatch(nameof(GameCoder.Engine.DYResourceManager.IsAssetExists))]

@@ -42,6 +42,7 @@ public sealed class WeaponModel
     public int Motion;                                     // 动作、骨架、持握沿用哪个原版外形号
     public string Icon;                                    // mod 目录内的 PNG；null 表示沿用模板武器的图标
     public Dictionary<string, Dictionary<string, ModelTexture>> Materials = new();   // 材质名 -> 贴图槽 -> 贴图
+    public Dictionary<string, string> Meshes = new();     // 网格名（或 网格名@预制体名）-> mod 目录内的 .gfmesh
 }
 
 public sealed class ModelTexture
@@ -209,6 +210,8 @@ public static class ModScanner
                     };
             }
 
+        if (m.TryGetProperty("meshes", out var meshes) && meshes.ValueKind == JsonValueKind.Object)
+            model.Meshes = StrMap(m, "meshes");
         return model;
     }
 
