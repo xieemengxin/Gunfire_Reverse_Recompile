@@ -1,4 +1,14 @@
 {
+  "attacks": [
+    {
+      "sid": 9050,
+      "base": 9404,
+      "name": {
+        "SimpleCN": "试爆弹",
+        "English": "Test Bomb"
+      }
+    }
+  ],
   "weapons": [
     {
       "sid": 1901,
@@ -11,6 +21,30 @@
       "desc": {
         "SimpleCN": "GFMod 示例武器：射速更快、弹匣更大的铁骑改型。",
         "English": "GFMod sample weapon: a faster Iron Rider with a bigger magazine."
+      },
+      "skills": {}
+    },
+    {
+      "sid": 1902,
+      "base": 1002,
+      "name": {
+        "SimpleCN": "试作二型",
+        "TraditionCN": "試作二型",
+        "English": "Prototype II"
+      },
+      "desc": {
+        "SimpleCN": "GFMod 示例武器：铁骑的外形，打出的是会弹跳的爆炸弹。",
+        "English": "GFMod sample weapon: looks like an Iron Rider, fires bouncing bombs."
+      },
+      "skills": {
+        "0": {
+          "skill": 9050,
+          "trigger": "TRIGGER_SINGLE"
+        },
+        "1": {
+          "skill": 9050,
+          "trigger": "TRIGGER_SINGLE"
+        }
       }
     }
   ]
