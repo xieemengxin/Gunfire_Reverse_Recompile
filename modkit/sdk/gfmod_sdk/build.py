@@ -160,6 +160,40 @@ def _check_glb(full, shown, what):
             raise _ModelError("%s 引用的文件不是 glb（缺少 glTF 魔数）: %s" % (what, shown))
 
 
+_NODE_FIELDS = {"position": 3, "rotation": 4, "scale": 3}
+
+
+def _load_nodes(doc, where):
+    """model.json 的 nodes：调整模板预制体里某些节点的局部位置 / 旋转(四元数 xyzw) / 缩放。
+
+    键是节点路径，第一段是模板预制体名，写法与导出的 reference/prefabs/*.json 里的 path 一致，
+    如 "1002/1002_Right/Home/muzzle"。用于网格改了形状之后把枪口等定位节点挪到新位置。
+    """
+    nodes = doc.get("nodes", {})
+    if not isinstance(nodes, dict):
+        raise _ModelError("%s 的 nodes 必须是 {节点路径: {position/rotation/scale}} 字典" % where)
+    out = {}
+    for path in sorted(nodes, key=str):
+        spec = nodes[path]
+        if not isinstance(path, str) or path.count("/") < 1 or any(not seg for seg in path.split("/")):
+            raise _ModelError("%s 的 nodes 键必须是 \"预制体名/节点/…\" 形式的路径: %r" % (where, path))
+        if not isinstance(spec, dict) or not spec:
+            raise _ModelError("%s 的 nodes[%r] 必须是非空字典" % (where, path))
+        unknown = sorted(set(spec) - set(_NODE_FIELDS))
+        if unknown:
+            raise _ModelError("%s 的 nodes[%r] 里有不认识的键: %s" % (where, path, ", ".join(map(str, unknown))))
+        item = {}
+        for field in sorted(spec):
+            v = spec[field]
+            n = _NODE_FIELDS[field]
+            if (not isinstance(v, list) or len(v) != n
+                    or any(isinstance(x, bool) or not isinstance(x, (int, float)) or x != x or x in (float("inf"), float("-inf")) for x in v)):
+                raise _ModelError("%s 的 nodes[%r].%s 必须是 %d 个有限数字" % (where, path, field, n))
+            item[field] = [float(x) for x in v]
+        out[path] = item
+    return out
+
+
 def _load_bundle(doc, mdir, mrel, where):
     """model.json 的 bundle：Unity 2018.4 打的资源包，以及用它里面的哪些资源。没声明返回 None。
 
@@ -243,7 +277,7 @@ def _load_model(src_dir, model_rel):
     where = "%s/model.json" % mrel
     if not isinstance(doc, dict):
         raise _ModelError("%s 必须是 JSON 对象" % where)
-    unknown = sorted(set(doc) - {"format", "motion", "icon", "materials", "textures", "meshes", "mesh_origins", "bundle"})
+    unknown = sorted(set(doc) - {"format", "motion", "icon", "materials", "textures", "meshes", "mesh_origins", "bundle", "nodes"})
     if unknown:
         raise _ModelError("%s 里有不认识的键: %s" % (where, ", ".join(unknown)))
     if not _is_int(doc.get("format")) or doc["format"] != MODEL_FORMAT:
@@ -309,6 +343,9 @@ def _load_model(src_dir, model_rel):
             files.append(icon_path)
     mesh_files, generated = _load_meshes(doc, mdir, mrel, where)
     result = {"motion": motion, "icon": icon_path, "materials": materials, "meshes": mesh_files}
+    nodes = _load_nodes(doc, where)
+    if nodes:
+        result["nodes"] = nodes
     bundle = _load_bundle(doc, mdir, mrel, where)
     if bundle is not None:
         result["bundle"] = bundle

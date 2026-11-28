@@ -80,6 +80,22 @@
         "meshes": {
           "weapon_1002": "assets/proto3/meshes/weapon_1002.gfmesh"
         },
+        "nodes": {
+          "1002/1002_Left/Home/muzzle": {
+            "position": [
+              -0.2523974,
+              -0.1663649,
+              2.233
+            ]
+          },
+          "1002/1002_Right/Home/muzzle": {
+            "position": [
+              0.2524038,
+              -0.1663669,
+              2.233
+            ]
+          }
+        },
         "bundle": {
           "file": "assets/proto3/proto3.bundle",
           "animations": {

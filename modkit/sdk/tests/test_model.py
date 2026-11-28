@@ -378,3 +378,34 @@ def test_no_bundle_key_when_not_declared(tmp_path):
 ])
 def test_bundle_errors(tmp_path, bundle, files, msg):
     fails(tmp_path, model_mod(tmp_path, doc(bundle=bundle), dict(files, **{"textures/c.png": PNG})), msg)
+
+
+# ---- 节点调整 ----
+
+def test_nodes_pass_through_normalized(tmp_path):
+    out, c = built(tmp_path, model_mod(tmp_path, doc(nodes={"1002/1002_Right/Home/muzzle": {"position": [1, 2.5, 3]},
+                                                            "1002/1002_Left/Home/muzzle": {"scale": [1, 1, 1], "rotation": [0, 0, 0, 1]}})))
+    n = c["weapons"][0]["model"]["nodes"]
+    assert list(n) == ["1002/1002_Left/Home/muzzle", "1002/1002_Right/Home/muzzle"]
+    assert n["1002/1002_Right/Home/muzzle"] == {"position": [1.0, 2.5, 3.0]}
+    assert list(n["1002/1002_Left/Home/muzzle"]) == ["rotation", "scale"]
+
+
+def test_no_nodes_key_when_not_declared(tmp_path):
+    out, c = built(tmp_path, model_mod(tmp_path, doc()))
+    assert "nodes" not in c["weapons"][0]["model"]
+
+
+@pytest.mark.parametrize("nodes,msg", [
+    ([], "nodes 必须是"),
+    ({"muzzle": {"position": [0, 0, 0]}}, "路径"),
+    ({"1002//muzzle": {"position": [0, 0, 0]}}, "路径"),
+    ({"1002/muzzle": {}}, "非空字典"),
+    ({"1002/muzzle": {"pos": [0, 0, 0]}}, "不认识的键"),
+    ({"1002/muzzle": {"position": [0, 0]}}, "3 个有限数字"),
+    ({"1002/muzzle": {"rotation": [0, 0, 0]}}, "4 个有限数字"),
+    ({"1002/muzzle": {"position": [0, True, 0]}}, "有限数字"),
+    ({"1002/muzzle": {"position": [0, "1", 0]}}, "有限数字"),
+])
+def test_nodes_errors(tmp_path, nodes, msg):
+    fails(tmp_path, model_mod(tmp_path, doc(nodes=nodes)), msg)

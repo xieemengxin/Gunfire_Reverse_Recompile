@@ -43,9 +43,15 @@ public sealed class WeaponModel
     public string Icon;                                    // mod 目录内的 PNG；null 表示沿用模板武器的图标
     public Dictionary<string, Dictionary<string, ModelTexture>> Materials = new();   // 材质名 -> 贴图槽 -> 贴图
     public Dictionary<string, string> Meshes = new();     // 网格名（或 网格名@预制体名）-> mod 目录内的 .gfmesh
+    public Dictionary<string, NodePose> Nodes = new();    // "模板预制体名/节点路径" -> 局部位置/旋转/缩放
     public string Bundle;                                  // mod 目录内的 Unity 2018.4 资源包；null 表示没有
     public Dictionary<string, string> Animations = new(); // 模板里的动画片段名 -> 资源包里的片段名
     public Dictionary<string, string> Prefabs = new();    // 模板预制体名（如 1002、1002_TPP）-> 资源包里的预制体名
+}
+
+public sealed class NodePose
+{
+    public float[] Position, Rotation, Scale;   // 局部位置 / 旋转四元数 xyzw / 缩放；null 表示不改
 }
 
 public sealed class ModelTexture
@@ -198,6 +204,14 @@ public static class ModScanner
         return mod;
     }
 
+    static float[] Floats(JsonElement owner, string key)
+    {
+        if (!owner.TryGetProperty(key, out var a) || a.ValueKind != JsonValueKind.Array) return null;
+        var list = new List<float>();
+        foreach (var x in a.EnumerateArray()) list.Add(x.GetSingle());
+        return list.ToArray();
+    }
+
     static WeaponModel ReadModel(JsonElement m)
     {
         var model = new WeaponModel { Motion = m.GetProperty("motion").GetInt32(), Icon = Str(m, "icon") };
@@ -215,6 +229,12 @@ public static class ModScanner
 
         if (m.TryGetProperty("meshes", out var meshes) && meshes.ValueKind == JsonValueKind.Object)
             model.Meshes = StrMap(m, "meshes");
+        if (m.TryGetProperty("nodes", out var nodes) && nodes.ValueKind == JsonValueKind.Object)
+            foreach (var node in nodes.EnumerateObject())
+                model.Nodes[node.Name] = new NodePose
+                {
+                    Position = Floats(node.Value, "position"), Rotation = Floats(node.Value, "rotation"), Scale = Floats(node.Value, "scale")
+                };
         if (m.TryGetProperty("bundle", out var bundle) && bundle.ValueKind == JsonValueKind.Object)
         {
             model.Bundle = Str(bundle, "file");

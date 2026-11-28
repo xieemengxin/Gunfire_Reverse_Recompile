@@ -120,6 +120,7 @@ static class Looks
         Rename(look, copy);
         ApplyMeshes(look, copy, prefabKey);
         ApplyAnimations(look, copy);
+        AttachNodePins(look, copy, prefabKey);
         Apply(look, copy);
         Templates[requested] = copy;
         return copy;
@@ -145,6 +146,46 @@ static class Looks
         var last = requested.Substring(requested.LastIndexOf('/') + 1);
         var mine = look.Sid.ToString();
         return last.StartsWith(mine, StringComparison.Ordinal) ? look.BaseShape + last.Substring(mine.Length) : last;
+    }
+
+    static bool pinsRegistered;
+
+    /// <summary>给声明里要调整的节点各挂一个定位子节点（见 NodePins）。键的第一段是模板预制体名，其余是相对预制体根的路径。幂等。</summary>
+    static void AttachNodePins(Look look, GameObject go, string prefabKey)
+    {
+        var head = prefabKey + "/";
+        foreach (var (key, pose) in look.Model.Nodes)
+        {
+            if (!key.StartsWith(head, StringComparison.Ordinal)) continue;
+            // 根下第一层若以 "<模板外形号>_" 开头，已经被改名成新外形号
+            var path = key.Substring(head.Length);
+            var from = look.BaseShape + "_";
+            if (path.StartsWith(from, StringComparison.Ordinal)) path = look.Sid + "_" + path.Substring(from.Length);
+            var target = go.transform.Find(path);
+            if (target == null)
+            {
+                Plugin.L.LogWarning($"模型 {look.Sid}：{prefabKey} 里找不到节点 {key}");
+                continue;
+            }
+
+            var exists = false;
+            for (var i = 0; i < target.childCount; i++)
+                if (target.GetChild(i).name.StartsWith(NodePins.Prefix, StringComparison.Ordinal))
+                    exists = true;
+            if (exists) continue;
+            if (!pinsRegistered)
+            {
+                Il2CppInterop.Runtime.Injection.ClassInjector.RegisterTypeInIl2Cpp<NodePins>();
+                pinsRegistered = true;
+            }
+
+            var pin = new GameObject(NodePins.Encode(pose));
+            pin.transform.SetParent(target, false);
+            pin.AddComponent<NodePins>();
+            if (pose.Position != null) target.localPosition = new Vector3(pose.Position[0], pose.Position[1], pose.Position[2]);
+            if (pose.Rotation != null) target.localRotation = new Quaternion(pose.Rotation[0], pose.Rotation[1], pose.Rotation[2], pose.Rotation[3]);
+            if (pose.Scale != null) target.localScale = new Vector3(pose.Scale[0], pose.Scale[1], pose.Scale[2]);
+        }
     }
 
     static T LoadFromBundle<T>(Look look, string name) where T : UnityEngine.Object
@@ -474,6 +515,7 @@ static class Looks
         if (renderers == null || renderers.Length == 0) return false;
         ApplyMeshes(look, go, prefabKey);
         ApplyAnimations(look, go);
+        AttachNodePins(look, go, prefabKey);
         return Apply(look, go);
     }
 
