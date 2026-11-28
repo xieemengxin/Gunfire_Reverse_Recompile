@@ -14,17 +14,17 @@ static class ClientTables
     ///     按声明改武器行的攻击槽。克隆出来的行与 base 行共享 ItemSkillInfo 字典和里面的对象，
     ///     所以字典和被改的槽都要换成副本，不能改到 base。
     /// </summary>
-    static void ApplySkills(DataHelper.itemdataclass row, WeaponRow w)
+    static void ApplySkills(DataHelper.itemdataclass row, int sid, SortedDictionary<int, SkillSlot> skills)
     {
-        if (w.Skills.Count == 0 || row.ItemSkillInfo == null) return;
+        if (skills.Count == 0 || row.ItemSkillInfo == null) return;
         var copy = new Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.SItemSkillInfoSub>();
         foreach (var entry in row.ItemSkillInfo) copy[entry.Key] = entry.Value;
 
-        foreach (var (slot, cfg) in w.Skills)
+        foreach (var (slot, cfg) in skills)
         {
             if (!copy.ContainsKey(slot))
             {
-                Plugin.L.LogError($"武器 {w.Sid}: base {w.Base} 没有攻击槽 {slot}");
+                Plugin.L.LogError($"武器 {sid}: 没有攻击槽 {slot}");
                 continue;
             }
 
@@ -131,14 +131,34 @@ static class ClientTables
                 var desc = Pick(w.Desc, lang);
                 if (name != null) row.Name = name;
                 if (desc != null) row.Desc = desc;
-                ApplySkills(row, w);
+                ApplySkills(row, w.Sid, w.Skills);
                 Looks.Register(mod, w, row);
                 table[w.Sid] = row;
                 added++;
             }
 
-            if (added > 0)
-                Plugin.L.LogMessage($"客户端武器表（{source}，语言 {lang}）：补入 {added} 行，总行数 {table.Count}");
+            // 对原版武器的修改：按 mod 顺序、声明顺序依次改到这份表的行上
+            var patched = 0;
+            foreach (var mod in Plugin.Scan.Mods)
+            foreach (var p in mod.Patches)
+            {
+                if (!table.ContainsKey(p.Sid))
+                {
+                    Plugin.L.LogError($"mod '{mod.Id}' 要修改的武器 {p.Sid} 不在客户端表里");
+                    continue;
+                }
+
+                var row = table[p.Sid];
+                var name = p.Name == null ? null : Pick(p.Name, lang);
+                var desc = p.Desc == null ? null : Pick(p.Desc, lang);
+                if (name != null) row.Name = name;
+                if (desc != null) row.Desc = desc;
+                ApplySkills(row, p.Sid, p.Skills);
+                patched++;
+            }
+
+            if (added > 0 || patched > 0)
+                Plugin.L.LogMessage($"客户端武器表（{source}，语言 {lang}）：补入 {added} 行，修改 {patched} 处，总行数 {table.Count}");
         }
         catch (Exception e)
         {

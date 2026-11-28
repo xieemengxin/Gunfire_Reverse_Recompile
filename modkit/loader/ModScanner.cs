@@ -27,6 +27,16 @@ public sealed class WeaponRow
     public string Icon;                                    // mod 目录内的 PNG；null 表示沿用 base 的图标
 }
 
+/// <summary>对一把游戏原有武器的修改（客户端一侧：名称、描述、攻击槽、命中特效）。</summary>
+public sealed class PatchRow
+{
+    public int Sid;
+    public Dictionary<string, string> Name;   // null 表示不改
+    public Dictionary<string, string> Desc;   // null 表示不改
+    public SortedDictionary<int, SkillSlot> Skills = new();
+    public int EffectsFrom;                   // 0 表示不改
+}
+
 public sealed class AttackRow
 {
     public int Sid;
@@ -44,6 +54,7 @@ public sealed class ModInfo
     public List<string> Modules = new();
     public List<WeaponRow> Weapons = new();
     public List<AttackRow> Attacks = new();
+    public List<PatchRow> Patches = new();
 }
 
 public sealed class ScanResult
@@ -132,6 +143,20 @@ public static class ModScanner
                         Name = StrMap(a, "name")
                     });
 
+            if (client.TryGetProperty("patches", out var patches))
+                foreach (var p in patches.EnumerateArray())
+                {
+                    var patch = new PatchRow
+                    {
+                        Sid = p.GetProperty("sid").GetInt32(),
+                        Name = p.TryGetProperty("name", out var pn) && pn.ValueKind == JsonValueKind.Object ? StrMap(p, "name") : null,
+                        Desc = p.TryGetProperty("desc", out var pd) && pd.ValueKind == JsonValueKind.Object ? StrMap(p, "desc") : null,
+                        EffectsFrom = p.TryGetProperty("effects", out var pfx) && pfx.ValueKind == JsonValueKind.Number ? pfx.GetInt32() : 0
+                    };
+                    ReadSkills(p, patch.Skills);
+                    mod.Patches.Add(patch);
+                }
+
             if (client.TryGetProperty("weapons", out var weapons))
                 foreach (var w in weapons.EnumerateArray())
                 {
@@ -149,18 +174,23 @@ public static class ModScanner
                         row.Icon = Str(look, "icon");
                     }
 
-                    if (w.TryGetProperty("skills", out var skills) && skills.ValueKind == JsonValueKind.Object)
-                        foreach (var slot in skills.EnumerateObject())
-                            row.Skills[int.Parse(slot.Name)] = new SkillSlot
-                            {
-                                Skill = slot.Value.GetProperty("skill").GetInt32(),
-                                Trigger = Str(slot.Value, "trigger")
-                            };
+                    ReadSkills(w, row.Skills);
                     mod.Weapons.Add(row);
                 }
         }
 
         return mod;
+    }
+
+    static void ReadSkills(JsonElement owner, SortedDictionary<int, SkillSlot> into)
+    {
+        if (!owner.TryGetProperty("skills", out var skills) || skills.ValueKind != JsonValueKind.Object) return;
+        foreach (var slot in skills.EnumerateObject())
+            into[int.Parse(slot.Name)] = new SkillSlot
+            {
+                Skill = slot.Value.GetProperty("skill").GetInt32(),
+                Trigger = Str(slot.Value, "trigger")
+            };
     }
 
     static string Validate(List<ModInfo> mods)

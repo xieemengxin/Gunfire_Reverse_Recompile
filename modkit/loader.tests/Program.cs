@@ -112,5 +112,18 @@ string W(int sid) => $"{{\"sid\":{sid},\"base\":1002,\"name\":{{\"English\":\"g\
     Check("跨 mod 技能 SID 冲突", !r.Ok && r.Error.Contains("9050") && r.Error.Contains("'a'") && r.Error.Contains("'b'"), r.Error);
 }
 
+{
+    var root = NewRoot(); var d = Path.Combine(root, "m"); Directory.CreateDirectory(d);
+    File.WriteAllText(Path.Combine(d, "mod.json"), "{\"id\":\"m\",\"version\":\"1\"}");
+    File.WriteAllText(Path.Combine(d, "client.json"),
+        "{\"attacks\":[],\"patches\":[" +
+        "{\"sid\":1002,\"name\":{\"English\":\"x\"},\"desc\":null,\"skills\":{\"0\":{\"skill\":9050,\"trigger\":null}},\"effects\":1404}," +
+        "{\"sid\":1002,\"name\":null,\"desc\":null,\"skills\":{},\"effects\":null}],\"weapons\":[]}");
+    var r = ModScanner.Scan(root);
+    var p = r.Ok ? r.Mods[0].Patches : null;
+    Check("读取对原版武器的修改", r.Ok && p.Count == 2 && p[0].Sid == 1002 && p[0].Name["English"] == "x" && p[0].Desc == null &&
+          p[0].Skills[0].Skill == 9050 && p[0].EffectsFrom == 1404 && p[1].Name == null && p[1].Skills.Count == 0 && p[1].EffectsFrom == 0, r.Error);
+}
+
 Console.WriteLine(failures == 0 ? "ALL PASSED" : $"{failures} FAILED");
 return failures == 0 ? 0 : 1;

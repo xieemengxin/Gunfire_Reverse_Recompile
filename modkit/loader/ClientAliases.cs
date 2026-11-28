@@ -17,8 +17,13 @@ static class ClientAliases
             effects = new Dictionary<int, int>();
             if (Plugin.Active)
                 foreach (var mod in Plugin.Scan.Mods)
-                foreach (var w in mod.Weapons)
-                    effects[w.Sid] = w.EffectsFrom != 0 ? w.EffectsFrom : w.Base;
+                {
+                    foreach (var w in mod.Weapons)
+                        effects[w.Sid] = w.EffectsFrom != 0 ? w.EffectsFrom : w.Base;
+                    foreach (var p in mod.Patches)
+                        if (p.EffectsFrom != 0)
+                            effects[p.Sid] = p.EffectsFrom;
+                }
             return effects;
         }
     }
