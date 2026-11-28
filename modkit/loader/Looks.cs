@@ -213,7 +213,11 @@ public class LookUpdater : MonoBehaviour
 {
     public LookUpdater(IntPtr ptr) : base(ptr) { }
 
-    void Update() => Looks.Tick();
+    void Update()
+    {
+        Looks.Tick();
+        IdSurvey.TickResourceIndex();
+    }
 }
 
 /// <summary>手上和背上的武器模型：玩家的武器表变化之后，逐个核对模型实例该用什么贴图。</summary>

@@ -43,6 +43,43 @@ static class IdSurvey
         }
     }
 
+    /// <summary>资源路径 -> 资源包、资源包 -> 依赖包 两张索引，离线导出资源时用。</summary>
+    static int resTick;
+
+    /// <summary>每帧调用：存在 BepInEx/gfmod/dump_res 文件且索引已就绪时导出一次。索引是异步加载的，启动早期还是空的。</summary>
+    public static void TickResourceIndex()
+    {
+        if (++resTick % 120 != 0) return;
+        var flag = Path.Combine(Plugin.StateDir, "dump_res");
+        if (!File.Exists(flag)) return;
+        var paths = ABMapInfoManager.ResPath2ABNameDict;
+        if (paths == null || paths.Count == 0) return;
+        DumpResourceIndex();
+        File.Delete(flag);
+    }
+
+    static void DumpResourceIndex()
+    {
+        try
+        {
+            var dir = Path.Combine(Plugin.StateDir, "tables");
+            Directory.CreateDirectory(dir);
+            var paths = ABMapInfoManager.ResPath2ABNameDict;
+            var refs = ABMapInfoManager.ABName2RefABListDict;
+            if (paths != null)
+                File.WriteAllText(Path.Combine(dir, "respath2ab.json"),
+                                  Newtonsoft.Json.JsonConvert.SerializeObject(paths.Cast<Il2CppSystem.Object>()));
+            if (refs != null)
+                File.WriteAllText(Path.Combine(dir, "abrefs.json"),
+                                  Newtonsoft.Json.JsonConvert.SerializeObject(refs.Cast<Il2CppSystem.Object>()));
+            Plugin.L.LogMessage($"导出资源索引：路径 {(paths == null ? -1 : paths.Count)} 条，依赖 {(refs == null ? -1 : refs.Count)} 条");
+        }
+        catch (Exception e)
+        {
+            Plugin.L.LogWarning($"导出资源索引失败: {e.Message}");
+        }
+    }
+
     public static void Run()
     {
         var flag = Path.Combine(Plugin.StateDir, "survey_ids");
