@@ -7,6 +7,7 @@ import sys
 from .build import ID_RE, build, load_mod_json
 from .errors import BuildError
 from .extract import DeclarationError
+from .export_level import export_level
 
 _MOD_JSON = '''{
   "id": "%(id)s",
@@ -58,6 +59,7 @@ def cmd_build(args):
         skill_sids = [a["sid"] for a in client["attacks"]]
         patched = sorted({p["sid"] for p in client["patches"]})
         monsters = [m["sid"] for m in client.get("monsters", [])]
+        levels = [lv["id"] for lv in client.get("levels", [])]
     except (DeclarationError, BuildError) as e:
         return _fail(str(e))
     print("产物: %s" % os.path.join(out, meta["id"]))
@@ -68,6 +70,8 @@ def cmd_build(args):
         print("修改武器 sid: %s" % ", ".join(str(s) for s in patched))
     if monsters:
         print("怪物 sid: %s" % ", ".join(str(s) for s in monsters))
+    if levels:
+        print("关卡 id: %s" % ", ".join(str(s) for s in levels))
     return 0
 
 
@@ -117,6 +121,17 @@ def cmd_export(args):
     return rc
 
 
+def cmd_export_level(args):
+    out = args.output
+    try:
+        info = export_level(args.level, out, args.extracted)
+    except BuildError as e:
+        return _fail("错误: %s" % e)
+    print("已导出到 %s：线路 %d 个%s，地图 %d" % (out, info["lines"], "、levelinfo" if info["info"] else "", info["map"]))
+    print("level_example.py 是可直接改的 level(...) 声明样例（把它放进 logic/ 下，线路与 levelinfo 放在 mod 目录里）")
+    return 0
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="gfmod", description="gfmod 打包工具")
     sub = p.add_subparsers(dest="cmd")
@@ -140,5 +155,10 @@ def main(argv=None):
     ew.add_argument("model", type=int, help="外形号，如 1002")
     ew.add_argument("-o", "--output", required=True, help="模型目录")
     ew.set_defaults(fn=cmd_export)
+    el = esub.add_parser("level", help="导出一个原版关的记录、levelinfo 与线路 JSON")
+    el.add_argument("level", type=int, help="关 id，如 1101177")
+    el.add_argument("-o", "--output", required=True, help="输出目录")
+    el.add_argument("--extracted", help="解包数据目录（缺省为仓库里的 extracted/）")
+    el.set_defaults(fn=cmd_export_level)
     args = p.parse_args(argv)
     return args.fn(args)

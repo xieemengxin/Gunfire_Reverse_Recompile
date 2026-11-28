@@ -8,7 +8,7 @@
 | `loader/` | BepInEx 插件：发现 mod、算指纹、往客户端表加行、把引导代码送进逻辑层 |
 | `runtime/` | 游戏解释器里运行的 Python 包 `gfmod`：模块查找器、注册表、写表、每局钩子、联机握手 |
 | `sdk/` | 打包工具 `gfmod new / build / install` |
-| `examples/` | 示例 mod（`example_gun` 武器、`example_patch` 改原版武器、`example_stage` 怪物） |
+| `examples/` | 示例 mod（`example_gun` 武器、`example_patch` 改原版武器、`example_stage` 怪物与关卡） |
 | `probe/` | 一次性探针插件（确认游戏侧事实用） |
 | `dev/` | 远程部署/启动脚本 `win.sh`、demo 打包、BepInEx 补丁 |
 | `docs/` | 武器表清单、demo 测试说明 |
@@ -43,23 +43,35 @@ class Prototype1:
 - 分发的是构建产物（`build/<id>/`）。联机比对的指纹按文件内容算，各人自己从源码构建不保证字节相同。
 - 任何一个 mod 加载出错，整套 mod 都不启用，游戏按原版运行；原因在 `BepInEx/LogOutput.log` 和 `BepInEx/gfmod/report.json`。
 
-## 新增怪物
+## 新增怪物与现有地图上的新关卡
 
 ```python
-from gfmod import monster
+from gfmod import monster, level
 
 @monster(sid=40011, base=21013, name={"SimpleCN": "试作兵", "English": "Prototype Grunt"})
 class ProtoGrunt:
     m_BaseAttrInfo = {1: {'HPMax': 120000}}     # 类体覆盖"实例层"（cl_wardata.w3001 的 CMonsterData<SID>），dict 与 base 递归合并
     class Config:                               # 可选：覆盖"模板层"（monsterconfig 的 CMonsterData：技能、行为树、AI）
         m_PerformList = (38011,)
+
+level(id=8100101, map=1110103,
+      rooms=[(11, "levels/11_0009001.json"), (9, {"levels/9_1100001.json": 100})],   # (区域号, 线路 JSON 或 {JSON: 权重})，按顺序
+      layer=1, slot=1,              # 放进第 1 幕、第 1 个关序的关卡池
+      weight=100, exclusive=True,   # exclusive：让这个池只剩这一关（测试 / 剧情用）
+      like=1101177,                 # levelinfo 记录与客户端显示沿用哪个原版关；缺省取同地图里区域对得上的
+      info="levels/levelinfo.json", # 可选：自己的 levelinfo 记录（否则沿用 like 关的）
+      topology=[[11, 9]])           # 可选：房间顺序，缺省按 rooms 的顺序
 ```
 
 - 怪物 `sid`：**40010–49999**，`DataSID = sid // 10`（4001–4999），**每个 mod 怪物的 `sid // 10` 必须各不相同**。`base` 是一个原版怪物实例 SID（不能以 mod 怪物为底）。
   外观沿用 base 的模型（`Config.m_Shape` 写了就用那个模型号）。新怪不进随机刷怪池，要在关卡线路里显式安排：线路 `monsterspawn` 的区域里
   `CustomAI[<原版 BaseSID>].MonsterSID` 填新怪的 sid（`AssignSID` 仍写原版 BaseSID）。依据与登记的表见 `modkit/docs/monster_tables.md`。
-- 存档：mod 怪物的 SID / DataSID 不进击杀统计、图鉴、解锁进度。
-- 示例：`modkit/examples/example_stage`（一只血量更高、跑得更快的"试作兵"）。
+- 关 `id`：**8 开头 7 位，第 2 位 = layer，百位 = 游戏类型（1 = 歼灭，必须在目标池的 NormalWeight 里）**，如 `8100101`。线路 JSON、levelinfo 是 mod 目录里的文件
+  （相对 mod 根目录），原样带进产物，运行时直接读。依据与登记的表见 `modkit/docs/level_tables.md`。
+- 从原版关改起：`modkit/sdk/gfmod export level 1101177 -o mylevel`（读仓库里的 `extracted/`，`--extracted <目录>` 指定别处）导出这个关的记录、
+  levelinfo 与它引用的全部线路 JSON，外加可直接改的 `level_example.py`。
+- 存档：mod 关 id 写进存档（存档点、战绩）之前会换成 `like` 关的 id，mod 移除后读档不会出错；mod 怪物的 SID / DataSID 不进击杀统计、图鉴、解锁进度。
+- 示例：`modkit/examples/example_stage`（一只血量更高、跑得更快的"试作兵"，和第 1 幕第 1 个关序里只剩它一关的试炼关）。
 
 ## 测试
 

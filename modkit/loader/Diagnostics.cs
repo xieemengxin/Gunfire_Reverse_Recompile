@@ -17,7 +17,8 @@ static class Diagnostics
     {
         modIds = Plugin.Scan.Mods.SelectMany(m => m.Weapons).Select(w => w.Sid)
                        .Concat(Plugin.Scan.Mods.SelectMany(m => m.Attacks).Select(a => a.Sid))
-                       .Concat(Plugin.Scan.Mods.SelectMany(m => m.Monsters).SelectMany(m => new[] { m.Sid, m.DataSid })).ToHashSet();
+                       .Concat(Plugin.Scan.Mods.SelectMany(m => m.Monsters).SelectMany(m => new[] { m.Sid, m.DataSid }))
+                       .Concat(Plugin.Scan.Mods.SelectMany(m => m.Levels).Select(l => l.Id)).ToHashSet();
         var postfix = new HarmonyMethod(typeof(Diagnostics).GetMethod(nameof(LookupPostfix), BindingFlags.Static | BindingFlags.NonPublic));
         int patched = 0, failed = 0;
 

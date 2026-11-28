@@ -49,7 +49,7 @@ def runtime_dir(tmp_path):
 
 RUNTIME_DIR = os.path.dirname(HERE)
 FAKE_ROOTS = ('cl_only', 'cl_commondefines', 'cl_platformdata', 'cl_item', 'cl_putdata',
-              'cl_interface', 'player', 'notify', 'rpc', 'container', 'cl_perform', 'cl_wardata', 'cl_resmgr', 'gfmod', 'gfmods', 'gfmods_gen')
+              'cl_interface', 'player', 'notify', 'rpc', 'container', 'cl_perform', 'cl_wardata', 'cl_resmgr', 'cllib', 'roomsub', 'gfmod', 'gfmods', 'gfmods_gen')
 
 
 def _purge():
@@ -75,8 +75,12 @@ def game(request, monkeypatch):
         cl_interface=importlib.import_module('cl_interface'),
         cl_perform=importlib.import_module('cl_perform'),
         cl_wardata=importlib.import_module('cl_wardata.w3001'),
+        load=importlib.import_module('cl_wardata.levelconf.load'),
+        wm=importlib.import_module('cl_wardata.wm3001'),
+        lib_load=importlib.import_module('cllib.lib_load'),
         gfmod=importlib.import_module('gfmod'),
     )
+    ns.load.Init()            # 真游戏里 SetResourcePath 时已经建好关卡表
     yield ns
     sys.meta_path[:] = saved_meta
     _purge()

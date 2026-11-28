@@ -10,13 +10,16 @@ from . import mesh
 from .errors import BuildError
 from .extract import DeclarationError, read_declarations
 
-__all__ = ["BuildError", "WEAPON_SID_RANGE", "ATTACK_SID_RANGE", "MONSTER_SID_RANGE", "ID_RE", "build", "load_mod_json"]
+__all__ = ["BuildError", "WEAPON_SID_RANGE", "ATTACK_SID_RANGE", "MONSTER_SID_RANGE", "LEVEL_ID_RANGE", "ID_RE", "build",
+           "load_mod_json"]
 
 # 客户端按 1001 <= id <= 1999 判断是不是武器，所以只能用这个范围；是否与游戏现有武器冲突在加载时检查
 WEAPON_SID_RANGE = (1001, 1999)
 ATTACK_SID_RANGE = (9000, 9999)
 # 游戏现有怪物实例 SID 最大 39992、DataSID 最大 4000；mod 怪物 SID 取 40010–49999，DataSID = SID // 10（各 mod 怪物不能共用）
 MONSTER_SID_RANGE = (40010, 49999)
+# 游戏现有关 id 首位只有 1、7、9；第 2 位是幕号，百位是游戏类型。mod 关用首位 8：8 幕 x x 类型 x x
+LEVEL_ID_RANGE = (8000000, 8999999)
 ID_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 
 
@@ -70,24 +73,26 @@ def _module_name(rel):
 
 def _validate(decls):
     ranges = {"weapon": ("武器", WEAPON_SID_RANGE), "attack": ("攻击技能", ATTACK_SID_RANGE),
-              "patch_weapon": ("武器", WEAPON_SID_RANGE), "monster": ("怪物", MONSTER_SID_RANGE)}
-    seen = {"weapon": {}, "attack": {}, "monster": {}}
+              "patch_weapon": ("武器", WEAPON_SID_RANGE), "monster": ("怪物", MONSTER_SID_RANGE),
+              "level": ("关卡", LEVEL_ID_RANGE)}
+    seen = {"weapon": {}, "attack": {}, "monster": {}, "level": {}}
     data_sids = {}
     for d in decls:
         label, (lo, hi) = ranges[d["kind"]]
         where = "%s:%s" % (d["path"], d["lineno"])
         if not _is_int(d["sid"]):
-            raise DeclarationError(d["path"], d["lineno"], "sid 必须是整数")
+            raise DeclarationError(d["path"], d["lineno"], "%s必须是整数" % ("关 id" if d["kind"] == "level" else "sid"))
+        what = "关 id" if d["kind"] == "level" else "sid"
         if not lo <= d["sid"] <= hi:
             raise DeclarationError(d["path"], d["lineno"],
-                                   "sid %d 超出%s区间 [%d, %d]" % (d["sid"], label, lo, hi))
+                                   "%s %d 超出%s区间 [%d, %d]" % (what, d["sid"], label, lo, hi))
         if d["kind"] == "patch_weapon":
             continue        # 同一 mod 内可对同一 sid 写多个 patch，按声明顺序叠加
-        if not _is_int(d["base"]):
+        if d["kind"] != "level" and not _is_int(d["base"]):
             raise DeclarationError(d["path"], d["lineno"], "base 必须是整数")
         if d["sid"] in seen[d["kind"]]:
             raise DeclarationError(d["path"], d["lineno"],
-                                   "sid %d 重复，另一处在 %s" % (d["sid"], seen[d["kind"]][d["sid"]]))
+                                   "%s %d 重复，另一处在 %s" % (what, d["sid"], seen[d["kind"]][d["sid"]]))
         seen[d["kind"]][d["sid"]] = where
         if d["kind"] == "monster":
             ds = d["sid"] // 10
@@ -96,11 +101,75 @@ def _validate(decls):
                                        "怪物 sid %d 与另一处的 sid 共用 DataSID %d（sid // 10），每个 mod 怪物需要各自的 sid // 10，另一处在 %s"
                                        % (d["sid"], ds, data_sids[ds]))
             data_sids[ds] = where
+        if d["kind"] == "level":
+            layer = d["layer"]
+            if not 1 <= layer <= 9:
+                raise DeclarationError(d["path"], d["lineno"], "layer 必须是 1–9 的整数（幕号）")
+            if d["sid"] // 100000 % 10 != layer:
+                raise DeclarationError(d["path"], d["lineno"],
+                                       "关 id %d 的第 2 位（%d）必须等于 layer（%d）" % (d["sid"], d["sid"] // 100000 % 10, layer))
+            if d["slot"] < 1:
+                raise DeclarationError(d["path"], d["lineno"], "slot（关序）必须 >= 1")
+            if d["sid"] // 100 % 10 == 0:
+                raise DeclarationError(d["path"], d["lineno"],
+                                       "关 id %d 的百位是游戏类型，0 表示准备室 / 无类型，主线战斗关请用 1（歼灭）等" % d["sid"])
+            areas = [a for a, _ in d["rooms"]]
+            if len(set(areas)) != len(areas):
+                raise DeclarationError(d["path"], d["lineno"], "rooms 里区域号重复: %r" % (areas,))
+            if d["topology"] is not None:
+                for a in d["topology"][0]:
+                    if a not in areas:
+                        raise DeclarationError(d["path"], d["lineno"], "topology 里的区域 %r 不在 rooms 里" % (a,))
     for d in decls:
         if d["kind"] == "patch_weapon" and d["sid"] in seen["weapon"]:
             raise DeclarationError(d["path"], d["lineno"],
                                    "sid %d 是本 mod 新增的武器（另一处在 %s），新增的武器直接在它自己的声明里写，不用 patch_weapon"
                                    % (d["sid"], seen["weapon"][d["sid"]]))
+
+
+def _json_in_mod(src_dir, rel, what, path, lineno):
+    """mod 目录内的 JSON 文件：路径不能逃出 mod 目录，必须能解析成 JSON 对象。返回 (规范化相对路径, 内容)。"""
+    try:
+        norm = _inside(src_dir, rel, what, "mod 目录")
+    except _ModelError as e:
+        raise DeclarationError(path, lineno, str(e))
+    full = os.path.join(src_dir, norm)
+    if not os.path.isfile(full):
+        raise DeclarationError(path, lineno, "%s 不存在: %s" % (what, rel))
+    try:
+        with open(full, encoding="utf-8") as f:
+            data = json.load(f)
+    except (ValueError, OSError) as e:
+        raise DeclarationError(path, lineno, "%s 无法解析为 JSON: %s（%s）" % (what, rel, e))
+    if not isinstance(data, dict):
+        raise DeclarationError(path, lineno, "%s 必须是 JSON 对象: %s" % (what, rel))
+    return norm, data
+
+
+def _collect_levels(src_dir, decls):
+    """校验每个 level 声明引用的线路与 levelinfo 文件，原样带进产物。返回要复制的文件（相对 mod 根）。"""
+    out = set()
+    for d in decls:
+        if d["kind"] != "level":
+            continue
+        rooms = []
+        for area, lines in d["rooms"]:
+            fixed = {}
+            for rel, weight in lines.items():
+                norm, data = _json_in_mod(src_dir, rel, "线路文件", d["path"], d["lineno"])
+                if "area" in data and data["area"] != area:
+                    raise DeclarationError(d["path"], d["lineno"],
+                                           "线路文件 %s 里的 area 是 %r，却放在区域 %r 里" % (rel, data["area"], area))
+                if norm in fixed:
+                    raise DeclarationError(d["path"], d["lineno"], "区域 %r 里线路文件 %s 重复" % (area, rel))
+                fixed[norm] = weight
+                out.add(norm)
+            rooms.append((area, fixed))
+        d["rooms"] = rooms
+        if d["info"]:
+            d["info"], _ = _json_in_mod(src_dir, d["info"], "levelinfo 文件", d["path"], d["lineno"])
+            out.add(d["info"])
+    return sorted(out)
 
 
 def _default_compile(py_path, pyc_path, dfile):
@@ -485,6 +554,7 @@ def build(src_dir, out_dir, compile_file=None):
 
     modules = sorted(m for m in (_module_name(rel) for _, rel in sources) if m)
     assets, generated = _collect_models(src_dir, decls)
+    assets = sorted(set(assets) | set(_collect_levels(src_dir, decls)))
     final_meta = dict(meta)
     final_meta["modules"] = modules
     final_meta["gfmod"] = 1
@@ -508,6 +578,10 @@ def build(src_dir, out_dir, compile_file=None):
         "monsters": [
             {"sid": d["sid"], "base": d["base"], "name": d["name"], "shape": d["shape"]}
             for d in sorted((d for d in decls if d["kind"] == "monster"), key=lambda d: d["sid"])
+        ],
+        "levels": [
+            {"id": d["sid"], "like": d["like"], "layer": d["layer"], "name": d["name"]}
+            for d in sorted((d for d in decls if d["kind"] == "level"), key=lambda d: d["sid"])
         ],
     }
 

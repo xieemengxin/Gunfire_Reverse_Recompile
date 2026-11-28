@@ -1,4 +1,5 @@
-# 长期进度过滤：mod 内容的 SID 不写进图鉴统计、英雄战绩、近期战绩；mod 怪物不进击杀统计 / 图鉴 / 解锁进度。
+# 长期进度过滤：mod 内容的 SID 不写进图鉴统计、英雄战绩、近期战绩；mod 怪物不进击杀统计 / 图鉴 / 解锁进度；
+# mod 关 id 在写进存档（存档点、战绩里的关卡记录）之前换成它的 like 关（原版关）的 id。
 # 做法是在这三处写入函数外面包一层，把传入的战报换成去掉 mod SID 的副本；
 # 原战报对象不动，所以结算界面等其它读者不受影响。局内中途存档不经过这里，照常保存。
 from . import _hooks
@@ -30,6 +31,15 @@ def scrub_monster_keys(mapping):
     if not isinstance(mapping, dict):
         return mapping
     return dict((k, v) for k, v in mapping.items() if not is_mod_monster(k))
+
+
+def save_level_id(level_id):
+    # 存档里不能留下 mod 关 id（mod 被移除后读档，游戏会因为关不存在而出错）：换成 like 关的 id
+    if not isinstance(level_id, int) or isinstance(level_id, bool):
+        return level_id
+    from . import _level
+    dBuilt = _level.g_Own.get(level_id)
+    return dBuilt['like'] if dBuilt is not None else level_id
 
 
 def scrub_keys(mapping):
@@ -92,6 +102,52 @@ def _kill_boss_detail(orig, self, dData, dReport, *args, **kwargs):
     return orig(self, dData, dReport, *args, **kwargs)
 
 
+def _deal_record(orig, self, dInfo, *args, **kwargs):
+    if isinstance(dInfo, dict) and isinstance(dInfo.get('SavedRecord'), dict):
+        dSave = dInfo['SavedRecord']
+        dLevel = dSave.get('Level')
+        dDrop = dSave.get('Drop')
+        bLevel = isinstance(dLevel, dict) and save_level_id(dLevel.get('LevelID')) != dLevel.get('LevelID')
+        bDrop = isinstance(dDrop, dict) and save_level_id(dDrop.get('LEVEL')) != dDrop.get('LEVEL')
+        if bLevel or bDrop:
+            dInfo = dict(dInfo)
+            dSave = dInfo['SavedRecord'] = dict(dSave)
+            if bLevel:
+                dSave['Level'] = dict(dLevel)
+                dSave['Level']['LevelID'] = save_level_id(dLevel['LevelID'])
+            if bDrop:
+                dSave['Drop'] = dict(dDrop)
+                dSave['Drop']['LEVEL'] = save_level_id(dDrop['LEVEL'])
+    return orig(self, dInfo, *args, **kwargs)
+
+
+def _level_report(orig, iServerIdx, iGameID, iSdkID, dInfo, *args, **kwargs):
+    # dInfo['Report'] = {键: 单关战报}，单关战报里的 LevelID 会进"已玩关卡"记录
+    if isinstance(dInfo, dict) and isinstance(dInfo.get('Report'), dict):
+        dReports = dInfo['Report']
+        if any(isinstance(d, dict) and save_level_id(d.get('LevelID')) != d.get('LevelID') for d in dReports.values()):
+            dInfo = dict(dInfo)
+            dNew = {}
+            for k, d in dReports.items():
+                if isinstance(d, dict) and save_level_id(d.get('LevelID')) != d.get('LevelID'):
+                    d = dict(d)
+                    d['LevelID'] = save_level_id(d['LevelID'])
+                dNew[k] = d
+            dInfo['Report'] = dNew
+    return orig(iServerIdx, iGameID, iSdkID, dInfo, *args, **kwargs)
+
+
+def _end_report(orig, iServerIdx, iGameID, iSdkID, dInfo, *args, **kwargs):
+    # 结束战报里的 CurLv（最后所在的关）会进"近期战绩"
+    if isinstance(dInfo, dict) and isinstance(dInfo.get('Report'), dict) and 'CurLv' in dInfo['Report']:
+        iNew = save_level_id(dInfo['Report']['CurLv'])
+        if iNew != dInfo['Report']['CurLv']:
+            dInfo = dict(dInfo)
+            dInfo['Report'] = dict(dInfo['Report'])
+            dInfo['Report']['CurLv'] = iNew
+    return orig(iServerIdx, iGameID, iSdkID, dInfo, *args, **kwargs)
+
+
 def install():
     _hooks.wrap('container.illustration', 'CWeaponIllustration.UpdateWarData')(_illus_update)
     _hooks.wrap('container.warresultcon', 'CPlayerInfo.LevelReport')(_player_level_report)
@@ -99,3 +155,6 @@ def install():
     _hooks.wrap('container.illustration', 'CMonsterIllustration.UpdateWarBackData')(_illus_monster)
     _hooks.wrap('container.unlockprogresscon', 'CUnlockProgressContainer.LevelReport2')(_unlock_report2)
     _hooks.wrap('container.warresultcon', 'CPlayerInfo.AddKillBossDetail')(_kill_boss_detail)
+    _hooks.wrap('container.warrecordcon', 'CWarRecordContainer.DealRecordReport')(_deal_record)
+    _hooks.wrap('roomsub.playerop', 'WarLevelReport')(_level_report)
+    _hooks.wrap('roomsub.playerop', 'WarEndReport')(_end_report)

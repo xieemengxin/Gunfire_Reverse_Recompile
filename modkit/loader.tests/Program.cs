@@ -146,14 +146,18 @@ string W(int sid) => $"{{\"sid\":{sid},\"base\":1002,\"name\":{{\"English\":\"g\
     File.WriteAllText(Path.Combine(d, "mod.json"), "{\"id\":\"m\",\"version\":\"1\"}");
     File.WriteAllText(Path.Combine(d, "client.json"),
         "{\"attacks\":[],\"patches\":[],\"weapons\":[]," +
-        "\"monsters\":[{\"sid\":40011,\"base\":21013,\"name\":{\"English\":\"Proto\"},\"shape\":null},{\"sid\":40021,\"base\":21013,\"name\":{},\"shape\":3083}]}");
+        "\"monsters\":[{\"sid\":40011,\"base\":21013,\"name\":{\"English\":\"Proto\"},\"shape\":null},{\"sid\":40021,\"base\":21013,\"name\":{},\"shape\":3083}]," +
+        "\"levels\":[{\"id\":8100101,\"like\":1101177,\"layer\":1,\"name\":{\"English\":\"L\"}},{\"id\":8100102,\"like\":null,\"layer\":1,\"name\":{}}]}");
     var r = ModScanner.Scan(root);
     var m = r.Ok ? r.Mods[0] : null;
-    Check("读取怪物声明", r.Ok && m.Monsters.Count == 2 && m.Monsters[0].Sid == 40011 && m.Monsters[0].DataSid == 4001 &&
-          m.Monsters[0].Base == 21013 && m.Monsters[0].Shape == 0 && m.Monsters[0].Name["English"] == "Proto" && m.Monsters[1].Shape == 3083, r.Error);
+    Check("读取怪物与关卡声明", r.Ok && m.Monsters.Count == 2 && m.Monsters[0].Sid == 40011 && m.Monsters[0].DataSid == 4001 &&
+          m.Monsters[0].Base == 21013 && m.Monsters[0].Shape == 0 && m.Monsters[0].Name["English"] == "Proto" && m.Monsters[1].Shape == 3083 &&
+          m.Levels.Count == 2 && m.Levels[0].Id == 8100101 && m.Levels[0].Like == 1101177 && m.Levels[0].Layer == 1 &&
+          m.Levels[1].Like == 0 && m.Levels[0].Name["English"] == "L", r.Error);
 }
 {
     string M(string id, int sid) => $"{{\"id\":\"{id}\",\"version\":\"1\"}}|{{\"monsters\":[{{\"sid\":{sid},\"base\":21013,\"name\":{{}},\"shape\":null}}]}}";
+    string L(int id) => $"{{\"levels\":[{{\"id\":{id},\"like\":null,\"layer\":1,\"name\":{{}}}}]}}";
     ScanResult Two(string a, string b)
     {
         var root = NewRoot();
@@ -172,6 +176,8 @@ string W(int sid) => $"{{\"sid\":{sid},\"base\":1002,\"name\":{{\"English\":\"g\
     Check("跨 mod 怪物 DataSID 冲突", !r2.Ok && r2.Error.Contains("DataSID 4001"), r2.Error);
     var r3 = Two(M("a", 40011), M("b", 40021));
     Check("不同 DataSID 的怪物可以共存", r3.Ok, r3.Error);
+    var r4 = Two("{\"id\":\"a\",\"version\":\"1\"}|" + L(8100101), "{\"id\":\"b\",\"version\":\"1\"}|" + L(8100101));
+    Check("跨 mod 关 id 冲突", !r4.Ok && r4.Error.Contains("8100101"), r4.Error);
 }
 
 Console.WriteLine(failures == 0 ? "ALL PASSED" : $"{failures} FAILED");

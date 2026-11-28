@@ -77,6 +77,15 @@ public sealed class MonsterRow
     public int DataSid => Sid / 10;
 }
 
+/// <summary>新增关卡（客户端一侧）：levelconfigdata 行，克隆自 Like（0 表示按幕号与游戏类型挑一个原版关）。</summary>
+public sealed class LevelRow
+{
+    public int Id;
+    public int Like;
+    public int Layer;
+    public Dictionary<string, string> Name = new();
+}
+
 public sealed class ModInfo
 {
     public string Id;
@@ -89,6 +98,7 @@ public sealed class ModInfo
     public List<AttackRow> Attacks = new();
     public List<PatchRow> Patches = new();
     public List<MonsterRow> Monsters = new();
+    public List<LevelRow> Levels = new();
 }
 
 public sealed class ScanResult
@@ -199,6 +209,16 @@ public static class ModScanner
                         Base = m.GetProperty("base").GetInt32(),
                         Name = StrMap(m, "name"),
                         Shape = m.TryGetProperty("shape", out var shape) && shape.ValueKind == JsonValueKind.Number ? shape.GetInt32() : 0
+                    });
+
+            if (client.TryGetProperty("levels", out var levels))
+                foreach (var l in levels.EnumerateArray())
+                    mod.Levels.Add(new LevelRow
+                    {
+                        Id = l.GetProperty("id").GetInt32(),
+                        Like = l.TryGetProperty("like", out var like) && like.ValueKind == JsonValueKind.Number ? like.GetInt32() : 0,
+                        Layer = l.TryGetProperty("layer", out var layer) && layer.ValueKind == JsonValueKind.Number ? layer.GetInt32() : 0,
+                        Name = StrMap(l, "name")
                     });
 
             if (client.TryGetProperty("weapons", out var weapons))
@@ -321,6 +341,15 @@ public static class ModScanner
             if (dataSidOwner.TryGetValue(row.DataSid, out owner))
                 return $"怪物 DataSID {row.DataSid}（SID / 10）冲突: '{owner}' 与 '{mod.Id}'";
             dataSidOwner[row.DataSid] = mod.Id;
+        }
+
+        var levelOwner = new Dictionary<int, string>();
+        foreach (var mod in mods)
+        foreach (var row in mod.Levels)
+        {
+            if (levelOwner.TryGetValue(row.Id, out var owner))
+                return $"关卡 id {row.Id} 冲突: '{owner}' 与 '{mod.Id}'";
+            levelOwner[row.Id] = mod.Id;
         }
 
         return null;

@@ -1,0 +1,27 @@
+{
+  "attacks": [],
+  "patches": [],
+  "weapons": [],
+  "monsters": [
+    {
+      "sid": 40011,
+      "base": 21013,
+      "name": {
+        "SimpleCN": "试作兵",
+        "English": "Prototype Grunt"
+      },
+      "shape": null
+    }
+  ],
+  "levels": [
+    {
+      "id": 8100101,
+      "like": 1101177,
+      "layer": 1,
+      "name": {
+        "SimpleCN": "试作兵试炼",
+        "English": "Prototype Trial"
+      }
+    }
+  ]
+}

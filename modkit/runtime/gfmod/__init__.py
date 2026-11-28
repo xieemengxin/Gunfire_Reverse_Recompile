@@ -4,6 +4,7 @@ import sys
 import traceback
 
 from . import _apply
+from . import _level
 from . import _monster
 from . import _hooks
 from . import _log
@@ -11,7 +12,7 @@ from . import _netcheck
 from . import _registry
 from ._hooks import on_game_end, on_game_start, wrap
 
-__all__ = ['weapon', 'patch_weapon', 'attack', 'monster', 'on_game_start', 'on_game_end', 'wrap']
+__all__ = ['weapon', 'patch_weapon', 'attack', 'monster', 'level', 'on_game_start', 'on_game_end', 'wrap']
 
 
 def _mod_id_of(cls):
@@ -56,6 +57,47 @@ def monster(sid, base, name=None):
     return deco
 
 
+def _norm_rooms(rooms):
+    if not isinstance(rooms, (list, tuple)) or not rooms:
+        raise ValueError('gfmod.level: rooms must be a non-empty list of (area, file or {file: weight})')
+    lOut = []
+    for tRoom in rooms:
+        if not isinstance(tRoom, (list, tuple)) or len(tRoom) != 2 or isinstance(tRoom[0], bool) or not isinstance(tRoom[0], int):
+            raise ValueError('gfmod.level: each room must be (area:int, file or {file: weight}), got %r' % (tRoom,))
+        iArea, oLines = tRoom
+        if isinstance(oLines, str):
+            oLines = {oLines: 100}
+        if not isinstance(oLines, dict) or not oLines:
+            raise ValueError('gfmod.level: room %r needs a file path or a non-empty {file: weight}' % (iArea,))
+        for sFile, iWeight in oLines.items():
+            if not isinstance(sFile, str) or isinstance(iWeight, bool) or not isinstance(iWeight, int) or iWeight < 0:
+                raise ValueError('gfmod.level: room %r line %r: weight must be an integer >= 0' % (iArea, sFile))
+        if not any(oLines.values()):
+            raise ValueError('gfmod.level: room %r: at least one line needs a weight above 0' % (iArea,))
+        lOut.append((iArea, dict(oLines)))
+    return lOut
+
+
+def level(id, map, rooms, layer, slot, weight=100, exclusive=False, like=None, info=None, topology=None, name=None):
+    # 在现有地图上新增关卡，并放进第 layer 幕、第 slot 个关序的关卡池。线路 / levelinfo 是 mod 目录里的 JSON 文件
+    sMod = _mod_id_of_module(sys._getframe(1).f_globals.get('__name__', ''))
+    for sKey, oVal in (('id', id), ('map', map), ('layer', layer), ('slot', slot), ('weight', weight)):
+        if isinstance(oVal, bool) or not isinstance(oVal, int):
+            raise ValueError('gfmod.level: %s must be an integer, got %r' % (sKey, oVal))
+    if weight <= 0:
+        raise ValueError('gfmod.level: weight must be above 0')
+    dMeta = {'map': map, 'rooms': _norm_rooms(rooms), 'layer': layer, 'slot': slot, 'weight': weight,
+             'exclusive': bool(exclusive), 'like': like, 'info': info, 'topology': topology, 'name': name}
+    _registry.declare('level', sMod, id, None, None, dMeta)
+
+
+def _mod_id_of_module(sModule):
+    lParts = sModule.split('.')
+    if len(lParts) < 2 or lParts[0] != 'gfmods':
+        raise ValueError('gfmod: level() must be called from a module inside a gfmods.<id> package (module %r)' % sModule)
+    return lParts[1]
+
+
 def _purge_mod_modules():
     for sName in list(sys.modules):
         if sName.startswith('gfmods.'):
@@ -64,8 +106,8 @@ def _purge_mod_modules():
 
 def _result(session):
     dState = _registry.state()
-    _log.write('boot ok=%s mods=%s weapons=%s attacks=%s monsters=%s%s' % (
-        dState['ok'], dState['mods'], dState['weapons'], dState['attacks'], dState['monsters'],
+    _log.write('boot ok=%s mods=%s weapons=%s attacks=%s monsters=%s levels=%s%s' % (
+        dState['ok'], dState['mods'], dState['weapons'], dState['attacks'], dState['monsters'], dState['levels'],
         ('\n' + dState['error']) if dState['error'] else ''))
     dState['fingerprint'] = session.get('fingerprint')
     dState['hook_errors'] = list(_hooks.g_Errors)
@@ -86,6 +128,12 @@ def _result(session):
     try:
         for iSID in dState['monsters']:
             dState['inspect_monsters'][str(iSID)] = _monster.inspect_monster(iSID)
+    except Exception:
+        dState['inspect_error'] = traceback.format_exc()
+    dState['inspect_levels'] = {}
+    try:
+        for iID in dState['levels']:
+            dState['inspect_levels'][str(iID)] = _level.inspect_level(iID)
     except Exception:
         dState['inspect_error'] = traceback.format_exc()
     dState['inspect_attacks'] = {}

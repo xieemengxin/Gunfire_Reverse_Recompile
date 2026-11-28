@@ -254,6 +254,7 @@ class Prototype2:
             {"sid": 1903, "base": 1002, "name": {"default": "三"}, "desc": {}, "skills": {}, "effects": None, "model": None},
         ],
         "monsters": [],
+        "levels": [],
     }
     # 槽号按数值升序（不是字符串序）写出
     assert list(c["weapons"][0]["skills"]) == ["0", "1", "10"]

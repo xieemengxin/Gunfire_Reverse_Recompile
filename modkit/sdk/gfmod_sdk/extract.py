@@ -15,6 +15,7 @@ _WEAPON_PARAMS = ("sid", "base", "name", "desc", "skills", "effects", "model")
 _ATTACK_PARAMS = ("sid", "base", "name")
 _PATCH_PARAMS = ("sid", "name", "desc", "skills", "effects")
 _MONSTER_PARAMS = ("sid", "base", "name")
+_LEVEL_PARAMS = ("id", "map", "rooms", "layer", "slot", "weight", "exclusive", "like", "info", "topology", "name")
 _NODE_RE = re.compile(r"^Node([0-9]+)$")
 
 
@@ -196,6 +197,75 @@ def _monster(call, cls, path, lineno):
     }
 
 
+def _rooms(value, path, lineno):
+    if not isinstance(value, (list, tuple)) or not value:
+        raise DeclarationError(path, lineno, "rooms 必须是非空列表 [(区域号, 线路文件 或 {文件: 权重}), ...]")
+    out = []
+    for room in value:
+        if not isinstance(room, (list, tuple)) or len(room) != 2 or not _is_int(room[0]):
+            raise DeclarationError(path, lineno, "rooms 的每一项必须是 (区域号, 线路文件 或 {文件: 权重})，实际为 %r" % (room,))
+        area, lines = room
+        if isinstance(lines, str):
+            lines = {lines: 100}
+        if not isinstance(lines, dict) or not lines:
+            raise DeclarationError(path, lineno, "区域 %r 需要线路文件路径或非空的 {文件: 权重}" % (area,))
+        for f, w in lines.items():
+            if not isinstance(f, str) or not f or not _is_int(w) or w < 0:
+                raise DeclarationError(path, lineno, "区域 %r 的线路 %r：文件必须是路径字符串，权重必须是 >= 0 的整数" % (area, f))
+        if not any(lines.values()):
+            raise DeclarationError(path, lineno, "区域 %r 至少要有一条权重大于 0 的线路" % (area,))
+        out.append((area, dict(lines)))
+    return out
+
+
+def _level(call, path, lineno):
+    args = _parse_args("level", _LEVEL_PARAMS, ("id", "map", "rooms", "layer", "slot"), call, path, lineno)
+    for key in ("id", "map", "layer", "slot"):
+        if not _is_int(args[key]):
+            raise DeclarationError(path, lineno, "level 的 %s 必须是整数" % key)
+    weight = args.get("weight", 100)
+    if not _is_int(weight) or weight <= 0:
+        raise DeclarationError(path, lineno, "level 的 weight 必须是大于 0 的整数")
+    exclusive = args.get("exclusive", False)
+    if not isinstance(exclusive, bool):
+        raise DeclarationError(path, lineno, "level 的 exclusive 必须是 True / False")
+    like = args.get("like")
+    if like is not None and not _is_int(like):
+        raise DeclarationError(path, lineno, "level 的 like 必须是一个原版关的 id（整数）")
+    info = args.get("info")
+    if info is not None and (not isinstance(info, str) or not info):
+        raise DeclarationError(path, lineno, "level 的 info 必须是 mod 目录内的 JSON 文件路径")
+    topology = args.get("topology")
+    if topology is not None and (not isinstance(topology, (list, tuple)) or not topology
+                                 or not all(isinstance(r, (list, tuple)) and all(_is_int(a) for a in r) for r in topology)):
+        raise DeclarationError(path, lineno, "level 的 topology 必须是 [[区域号, ...]] 形式")
+    name = args.get("name")
+    return {
+        "kind": "level",
+        "sid": args["id"],
+        "map": args["map"],
+        "rooms": _rooms(args["rooms"], path, lineno),
+        "layer": args["layer"],
+        "slot": args["slot"],
+        "weight": weight,
+        "exclusive": exclusive,
+        "like": like,
+        "info": info,
+        "topology": None if topology is None else [list(r) for r in topology],
+        "name": {} if name is None else _text_map(name, path, lineno, "name"),
+        "lineno": lineno,
+    }
+
+
+def _is_level_call(node):
+    if not isinstance(node, ast.Call):
+        return False
+    func = node.func
+    if isinstance(func, ast.Name):
+        return func.id == "level"
+    return isinstance(func, ast.Attribute) and func.attr == "level" and isinstance(func.value, ast.Name) and func.value.id == "gfmod"
+
+
 def read_declarations(py_path):
     with open(str(py_path), "rb") as f:
         source = f.read()
@@ -207,6 +277,9 @@ def read_declarations(py_path):
         raise DeclarationError(py_path, 0, "无法解析: %s" % e)
     result = []
     for node in ast.walk(tree):
+        if isinstance(node, ast.Expr) and _is_level_call(node.value):
+            result.append(_level(node.value, py_path, node.lineno))
+            continue
         if not isinstance(node, ast.ClassDef):
             continue
         for deco in node.decorator_list:

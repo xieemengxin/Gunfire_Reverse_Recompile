@@ -4,7 +4,7 @@ g_Finalizers = []   # [(key, fn)]，apply 收尾时各执行一次
 g_Ok = True
 g_Error = ''
 g_Mods = []
-g_ModDirs = {}   # mod id -> mod 目录
+g_ModDirs = {}   # mod id -> mod 目录（level 声明要从里面读线路 JSON）
 
 
 def declare(kind, mod_id, sid, base, cls, meta):
@@ -58,7 +58,7 @@ def apply():
     for dDecl in lOrdered:
         if dDecl['kind'] not in _apply.HANDLERS:
             raise ValueError('unknown declaration kind: %r' % (dDecl['kind'],))
-    # 先把怪物声明全部校验并建好（不写任何表），任何一个有问题就整轮不动
+    # 先把怪物、关卡声明全部校验并建好（不写任何表），任何一个有问题就整轮不动
     _apply.prepare(lOrdered)
     lSids = []
     _tables.begin_journal()
@@ -109,5 +109,6 @@ def state():
         'attacks': [d['sid'] for d in g_Decls if d['kind'] == 'attack'],
         'patches': _unique([d['sid'] for d in g_Decls if d['kind'] == 'patch_weapon']),
         'monsters': [d['sid'] for d in g_Decls if d['kind'] == 'monster'],
+        'levels': [d['sid'] for d in g_Decls if d['kind'] == 'level'],
         'mods': lMods,
     }

@@ -8,6 +8,7 @@ import types
 from . import _registry
 from . import _tables
 from . import _monster
+from . import _level
 
 # 客户端用写死的范围判断一个 ID 是不是武器（WeaponDefine.IsWeapon: 1001 <= id <= 1999），
 # 掉落物模型、武器信息面板都依赖它，所以 mod 武器只能用这个范围里游戏没占用的 ID。
@@ -340,6 +341,7 @@ def begin_round():
     # 每轮 _registry.apply() 开始时调用：把上一轮所有补丁改过的属性还原，之后按声明顺序重新叠加。
     # 无论本轮还有没有补丁声明都要还原（去掉补丁、游戏重置过类属性两种情形都靠它）
     global g_Epoch
+    _level.begin_round()
     bHad = bool(g_Saved)
     _restore()
     if bHad or _registry.declarations('patch_weapon'):
@@ -400,7 +402,7 @@ def inspect_patch(sid):
 # 先应用的在前：武器引用技能，所以 attack 最前。
 # patch_weapon 在 weapon 之前：以被修改的原版武器为 base 的新武器，继承的是修改后的结果
 # （_build_weapon 在建类时就把 base 的 dict 合并进去，必须晚于补丁）。
-KIND_ORDER = ['attack', 'patch_weapon', 'weapon', 'monster']
+KIND_ORDER = ['attack', 'patch_weapon', 'weapon', 'monster', 'level']
 # 允许同一 (kind, sid) 多次声明的 kind（多个 mod / 同一 mod 多次），按声明顺序依次应用
 REPEATABLE_KINDS = frozenset(['patch_weapon'])
 
@@ -409,13 +411,15 @@ HANDLERS = {
     'patch_weapon': apply_patch_weapon,
     'weapon': apply_weapon,
     'monster': _monster.apply_monster,
+    'level': _level.apply_level,
 }
 
 
 def prepare(decls):
-    # 怪物：先全部校验并建好，之后才开始写表
+    # 怪物与关卡：先全部校验并建好，之后才开始写表
     _monster.prepare(decls)
+    _level.prepare(decls)
 
 
 def rollback_round():
-    pass
+    _level.rollback_round()

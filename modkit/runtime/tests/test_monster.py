@@ -236,7 +236,7 @@ class M(object):
 def test_boot_reports_monsters(game, finder_mod, tmp_path):
     mods = add_mods(tmp_path, finder_mod, [('alpha', {'mons.py': MON % 40011})])
     st = game.gfmod._boot(session(mods))
-    assert st['ok'] and st['monsters'] == [40011]
+    assert st['ok'] and st['monsters'] == [40011] and st['levels'] == []
     assert st['inspect_monsters']['40011']['name'] == 'X'
     assert war(game).GetMonsterData(40011).m_RunSpeedUpMul == 7000
 

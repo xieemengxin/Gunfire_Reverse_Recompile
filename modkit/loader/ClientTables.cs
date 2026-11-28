@@ -191,6 +191,53 @@ static class ClientTables
         return 0;
     }
 
+    /// <summary>
+    ///     新关卡的 levelconfigdata 行（名字、图标说明等只用于显示）：克隆自 like 关；没有指定时挑同幕、同游戏类型（id 百位）里 id 最小的原版关，
+    ///     再不行取同幕任意一个。
+    /// </summary>
+    public static void InjectLevelConfig(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.levelconfigdataclass> table, string source)
+    {
+        if (!Plugin.Active || table == null) return;
+        try
+        {
+            var lang = CurrentLanguage();
+            var added = 0;
+            foreach (var mod in Plugin.Scan.Mods)
+            foreach (var l in mod.Levels)
+            {
+                if (table.ContainsKey(l.Id)) continue;
+                var like = l.Like != 0 && table.ContainsKey(l.Like) ? l.Like : PickLikeLevel(table, l.Id);
+                if (like == 0) continue;
+                var row = table[like].MemberwiseClone().Cast<DataHelper.levelconfigdataclass>();
+                row.LevelID = l.Id;
+                var name = Pick(l.Name, lang);
+                if (name != null) row.Name = name;
+                table[l.Id] = row;
+                added++;
+            }
+
+            if (added > 0) Plugin.L.LogMessage($"客户端关卡表 levelconfigdata（{source}）：补入 {added} 行");
+        }
+        catch (Exception e)
+        {
+            Plugin.L.LogError($"写 levelconfigdata 失败（{source}）: {e}");
+        }
+    }
+
+    public static int PickLikeLevel(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.levelconfigdataclass> table, int id)
+    {
+        int layer = id / 100000 % 10, type = id / 100 % 10, sameLayer = 0, sameBoth = 0;
+        foreach (var entry in table)
+        {
+            var key = entry.Key;
+            if (key / 1000000 == 8 || key / 100000 % 10 != layer) continue;
+            if (sameLayer == 0 || key < sameLayer) sameLayer = key;
+            if (key / 100 % 10 == type && (sameBoth == 0 || key < sameBoth)) sameBoth = key;
+        }
+
+        return sameBoth != 0 ? sameBoth : sameLayer;
+    }
+
     const string TextTablePrefix = "normaltextdata_";
     const int SampleSize = 64;
 
@@ -448,4 +495,23 @@ static class MonsterFlawTablePatch
     [HarmonyPatch(nameof(TableData.monsterflawdata.GetPressData))]
     static void GetPressData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.monsterflawdataclass> __result) =>
         ClientTables.InjectMonsterFlaw(__result, "GetPressData");
+}
+
+[HarmonyPatch(typeof(TableData.levelconfigdata))]
+static class LevelConfigTablePatch
+{
+    [HarmonyPostfix]
+    [HarmonyPatch(nameof(TableData.levelconfigdata.GetData))]
+    static void GetData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.levelconfigdataclass> __result) =>
+        ClientTables.InjectLevelConfig(__result, "GetData");
+
+    [HarmonyPostfix]
+    [HarmonyPatch(nameof(TableData.levelconfigdata.GetNormalData))]
+    static void GetNormalData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.levelconfigdataclass> __result) =>
+        ClientTables.InjectLevelConfig(__result, "GetNormalData");
+
+    [HarmonyPostfix]
+    [HarmonyPatch(nameof(TableData.levelconfigdata.GetPressData))]
+    static void GetPressData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.levelconfigdataclass> __result) =>
+        ClientTables.InjectLevelConfig(__result, "GetPressData");
 }
