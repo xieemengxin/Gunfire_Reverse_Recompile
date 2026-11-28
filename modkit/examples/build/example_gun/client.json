@@ -79,6 +79,14 @@
         },
         "meshes": {
           "weapon_1002": "assets/proto3/meshes/weapon_1002.gfmesh"
+        },
+        "bundle": {
+          "file": "assets/proto3/proto3.bundle",
+          "animations": {
+            "(1002_Fire)--1002_Fire": "proto3_fire",
+            "(1002_L_Fire)--1002_L_Fire": "proto3_fire_l"
+          },
+          "prefabs": {}
         }
       }
     }

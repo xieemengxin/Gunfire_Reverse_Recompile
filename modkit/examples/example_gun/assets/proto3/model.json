@@ -10,10 +10,21 @@
     }
   },
   "textures": {
-    "textures/weapon_1002_c.png": {"srgb": true},
-    "icon.png": {"srgb": true}
+    "textures/weapon_1002_c.png": {
+      "srgb": true
+    },
+    "icon.png": {
+      "srgb": true
+    }
   },
   "meshes": {
     "weapon_1002": "meshes/weapon_1002.glb"
+  },
+  "bundle": {
+    "file": "proto3.bundle",
+    "animations": {
+      "(1002_Fire)--1002_Fire": "proto3_fire",
+      "(1002_L_Fire)--1002_L_Fire": "proto3_fire_l"
+    }
   }
 }

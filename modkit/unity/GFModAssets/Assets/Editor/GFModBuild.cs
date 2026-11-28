@@ -129,6 +129,10 @@ public static class GFModBuild
                         if (m.shader != null && !shaders.Contains(m.shader.name)) shaders.Add(m.shader.name);
                     }
                 sb.Append(", \"materials\": ").Append(Arr(mats)).Append(", \"shaders\": ").Append(Arr(shaders));
+                var scripts = new List<string>();
+                foreach (var mb in go.GetComponentsInChildren<MonoBehaviour>(true))
+                    if (mb != null && !scripts.Contains(mb.GetType().Name)) scripts.Add(mb.GetType().Name);
+                if (scripts.Count > 0) sb.Append(", \"scripts\": ").Append(Arr(scripts));
             }
             else if (type == typeof(Material))
             {
