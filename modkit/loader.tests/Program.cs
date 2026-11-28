@@ -125,5 +125,20 @@ string W(int sid) => $"{{\"sid\":{sid},\"base\":1002,\"name\":{{\"English\":\"g\
           p[0].Skills[0].Skill == 9050 && p[0].EffectsFrom == 1404 && p[1].Name == null && p[1].Skills.Count == 0 && p[1].EffectsFrom == 0, r.Error);
 }
 
+{
+    var root = NewRoot(); var d = Path.Combine(root, "m"); Directory.CreateDirectory(d);
+    File.WriteAllText(Path.Combine(d, "mod.json"), "{\"id\":\"m\",\"version\":\"1\"}");
+    File.WriteAllText(Path.Combine(d, "client.json"),
+        "{\"attacks\":[],\"patches\":[],\"weapons\":[" +
+        "{\"sid\":1903,\"base\":1002,\"name\":{},\"desc\":{},\"skills\":{},\"effects\":null,\"model\":{\"motion\":1002,\"icon\":\"a/icon.png\"," +
+        "\"materials\":{\"1002\":{\"_MainTex\":{\"file\":\"a/c.png\",\"srgb\":true},\"_MetallicGlossMap\":{\"file\":\"a/s.png\",\"srgb\":false}}}}}," +
+        "{\"sid\":1904,\"base\":1002,\"name\":{},\"desc\":{},\"skills\":{},\"effects\":null,\"model\":null}]}");
+    var r = ModScanner.Scan(root);
+    var w = r.Ok ? r.Mods[0].Weapons : null;
+    Check("读取武器的模型声明", r.Ok && w[0].Model.Motion == 1002 && w[0].Model.Icon == "a/icon.png" &&
+          w[0].Model.Materials["1002"]["_MainTex"].File == "a/c.png" && w[0].Model.Materials["1002"]["_MainTex"].Srgb &&
+          !w[0].Model.Materials["1002"]["_MetallicGlossMap"].Srgb && w[1].Model == null, r.Error);
+}
+
 Console.WriteLine(failures == 0 ? "ALL PASSED" : $"{failures} FAILED");
 return failures == 0 ? 0 : 1;

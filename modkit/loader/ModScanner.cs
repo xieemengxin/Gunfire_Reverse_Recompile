@@ -23,8 +23,7 @@ public sealed class WeaponRow
     public Dictionary<string, string> Desc = new();
     public SortedDictionary<int, SkillSlot> Skills = new();
     public int EffectsFrom;   // 命中特效沿用哪把武器的；0 表示沿用 Base
-    public Dictionary<string, string> Textures = new();   // 原贴图名或 "*" -> mod 目录内的 PNG
-    public string Icon;                                    // mod 目录内的 PNG；null 表示沿用 base 的图标
+    public WeaponModel Model;                              // null 表示沿用 base 的外形号与外观
 }
 
 /// <summary>对一把游戏原有武器的修改（客户端一侧：名称、描述、攻击槽、命中特效）。</summary>
@@ -35,6 +34,20 @@ public sealed class PatchRow
     public Dictionary<string, string> Desc;   // null 表示不改
     public SortedDictionary<int, SkillSlot> Skills = new();
     public int EffectsFrom;                   // 0 表示不改
+}
+
+/// <summary>武器自带的模型：动作模板 + 与模板不同的部分。</summary>
+public sealed class WeaponModel
+{
+    public int Motion;                                     // 动作、骨架、持握沿用哪个原版外形号
+    public string Icon;                                    // mod 目录内的 PNG；null 表示沿用模板武器的图标
+    public Dictionary<string, Dictionary<string, ModelTexture>> Materials = new();   // 材质名 -> 贴图槽 -> 贴图
+}
+
+public sealed class ModelTexture
+{
+    public string File;                                    // mod 目录内的 PNG
+    public bool Srgb = true;
 }
 
 public sealed class AttackRow
@@ -168,10 +181,9 @@ public static class ModScanner
                         Desc = StrMap(w, "desc"),
                         EffectsFrom = w.TryGetProperty("effects", out var fx) && fx.ValueKind == JsonValueKind.Number ? fx.GetInt32() : 0
                     };
-                    if (w.TryGetProperty("look", out var look) && look.ValueKind == JsonValueKind.Object)
+                    if (w.TryGetProperty("model", out var look) && look.ValueKind == JsonValueKind.Object)
                     {
-                        row.Textures = StrMap(look, "textures");
-                        row.Icon = Str(look, "icon");
+                        row.Model = ReadModel(look);
                     }
 
                     ReadSkills(w, row.Skills);
@@ -180,6 +192,24 @@ public static class ModScanner
         }
 
         return mod;
+    }
+
+    static WeaponModel ReadModel(JsonElement m)
+    {
+        var model = new WeaponModel { Motion = m.GetProperty("motion").GetInt32(), Icon = Str(m, "icon") };
+        if (m.TryGetProperty("materials", out var mats) && mats.ValueKind == JsonValueKind.Object)
+            foreach (var mat in mats.EnumerateObject())
+            {
+                var slots = model.Materials[mat.Name] = new Dictionary<string, ModelTexture>();
+                foreach (var slot in mat.Value.EnumerateObject())
+                    slots[slot.Name] = new ModelTexture
+                    {
+                        File = slot.Value.GetProperty("file").GetString(),
+                        Srgb = !slot.Value.TryGetProperty("srgb", out var srgb) || srgb.ValueKind != JsonValueKind.False
+                    };
+            }
+
+        return model;
     }
 
     static void ReadSkills(JsonElement owner, SortedDictionary<int, SkillSlot> into)

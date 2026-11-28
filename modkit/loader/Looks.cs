@@ -18,8 +18,8 @@ sealed class Look
     public int BaseShape;
     public int BaseIcon;
     public string ModDir;
-    public Dictionary<string, string> Textures = new();
-    public string Icon;
+    public WeaponModel Model;
+    public string Icon => Model.Icon;
     public readonly Dictionary<string, Texture2D> Loaded = new();
     public Sprite Sprite;
     public bool Described;
@@ -51,17 +51,15 @@ static class Looks
     /// <summary>在武器行被补入客户端表时调用：记下 base 的外形号/图标号，并把这一行改成用自己的。幂等。</summary>
     public static void Register(ModInfo mod, WeaponRow w, DataHelper.itemdataclass row)
     {
-        if (w.Textures.Count == 0 && w.Icon == null) return;
+        if (w.Model == null) return;
         if (!BySid.TryGetValue(w.Sid, out var look))
-            BySid[w.Sid] = look = new Look { Sid = w.Sid, ModDir = mod.Dir, Textures = w.Textures, Icon = w.Icon };
+            BySid[w.Sid] = look = new Look { Sid = w.Sid, ModDir = mod.Dir, Model = w.Model };
 
-        if (w.Textures.Count > 0)
-        {
-            look.BaseShape = row.Shape;
-            row.Shape = w.Sid;
-        }
+        // 有自己模型的武器用自己的外形号；模型取自动作模板，再换上与模板不同的部分
+        look.BaseShape = w.Model.Motion;
+        row.Shape = w.Sid;
 
-        if (w.Icon != null)
+        if (w.Model.Icon != null)
         {
             look.BaseIcon = row.IconID;
             row.IconID = w.Sid;
@@ -131,21 +129,22 @@ static class Looks
         if (renderers == null || renderers.Length == 0) return false;
         var seen = look.Described ? null : new List<string>();
         var replaced = 0;
+        var matched = new HashSet<string>();
 
         foreach (var renderer in renderers)
         foreach (var material in renderer.materials)
         {
             if (material == null) continue;
+            var materialName = material.name.Replace(" (Instance)", "");
+            look.Model.Materials.TryGetValue(materialName, out var slots);
+            if (slots != null) matched.Add(materialName);
             foreach (var prop in material.GetTexturePropertyNames())
             {
                 var current = material.GetTexture(prop);
                 if (current == null) continue;
-                seen?.Add($"{material.shader?.name}:{prop}={current.name}");
-                var file = look.Textures.TryGetValue(current.name, out var byName) ? byName
-                           : IsMainTexture(prop) && look.Textures.TryGetValue("*", out var any) ? any
-                           : null;
-                if (file == null) continue;
-                var texture = LoadTexture(look, file);
+                seen?.Add($"{materialName}.{prop}={current.name}");
+                if (slots == null || !slots.TryGetValue(prop, out var replacement)) continue;
+                var texture = LoadTexture(look, replacement.File, replacement.Srgb);
                 if (texture == null) continue;
                 material.SetTexture(prop, texture);
                 replaced++;
@@ -155,23 +154,24 @@ static class Looks
         if (seen != null)
         {
             look.Described = true;
-            Plugin.L.LogInfo($"外观 {look.Sid}（base 外形 {look.BaseShape}）的贴图：{string.Join("；", new HashSet<string>(seen))}");
-            if (replaced == 0) Plugin.L.LogWarning($"外观 {look.Sid}：没有任何贴图被替换，检查 textures 的键是否与上面列出的贴图名一致");
+            Plugin.L.LogInfo($"模型 {look.Sid}（动作模板 {look.BaseShape}）：替换贴图 {replaced} 处；模板的材质与贴图：{string.Join("；", new HashSet<string>(seen))}");
+            foreach (var name in look.Model.Materials.Keys)
+                if (!matched.Contains(name))
+                    Plugin.L.LogWarning($"模型 {look.Sid}：这个预制体里没有名为 {name} 的材质（同一把武器的其它预制体可能有）");
         }
 
         return true;
     }
 
-    static bool IsMainTexture(string prop) => prop == "_MainTex" || prop == "_BaseMap";
 
-    static Texture2D LoadTexture(Look look, string file)
+    static Texture2D LoadTexture(Look look, string file, bool srgb = true)
     {
         if (look.Loaded.TryGetValue(file, out var cached)) return cached;
         Texture2D texture = null;
         try
         {
             var bytes = File.ReadAllBytes(Path.Combine(look.ModDir, file));
-            texture = new Texture2D(2, 2);
+            texture = new Texture2D(2, 2, TextureFormat.RGBA32, true, !srgb);
             if (!ImageConversion.LoadImage(texture, (Il2CppStructArray<byte>)bytes))
             {
                 Plugin.L.LogError($"外观 {look.Sid}：无法解码 {file}");
