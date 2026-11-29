@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using GFMod.Loader;
 
 var failures = 0;
@@ -302,6 +303,62 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
     var root = NewRoot(); MapMod(root, "a", "a", MapJson.Replace("\"prefabs\":[", "\"prefabs\":[],\"x\":["));
     var r = ModScanner.Scan(root);
     Check("没有预制体清单 -> 不启用", !r.Ok && r.Error.Contains("预制体"), r.Error);
+}
+
+// ---- 插入关序后的客户端关卡进度显示（LevelProgress）----
+{
+    const string report = "{\"ok\":true,\"level_inserts\":{\"1\":{\"orig_size\":4,\"size\":5,\"inserted\":[1],\"to_orig\":{\"0\":0,\"1\":1,\"2\":1,\"3\":2,\"4\":3,\"5\":4,\"6\":5}}}}";
+    var root = System.Text.Json.JsonDocument.Parse(report).RootElement;
+    var parsed = LevelProgress.Parse(root);
+    var l1 = parsed.GetValueOrDefault(1);
+    Check("回报解析：幕号、关数、插入的关序", parsed.Count == 1 && l1 != null && l1.OrigSize == 4 && l1.Size == 5 && l1.Extra == 1 && l1.Inserted.SequenceEqual(new[] { 1 }));
+    Check("回报解析：新关序 -> 原关序", l1.ToOrig[1] == 1 && l1.ToOrig[2] == 1 && l1.ToOrig[5] == 4 && l1.ToOrig[6] == 5);
+    Check("没有 level_inserts / 空 / 不是对象 -> 空表", LevelProgress.Parse(System.Text.Json.JsonDocument.Parse("{\"ok\":true}").RootElement).Count == 0 &&
+          LevelProgress.Parse(System.Text.Json.JsonDocument.Parse("{\"level_inserts\":{}}").RootElement).Count == 0 &&
+          LevelProgress.Parse(System.Text.Json.JsonDocument.Parse("[1]").RootElement).Count == 0 &&
+          LevelProgress.Parse(System.Text.Json.JsonDocument.Parse("{\"level_inserts\":[1]}").RootElement).Count == 0);
+    Check("回报解析：残缺的项被忽略，插入数 0 的项被忽略", LevelProgress.Parse(System.Text.Json.JsonDocument.Parse(
+        "{\"level_inserts\":{\"x\":{\"orig_size\":1,\"size\":2},\"2\":{\"orig_size\":3},\"3\":{\"orig_size\":3,\"size\":3},\"4\":{\"orig_size\":2,\"size\":3}}}").RootElement).Keys.SequenceEqual(new[] { 4 }));
+
+    LevelProgress.Set(null);
+    Check("没有回报时：任何幕都查不到，Any 为假", !LevelProgress.Any && LevelProgress.For(1) == null && LevelProgress.OriginalOf(1, 3) == 3 && LevelProgress.Describe() == "无");
+    LevelProgress.Set(parsed);
+    Check("设置后能查到；新关序换原关序", LevelProgress.Any && LevelProgress.For(1) == l1 && LevelProgress.For(2) == null &&
+          LevelProgress.OriginalOf(1, 3) == 2 && LevelProgress.OriginalOf(1, 1) == 1 && LevelProgress.OriginalOf(2, 3) == 3 && LevelProgress.OriginalOf(1, 99) == -1);
+
+    // 加载界面：原版 6 个节点（准备关 + 4 小关 + Boss），服务端关数 5；插入后服务端关数 6
+    Check("原版：节点数 = 关数+1 -> 不动", LevelProgress.PlanNodes(null, 6, 5).Extra == 0 && LevelProgress.PlanNodes(l1, 6, 5).Extra == 0 && LevelProgress.PlanNodes(l1, 7, 6).Extra == 0);
+    Check("插入后：6 个节点 + 服务端关数 6 -> 补 1 个", LevelProgress.PlanNodes(l1, 6, 6) == (1, "补节点"));
+    Check("对不上不动：差 2 / 差负数 / 节点太少", LevelProgress.PlanNodes(l1, 6, 7).Extra == 0 && LevelProgress.PlanNodes(l1, 8, 6).Extra == 0 && LevelProgress.PlanNodes(l1, 2, 1).Extra == 0);
+    Check("没有这一幕的回报 -> 不动", LevelProgress.PlanNodes(LevelProgress.For(2), 6, 6).Extra == 0);
+
+    // 位置：lay_1 的现有节点 x（准备关 368，小关 544..1055，Boss 1234）
+    var xs = new float[] { 368, 544, 715, 885, 1055, 1234 };
+    var r = LevelProgress.Spread(xs, 1);
+    Check("位置：节点数 +1，准备关与 Boss 不动", r.Length == 7 && r[0] == 368 && r[6] == 1234);
+    Check("位置：小关等距，首尾不变（总长度不变）", r[1] == 544 && r[5] == 1055 && Math.Abs((r[2] - r[1]) - (r[3] - r[2])) < 0.01f && Math.Abs((r[4] - r[3]) - (r[5] - r[4])) < 0.01f && r[1] < r[2] && r[4] < r[5]);
+    Check("位置：补 0 个等于原样", LevelProgress.Spread(new float[] { 31, 292, 545, 800, 1064 }, 0).SequenceEqual(new float[] { 31, 292, 545, 800, 1064 }) );
+    var two = LevelProgress.Spread(new float[] { 31, 292, 545, 800, 1064 }, 2);
+    Check("位置：补 2 个，小关 5 个等距且不越过 Boss", two.Length == 7 && two[1] == 292 && two[5] == 800 && two[6] == 1064 && two[5] < two[6]);
+    var single = LevelProgress.Spread(new float[] { 0, 100, 400 }, 1);
+    Check("位置：只有一个小关时在它与 Boss 之间等分", single.Length == 4 && single[1] == 100 && single[2] == 250 && single[3] == 400);
+
+    // 高亮位置：服务端 CurLevel 已是插入后的编号，节点序号与它一一对应；补完节点后每个编号都有节点
+    var nodesAfter = 6 + LevelProgress.PlanNodes(l1, 6, 6).Extra;
+    Check("高亮：补完后 准备关 0 .. Boss 6 每个 CurLevel 都有节点", nodesAfter == 7 && Enumerable.Range(0, 7).All(cur => cur < nodesAfter));
+
+    // 战斗内进度牌
+    Check("进度牌：原版 / 对不上不动", LevelProgress.PlanHud(null, 5, 5).To == 0 && LevelProgress.PlanHud(l1, 5, 5).To == 0 && LevelProgress.PlanHud(l1, 6, 6).To == 0);
+    Check("进度牌：现有 5 个、服务端关数 6 -> 补第 6 个", LevelProgress.PlanHud(l1, 5, 6) == (6, 6, "补节点"));
+    Check("进度牌：现有 4 个、服务端关数 6 -> 补 5..6", LevelProgress.PlanHud(l1, 4, 6) is (5, 6, _));
+
+    // 横幅：Fight[关序] = mapeffect 号
+    var fight = new Dictionary<int, int> { [1] = 2001, [2] = 2002, [3] = 2003, [4] = 2004 };
+    Check("横幅：已有的关序原样", LevelProgress.PickBanner(fight, 2006, 3, _ => true) == 2003);
+    Check("横幅：缺的第 5 关取 Boss-1（图存在时）", LevelProgress.PickBanner(fight, 2006, 5, id => id == 2005) == 2005);
+    Check("横幅：图不存在时沿用前一关", LevelProgress.PickBanner(new Dictionary<int, int> { [1] = 2013, [2] = 2014, [3] = 2015 }, 2018, 4, _ => false) == 2015);
+    Check("横幅：值为 0 视为缺", LevelProgress.PickBanner(new Dictionary<int, int> { [1] = 0, [2] = 2008 }, 2012, 1, _ => false) == 0);
+    LevelProgress.Set(null);
 }
 
 Console.WriteLine(failures == 0 ? "ALL PASSED" : $"{failures} FAILED");

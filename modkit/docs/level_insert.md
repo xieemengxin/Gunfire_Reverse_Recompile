@@ -43,7 +43,12 @@
 
 1. **写死 / 按位置的公式**：`cl_formula.py:805、820、892、925、947、977` 把 `m_LevelNum` 当线性系数（金币 / 部分掉落数量等），插入之后后面每一关的 `LevelNum` 比原版大 1，对应数值略高（不是怪物强度——怪物成长走 `BaseGrade` 与 `m_LayerAndLevelMap`）。`ev_passive.py:1797`、`evcon/__init__.py:1897`（"第几关触发"的被动条件，参数来自被动数据）、`newbietutorialelement.py:276`（新手引导的关序限制）、`mobject.py:2691`（赛季挑战：第 1 幕第 1 关的特例）认的是**绝对关序**：插在第 1 关之前时，这些"第 1 关"的效果落在插入的那一关上，而不是原第 1 关。
 2. **赛季 / 轮回之外的模式**（`wm3002…wm3030`）有各自的关序配置，本功能只处理主线 `wm3001`（`3001`）。
-3. **客户端显示**：包 63（`dn_cl_scene.py:30-60`）里发给客户端的 `MaxLevel` / `CurLevel` 各 1 字节，插入后 `MaxLevel` 比原版大 1（4 关的一幕变 5 关）；客户端进度显示按这两个数字走，没有查到按关序取客户端表的地方（`levelconfigdata` 按关 id，`levelchoosedata_3001` 是 GM 选关用）。游戏内显示"第几关"的实际表现待验证。
+3. **客户端显示**（2026-11-28 查清，未在游戏里验证）：包 64 `GS2CMapSceneEnter` 的 `MaxLevel`（= 小关数 + Boss）/ `CurLevel` 写进客户端 `WarCache.LevelInfo`（`MaxLevelCnt`/`CurLevel`/`CurLayer`），插入后已是新编号。
+   - **加载界面进度条**（进关 / 切幕时）：`UIScript.SceneProNew_logic`，预制体 `res/uipc/loading/new/lay_N`（包 data1667）里的 `SceneProNew/point_schedule/bar/point/<0..n-1>`，**节点写死在预制体里**（第 1 幕 6 个 = 准备关 + 4 小关 + Boss，第 2、3 幕 5 个，第 4 幕 4 个）。`Awake` 按子节点名（`int.Parse`）与位置算每个节点的进度（0 号 = 0，最后一个 = 1，中间 = x/总宽）；`LoadScene` 用 `CurLevel`（超出就取最后一个）取进度并点亮 `i <= CurLevel` 的节点。所以 `CurLevel` 已对，只是节点少 1 个。
+   - **做法**（`loader/LevelProgressPatches.cs`）：在原版 `Awake` 之前（Harmony 前缀）按 `服务端关数+1 == 节点数 + 回报的插入数` 的条件克隆最后一个小关节点、Boss 改名到最后一个序号、小关在原首尾之间等距重排。回报来自运行时 `_insert.report()` 写进 `report.json` 的 `level_inserts`（`{幕: {orig_size, size, inserted, to_orig}}`），加载器 `Bootstrap` 读后交给 `LevelProgress`。没有回报 / 对不上条件时一律不动。
+   - **进关"第 X-Y 关"横幅**：`levelnotifydata_3001`（`ThreeDObjData.m_LevelNotify`，`GetPrefabInfo(.., 幕)` 返回的 `Fight[关序]` = mapeffect 号，缺项就不显示横幅）。后置补上新关序缺的项：优先取 `Boss号-(6-k)` 且其图确为"第 幕 第 k 关"，否则沿用前一关。第 1、2 幕有第 5 关的图；第 3、4 幕没有，会重复前一关的图。
+   - **战斗内进度牌** `WarLevelInfo_logic`（子节点 `point_1..point_N`，各含 `normal`/`over`，`now` 标记按 `iFinish+1` 摆位；循环到 `MaxLevelCnt`，缺的节点被跳过）：没能在资源里找到它的预制体，只做了"缺的 point_i 复制前一个并外推位置"，需游戏里确认。
+   - 诊断：启用 mod 且有插入时，日志出现 `进度面板[加载]` / `进度面板[加载刷新]` / `进度面板[战斗内]` / `进关横幅` 各行（面板名、节点、幕、当前关、服务端关数、是否调整）。定位不准时在 `BepInEx/gfmod/trace_res` 写 `loading/new`、`leveltips` 复现一次进关，看资源请求路径。
 4. **关 id 里的关序**：`1101xxx / 1102xxx / 1103xxx / 1105xxx` 里的百位 / 千位只是命名惯例——全部逻辑层源码里关 id 只被取第 2 位（幕号，`levelctrl.py:737`）和百位（游戏类型，`:806`），没有按它取关序的代码。
 
 ## 存档

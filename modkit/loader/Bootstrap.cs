@@ -72,7 +72,11 @@ static class Bootstrap
             var root = JsonDocument.Parse(File.ReadAllText(ReportPath)).RootElement;
             var ok = root.TryGetProperty("ok", out var v) && v.ValueKind == JsonValueKind.True;
             if (ok)
+            {
                 Plugin.L.LogMessage($"逻辑层已加载 mod：武器 {root.GetProperty("weapons")}");
+                LevelProgress.Set(LevelProgress.Parse(root));
+                if (LevelProgress.Any) Plugin.L.LogMessage($"逻辑层插入了关序：{LevelProgress.Describe()}；客户端的关卡进度界面按它显示");
+            }
             else
                 Plugin.L.LogError($"逻辑层加载 mod 失败，游戏按原版运行：\n{(root.TryGetProperty("error", out var e) ? e.GetString() : root.ToString())}");
         }

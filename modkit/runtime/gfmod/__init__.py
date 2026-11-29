@@ -8,6 +8,7 @@ from . import _level
 from . import _map
 from . import _monster
 from . import _hooks
+from . import _insert
 from . import _log
 from . import _netcheck
 from . import _registry
@@ -127,6 +128,11 @@ def _result(session):
     dState['fingerprint'] = session.get('fingerprint')
     dState['hook_errors'] = list(_hooks.g_Errors)
     dState['wraps'] = ['%s.%s' % (t[0], t[1]) for t in _hooks.g_Wraps]
+    try:
+        dState['level_inserts'] = _insert.report()
+    except Exception:
+        dState['level_inserts'] = {}
+        dState['inspect_error'] = traceback.format_exc()
     dState['inspect'] = {}
     try:
         for iSID in dState['weapons']:

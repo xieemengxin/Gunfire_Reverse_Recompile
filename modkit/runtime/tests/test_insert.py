@@ -123,6 +123,28 @@ def test_idempotent_and_restores(game, moddir):
     assert game.gfmod._insert.g_Shift == {}
 
 
+def test_report_for_client(game, moddir):
+    I = game.gfmod._insert
+    assert I.report() == {}                       # 没有插入：回报为空，客户端界面保持原版
+    ins(game, moddir, 1)
+    apply(game)
+    r = I.report()
+    assert list(r) == ['1']
+    assert r['1']['orig_size'] == 2 and r['1']['size'] == 3 and r['1']['inserted'] == [1]
+    assert r['1']['to_orig'] == {'0': 0, '1': 1, '2': 1, '3': 2, '4': 3}      # 新关序 -> 原关序（4 是 Boss 位）
+    game.gfmod._registry.clear()
+    ins(game, moddir, 1, id=8100101)
+    ins(game, moddir, 2, id=8100102, rooms=[(2, 'lines/c.json')])
+    apply(game)
+    r = I.report()['1']
+    assert r['size'] == 4 and r['inserted'] == [1, 3]
+    import json
+    json.dumps(I.report())                        # 能写进回报 JSON
+    game.gfmod._registry.clear()
+    apply(game)
+    assert I.report() == {}
+
+
 def test_game_rebuilds_tables_recovers(game, moddir):
     ins(game, moddir, 1)
     apply(game)

@@ -185,6 +185,17 @@ def clear_state():
     g_Shift.clear()
 
 
+def report():
+    """给客户端加载器的回报：每个插过关序的幕的关数与"新关序 -> 原关序"（键与值都是整数转成的字符串，JSON 里键只能是字符串）。
+    客户端的关卡进度界面按它把节点补到实际关数；没有插入时是空字典。"""
+    dOut = {}
+    for iLayer, t in sorted(g_Shift.items()):
+        iSize = t['orig_size'] + len(t['inserted'])
+        dOut[str(iLayer)] = {'orig_size': t['orig_size'], 'size': iSize, 'inserted': sorted(t['inserted']),
+                             'to_orig': {str(n): level_to_orig(iLayer, n) for n in range(0, iSize + 2)}}
+    return dOut
+
+
 def level_to_orig(iLayer, iSlot):
     t = g_Shift.get(iLayer)
     if t is None:
