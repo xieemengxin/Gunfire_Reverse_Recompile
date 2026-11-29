@@ -1,7 +1,10 @@
-// 外观：换贴图与换图标。
-// 换了贴图的武器使用自己的外形号（= 武器 SID）。游戏按外形号拼出模型路径去加载；这里把路径换回动作模板
-//（目前就是 base）的，拿到模板的模型后做一份副本：子节点按新外形号改名、贴图换掉，再交还给游戏。
+// 外观：换贴图、网格、动画与图标。
+// 武器：自带模型的武器使用自己的外形号（= 武器 SID）。游戏按外形号拼出模型路径去加载；这里把路径换回动作模板
+//（model.json 的 motion）的，拿到模板的模型后做一份副本：子节点按新外形号改名、贴图换掉，再交还给游戏。
 // 游戏按 "<外形号>_Right" / "<外形号>_Left" / "<外形号>_OtherShow" 这些名字找子节点，所以改名是必须的。
+// 怪物：自带模型的怪物有自己的模型号（SID + 10000）。它的 modeldata 行里各路径字段的目录编号换成了自己的模型号（见 ModelPaths），
+// 游戏按这些路径加载；这里同样把路径换回模板的，做副本、换贴图 / 网格 / 动画。怪物的子节点不改名（没有证据表明游戏按模型号找怪物的子节点）。
+// 两者走同一套"取模板预制体 -> 副本 -> 换"的机制，区别只在"自己的路径片段 -> 模板的路径片段"的对照（Look.Aliases）。
 // 游戏的资源包与模板的预制体都不动。
 using System;
 using System.Collections.Generic;
@@ -14,11 +17,14 @@ namespace GFMod.Loader;
 
 sealed class Look
 {
-    public int Sid;
-    public int BaseShape;
+    public int Sid;                  // 自己的外形号（武器）/ 模型号（怪物）
+    public int BaseShape;            // 动作模板的外形号 / 模型号
     public int BaseIcon;
+    public bool Monster;
+    /// <summary>路径里自己的片段 -> 模板的片段。武器："/Weapons/1903/1903" -> "/Weapons/1002/1002"；怪物："/50011/50011" -> "/2101/2101"。</summary>
+    public readonly List<(string Mine, string Theirs)> Aliases = new();
     public string ModDir;
-    public WeaponModel Model;
+    public ModelSpec Model;
     public string Icon => Model.Icon;
     public readonly Dictionary<string, Texture2D> Loaded = new();
     public readonly Dictionary<string, GfMesh> Meshes = new();
@@ -61,6 +67,8 @@ static class Looks
 
         // 有自己模型的武器用自己的外形号；模型取自动作模板，再换上与模板不同的部分
         look.BaseShape = w.Model.Motion;
+        look.Aliases.Clear();
+        look.Aliases.Add(("/Weapons/" + w.Sid + "/" + w.Sid, "/Weapons/" + w.Model.Motion + "/" + w.Model.Motion));
         row.Shape = w.Sid;
 
         if (w.Model.Icon != null)
@@ -70,17 +78,51 @@ static class Looks
         }
     }
 
-    /// <summary>路径里的 /Weapons/&lt;自己的外形号&gt;/&lt;自己的外形号&gt;… 换成 base 的。</summary>
+    /// <summary>
+    ///     在 modeldata 行被补入客户端表时调用（怪物）：登记这个模型，并把行里各预制体路径字段换成带自己模型号的路径。
+    ///     row 是已克隆的行（motion 模型号那一行的拷贝）。幂等。
+    /// </summary>
+    public static void RegisterMonster(ModInfo mod, MonsterRow m, DataHelper.modeldataclass row)
+    {
+        if (m.Model == null || m.Shape <= 0) return;
+        if (!BySid.TryGetValue(m.Shape, out var look))
+            BySid[m.Shape] = look = new Look { Sid = m.Shape, ModDir = mod.Dir, Model = m.Model, Monster = true };
+        look.BaseShape = m.Model.Motion;
+        var paths = new Dictionary<string, string>
+        {
+            ["ModelFile"] = row.ModelFile, ["TeamModelFile"] = row.TeamModelFile, ["GalleryModelFile"] = row.GalleryModelFile,
+            ["HandModelFile"] = row.HandModelFile, ["HandSkinModelFile"] = row.HandSkinModelFile, ["DeadModelFile"] = row.DeadModelFile,
+            ["RagdollModelFile"] = row.RagdollModelFile, ["UnbalanceRagdollModelFile"] = row.UnbalanceRagdollModelFile
+        };
+        var (fields, pair, problems) = ModelPaths.Plan(paths, m.Shape);
+        foreach (var problem in problems) Plugin.L.LogWarning($"怪物 {m.Sid} 的模型 {m.Shape}（动作模板 {m.Model.Motion}）：{problem}");
+        if (pair == null) return;
+        look.Aliases.Clear();
+        look.Aliases.Add(pair.Value);
+        foreach (var (field, path) in fields)
+            switch (field)
+            {
+                case "ModelFile": row.ModelFile = path; break;
+                case "TeamModelFile": row.TeamModelFile = path; break;
+                case "GalleryModelFile": row.GalleryModelFile = path; break;
+                case "HandModelFile": row.HandModelFile = path; break;
+                case "HandSkinModelFile": row.HandSkinModelFile = path; break;
+                case "DeadModelFile": row.DeadModelFile = path; break;
+                case "RagdollModelFile": row.RagdollModelFile = path; break;
+                case "UnbalanceRagdollModelFile": row.UnbalanceRagdollModelFile = path; break;
+            }
+    }
+
+    /// <summary>路径里自己的片段换成模板的（武器 /Weapons/&lt;自己&gt;/&lt;自己&gt;…；怪物 /&lt;模型号&gt;/&lt;模型号&gt;…）。</summary>
     public static Look Rewrite(ref string path)
     {
         if (path == null || BySid.Count == 0) return null;
         foreach (var look in BySid.Values)
+        foreach (var (mine, theirs) in look.Aliases)
         {
-            if (look.BaseShape == 0) continue;
-            var mine = "/Weapons/" + look.Sid + "/" + look.Sid;
             var at = path.IndexOf(mine, StringComparison.Ordinal);
             if (at < 0) continue;
-            path = path.Substring(0, at) + "/Weapons/" + look.BaseShape + "/" + look.BaseShape + path.Substring(at + mine.Length);
+            path = path.Substring(0, at) + theirs + path.Substring(at + mine.Length);
             return look;
         }
 
@@ -129,6 +171,7 @@ static class Looks
     /// <summary>根节点下名字以 "&lt;模板外形号&gt;_" 开头的子节点，改成以新外形号开头。幂等。</summary>
     public static void Rename(Look look, GameObject go)
     {
+        if (look.Monster) return;
         var from = look.BaseShape + "_";
         var root = go.transform;
         for (var i = 0; i < root.childCount; i++)
@@ -140,12 +183,13 @@ static class Looks
         }
     }
 
-    /// <summary>请求路径的最后一段，换回模板的外形号：".../1903/1903_Show" -> "1002_Show"。</summary>
+    /// <summary>请求路径换回模板的之后的最后一段：".../1903/1903_Show" -> "1002_Show"；".../50011/50011_Ragdoll" -> "2101_Ragdoll"。</summary>
     static string PrefabKey(Look look, string requested)
     {
-        var last = requested.Substring(requested.LastIndexOf('/') + 1);
-        var mine = look.Sid.ToString();
-        return last.StartsWith(mine, StringComparison.Ordinal) ? look.BaseShape + last.Substring(mine.Length) : last;
+        foreach (var (mine, theirs) in look.Aliases)
+            if (requested.IndexOf(mine, StringComparison.Ordinal) >= 0)
+                requested = ModelPaths.Unmark(requested, mine, theirs);
+        return requested.Substring(requested.LastIndexOf('/') + 1);
     }
 
     static bool pinsRegistered;
@@ -160,7 +204,7 @@ static class Looks
             // 根下第一层若以 "<模板外形号>_" 开头，已经被改名成新外形号
             var path = key.Substring(head.Length);
             var from = look.BaseShape + "_";
-            if (path.StartsWith(from, StringComparison.Ordinal)) path = look.Sid + "_" + path.Substring(from.Length);
+            if (!look.Monster && path.StartsWith(from, StringComparison.Ordinal)) path = look.Sid + "_" + path.Substring(from.Length);
             var target = go.transform.Find(path);
             if (target == null)
             {
@@ -441,7 +485,7 @@ static class Looks
             Plugin.L.LogInfo($"模型 {look.Sid}（动作模板 {look.BaseShape}）：替换贴图 {replaced} 处；模板的材质与贴图：{string.Join("；", new HashSet<string>(seen))}");
             foreach (var name in look.Model.Materials.Keys)
                 if (!matched.Contains(name))
-                    Plugin.L.LogWarning($"模型 {look.Sid}：这个预制体里没有名为 {name} 的材质（同一把武器的其它预制体可能有）");
+                    Plugin.L.LogWarning($"模型 {look.Sid}：这个预制体里没有名为 {name} 的材质（同一个模型的其它预制体可能有）");
         }
 
         return true;

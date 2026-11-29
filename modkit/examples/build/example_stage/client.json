@@ -10,7 +10,64 @@
         "SimpleCN": "试作兵",
         "English": "Prototype Grunt"
       },
-      "shape": null
+      "shape": 50011,
+      "model": {
+        "motion": 2101,
+        "icon": null,
+        "materials": {
+          "2101": {
+            "_MainTex": {
+              "file": "assets/grunt/textures/monster_body_2002_1_c.png",
+              "srgb": true
+            }
+          },
+          "2101_die": {
+            "_MainTex": {
+              "file": "assets/grunt/textures/monster_body_2002_1_c.png",
+              "srgb": true
+            }
+          },
+          "2101_model": {
+            "_MainTex": {
+              "file": "assets/grunt/textures/monster_body_2002_1_c.png",
+              "srgb": true
+            }
+          },
+          "2101_shield": {
+            "_MainTex": {
+              "file": "assets/grunt/textures/monster_body_2002_2_c.png",
+              "srgb": true
+            }
+          },
+          "2101_shield_die": {
+            "_MainTex": {
+              "file": "assets/grunt/textures/monster_body_2002_2_c.png",
+              "srgb": true
+            }
+          },
+          "2101_shield_model": {
+            "_MainTex": {
+              "file": "assets/grunt/textures/monster_body_2002_2_c.png",
+              "srgb": true
+            }
+          },
+          "2101_shield_slay": {
+            "_MainTex": {
+              "file": "assets/grunt/textures/monster_body_2002_2_c.png",
+              "srgb": true
+            }
+          },
+          "2101_slay": {
+            "_MainTex": {
+              "file": "assets/grunt/textures/monster_body_2002_1_c.png",
+              "srgb": true
+            }
+          }
+        },
+        "meshes": {
+          "monster_body_2002_11": "assets/grunt/meshes/monster_body_2002_11.gfmesh"
+        }
+      }
     }
   ],
   "levels": [

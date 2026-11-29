@@ -7,7 +7,7 @@
 |---|---|
 | `loader/` | BepInEx 插件：发现 mod、算指纹、往客户端表加行、把引导代码送进逻辑层 |
 | `runtime/` | 游戏解释器里运行的 Python 包 `gfmod`：模块查找器、注册表、写表、每局钩子、联机握手 |
-| `sdk/` | 打包工具 `gfmod new / build / install` |
+| `sdk/` | 打包工具 `gfmod new / build / install / export` |
 | `examples/` | 示例 mod（`example_gun` 武器、`example_patch` 改原版武器、`example_stage` 怪物与关卡） |
 | `probe/` | 一次性探针插件（确认游戏侧事实用） |
 | `dev/` | 远程部署/启动脚本 `win.sh`、demo 打包、BepInEx 补丁 |
@@ -48,10 +48,11 @@ class Prototype1:
 ```python
 from gfmod import monster, level
 
-@monster(sid=40011, base=21013, name={"SimpleCN": "试作兵", "English": "Prototype Grunt"})
+@monster(sid=40011, base=21013, name={"SimpleCN": "试作兵", "English": "Prototype Grunt"},
+         model="assets/grunt")                  # model 可选：自己的模型目录（外观）
 class ProtoGrunt:
     m_BaseAttrInfo = {1: {'HPMax': 120000}}     # 类体覆盖"实例层"（cl_wardata.w3001 的 CMonsterData<SID>），dict 与 base 递归合并
-    class Config:                               # 可选：要改"模板层"（技能、行为树、AI、模型号）时才写，新怪物会带一份自己的模板
+    class Config:                               # 可选：要改"模板层"（技能、行为树、AI）时才写，新怪物会带一份自己的模板
         m_PerformList = (38011,)
 
 level(id=8100101, map=1110103,
@@ -65,8 +66,12 @@ level(id=8100101, map=1110103,
 
 - 怪物 `sid`：**40010–49999**，只要求 SID 不冲突。`base` 是一个原版怪物实例 SID（不能以 mod 怪物为底）。**新怪物是 base 的"变体"：沿用 base 的 DataSID（种类编号）**，
   游戏里按种类的规则（怪物遗物 / 词条的限定与排除、属性分类、破绽、被动与事件条件……）都以 DataSID 为键，所以它们自然与 base 一致；
-  击杀统计 / 图鉴 / 解锁进度按 DataSID 记，算在 base 那一种头上，按 SID 记的 Boss 击杀明细不记。写了嵌套类 `Config`（`Config.m_Shape` 是模型号）才带一份自己的模板，
-  种类编号仍沿用 base 的。新怪不进随机刷怪池，要在关卡线路里显式安排：线路 `monsterspawn` 的区域里 `CustomAI[<原版 BaseSID>].MonsterSID` 填新怪的 sid
+  击杀统计 / 图鉴 / 解锁进度按 DataSID 记，算在 base 那一种头上，按 SID 记的 Boss 击杀明细不记。写了嵌套类 `Config` 或声明了 `model` 才带一份自己的模板，
+  种类编号仍沿用 base 的（`Config.m_Shape` 可以指向一个现有的模型号；用了 `model` 就不能再写它）。
+- `model`（可选）：怪物自己的模型目录，流程与武器相同：`modkit/sdk/gfmod export monster 2101 -o mymod/assets/grunt`（2101 是原版模型号，即 `modeldata` 里 `ModelFile`
+  所在目录的编号；导出本体、`_model`（图鉴）和各种 ragdoll 预制体的贴图 / 网格 / 动画）→ 改里面的 PNG、glb → 声明 `model="assets/grunt"`。声明了 `model` 的怪物有自己的模型号
+  **= sid + 10000**（`50011`，固定映射，不用填），`model.json` 的 `motion`（如 2101）指明骨架、动画、碰撞胶囊沿用哪个原版模型。怪物的 `model.json` 没有 `icon`。
+  依据见 `modkit/docs/monster_tables.md`，导出格式见 `modkit/assets/README.md`。新怪不进随机刷怪池，要在关卡线路里显式安排：线路 `monsterspawn` 的区域里 `CustomAI[<原版 BaseSID>].MonsterSID` 填新怪的 sid
   （`AssignSID` 仍写原版 BaseSID）。依据与各表的取舍见 `modkit/docs/monster_tables.md`。
 - 关 `id`：**8 开头 7 位，第 2 位 = layer，百位 = 游戏类型（1 = 歼灭，必须在目标池的 NormalWeight 里）**，如 `8100101`。线路 JSON、levelinfo 是 mod 目录里的文件
   （相对 mod 根目录），原样带进产物，运行时直接读。依据与登记的表见 `modkit/docs/level_tables.md`。
@@ -75,7 +80,7 @@ level(id=8100101, map=1110103,
 - `exclusive=True` 用来测试 / 剧情：让关卡池里只剩这一个 mod 关，装着时该幕该关序**每一局都必进它**（原版关全被挤掉）；同一个池里不能混用 exclusive 与非 exclusive 的 mod 关。
   日常玩法用 `exclusive=False` 加较大的 `weight`（池里原版关的权重是 10）。
 - 存档：mod 关 id 写进存档（存档点、战绩）之前会换成 `like` 关的 id，mod 移除后读档不会出错；mod 怪物的 SID 不进 Boss 击杀明细。
-- 示例：`modkit/examples/example_stage`（一只血量更高、跑得更快的"试作兵"，和加进第 1 幕第 1 个关序池、权重 1000 的试炼关）。
+- 示例：`modkit/examples/example_stage`（一只血量更高、跑得更快、品红色"大头"的"试作兵"——模型目录 `assets/grunt` 由 `tools/make_grunt.py` 从原版 2101 改出——和加进第 1 幕第 1 个关序池、权重 1000 的试炼关）。
 
 ## 测试
 

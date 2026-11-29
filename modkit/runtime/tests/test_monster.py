@@ -274,3 +274,141 @@ def test_monster_filter_only_matches_sids(game):
     sf = importlib.import_module('gfmod._savefilter')
     assert [sf.is_mod_monster(x) for x in (40011, 4001, 2101, 21013, True, '40011', 40010)] == \
         [True, False, False, False, False, False, False]
+
+
+# ---- 自带模型：模型号 = sid + 10000，沿用 motion 的 cl_modeldefine 定义，带私有模板 ----
+
+def make_model(game, tmp_path, motion=2101, mod='alpha', rel='assets/grunt', doc=None):
+    d = tmp_path / mod / rel
+    d.mkdir(parents=True)
+    body = {'format': 1, 'motion': motion} if doc is None else doc
+    (d / 'model.json').write_text(__import__('json').dumps(body), encoding='utf-8')
+    game.gfmod._registry.set_mod_dirs([{'id': mod, 'dir': str(tmp_path / mod)}])
+    return rel
+
+
+def declare_model_monster(game, tmp_path, sid=40011, motion=2101, mod='alpha', **kw):
+    rel = make_model(game, tmp_path, motion=motion, mod=mod)
+    body = {'__module__': 'gfmods.%s.x' % mod}
+    body.update(kw.pop('attrs', {}))
+    if 'config' in kw:
+        body['Config'] = type('Config', (), dict(kw.pop('config')))
+    cls = type('Proto%d' % sid, (object,), body)
+    return game.gfmod.monster(sid, 21013, 'Proto', model=rel)(cls)
+
+
+def test_model_gives_own_shape_without_config(game, tmp_path):
+    declare_model_monster(game, tmp_path)
+    top = importlib.import_module('cl_platformdata')
+    top.GetMonsterConfig(2101)
+    apply(game)
+    cls = war(game).GetMonsterData(40011)
+    base = war(game).GetMonsterData(21013)
+    assert cls.m_Shape == 50011 and base.m_Shape == 2101
+    assert cls.m_DataSID == 2101                                    # 种类仍沿用 base 的
+    assert cls.m_PerformList == base.m_PerformList == (38011, 38021)
+    assert top.GetMonsterConfig(2101).m_Shape == 2101               # base 的模板没动
+    assert 'InitBaseData' in cls.__dict__
+    D = game.cl_modeldefine
+    assert D.GetModelDefine(50011, 'Physx') == D.GetModelDefine(2101, 'Physx') == (0.3, 0.7)
+    assert D.IsValidModelShape(50011) and D.g_ModelDefine[50011] is not D.g_ModelDefine[2101]
+    info = game.gfmod._monster.inspect_monster(40011)
+    assert info['shape'] == 50011 and info['own_template'] and info['model_defined']
+
+
+def test_model_motion_picks_the_definition(game, tmp_path):
+    declare_model_monster(game, tmp_path, motion=3083)
+    apply(game)
+    assert game.cl_modeldefine.GetModelDefine(50011, 'Physx') == (0.9, 1.9)
+
+
+def test_model_with_config_keeps_template_overrides(game, tmp_path):
+    declare_model_monster(game, tmp_path, config={'m_PerformList': (38011,)})
+    apply(game)
+    cls = war(game).GetMonsterData(40011)
+    assert cls.m_Shape == 50011 and cls.m_PerformList == (38011,)
+
+
+def test_model_apply_twice_is_stable(game, tmp_path):
+    declare_model_monster(game, tmp_path)
+    apply(game)
+    first = war(game).GetMonsterData(40011)
+    before = dict(game.cl_modeldefine.g_ModelDefine)
+    apply(game)
+    assert war(game).GetMonsterData(40011) is first
+    assert game.cl_modeldefine.g_ModelDefine == before
+
+
+def test_model_recovers_after_game_rebuilds_tables(game, tmp_path):
+    declare_model_monster(game, tmp_path)
+    apply(game)
+    D = game.cl_modeldefine
+    D.g_ModelDefine = {k: v for k, v in D.g_ModelDefine.items() if k < 50000}
+    apply(game)
+    assert D.GetModelDefine(50011, 'NavMesh') == (0.3, 0.7)
+
+
+def test_model_conflicts_with_config_shape(game, tmp_path):
+    declare_model_monster(game, tmp_path, config={'m_Shape': 3083})
+    with pytest.raises(ValueError, match='m_Shape'):
+        apply(game)
+
+
+def test_model_unknown_motion(game, tmp_path):
+    snap = snapshot(game)
+    before = dict(game.cl_modeldefine.g_ModelDefine)
+    declare_model_monster(game, tmp_path, motion=9999)
+    with pytest.raises(ValueError, match='motion'):
+        apply(game)
+    assert snapshot(game) == snap and game.cl_modeldefine.g_ModelDefine == before
+
+
+def test_model_number_used_by_game(game, tmp_path):
+    game.cl_modeldefine.g_ModelDefine[50011] = {'Physx': (1, 1)}
+    declare_model_monster(game, tmp_path)
+    with pytest.raises(ValueError, match='model number'):
+        apply(game)
+
+
+@pytest.mark.parametrize('doc, msg', [({'format': 1}, 'motion'), ({'format': 1, 'motion': '2101'}, 'motion')])
+def test_model_json_without_motion(game, tmp_path, doc, msg):
+    rel = make_model(game, tmp_path, doc=doc)
+    cls = type('P', (object,), {'__module__': 'gfmods.alpha.x'})
+    game.gfmod.monster(40011, 21013, 'P', model=rel)(cls)
+    with pytest.raises(ValueError, match=msg):
+        apply(game)
+
+
+def test_model_missing_dir_or_escape(game, tmp_path):
+    game.gfmod._registry.set_mod_dirs([{'id': 'alpha', 'dir': str(tmp_path)}])
+    cls = type('P', (object,), {'__module__': 'gfmods.alpha.x'})
+    game.gfmod.monster(40011, 21013, 'P', model='assets/none')(cls)
+    with pytest.raises(ValueError, match='cannot read'):
+        apply(game)
+
+
+def test_model_path_escape_rejected(game, tmp_path):
+    game.gfmod._registry.set_mod_dirs([{'id': 'alpha', 'dir': str(tmp_path)}])
+    cls = type('P', (object,), {'__module__': 'gfmods.alpha.x'})
+    game.gfmod.monster(40011, 21013, 'P', model='../x')(cls)
+    with pytest.raises(ValueError, match='escapes'):
+        apply(game)
+
+
+def test_model_write_failure_rolls_back_modeldefine(game, tmp_path):
+    declare_model_monster(game, tmp_path)
+    before = dict(game.cl_modeldefine.g_ModelDefine)
+    import gfmod._apply as A
+    handler = A.HANDLERS['monster']
+
+    def failing(decl):
+        handler(decl)
+        raise RuntimeError('boom')
+    A.HANDLERS['monster'] = failing
+    try:
+        with pytest.raises(RuntimeError):
+            apply(game)
+    finally:
+        A.HANDLERS['monster'] = handler
+    assert game.cl_modeldefine.g_ModelDefine == before
+    assert 40011 not in game.cl_wardata.CWarData.m_MonsterData

@@ -22,7 +22,7 @@
 - **策略（2026-11-28 实测后改）：新怪物永远沿用 base 的 DataSID，即 base 的"变体"。** 最初给每只新怪分配全新的 `sid // 10`，
   实测轮回模式里它认不出遗物 / 词条规则，变成普通怪——按种类的规则表太多，且其中不少是写死在各处配置里的列表，逐表同步既不完整也不可维护。
   沿用 base 的 DataSID 后，这些规则自然与 base 一致，不需要同步任何一张表。
-- 作者写了嵌套类 `Config`（要改技能、行为树、AI 表、模型号）时，新怪物带一份**私有模板**：实例类覆盖三个读模板的类方法
+- 作者写了嵌套类 `Config`（要改技能、行为树、AI 表；自带模型用 `model`，见下）或声明了 `model` 时，新怪物带一份**私有模板**：实例类覆盖三个读模板的类方法
   （`InitBaseData`、`GetCreateDelayFrame`、`GetCreateEffect`——这是 `resdata.py` 里仅有的按 `m_DataSID` 取模板的地方，`:194-217`、`:248-255`），
   模板取自私有类，不登记新的 DataSID、不进 `g_MonsterConfigModule` 缓存。作者不能在类体里改 `m_DataSID`。
 - SID 区间：现有实例 SID 最大 39992；SID 在网络里 4 字节（`CL/cs_propdata.py:264` 的 `MONSTER_PROP_INIT`）。**选 40010–49999**，只要求 SID 不冲突
@@ -72,8 +72,56 @@
 | `monsterdata_<模式>`（SID） | 克隆 base 行（该模式表里没有 base 就不补），改 `Name`；`shape` 非空时改 `ModelID`。`DataSID` 字段沿用 base 的 |
 | `monsterconfig_16`、`monsterflawdata`（按 DataSID） | **不补行**：DataSID 沿用 base 的，已有现成的行 |
 
-名字按当前语言挑文本（与武器一致，`Pick`）。`client.json` 的 monsters 项是 `{sid, base, name, shape}`；没有 `data_sid` 字段（永远是 base 的）。
-`shape` 由 SDK 从 `Config.m_Shape` 的字面量读出，读不到就是 null，加载器沿用 base 行的模型号。模型号目前只能指向现有模型；自带模型留到后续。
+名字按当前语言挑文本（与武器一致，`Pick`）。`client.json` 的 monsters 项是 `{sid, base, name, shape, model}`；没有 `data_sid` 字段（永远是 base 的）。
+`shape` 是模型号：声明了 `model` 的怪物是 `sid + 10000`（自己的模型号），否则由 SDK 从 `Config.m_Shape` 的字面量读出，读不到就是 null，加载器沿用 base 行的模型号。
+`model` 是与武器同结构的模型项（`motion`、`materials`、`meshes`、可选 `nodes` / `bundle`；怪物的 `icon` 恒为 null），没有就是 null。
+
+## 自带模型（模型号、表与加载）
+
+作者写 `@monster(sid=40011, base=21013, model="assets/grunt")`，`gfmod export monster 2101 -o assets/grunt` 导出模板模型；设计与依据：
+
+**外观链**（2026-11-28 对 `GameAssembly.dll` 的 `client_calls.py` 与 `modeldata` 导出表的确认）：
+`monsterdata_<模式>[SID].ModelID` -> `modeldata[ModelID]`（`ModelFile` / `GalleryModelFile` / `DeadModelFile` / `RagdollModelFile` /
+`UnbalanceRagdollModelFile` 是完整预制体路径，655 行）-> `NewPlayerObject.CreateModel` -> `ObjectPoolManager.CreateGameObjectByPrefab`
+-> `ObjectPoolManager.GetObjectFromCacheByPath`（按路径查对象池）-> `Game.Utility.CreateGameObjectByPrefab` -> `DYResourceManager.Load`，
+实例名取路径的最后一段（`Path.GetFileName`）。其余入口：`ObjectPoolManager.InitPool` -> `Load`；`CreateObjectAsync` -> `CreateObjectAsyncRight`；
+`SkillHitCreateObjectAsync` -> `CreateObjectAsyncRight`；`CreateHitEffectByPrefab_PR` -> `CreateObjectAsync`；`PreCreateModelAndEffect`（含
+`Monsters/Common` 的路径才预载）-> `PreloadByPath` -> `InitPool`。`Looks.cs` 已 patch 的 `Load` / `CreateGameObject` / `CreateObjectAsync` /
+`CreateObjectAsyncRight` / `IsAssetExists` / `LoadAsync` / `CanAsyncLoad` 覆盖全部这些入口；`CheckAsyncPool` 只查异步池里有没有该路径（mod 路径没有，
+自然走到 `Load`）。**对象池按路径缓存**，mod 路径（`.../Common/50011/50011`）与模板路径（`.../Common/2101/2101`）是不同的键，互不干扰；
+`Load` 返回的是加载器做的副本（`Looks.Template` 按请求路径缓存）。
+
+**模型号**：`sid + 10000`（SID 40010–49999 -> 50010–59999），固定映射，作者不用也不能自己填。选它而不是让作者在 `model.json` 里写，是因为：
+SID 本来就全局唯一（SDK / 运行时 / 加载器都查），模型号自然不会撞，也就不需要再做一套"登记 / 查重"；作者写错的机会为零。取值约束：
+网络里模型号 2 字节（<= 65535）；`modeldata` 与 `cl_modeldefine.g_ModelDefine` 都是同一批 655 个键，最大 7065（`cl_modeldata` 里的 `MODEL_TYPE_*`
+是 0–11 的碰撞体种类，不是模型号）；逻辑层没有任何按 `m_Shape` 的数值范围判断（`grep -rnE "(Shape|ModelID) *[<>]=? *[0-9]+"` 无结果），
+武器的 1001–1999 用 `WeaponDefine.IsWeapon` 判断，与怪物无关。运行时（`_monster.py`）、SDK（`build.py` 的 `MONSTER_MODEL_OFFSET`）、加载器（`ModScanner.MonsterModelOffset`，
+校验 client.json 里的模型号恰为 SID + 10000）三处同值，运行时还会拒绝"游戏已占用的模型号"。
+
+**逻辑层**：`m_Shape = 模型号` 走私有模板——有 `model` 时即使没写 `Config` 也会建 `type('CMonsterData', (base 模板,), {'m_Shape': 模型号})`，实例类覆盖
+`InitBaseData` 等三个读模板的方法（与带 `Config` 的怪物同一条路）；`model` 与 `Config.m_Shape` 同时写会报错。按模型号取数据的逻辑层表只有
+`cl_modeldefine.g_ModelDefine`（碰撞胶囊 `Physx`、寻路 `NavMesh`、`Jump`、`Thump`、`Dodge`、`FixedTopHeight`、`Box`；`grep GetModelDefine` 在 `cl_warrior`、
+`cl_monster`、`cl_movectrl` 的各种 ctrl、`cl_action`、`cl_betree` 等 50 余处，其中没有的模型号返回 None 会直接解包失败；`IsValidModelShape` 用于技能改形态），
+登记时把新模型号写成 `motion` 模型号那一项的深拷贝（`_tables.set_item`，走事务，幂等，出错整轮还原）。`model.json` 的 `motion` 决定沿用谁的定义，
+读取发生在建类阶段（`_read_motion`，读 mod 目录里的 `model.json`），所以也决定碰撞胶囊与客户端骨架一致。`cl_modeldata` 按碰撞体种类取，不涉及。
+`monsterflawdata`（破绽）、`monsterconfig_16` 按 DataSID 取，沿用 base 的种类所以不需要补行；`replacemodeldata` 只有 6 行（活动 / 皮肤换模型）、按它们自己的模型号，
+不涉及新模型。`monsterconfig_16[DataSID].Shape` 是预载用的，只预载原模型；mod 模型在第一次出现时才加载（可能有一次卡顿，不影响正确性）。
+
+**客户端 modeldata 补行**（`ClientTables.InjectModelData`，`TableData.modeldata` 的 `GetData / GetNormalData / GetPressData`）：键 = 模型号，克隆 `motion` 的行，
+各预制体路径字段（`ModelFile`、`TeamModelFile`、`GalleryModelFile`、`HandModelFile`、`HandSkinModelFile`、`DeadModelFile`、`RagdollModelFile`、
+`UnbalanceRagdollModelFile`）里的目录编号换成模型号（`.../Common/2101/2101_Ragdoll` -> `.../Common/50011/50011_Ragdoll`，见 `ModelPaths.cs`），
+其余字段（半径 / 高度、音效、死亡方式 `DieInfo`、特效）沿用模板。路径形式约定为 `<...>/<编号>/<编号><后缀>`（655 行里 ModelFile 符合的占多数，2101 的 5 个预制体都符合）；
+ModelFile 不符合时不换（该怪物显示模板模型并在日志里警告），其它字段的编号与 ModelFile 的不同时（如 3421 的 ragdoll 取自 3001）也保持原路径并警告。
+`monsterdata_<模式>` 行的 `ModelID` 改成模型号（原有逻辑）。
+
+**加载器**：`Looks.cs` 的机制泛化为"自己的路径片段 -> 模板的路径片段"对照表（`Look.Aliases`）：武器是 `/Weapons/<自己>/<自己>` -> `/Weapons/<模板>/<模板>`，
+怪物是 `/<模型号>/<模型号>` -> `/<目录编号>/<目录编号>`；其余（取模板预制体、副本、换贴图 / 网格 / 动画 / 节点、异步实例的补做）两者共用。
+副本与实例的名字取请求路径的最后一段，所以怪物根节点叫 `50011` / `50011_Ragdoll`（与"根节点名 = 模型号"的约定一致）。预制体键（`2101_Ragdoll`）由路径换回模板后的最后一段得出，
+网格键 `名字@预制体名` 与之对应。怪物的子节点**不**改名（原版 2101 根下的子节点是 `ShowShield`、`All_Root`、`move`… 都不带模型号前缀，没有证据表明游戏按模型号找怪物的子节点）。
+
+**ragdoll 等附属预制体**：模型目录的贴图按"材质名 + 贴图槽"、网格按"网格名"跨预制体生效，2101 的实测结果：`2101`、`2101_model`、`2101_Slay_Ragdoll`、`2101_Unbalance_Ragdoll`
+共用同一张蒙皮身体网格 `monster_body_2002_11`（一个键覆盖四个预制体）；`2101_Ragdoll`（碎尸）用的是另一套按碎块切开的静态网格（键 `monster_body_2002_NN` 与
+`monster_body_2002_NN@2101_Ragdoll`），各有各的键；`_MainTex` 在 8 个材质（`2101`、`2101_model`、`2101_die`、`2101_slay`、`2101_shield*`）里指向同两张贴图文件，改文件即全部生效。
 
 ## 存档过滤（`_savefilter.py`）
 

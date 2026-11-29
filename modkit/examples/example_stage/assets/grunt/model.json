@@ -1,0 +1,58 @@
+{
+  "format": 1,
+  "motion": 2101,
+  "icon": null,
+  "materials": {
+    "2101": {
+      "textures": {
+        "_MainTex": "textures/monster_body_2002_1_c.png"
+      }
+    },
+    "2101_die": {
+      "textures": {
+        "_MainTex": "textures/monster_body_2002_1_c.png"
+      }
+    },
+    "2101_model": {
+      "textures": {
+        "_MainTex": "textures/monster_body_2002_1_c.png"
+      }
+    },
+    "2101_shield": {
+      "textures": {
+        "_MainTex": "textures/monster_body_2002_2_c.png"
+      }
+    },
+    "2101_shield_die": {
+      "textures": {
+        "_MainTex": "textures/monster_body_2002_2_c.png"
+      }
+    },
+    "2101_shield_model": {
+      "textures": {
+        "_MainTex": "textures/monster_body_2002_2_c.png"
+      }
+    },
+    "2101_shield_slay": {
+      "textures": {
+        "_MainTex": "textures/monster_body_2002_2_c.png"
+      }
+    },
+    "2101_slay": {
+      "textures": {
+        "_MainTex": "textures/monster_body_2002_1_c.png"
+      }
+    }
+  },
+  "textures": {
+    "textures/monster_body_2002_1_c.png": {
+      "srgb": true
+    },
+    "textures/monster_body_2002_2_c.png": {
+      "srgb": true
+    }
+  },
+  "meshes": {
+    "monster_body_2002_11": "meshes/monster_body_2002_11.glb"
+  }
+}

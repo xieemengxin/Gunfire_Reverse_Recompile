@@ -6,18 +6,29 @@
 # 作者写了嵌套类 Config（要改模板层）时，新怪物带一份自己的模板：实例类覆盖读模板的三个类方法
 # （InitBaseData / GetCreateDelayFrame / GetCreateEffect），不登记新的 DataSID，也不碰按 DataSID 的任何表。
 import copy
+import io
+import json
+import os
 
+from . import _registry
 from . import _tables
 
 SID_MIN = 40010
 SID_MAX = 49999
 WAR_MODULE = 'cl_wardata.w3001'
+# 自带模型的怪物：模型号 = SID + MODEL_OFFSET（固定映射，作者不用也不能自己填）。SID 40010–49999 -> 模型号 50010–59999：
+# 两字节装得下（网络里模型号 2 字节）；游戏的 modeldata / cl_modeldefine 最大只到 7065；SID 全局唯一所以模型号也不会撞。
+MODEL_OFFSET = 10000
+MODEL_DEFINE = 'cl_modeldefine'
 
 # resdata.CMonsterData.InitBaseData 从模板抄到实例类上的全部属性（CL/cl_resmgr/resdata.py:194-217）
 TEMPLATE_ATTRS = ('m_Shape', 'm_FightType', 'm_AttPerform', 'm_PerformList', 'm_Betree', 'm_BetreeMap', 'm_DefaultPhase',
                   'm_PhasePF', 'm_PhaseHitPartToType', 'm_AttrPlusPF', 'm_DefendTrend', 'm_AIConfig', 'm_CombatForce',
                   'm_BornActionInfo', 'm_AccuracyFactor', 'm_MissingDisType', 'm_CreateDelayFrame', 'm_CreateEffect',
                   'm_DodgeCDTime', 'm_BanPF', 'm_SurvivorAttrPlus', 'm_SurvivorBanPF', 'm_ExtraAIArgs')
+
+
+g_Models = set()     # 本模块登记过的模型号（重复 apply 时认得出是自己的）
 
 
 def _a():
@@ -31,6 +42,37 @@ def _war_class():
 
 def _is_int(v):
     return isinstance(v, int) and not isinstance(v, bool)
+
+
+def model_number(sid):
+    return sid + MODEL_OFFSET
+
+
+def _model_define():
+    return _a()._game(MODEL_DEFINE)
+
+
+def _read_motion(decl):
+    # 模型目录的 model.json 里的 motion：动作 / 骨架沿用哪个原版模型号（逻辑层的碰撞胶囊、寻路半径等也沿用它的定义）
+    sMod, sRel = decl['mod_id'], decl['meta'].get('model')
+    sDir = _registry.mod_dir(sMod)
+    if not sDir:
+        raise ValueError('monster %d: mod %r has no directory in the session, cannot read the model %r' % (decl['sid'], sMod, sRel))
+    if not isinstance(sRel, str) or not sRel or os.path.isabs(sRel):
+        raise ValueError('monster %d: model must be a relative directory path, got %r' % (decl['sid'], sRel))
+    sNorm = os.path.normpath(sRel)
+    if sNorm == '..' or sNorm.startswith('..' + os.sep) or sNorm == '.':
+        raise ValueError('monster %d: model path escapes the mod directory: %r' % (decl['sid'], sRel))
+    sFile = os.path.join(sDir, sNorm, 'model.json')
+    try:
+        with io.open(sFile, 'r', encoding='utf-8') as f:
+            dDoc = json.loads(f.read())
+    except (IOError, OSError, ValueError) as e:
+        raise ValueError('monster %d: cannot read %s: %s' % (decl['sid'], sFile, e))
+    iMotion = dDoc.get('motion') if isinstance(dDoc, dict) else None
+    if not _is_int(iMotion):
+        raise ValueError('monster %d: %s has no integer "motion"' % (decl['sid'], sFile))
+    return iMotion
 
 
 def _check_range(sid):
@@ -92,7 +134,7 @@ def _template_methods(oTplCls):
 
 
 def build(decl):
-    # 校验并建出实例类（带 Config 时还有私有模板类）；缓存在声明里。base 的类对象变了（游戏重建过）要重建
+    # 校验并建出实例类（带 Config 或 model 时还有私有模板类）；缓存在声明里。base 的类对象变了（游戏重建过）要重建
     A = _a()
     sid = decl['sid']
     _check_range(sid)
@@ -106,20 +148,34 @@ def build(decl):
     oConfig = oAuthor.__dict__.get('Config')
     if oConfig is not None and not isinstance(oConfig, type):
         raise ValueError('monster %d: Config must be a class' % sid)
+    bModel = bool(decl['meta'].get('model'))
+    if bModel and oConfig is not None and 'm_Shape' in oConfig.__dict__:
+        raise ValueError('monster %d: model and Config.m_Shape cannot be used together (a model has its own model number)' % sid)
+    iShape = iMotion = None
+    if bModel:
+        iShape = model_number(sid)
+        iMotion = _read_motion(decl)
+        dDefine = _model_define().g_ModelDefine
+        if iMotion not in dDefine:
+            raise ValueError('monster %d: model motion %r is not a game model number (no definition in cl_modeldefine)' % (sid, iMotion))
+        if iShape in dDefine and iShape not in g_Models:
+            raise ValueError('monster %d: model number %d is already used by the game' % (sid, iShape))
     oBaseTpl = None
-    if oConfig is not None:
+    if oConfig is not None or bModel:
         oBaseTpl = A._game('cl_platformdata').GetMonsterConfig(oBaseInst.m_DataSID)
         if oBaseTpl is None:
             raise ValueError('monster %d: template of base %r (data sid %r) not found'
                              % (sid, decl['base'], oBaseInst.m_DataSID))
-    tKey = (id(oBaseInst), id(oBaseTpl))
+    tKey = (id(oBaseInst), id(oBaseTpl), iShape, iMotion)
     _check_free(oWar, sid)
     if decl.get('built') and decl.get('built_key') == tKey:
         return decl['built']
     oTplCls = None
-    if oConfig is not None:
-        dTpl = _body(oConfig, oBaseTpl, ())
+    if oConfig is not None or bModel:
+        dTpl = _body(oConfig, oBaseTpl, ()) if oConfig is not None else {}
         _check_performs(sid, oBaseTpl, dTpl)
+        if bModel:
+            dTpl['m_Shape'] = iShape
         dTpl[A.OURS] = True
         oTplCls = type('CMonsterData', (oBaseTpl,), dTpl)
     dInst = _body(oAuthor, oBaseInst, ('Config',))
@@ -134,6 +190,7 @@ def build(decl):
         dInst.update(_template_methods(oTplCls))
     oInstCls = type(oAuthor.__name__, (oBaseInst,), dInst)
     decl['built'] = (oInstCls, oTplCls)
+    decl['model_info'] = (iShape, iMotion) if bModel else None
     decl['built_key'] = tKey
     return decl['built']
 
@@ -149,6 +206,12 @@ def apply_monster(decl):
     sid = decl['sid']
     oWar = _war_class()
     _tables.set_item(oWar, 'm_MonsterData', sid, oInstCls)
+    if decl.get('model_info'):
+        # 新模型号沿用 motion 的 cl_modeldefine 定义（碰撞胶囊 Physx、寻路半径 NavMesh、跳跃 Jump 等按模型号取的数据）
+        iShape, iMotion = decl['model_info']
+        oDefine = _model_define()
+        _tables.set_item(oDefine, 'g_ModelDefine', iShape, copy.deepcopy(oDefine.g_ModelDefine[iMotion]))
+        g_Models.add(iShape)
     # m_BaseMonsterMap[DataSID] 不加：线路没写 MonsterSID 时按 BaseSID 取它的第一项（linenewmonsterctrl.py:234），
     # 加了会让新怪物顶替原版怪物出现在所有原版关卡里
     dExclude = getattr(oWar, 'm_MonsterExcludePassive', None)
@@ -170,5 +233,7 @@ def inspect_monster(sid):
     dInfo['own_template'] = 'InitBaseData' in oCls.__dict__
     dInfo['in_base_monster_map'] = sid in oWar.m_BaseMonsterMap.get(oCls.m_DataSID, [])
     dInfo['shape'] = getattr(oCls, 'm_Shape', None)
+    oDefine = _model_define().g_ModelDefine
+    dInfo['model_defined'] = dInfo['shape'] in oDefine
     dInfo['perform_list'] = list(getattr(oCls, 'm_PerformList', ()))
     return dInfo

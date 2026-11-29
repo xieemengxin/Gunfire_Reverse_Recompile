@@ -14,7 +14,7 @@ class DeclarationError(Exception):
 _WEAPON_PARAMS = ("sid", "base", "name", "desc", "skills", "effects", "model")
 _ATTACK_PARAMS = ("sid", "base", "name")
 _PATCH_PARAMS = ("sid", "name", "desc", "skills", "effects")
-_MONSTER_PARAMS = ("sid", "base", "name")
+_MONSTER_PARAMS = ("sid", "base", "name", "model")
 _LEVEL_PARAMS = ("id", "map", "rooms", "layer", "slot", "weight", "exclusive", "like", "info", "topology", "name")
 _NODE_RE = re.compile(r"^Node([0-9]+)$")
 
@@ -106,7 +106,7 @@ def _weapon(call, cls, path, lineno):
         "desc": {} if desc is None else _text_map(desc, path, lineno, "desc"),
         "skills": _skills(args["skills"], path, lineno) if "skills" in args else {},
         "effects": _effects(args.get("effects"), path, lineno),
-        "model": _model(args.get("model"), path, lineno),
+        "model": _model(args.get("model"), path, lineno, "weapon"),
         "class_name": cls.name,
         "lineno": lineno,
     }
@@ -129,12 +129,12 @@ def _patch_weapon(call, cls, path, lineno):
     }
 
 
-def _model(value, path, lineno):
+def _model(value, path, lineno, kind):
     # 模型目录：相对 mod 根目录的目录路径，里面有 model.json（内容由 build 校验）
     if value is None:
         return None
     if not isinstance(value, str) or not value:
-        raise DeclarationError(path, lineno, "weapon 的 model 必须是模型目录的路径字符串（相对 mod 根目录）")
+        raise DeclarationError(path, lineno, "%s 的 model 必须是模型目录的路径字符串（相对 mod 根目录）" % kind)
     return value
 
 
@@ -186,12 +186,16 @@ def _monster(call, cls, path, lineno):
                     if not _is_int(value):
                         raise DeclarationError(path, stmt.lineno, "Config.m_Shape 必须是整数（模型号）")
                     shape = value
+    model = _model(args.get("model"), path, lineno, "monster")
+    if model is not None and shape is not None:
+        raise DeclarationError(path, lineno, "monster 不能同时写 model 和 Config.m_Shape（声明了 model 就有自己的模型号）")
     return {
         "kind": "monster",
         "sid": args["sid"],
         "base": args["base"],
         "name": {} if name is None else _text_map(name, path, lineno, "name"),
         "shape": shape,
+        "model": model,
         "class_name": cls.name,
         "lineno": lineno,
     }

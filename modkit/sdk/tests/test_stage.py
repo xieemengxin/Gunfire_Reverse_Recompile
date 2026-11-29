@@ -74,14 +74,14 @@ def test_extract_monster_shape_from_config(tmp_path):
 def test_extract_monster_errors(tmp_path):
     assert "缺少参数 base" in err(tmp_path, "from gfmod import monster\n@monster(sid=40011)\nclass A: pass\n").message
     assert "字面量" in err(tmp_path, "from gfmod import monster\nS=40011\n@monster(sid=S, base=21013)\nclass A: pass\n").message
-    assert "没有参数" in err(tmp_path, "from gfmod import monster\n@monster(40011, 21013, model=1)\nclass A: pass\n").message
+    assert "没有参数" in err(tmp_path, "from gfmod import monster\n@monster(40011, 21013, look=1)\nclass A: pass\n").message
 
 
 def test_build_monster_client_json(tmp_path):
     out, c = build_files(tmp_path, {"logic/m.py": MON % (40011, 1) + "\n" + MON.replace("from gfmod import monster\n", "") % (40021, 2)})
     assert c["monsters"] == [
-        {"sid": 40011, "base": 21013, "name": {"SimpleCN": "试作兵", "English": "Proto"}, "shape": None},
-        {"sid": 40021, "base": 21013, "name": {"SimpleCN": "试作兵", "English": "Proto"}, "shape": None}]
+        {"sid": 40011, "base": 21013, "name": {"SimpleCN": "试作兵", "English": "Proto"}, "shape": None, "model": None},
+        {"sid": 40021, "base": 21013, "name": {"SimpleCN": "试作兵", "English": "Proto"}, "shape": None, "model": None}]
     assert c["levels"] == [] and list(c)[-2:] == ["monsters", "levels"]
 
 

@@ -10,7 +10,7 @@ from . import mesh
 from .errors import BuildError
 from .extract import DeclarationError, read_declarations
 
-__all__ = ["BuildError", "WEAPON_SID_RANGE", "ATTACK_SID_RANGE", "MONSTER_SID_RANGE", "LEVEL_ID_RANGE", "ID_RE", "build",
+__all__ = ["BuildError", "WEAPON_SID_RANGE", "ATTACK_SID_RANGE", "MONSTER_SID_RANGE", "MONSTER_MODEL_OFFSET", "LEVEL_ID_RANGE", "ID_RE", "build",
            "load_mod_json"]
 
 # 客户端按 1001 <= id <= 1999 判断是不是武器，所以只能用这个范围；是否与游戏现有武器冲突在加载时检查
@@ -187,7 +187,9 @@ def _swap_in(tmp_target, final):
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 GLB_MAGIC = b"glTF"
 MODEL_FORMAT = 1
-MOTION_RANGE = (1001, 1999)
+MOTION_RANGES = {"weapon": (1001, 1999), "monster": (2001, 7999)}     # 动作模板（原版外形号 / 怪物模型号）的合法范围
+# 自带模型的怪物：模型号 = sid + MONSTER_MODEL_OFFSET（固定映射），50010–59999；游戏的 modeldata 最大只到 7065，网络里模型号 2 字节
+MONSTER_MODEL_OFFSET = 10000
 
 
 class _ModelError(Exception):
@@ -411,8 +413,11 @@ def _load_meshes(doc, mdir, mrel, where):
     return out, generated
 
 
-def _load_model(src_dir, model_rel):
-    """读并校验模型目录，返回 (client.json 里的 model 项, 要复制的文件列表（相对 mod 根）, {产物路径: 生成的字节})。"""
+def _load_model(src_dir, model_rel, kind="weapon"):
+    """读并校验模型目录，返回 (client.json 里的 model 项, 要复制的文件列表（相对 mod 根）, {产物路径: 生成的字节})。
+
+    kind 是 "weapon" 或 "monster"：动作模板的范围不同，怪物没有图标。
+    """
     mrel = _inside(src_dir, model_rel, "model", "mod 目录")
     mdir = os.path.join(src_dir, mrel)
     if not os.path.isdir(mdir):
@@ -434,9 +439,12 @@ def _load_model(src_dir, model_rel):
     if not _is_int(doc.get("format")) or doc["format"] != MODEL_FORMAT:
         raise _ModelError("%s 的 format 必须是 %d，实际为 %r" % (where, MODEL_FORMAT, doc.get("format")))
     motion = doc.get("motion")
-    if not _is_int(motion) or not MOTION_RANGE[0] <= motion <= MOTION_RANGE[1]:
-        raise _ModelError("%s 的 motion 必须是 %d-%d 的整数（沿用哪个原版外形号的动作），实际为 %r"
-                          % (where, MOTION_RANGE[0], MOTION_RANGE[1], motion))
+    lo, hi = MOTION_RANGES[kind]
+    if not _is_int(motion) or not lo <= motion <= hi:
+        raise _ModelError("%s 的 motion 必须是 %d-%d 的整数（沿用哪个原版%s的动作），实际为 %r"
+                          % (where, lo, hi, "外形号" if kind == "weapon" else "怪物模型号", motion))
+    if kind == "monster" and doc.get("icon") is not None:
+        raise _ModelError("%s 的 icon 只对武器有意义，怪物的 model.json 里应为 null 或删掉" % where)
     metas = doc.get("textures", {})
     if not isinstance(metas, dict):
         raise _ModelError("%s 的 textures 必须是 {文件: {srgb, origin}} 字典" % where)
@@ -487,7 +495,7 @@ def _load_model(src_dir, model_rel):
             materials[mname] = out
     icon = doc.get("icon")
     icon_path = None
-    if icon is not None:
+    if icon is not None and kind == "weapon":
         norm = _inside(mdir, icon, "%s 的 icon" % where)
         if kept(norm, "icon"):
             icon_path = "%s/%s" % (mrel, norm)
@@ -508,14 +516,17 @@ def _load_model(src_dir, model_rel):
 
 
 def _collect_models(src_dir, decls):
-    """给每个声明了 model 的武器读好模型目录，写进 d["model_data"]；返回 (要复制的文件（相对 mod 根）, {产物路径: 生成的字节})。"""
+    """给每个声明了 model 的武器 / 怪物读好模型目录，写进 d["model_data"]；返回 (要复制的文件（相对 mod 根）, {产物路径: 生成的字节})。
+
+    同一个模型目录被多个声明引用时各自转换一次（产物是同一批文件，内容相同）。
+    """
     out = set()
     generated = {}
     for d in decls:
-        if d["kind"] != "weapon" or not d.get("model"):
+        if d["kind"] not in ("weapon", "monster") or not d.get("model"):
             continue
         try:
-            d["model_data"], files, gen = _load_model(src_dir, d["model"])
+            d["model_data"], files, gen = _load_model(src_dir, d["model"], d["kind"])
         except _ModelError as e:
             raise DeclarationError(d["path"], d["lineno"], str(e))
         out.update(files)
@@ -568,7 +579,9 @@ def build(src_dir, out_dir, compile_file=None):
             for d in sorted((d for d in decls if d["kind"] == "weapon"), key=lambda d: d["sid"])
         ],
         "monsters": [
-            {"sid": d["sid"], "base": d["base"], "name": d["name"], "shape": d["shape"]}
+            # shape：模型号。声明了 model 的怪物是 sid + 10000（自己的），否则取 Config.m_Shape（可为 null，沿用 base 的）
+            {"sid": d["sid"], "base": d["base"], "name": d["name"],
+             "shape": d["sid"] + MONSTER_MODEL_OFFSET if d.get("model") else d["shape"], "model": d.get("model_data")}
             for d in sorted((d for d in decls if d["kind"] == "monster"), key=lambda d: d["sid"])
         ],
         "levels": [

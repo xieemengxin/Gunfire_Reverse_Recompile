@@ -178,5 +178,62 @@ string W(int sid) => $"{{\"sid\":{sid},\"base\":1002,\"name\":{{\"English\":\"g\
     Check("跨 mod 关 id 冲突", !r4.Ok && r4.Error.Contains("8100101"), r4.Error);
 }
 
+{
+    // 怪物自带模型：client.json 读出 Model；模型号必须是 SID + 10000
+    string One(int shape) => "{\"monsters\":[{\"sid\":40011,\"base\":21013,\"name\":{},\"shape\":" + shape + ",\"model\":{\"motion\":2101,\"icon\":null," +
+        "\"materials\":{\"2101\":{\"_MainTex\":{\"file\":\"a/c.png\",\"srgb\":true}}},\"meshes\":{\"monster_body_2002_11\":\"a/b.gfmesh\"}}}]}";
+    ScanResult Scan1(string client)
+    {
+        var root = NewRoot(); var d = Path.Combine(root, "m"); Directory.CreateDirectory(d);
+        File.WriteAllText(Path.Combine(d, "mod.json"), "{\"id\":\"m\",\"version\":\"1\"}");
+        File.WriteAllText(Path.Combine(d, "client.json"), client);
+        return ModScanner.Scan(root);
+    }
+
+    var ok = Scan1(One(50011));
+    var mm = ok.Ok ? ok.Mods[0].Monsters[0] : null;
+    Check("读取怪物的模型声明", ok.Ok && mm.Shape == 50011 && mm.Model.Motion == 2101 && mm.Model.Icon == null &&
+          mm.Model.Materials["2101"]["_MainTex"].File == "a/c.png" && mm.Model.Meshes["monster_body_2002_11"] == "a/b.gfmesh", ok.Error);
+    var bad = Scan1(One(50012));
+    Check("自带模型的怪物的模型号必须是 SID + 10000", !bad.Ok && bad.Error.Contains("50011") && bad.Error.Contains("50012"), bad.Error);
+    var none = Scan1("{\"monsters\":[{\"sid\":40011,\"base\":21013,\"name\":{},\"shape\":3083,\"model\":null}]}");
+    Check("没有 model 的怪物不受模型号规则约束", none.Ok && none.Mods[0].Monsters[0].Model == null && none.Mods[0].Monsters[0].Shape == 3083, none.Error);
+}
+
+{
+    // 路径标记：目录编号换成自己的模型号
+    const string main = "Res/Characters/Monsters/Common/2101/2101";
+    Check("目录编号", ModelPaths.DirNumber(main) == "2101" && ModelPaths.DirNumber("Res/Characters/Monsters/Common/2101/2101_Ragdoll") == "2101" &&
+          ModelPaths.DirNumber("Res/Characters/Monsters/Common/2101/2117") == null && ModelPaths.DirNumber("Res/Characters/Hero/101/101_Body") == "101" &&
+          ModelPaths.DirNumber("Res/Characters/Hero/Common/Hero") == null && ModelPaths.DirNumber("2101") == null && ModelPaths.DirNumber("") == null &&
+          ModelPaths.DirNumber(null) == null);
+    Check("换成自己的模型号", ModelPaths.Mark(main, 50011) == "Res/Characters/Monsters/Common/50011/50011" &&
+          ModelPaths.Mark("Res/Characters/Monsters/Common/2101/2101_Slay_Ragdoll", 50011) == "Res/Characters/Monsters/Common/50011/50011_Slay_Ragdoll" &&
+          ModelPaths.Mark("2101/2101_a", 50011) == "50011/50011_a" && ModelPaths.Mark("Res/X/2101/2117", 50011) == null);
+    var (mine, theirs) = ModelPaths.Alias(main, 50011);
+    Check("片段对与换回", mine == "/50011/50011" && theirs == "/2101/2101" &&
+          ModelPaths.Unmark("Res/Characters/Monsters/Common/50011/50011_Ragdoll", mine, theirs) == "Res/Characters/Monsters/Common/2101/2101_Ragdoll" &&
+          ModelPaths.Unmark("Res/Sound/x", mine, theirs) == "Res/Sound/x");
+    // Mark 之后 Unmark 必得原路径
+    foreach (var p in new[] { main, main + "_model", main + "_Slay_Ragdoll", "Res/Characters/Monsters/Elite/3087/3087_Unbalance_Ragdoll" })
+    {
+        var (m2, t2) = ModelPaths.Alias(p, 51234);
+        Check("往返 " + p, ModelPaths.Unmark(ModelPaths.Mark(p, 51234), m2, t2) == p);
+    }
+
+    var plan = ModelPaths.Plan(new Dictionary<string, string>
+    {
+        ["ModelFile"] = main, ["GalleryModelFile"] = main + "_model", ["DeadModelFile"] = main + "_Ragdoll", ["TeamModelFile"] = "",
+        ["HandModelFile"] = null, ["RagdollModelFile"] = "Res/Characters/Monsters/Common/2101/2101_Slay_Ragdoll",
+        ["UnbalanceRagdollModelFile"] = "Res/Characters/Monsters/Elite/3001/3001_Unbalance_Ragdoll"
+    }, 50011);
+    Check("按 ModelFile 的编号规划各字段", plan.Pair == ("/50011/50011", "/2101/2101") && plan.Fields.Count == 4 &&
+          plan.Fields["ModelFile"] == "Res/Characters/Monsters/Common/50011/50011" && plan.Fields["GalleryModelFile"].EndsWith("50011/50011_model") &&
+          plan.Fields["DeadModelFile"].EndsWith("50011/50011_Ragdoll") && plan.Fields["RagdollModelFile"].EndsWith("50011/50011_Slay_Ragdoll") &&
+          !plan.Fields.ContainsKey("UnbalanceRagdollModelFile") && plan.Problems.Count == 1 && plan.Problems[0].Contains("3001"));
+    var odd = ModelPaths.Plan(new Dictionary<string, string> { ["ModelFile"] = "Res/Characters/Monsters/Common/2006/2007" }, 50011);
+    Check("ModelFile 不符合约定：不换", odd.Pair == null && odd.Fields.Count == 0 && odd.Problems.Count == 1);
+}
+
 Console.WriteLine(failures == 0 ? "ALL PASSED" : $"{failures} FAILED");
 return failures == 0 ? 0 : 1;

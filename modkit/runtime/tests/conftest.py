@@ -48,7 +48,7 @@ def runtime_dir(tmp_path):
 
 
 RUNTIME_DIR = os.path.dirname(HERE)
-FAKE_ROOTS = ('cl_only', 'cl_commondefines', 'cl_platformdata', 'cl_item', 'cl_putdata',
+FAKE_ROOTS = ('cl_only', 'cl_commondefines', 'cl_modeldefine', 'cl_platformdata', 'cl_item', 'cl_putdata',
               'cl_interface', 'player', 'notify', 'rpc', 'container', 'cl_perform', 'cl_wardata', 'cl_resmgr', 'cllib', 'roomsub', 'gfmod', 'gfmods', 'gfmods_gen')
 
 
@@ -75,6 +75,7 @@ def game(request, monkeypatch):
         cl_interface=importlib.import_module('cl_interface'),
         cl_perform=importlib.import_module('cl_perform'),
         cl_wardata=importlib.import_module('cl_wardata.w3001'),
+        cl_modeldefine=importlib.import_module('cl_modeldefine'),
         load=importlib.import_module('cl_wardata.levelconf.load'),
         wm=importlib.import_module('cl_wardata.wm3001'),
         lib_load=importlib.import_module('cllib.lib_load'),

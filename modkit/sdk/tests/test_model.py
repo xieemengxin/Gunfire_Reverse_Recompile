@@ -309,7 +309,7 @@ def test_export_command_calls_gfassets(tmp_path, monkeypatch, capsys):
         INDEX_PATH = "IDX"
         CACHE_DIR = "CACHE"
 
-    monkeypatch.setattr(cli, "_load_gfassets", lambda: (FakeEW, FakePaths))
+    monkeypatch.setattr(cli, "_load_gfassets", lambda what="weapon": (FakeEW, FakePaths))
     out = tmp_path / "proto3"
     assert cli.main(["export", "weapon", "1002", "-o", str(out)]) == 0
     assert calls == [("1002", str(out), "IDX", "CACHE")]
@@ -322,7 +322,7 @@ def test_export_command_calls_gfassets(tmp_path, monkeypatch, capsys):
 def test_export_command_reports_missing_unitypy(tmp_path, monkeypatch, capsys):
     from gfmod_sdk.errors import BuildError
 
-    def boom():
+    def boom(what="weapon"):
         raise BuildError("无法加载导出工具（No module named 'UnityPy'）。请先安装: pip install UnityPy")
 
     monkeypatch.setattr(cli, "_load_gfassets", boom)
@@ -543,3 +543,133 @@ def test_locators_errors(tmp_path, locs, msg):
     j = doc(meshes={"w": "m.glb"}, locators=locs)
     src = model_mod(tmp_path, j, {"textures/c.png": PNG, "m.glb": GLB})
     fails(tmp_path, src, msg)
+
+
+# ---- 怪物自带模型 ----
+
+def monster_mod(tmp_path, model_json, files=None, decl='model="assets/m"', extra="", mod_id="example_stage"):
+    src = make_mod(tmp_path / "s", mod_id=mod_id, files={
+        "logic/a.py": '@monster(sid=40011, base=21013, name="n", %s)\nclass P:\n    pass%s\n' % (decl, extra)})
+    m = src / "assets" / "m"
+    m.mkdir(parents=True, exist_ok=True)
+    (m / "model.json").write_text(json.dumps(model_json), encoding="utf-8")
+    for rel, data in (files if files is not None else {"textures/c.png": PNG}).items():
+        p = m / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(data)
+    return src
+
+
+def monster_built(tmp_path, src):
+    out = tmp_path / "o"
+    build(str(src), str(out), fake_compile)
+    return out, json.loads((out / "example_stage/client.json").read_text(encoding="utf-8"))
+
+
+def test_monster_model_declaration_parsed(tmp_path):
+    p = tmp_path / "a.py"
+    p.write_text('@monster(40011, 21013, "n", "assets/m")\nclass P: pass\n', encoding="utf-8")
+    d = read_declarations(str(p))[0]
+    assert d["model"] == "assets/m" and d["shape"] is None
+    p.write_text('@monster(sid=40011, base=21013)\nclass P: pass\n', encoding="utf-8")
+    assert read_declarations(str(p))[0]["model"] is None
+    p.write_text('@monster(sid=40011, base=21013, model=3)\nclass P: pass\n', encoding="utf-8")
+    with pytest.raises(DeclarationError) as e:
+        read_declarations(str(p))
+    assert "monster 的 model" in str(e.value)
+
+
+def test_monster_model_and_config_shape_conflict(tmp_path):
+    p = tmp_path / "a.py"
+    p.write_text('@monster(sid=40011, base=21013, model="assets/m")\nclass P:\n    class Config:\n        m_Shape = 3083\n', encoding="utf-8")
+    with pytest.raises(DeclarationError) as e:
+        read_declarations(str(p))
+    assert "m_Shape" in str(e.value)
+
+
+def test_monster_model_client_json(tmp_path):
+    j = {"format": 1, "motion": 2101, "icon": None,
+         "materials": {"2101": {"textures": {"_MainTex": "textures/c.png"}}},
+         "textures": {"textures/c.png": {"srgb": True, "origin": sha1(PNG2)}}}
+    out, c = monster_built(tmp_path, monster_mod(tmp_path, j))
+    (m,) = c["monsters"]
+    assert m["sid"] == 40011 and m["shape"] == 50011 and m["base"] == 21013
+    assert m["model"] == {"motion": 2101, "icon": None, "meshes": {},
+                          "materials": {"2101": {"_MainTex": {"file": "assets/m/textures/c.png", "srgb": True}}}}
+    assert (out / "example_stage/assets/m/textures/c.png").read_bytes() == PNG
+    assert not (out / "example_stage/assets/m/model.json").exists()
+
+
+def test_monster_model_unchanged_texture_dropped(tmp_path):
+    j = {"format": 1, "motion": 2101, "icon": None,
+         "materials": {"2101": {"textures": {"_MainTex": "textures/c.png"}}},
+         "textures": {"textures/c.png": {"srgb": True, "origin": sha1(PNG)}}}
+    out, c = monster_built(tmp_path, monster_mod(tmp_path, j))
+    assert c["monsters"][0]["model"]["materials"] == {}
+    assert not (out / "example_stage/assets/m/textures/c.png").exists()
+
+
+def test_monster_model_mesh_converted(tmp_path):
+    g = GLB
+    j = {"format": 1, "motion": 2101, "materials": {}, "meshes": {"body": "meshes/body.glb"}}
+    out, c = monster_built(tmp_path, monster_mod(tmp_path, j, files={"meshes/body.glb": g}))
+    assert c["monsters"][0]["model"]["meshes"] == {"body": "assets/m/meshes/body.gfmesh"}
+    assert (out / "example_stage/assets/m/meshes/body.gfmesh").exists()
+
+
+def test_monster_without_model_keeps_shape_rules(tmp_path):
+    src = make_mod(tmp_path / "s", mod_id="example_stage", files={
+        "logic/a.py": '@monster(sid=40011, base=21013, name="n")\nclass P:\n    class Config:\n        m_Shape = 3083\n'})
+    _, c = monster_built(tmp_path, src)
+    assert c["monsters"][0]["shape"] == 3083 and c["monsters"][0]["model"] is None
+
+
+def fails_monster(tmp_path, src, msg):
+    with pytest.raises(DeclarationError) as e:
+        build(str(src), str(tmp_path / "o"), fake_compile)
+    assert msg in str(e.value), str(e.value)
+    assert not (tmp_path / "o").exists()
+
+
+@pytest.mark.parametrize("motion", [1002, 2000, 8000, "2101", None])
+def test_monster_motion_must_be_a_monster_model(tmp_path, motion):
+    fails_monster(tmp_path, monster_mod(tmp_path, {"format": 1, "motion": motion}, files={}), "motion")
+
+
+def test_weapon_motion_range_unchanged(tmp_path):
+    fails(tmp_path, model_mod(tmp_path, doc(motion=2101)), "motion")
+
+
+def test_monster_model_rejects_icon(tmp_path):
+    fails_monster(tmp_path, monster_mod(tmp_path, {"format": 1, "motion": 2101, "icon": "icon.png"},
+                                        files={"icon.png": PNG}), "icon")
+
+
+def test_monster_model_dir_must_exist_and_stay_inside(tmp_path):
+    src = monster_mod(tmp_path, {"format": 1, "motion": 2101}, decl='model="assets/none"')
+    fails_monster(tmp_path, src, "不存在")
+    src2 = monster_mod(tmp_path / "x", {"format": 1, "motion": 2101}, decl='model="../outside"')
+    fails_monster(tmp_path / "x", src2, "不能超出")
+
+
+def test_export_monster_command(tmp_path, monkeypatch, capsys):
+    calls = []
+
+    class FakeEM:
+        @staticmethod
+        def run(model, out, index_path, cache):
+            calls.append((model, out))
+            os.makedirs(out, exist_ok=True)
+            open(os.path.join(out, "model.json"), "w").write("{}")
+            return 0
+
+    class FakePaths:
+        INDEX_PATH = "IDX"
+        CACHE_DIR = "CACHE"
+
+    asked = []
+    monkeypatch.setattr(cli, "_load_gfassets", lambda what="weapon": (asked.append(what), (FakeEM, FakePaths))[1])
+    out = tmp_path / "grunt"
+    assert cli.main(["export", "monster", "2101", "-o", str(out)]) == 0
+    assert asked == ["monster"] and calls == [("2101", str(out))]
+    assert "@monster" in capsys.readouterr().out

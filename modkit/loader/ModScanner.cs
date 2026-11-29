@@ -23,7 +23,7 @@ public sealed class WeaponRow
     public Dictionary<string, string> Desc = new();
     public SortedDictionary<int, SkillSlot> Skills = new();
     public int EffectsFrom;   // 命中特效沿用哪把武器的；0 表示沿用 Base
-    public WeaponModel Model;                              // null 表示沿用 base 的外形号与外观
+    public ModelSpec Model;                              // null 表示沿用 base 的外形号与外观
 }
 
 /// <summary>对一把游戏原有武器的修改（客户端一侧：名称、描述、攻击槽、命中特效）。</summary>
@@ -36,11 +36,11 @@ public sealed class PatchRow
     public int EffectsFrom;                   // 0 表示不改
 }
 
-/// <summary>武器自带的模型：动作模板 + 与模板不同的部分。</summary>
-public sealed class WeaponModel
+/// <summary>武器 / 怪物自带的模型：动作模板 + 与模板不同的部分。</summary>
+public sealed class ModelSpec
 {
-    public int Motion;                                     // 动作、骨架、持握沿用哪个原版外形号
-    public string Icon;                                    // mod 目录内的 PNG；null 表示沿用模板武器的图标
+    public int Motion;                                     // 动作、骨架、持握沿用哪个原版外形号（怪物：原版模型号）
+    public string Icon;                                    // mod 目录内的 PNG；null 表示沿用模板武器的图标（怪物没有）
     public Dictionary<string, Dictionary<string, ModelTexture>> Materials = new();   // 材质名 -> 贴图槽 -> 贴图
     public Dictionary<string, string> Meshes = new();     // 网格名（或 网格名@预制体名）-> mod 目录内的 .gfmesh
     public Dictionary<string, NodePose> Nodes = new();    // "模板预制体名/节点路径" -> 局部位置/旋转/缩放
@@ -73,7 +73,8 @@ public sealed class MonsterRow
     public int Sid;
     public int Base;
     public Dictionary<string, string> Name = new();
-    public int Shape;                      // 模型号；0 表示沿用 base 行的
+    public int Shape;                      // 模型号；0 表示沿用 base 行的。声明了 Model 的怪物是 SID + 10000（自己的）
+    public ModelSpec Model;                // 自带的模型；null 表示用现有模型（Shape 指向的或 base 的）
 }
 
 /// <summary>新增关卡（客户端一侧）：levelconfigdata 行，克隆自 Like（0 表示按幕号与游戏类型挑一个原版关）。</summary>
@@ -111,6 +112,7 @@ public sealed class ScanResult
 public static class ModScanner
 {
     public const int Protocol = 1;
+    public const int MonsterModelOffset = 10000;   // 自带模型的怪物：模型号 = SID + 10000（SDK 的 MONSTER_MODEL_OFFSET、运行时 MODEL_OFFSET 同值）
 
     public static ScanResult Scan(string modsDir)
     {
@@ -207,7 +209,8 @@ public static class ModScanner
                         Sid = m.GetProperty("sid").GetInt32(),
                         Base = m.GetProperty("base").GetInt32(),
                         Name = StrMap(m, "name"),
-                        Shape = m.TryGetProperty("shape", out var shape) && shape.ValueKind == JsonValueKind.Number ? shape.GetInt32() : 0
+                        Shape = m.TryGetProperty("shape", out var shape) && shape.ValueKind == JsonValueKind.Number ? shape.GetInt32() : 0,
+                        Model = m.TryGetProperty("model", out var mm) && mm.ValueKind == JsonValueKind.Object ? ReadModel(mm) : null
                     });
 
             if (client.TryGetProperty("levels", out var levels))
@@ -252,9 +255,9 @@ public static class ModScanner
         return list.ToArray();
     }
 
-    static WeaponModel ReadModel(JsonElement m)
+    static ModelSpec ReadModel(JsonElement m)
     {
-        var model = new WeaponModel { Motion = m.GetProperty("motion").GetInt32(), Icon = Str(m, "icon") };
+        var model = new ModelSpec { Motion = m.GetProperty("motion").GetInt32(), Icon = Str(m, "icon") };
         if (m.TryGetProperty("materials", out var mats) && mats.ValueKind == JsonValueKind.Object)
             foreach (var mat in mats.EnumerateObject())
             {
@@ -336,6 +339,9 @@ public static class ModScanner
             if (monsterOwner.TryGetValue(row.Sid, out var owner))
                 return $"怪物 SID {row.Sid} 冲突: '{owner}' 与 '{mod.Id}'";
             monsterOwner[row.Sid] = mod.Id;
+            // 自带模型的怪物的模型号是 SID 推出来的（跨 mod 不会撞）；client.json 里的不是这个值说明产物被改过或版本不匹配
+            if (row.Model != null && row.Shape != row.Sid + MonsterModelOffset)
+                return $"mod '{mod.Id}' 怪物 {row.Sid} 的模型号应为 {row.Sid + MonsterModelOffset}，client.json 里是 {row.Shape}";
         }
 
         var levelOwner = new Dictionary<int, string>();

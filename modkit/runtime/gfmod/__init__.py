@@ -49,10 +49,11 @@ def attack(sid, base, name=None):
     return deco
 
 
-def monster(sid, base, name=None):
+def monster(sid, base, name=None, model=None):
     # 新增怪物。sid 取 40010–49999；沿用 base 的 DataSID（种类编号）；类体覆盖实例层，嵌套类 Config 覆盖模板层（带一份私有模板）
+    # model：模型目录（外观），声明了就使用自己的模型号（= sid + 10000）；目录内容只有客户端用，逻辑层只读其 model.json 的 motion
     def deco(cls):
-        _registry.declare('monster', _mod_id_of(cls), sid, base, cls, {'name': name})
+        _registry.declare('monster', _mod_id_of(cls), sid, base, cls, {'name': name, 'model': model})
         return cls
     return deco
 

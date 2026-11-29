@@ -7,14 +7,22 @@
 ```
 python3 modkit/assets/gfassets.py index  [--bundles 目录] [--only 子串] [--workers 16]
 python3 modkit/assets/gfassets.py export weapon <外形号> [-o 模型目录]
+python3 modkit/assets/gfassets.py export monster <模型号> [-o 模型目录]
 modkit/sdk/gfmod export weapon <外形号> -o <模型目录>      # 作者用的入口，同一个导出
+modkit/sdk/gfmod export monster <模型号> -o <模型目录>
 python3 -m pytest modkit/assets/tests
 ```
 
-`gfassets/glb.py` 是只依赖标准库的 glb 读写与坐标系转换（SDK 的 `gfmod_sdk/mesh.py` 复用它）；`gfassets/meshdata.py` 负责从 UnityPy 的 Mesh 取数据与网格键分配。`tests/test_mesh_roundtrip.py` 是依赖真实游戏文件的回环测试（导出 1002 -> glb -> gfmesh -> 与 UnityPy 原始数据比较；本机有 Blender 时再做一次无界面导入导出冒烟）。
+代码结构：`gfassets/export_core.py` 是通用的导出器（`Exporter` 基类：预制体层级、网格 glb、贴图、材质、动画、`model.json`）；`export_weapon.py` / `export_monster.py` 是它的子类，
+只给出各自的资源目录、哪些预制体要导、有没有图标、要不要识别定位点。`gfassets/glb.py` 是只依赖标准库的 glb 读写与坐标系转换（SDK 的 `gfmod_sdk/mesh.py` 复用它）；`gfassets/meshdata.py` 负责从 UnityPy 的 Mesh 取数据与网格键分配。`tests/test_mesh_roundtrip.py` 是依赖真实游戏文件的回环测试（导出 1002 -> glb -> gfmesh -> 与 UnityPy 原始数据比较；本机有 Blender 时再做一次无界面导入导出冒烟）。
 
 - `index`：扫描资源包，写 `modkit/dev/build/assets/index.json`。增量、可中断续跑（每 300 个包落盘一次；大小/mtime 未变的包跳过）。全量约 4 分钟（零售版 3535 个包，16 线程；网络盘延迟是瓶颈，所以用线程池）。
 - `--only 子串`：只保留 container 路径含子串的包的详情，其余记为“跳过桩”（下次不带 `--only` 或换条件会重读）。注意：要知道某包的 container 就必须读它的头部，所以 `--only` 并不比全量快多少，主要用来得到更小的索引。
+- `export monster <模型号>`：模型号是 `modeldata` 里 `ModelFile` 所在目录的编号（如 2101 -> `Res/Characters/Monsters/Common/2101/2101`）。在索引里找 `res/characters/monsters/<类别>/<编号>/<编号>`
+  （类别 common / elite / boss 等；多个类别都有会报错），导出目录里名字等于编号或以 `<编号>_` 开头的全部预制体（2101：`2101` 本体、`2101_model` 图鉴、`2101_Ragdoll`、`2101_Slay_Ragdoll`、`2101_Unbalance_Ragdoll`；
+  同目录里别的模型号的预制体如 `2117` 不导）。产出与武器同结构的模型目录，区别：没有 `icon.png`（`model.json` 的 `icon` 为 null）、不识别定位点（没有 `locators`）。
+  作者在 `@monster(..., model="<目录>")` 里声明；`model.json` 的 `motion` 是原版模型号（打包时要求 2001–7999），声明了 `model` 的怪物自己的模型号是 `sid + 10000`。
+  网格的键规则同武器：2101 的蒙皮身体 `monster_body_2002_11` 同时被主 / 图鉴 / 两种 ragdoll 预制体用到（一个键），`_Ragdoll` 里的碎块是各自的静态网格（`名字@2101_Ragdoll`）。
 - `export weapon`：先要有索引。`-o` 就是模型目录本身（默认 `modkit/dev/build/assets/export/weapon_<外形号>`）；`gfmod export weapon` 要求目标目录不存在或为空，导入 gfassets 失败（缺 UnityPy）时给出中文提示。需要的包会被整包拷到 `modkit/dev/build/assets/cache/`（已存在且大小一致则复用）再处理。1002 约 28 MB，首次拷贝约 40 秒，之后 1~2 秒。
 
 ## 资源包格式

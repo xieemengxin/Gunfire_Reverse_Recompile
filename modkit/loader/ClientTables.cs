@@ -122,6 +122,41 @@ static class ClientTables
     }
 
     /// <summary>
+    ///     自带模型的怪物的 modeldata 行（键是模型号 = SID + 10000）：克隆 motion 模型号的行，各预制体路径字段换成带自己模型号的路径
+    ///     （加载器据此认出这是 mod 模型，见 Looks / ModelPaths）。其余字段（半径、高度、音效、死亡方式、特效）沿用模板的。
+    ///     motion 的行不在表里就不补（也不会有怪物用到它）。
+    /// </summary>
+    public static void InjectModelData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.modeldataclass> table, string source)
+    {
+        if (!Plugin.Active || table == null) return;
+        try
+        {
+            var added = 0;
+            foreach (var mod in Plugin.Scan.Mods)
+            foreach (var m in mod.Monsters)
+            {
+                if (m.Model == null || m.Shape <= 0 || table.ContainsKey(m.Shape)) continue;
+                if (!table.ContainsKey(m.Model.Motion))
+                {
+                    Plugin.L.LogError($"mod '{mod.Id}' 怪物 {m.Sid}: 客户端模型表里没有动作模板 {m.Model.Motion}");
+                    continue;
+                }
+
+                var row = table[m.Model.Motion].MemberwiseClone().Cast<DataHelper.modeldataclass>();
+                Looks.RegisterMonster(mod, m, row);
+                table[m.Shape] = row;
+                added++;
+            }
+
+            if (added > 0) Plugin.L.LogMessage($"客户端模型表 {source}：补入 {added} 行");
+        }
+        catch (Exception e)
+        {
+            Plugin.L.LogError($"写模型表失败（{source}）: {e}");
+        }
+    }
+
+    /// <summary>
     ///     新关卡的 levelconfigdata 行（名字、图标说明等只用于显示）：克隆自 like 关；没有指定时挑同幕、同游戏类型（id 百位）里 id 最小的原版关，
     ///     再不行取同幕任意一个。
     /// </summary>
@@ -406,4 +441,23 @@ static class LevelConfigTablePatch
     [HarmonyPatch(nameof(TableData.levelconfigdata.GetPressData))]
     static void GetPressData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.levelconfigdataclass> __result) =>
         ClientTables.InjectLevelConfig(__result, "GetPressData");
+}
+
+[HarmonyPatch(typeof(TableData.modeldata))]
+static class ModelTablePatch
+{
+    [HarmonyPostfix]
+    [HarmonyPatch(nameof(TableData.modeldata.GetData))]
+    static void GetData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.modeldataclass> __result) =>
+        ClientTables.InjectModelData(__result, "GetData");
+
+    [HarmonyPostfix]
+    [HarmonyPatch(nameof(TableData.modeldata.GetNormalData))]
+    static void GetNormalData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.modeldataclass> __result) =>
+        ClientTables.InjectModelData(__result, "GetNormalData");
+
+    [HarmonyPostfix]
+    [HarmonyPatch(nameof(TableData.modeldata.GetPressData))]
+    static void GetPressData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.modeldataclass> __result) =>
+        ClientTables.InjectModelData(__result, "GetPressData");
 }

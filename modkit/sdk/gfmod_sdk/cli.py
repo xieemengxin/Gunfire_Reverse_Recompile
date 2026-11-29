@@ -93,18 +93,18 @@ def cmd_install(args):
     return 0
 
 
-def _load_gfassets():
-    """gfassets 在仓库的 modkit/assets 下，且依赖 UnityPy；只在导出时才导入。返回 (export_weapon, paths)。"""
+def _load_gfassets(what="weapon"):
+    """gfassets 在仓库的 modkit/assets 下，且依赖 UnityPy；只在导出时才导入。what 是 "weapon" 或 "monster"，返回 (gfassets 里对应的导出模块, paths)。"""
     here = os.path.dirname(os.path.abspath(__file__))
     assets_dir = os.path.normpath(os.path.join(here, "..", "..", "assets"))
     if os.path.isdir(os.path.join(assets_dir, "gfassets")) and assets_dir not in sys.path:
         sys.path.insert(0, assets_dir)
     try:
-        from gfassets import export_weapon, paths
+        from gfassets import export_monster, export_weapon, paths
     except ImportError as e:
         raise BuildError("无法加载导出工具（%s）。导出需要仓库里的 modkit/assets/gfassets 和 UnityPy，"
                          "请先安装: pip install UnityPy" % e)
-    return export_weapon, paths
+    return {"weapon": export_weapon, "monster": export_monster}[what], paths
 
 
 def cmd_export(args):
@@ -112,12 +112,12 @@ def cmd_export(args):
     if os.path.exists(out) and (not os.path.isdir(out) or os.listdir(out)):
         return _fail("错误: 目录已存在且非空: %s" % out)
     try:
-        export_weapon, paths = _load_gfassets()
+        exporter, paths = _load_gfassets(args.what)
     except BuildError as e:
         return _fail("错误: %s" % e)
-    rc = export_weapon.run(str(args.model), out, paths.INDEX_PATH, paths.CACHE_DIR)
+    rc = exporter.run(str(args.model), out, paths.INDEX_PATH, paths.CACHE_DIR)
     if rc == 0:
-        print("模型目录: %s（改里面的图片，然后在 @weapon 里声明 model=\"<该目录相对 mod 根的路径>\"）" % out)
+        print("模型目录: %s（改里面的图片，然后在 @%s 里声明 model=\"<该目录相对 mod 根的路径>\"）" % (out, args.what))
     return rc
 
 
@@ -155,6 +155,10 @@ def main(argv=None):
     ew.add_argument("model", type=int, help="外形号，如 1002")
     ew.add_argument("-o", "--output", required=True, help="模型目录")
     ew.set_defaults(fn=cmd_export)
+    em = esub.add_parser("monster", help="把原版怪物的模型导出成模型目录")
+    em.add_argument("model", type=int, help="模型号（modeldata 里 ModelFile 所在目录的编号），如 2101")
+    em.add_argument("-o", "--output", required=True, help="模型目录")
+    em.set_defaults(fn=cmd_export)
     el = esub.add_parser("level", help="导出一个原版关的记录、levelinfo 与线路 JSON")
     el.add_argument("level", type=int, help="关 id，如 1101177")
     el.add_argument("-o", "--output", required=True, help="输出目录")

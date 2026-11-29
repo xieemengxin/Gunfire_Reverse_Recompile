@@ -25,6 +25,12 @@ def main(argv=None) -> int:
     pw.add_argument("--index", default=paths.INDEX_PATH)
     pw.add_argument("--cache", default=paths.CACHE_DIR, help="本地缓存目录（整包拷贝到这里再处理）")
 
+    pm = esub.add_parser("monster", help="导出一只怪物的模型")
+    pm.add_argument("model", help="模型号（modeldata 里 ModelFile 所在目录的编号），如 2101")
+    pm.add_argument("-o", "--output", default=None, help="模型目录（默认 %s/monster_<模型号>）" % paths.EXPORT_DIR)
+    pm.add_argument("--index", default=paths.INDEX_PATH)
+    pm.add_argument("--cache", default=paths.CACHE_DIR, help="本地缓存目录（整包拷贝到这里再处理）")
+
     a = ap.parse_args(argv)
     if a.cmd == "index":
         from . import index
@@ -40,4 +46,9 @@ def main(argv=None) -> int:
 
         out = a.output or os.path.join(paths.EXPORT_DIR, "weapon_%s" % a.model)
         return export_weapon.run(a.model, out, a.index, a.cache)
+    if a.cmd == "export" and a.what == "monster":
+        from . import export_monster
+
+        out = a.output or os.path.join(paths.EXPORT_DIR, "monster_%s" % a.model)
+        return export_monster.run(a.model, out, a.index, a.cache)
     return 2
