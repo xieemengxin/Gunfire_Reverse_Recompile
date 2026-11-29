@@ -60,6 +60,35 @@ def res_miss(lines, mods):
     return hits
 
 
+_TS = re.compile(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) ")
+
+
+def this_session(lines, lead=120):
+    """runtime.log 是追加写的，跨多次启动。只取本次启动的部分：最后一条 "boot " 行的时间往前 lead 秒（登记阶段的输出）起，
+    之后的全部行（没有时间戳的行，如 Traceback 的续行，跟随它前面最近的带时间戳的行）。找不到 boot 行时原样返回。"""
+    import datetime
+    boot = None
+    for l in lines:
+        m = _TS.match(l)
+        if m and " boot " in l:
+            boot = m.group(1)
+    if boot is None:
+        return lines
+    fmt = "%Y-%m-%d %H:%M:%S"
+    start = datetime.datetime.strptime(boot, fmt) - datetime.timedelta(seconds=lead)
+    out, keep = [], False
+    for l in lines:
+        m = _TS.match(l)
+        if m:
+            try:
+                keep = datetime.datetime.strptime(m.group(1), fmt) >= start
+            except ValueError:
+                pass
+        if keep:
+            out.append(l)
+    return out
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("--dir")
@@ -112,7 +141,7 @@ def main(argv=None):
 
     rt = read_text(a.runtime)
     if rt is not None:
-        found = scan(rt.splitlines(), RUNTIME_PATTERNS)
+        found = scan(this_session(rt.splitlines()), RUNTIME_PATTERNS)
         if not found:
             print("runtime.log：没有 logic-error / Traceback")
         for label, hits, n in found:

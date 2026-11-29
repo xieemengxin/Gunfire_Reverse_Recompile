@@ -52,4 +52,4 @@ if [ $SKIP_DOTNET = 0 ]; then
   (cd "$MODKIT/loader.tests" && dotnet run 2>&1 | tail -1) | tee "$TMP/lt.txt"
   grep -q "ALL PASSED" "$TMP/lt.txt" || fail "loader.tests"
 fi
-echo "ALL OK（中间产物在 $TMP）"
+echo "ALL OK（中间产物在 ${TMP}）"

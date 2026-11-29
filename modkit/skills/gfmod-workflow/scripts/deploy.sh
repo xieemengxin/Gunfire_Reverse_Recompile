@@ -40,7 +40,7 @@ done
 [ ${#MODS[@]} -gt 0 ] || { sed -n '2,19p' "$0"; exit 3; }
 GFMOD="$MODKIT/sdk/gfmod"
 WINSH="$MODKIT/dev/win.sh"
-[ -x "$GFMOD" ] && [ -f "$WINSH" ] || { echo "找不到 $GFMOD 或 $WINSH（用 --modkit 指定 modkit 目录）" >&2; exit 3; }
+[ -x "$GFMOD" ] && [ -f "$WINSH" ] || { echo "找不到 ${GFMOD} 或 ${WINSH}（用 --modkit 指定 modkit 目录）" >&2; exit 3; }
 [ -d "$GAME/BepInEx" ] || { echo "找不到 $GAME/BepInEx（游戏目录没挂载？用 --game 指定）" >&2; exit 3; }
 export GFMOD_GAME_SMB="$GAME"
 OUT="${OUT:-$MODKIT/dev/build/deploy_out}"
@@ -81,6 +81,6 @@ mkdir -p "$DIR"
 bash "$WINSH" cat "BepInEx/gfmod/report.json" > "$DIR/report.json" 2>/dev/null || rm -f "$DIR/report.json"
 bash "$WINSH" cat "BepInEx/LogOutput.log" > "$DIR/LogOutput.log" 2>/dev/null || true
 bash "$WINSH" cat "BepInEx/gfmod/runtime.log" > "$DIR/runtime.log" 2>/dev/null || true
-echo "== 判据（日志在 $DIR）"
+echo "== 判据（日志在 ${DIR}）"
 IFS=,; MODLIST="${IDS[*]}"; unset IFS
 python3 "$HERE/check_log.py" --dir "$DIR" --mods "$MODLIST"
