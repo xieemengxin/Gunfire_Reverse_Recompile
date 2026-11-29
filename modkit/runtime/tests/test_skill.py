@@ -322,7 +322,7 @@ def test_example_brawler_boots_and_matches_sdk(game, finder_mod, tmp_path):
     mods = add_mods(tmp_path, finder_mod, [('example_brawler', _brawler_files())])
     st = game.gfmod._boot(session(mods))
     assert st['ok'], st['error']
-    assert sorted(st['skills']) == [9081, 9082, 9083, 9090, 9091, 9093] and st['heroes'] == [540] and st['modes'] == ['fist'] and st['resources'] == ['rage']
+    assert sorted(st['skills']) == [9081, 9082, 9083, 9084, 9090, 9091] and st['heroes'] == [540] and st['modes'] == ['fist'] and st['resources'] == ['rage']
     sys.path.insert(0, os.path.join(MODKIT, 'sdk'))
     try:
         extract = importlib.import_module('gfmod_sdk.extract')

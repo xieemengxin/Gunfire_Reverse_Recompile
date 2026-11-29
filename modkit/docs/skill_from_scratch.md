@@ -204,7 +204,7 @@ class Pugilist:
 class Rage:
     pass
 
-@skill(sid=9093, cooldown=1.0, cost={"rage": "full"}, name="毁天灭地")
+@skill(sid=9084, cooldown=1.0, cost={"rage": "full"}, name="毁天灭地")
 ```
 
 - 逻辑层权威：数值记在英雄对象上。造成伤害 / 击杀时增长：包 `cl_msgcenter.SendMsg`，认 `MSG_WAR_DEALTOTALDAM` / `MSG_WAR_KILL`（`cl_warrior` 发出，发送方是攻击者；伤害量 = `cl_formula.CalDealTotalDam(消息) / 100`，即飘字的数）。

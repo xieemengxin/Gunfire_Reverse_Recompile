@@ -205,7 +205,7 @@ def test_build_icon_missing(tmp_path):
 def test_example_brawler_builds(tmp_path):
     build(os.path.join(MODKIT, "examples", "example_brawler"), tmp_path / "out", fake_compile)
     c = json.loads((tmp_path / "out" / "example_brawler" / "client.json").read_text(encoding="utf-8"))
-    assert [s["sid"] for s in c["skills"]] == [9081, 9082, 9083, 9090, 9091, 9093] and c["resources"][0]["id"] == "rage"
+    assert [s["sid"] for s in c["skills"]] == [9081, 9082, 9083, 9084, 9090, 9091] and c["resources"][0]["id"] == "rage"
     assert c["skills"][0]["hold"] and not c["skills"][1]["hold"]
     assert [n["kind"] for n in c["skills"][0]["nodes"]] == ["WinkPos", "DirectPos", "Timer"]
     assert c["skills"][2]["forbid_rule"] == 0
