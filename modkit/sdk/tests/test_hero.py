@@ -110,3 +110,14 @@ def test_cli_prints_heroes(tmp_path, capsys):
     src = make_mod(tmp_path / "src", "h1", files={"logic/h.py": HERO % (501, 1950)})
     assert cli.main(["build", str(src), "-o", str(tmp_path / "out")]) == 0
     assert "英雄 sid: 501" in capsys.readouterr().out
+
+
+def test_example_hero_builds(tmp_path):
+    import os
+    src = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "examples", "example_hero")
+    build(src, tmp_path / "o", fake_compile)
+    c = json.loads((tmp_path / "o" / "example_hero" / "client.json").read_text(encoding="utf-8"))
+    assert [h["sid"] for h in c["heroes"]] == [501] and c["heroes"][0]["start_weapon"] == 1950
+    assert c["heroes"][0]["skills"] == {"Left": 9062, "Reload": 9060, "Space": 9061}
+    assert [a["sid"] for a in c["attacks"]] == [9060, 9061, 9062, 9063] and [a["base"] for a in c["attacks"]] == [1331, 1332, 1330, 9404]
+    assert c["weapons"][0]["base"] == 1202 and c["weapons"][0]["skills"] == {"0": {"skill": 9063, "trigger": "TRIGGER_SINGLE"}}

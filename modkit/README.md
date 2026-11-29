@@ -8,7 +8,7 @@
 | `loader/` | BepInEx 插件：发现 mod、算指纹、往客户端表加行、把引导代码送进逻辑层 |
 | `runtime/` | 游戏解释器里运行的 Python 包 `gfmod`：模块查找器、注册表、写表、每局钩子、联机握手 |
 | `sdk/` | 打包工具 `gfmod new / build / install / export` |
-| `examples/` | 示例 mod（`example_gun` 武器、`example_patch` 改原版武器、`example_stage` 怪物与关卡） |
+| `examples/` | 示例 mod（`example_gun` 武器、`example_patch` 改原版武器、`example_stage` 怪物与关卡、`example_hero` 英雄） |
 | `probe/` | 一次性探针插件（确认游戏侧事实用） |
 | `dev/` | 远程部署/启动脚本 `win.sh`、demo 打包、BepInEx 补丁 |
 | `docs/` | 武器表清单、demo 测试说明 |
@@ -83,6 +83,30 @@ level(id=8100101, map=1110103,
   日常玩法用 `exclusive=False` 加较大的 `weight`（池里原版关的权重是 10）。
 - 存档：mod 关 id 写进存档（存档点、战绩）之前会换成 `like` 关的 id，mod 移除后读档不会出错；mod 怪物的 SID 不进 Boss 击杀明细。
 - 示例：`modkit/examples/example_stage`（一只血量更高、跑得更快、品红色"大头"的"试作兵"——模型目录 `assets/grunt` 由 `tools/make_grunt.py` 从原版 2101 改出——和加进第 1 幕第 1 个关序池、权重 1000 的试炼关）。
+
+## 新增英雄
+
+```python
+from gfmod import hero, attack, weapon, node
+
+@attack(sid=9060, base=1331, name={"SimpleCN": "崩山拳"})          # 英雄技能与武器技能同一套：@attack 直接以 careerpf / throw 目录的技能为 base
+class ChargePunch:
+    m_BaseAttrData = {'Att': 36000}
+
+@weapon(sid=1950, base=1202, name={"SimpleCN": "震地手炮"}, skills={0: {"skill": 9063, "trigger": "TRIGGER_SINGLE"}})   # base=1202：基础武器类型（开局武器位）
+class QuakeCannon:
+    m_ComponentAttr = {'Bullet': {'MaxBullet': 4}}
+
+@hero(sid=501, base=220, name={"SimpleCN": "拳师", "English": "Brawler"}, desc={"SimpleCN": "简介"},
+      skills={"Reload": 9060, "Space": 9061, "Left": 9062},        # 覆盖 base 的技能槽（Career / Throw / Left / Right / Space / Reload / ''）
+      start_weapon=1950)                                            # 开局武器（顶替熔炉），必须是基础武器类型；省略则沿用 base 的
+class Brawler:
+    m_BaseAttr = {'HPMax': 10000}                                   # 覆盖英雄数据类的属性，dict 与 base 递归合并
+```
+
+- 英雄 `sid`：**500–999**（逻辑层英雄 SID 在网络里是 2 字节）。`base` 必须是原版英雄；新英雄是 base 的变体：模型（Shape）、职业（Career，觉醒 / 祝福 / 升华按它归属）、专属机制都沿用，不能在类体里改 `m_SID / m_Shape / m_Career`。
+- mod 英雄默认可选，不受 DLC 锁限制（以 DLC 英雄为 base 也一样），登录时自动放进英雄容器并满级；英雄等级与统计不写进存档，卸载 mod 后读档当前英雄回退默认英雄。局内存档点不为 mod 英雄保存。
+- 节点方法里要取同一技能的另一个节点类用 `gfmod.node(cls, 节点号)`。示例 `modkit/examples/example_hero`；登记点、Career 使用点、客户端限制、存档处理与依据见 `modkit/docs/hero_tables.md`。
 
 ## 测试
 
