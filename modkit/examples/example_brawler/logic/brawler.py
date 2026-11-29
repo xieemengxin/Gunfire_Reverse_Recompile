@@ -7,7 +7,7 @@
 #   Q = 毁天灭地（拳意满时：升空约 14 米 -> 悬停选点 4 秒（俯视、倒计时条，左键砸落、右键切视角）-> 俯冲砸下；整个技能期间免伤且不可命中、怪物不选你）
 #   拳意：只在拳法形态内、按造成的伤害与击杀增长，死亡清零；技能栏上方显示，满时提示"就绪"
 # 形态外：E 只有"变身"，Q 被吃掉（这个英雄没有原版 E / Q）。
-# 自带被动（@hero(passives=)）：硬气功（受到伤害后得到短暂的临时护盾，内置冷却）、乘势（对被击飞 / 击退 / 击晕中的敌人伤害提高）。
+# 自带被动（@hero(passives=)）：硬气功（形态内技能每命中一个敌人得到一份短暂的临时护盾）、乘势（对被击飞 / 击退 / 击晕中的敌人伤害提高）。
 # 技能归类：崩拳 / 砸地 / 冲天拳是主要技能（category="career"：吃"主要技能次数 / 冷却"类秘卷）；毁天灭地与手炮是普通技能（吃"技能伤害"类加成），
 # 手炮的命中按武器伤害结算（节点 damage="weapon"）。
 # 数值单位：生命 / 护盾 / 护甲类属性（HPMax / ShieldMax / ArmorMax）写游戏内部单位 = 面板数 ×100（@hero attrs 的 HPMax 7500 = 面板 75）；
@@ -81,10 +81,12 @@ FINALE = {                          # 终结技"毁天灭地"（形态内 Q，�
     "invulnerable": 6.0,                                               # 技能期间免伤、不可命中（敌方攻击判定直接略过你，怪物不选你）；技能结束即移除
 }
 PASSIVE = {                         # 英雄自带的两个被动（@passive，挂在 @hero(passives=) 上）
-    "guard_on": "hurt",             # 硬气功什么时候触发："hurt" 受到伤害后 / "hit" 命中敌人后 / "both" 两者都算（共用内置冷却）
-    "guard_shield": 40,             # 临时护盾（面板数；游戏的"过量护盾"：护盾上限与当前护盾同加，受伤先扣它）
-    "guard_time": 4.0,              # 临时护盾持续（秒）：到期收回没被打掉的部分
-    "guard_cooldown": 3.0,          # 内置冷却（秒）：最多每这么久触发一次
+    "guard_hit_shield": 20,         # 硬气功：形态内每个技能每命中一个敌人，得到这么多临时护盾（面板数；同一次施放对同一个敌人只算一次，
+                                    # 所以霰弹十几发打在一个敌人身上是 20，一拳打到三个敌人是 60）。0 = 关掉
+    "guard_on": "none",             # 另一种触发（按伤害事件、带内置冷却）："hurt" 受到伤害后 / "hit" 造成伤害后 / "both" / "none" 不用
+    "guard_shield": 40,             # ↑ 那种触发给的临时护盾（面板数）
+    "guard_time": 4.0,              # 临时护盾持续（秒）：到期收回没被打掉的部分（游戏的"过量护盾"：护盾上限与当前护盾同加，受伤先扣它）
+    "guard_cooldown": 3.0,          # "guard_on" 那种触发的内置冷却（秒）
     "press_bonus": 30,              # 乘势：对处在击飞（冲天拳）/ 击退（崩拳、砸地、终结技）/ 击晕（砸地、终结技）中的敌人，造成的伤害 +这么多 %
 }
 SKYWARD = {                         # 冲天拳（形态内 Shift）：挑飞面前的敌人，自己快速升空并短暂滞空，可接崩拳 / 砸地 / 手炮
@@ -134,7 +136,14 @@ def _att(skill, base):
 
 
 def _on_hit(skill):
-    """形态内技能命中的共通效果："铁拳护体"恢复护盾（每次施放最多一次）。"""
+    """形态内技能命中的共通效果：硬气功（每命中一个敌人得一份临时护盾）、"铁拳护体"恢复护盾（每次施放最多一次）。"""
+    if PASSIVE["guard_hit_shield"] > 0:
+        oVictim = fx.victim(skill)
+        seen = skill.m_Cache.setdefault("gf_guard_hit", set())      # m_Cache 每次施放一份：同一次施放对同一个敌人只给一次
+        key = getattr(oVictim, "m_ID", None)
+        if oVictim is not None and key not in seen:
+            seen.add(key)
+            fx.overshield(skill, PASSIVE["guard_hit_shield"], PASSIVE["guard_time"])
     amount = _awk(skill, "iron_guard", "iron_guard_shield")
     if amount and not skill.m_Cache.get("gf_iron_guard"):
         skill.m_Cache["gf_iron_guard"] = True
@@ -406,7 +415,7 @@ def _guard_when(kind):
 
 
 @passive(sid=18531, name={"SimpleCN": "硬气功", "TraditionCN": "硬氣功", "English": "Iron Shirt"},
-         desc={"SimpleCN": "受到伤害后获得 40 点临时护盾，持续 4 秒（每 3 秒最多一次）", "English": "After taking damage, gain 40 temporary shield for 4 s (once per 3 s)"})
+         desc={"SimpleCN": "变身后，技能每命中一个敌人获得 20 点临时护盾，持续 4 秒", "English": "In fist form, each enemy hit by a skill grants 20 temporary shield for 4 s"})
 class IronShirt:
     @on("took_damage", when=_guard_when("hurt"), cooldown=PASSIVE["guard_cooldown"], cooldown_group="guard")
     def hurt(cls, ctx):
