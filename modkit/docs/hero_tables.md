@@ -3,6 +3,16 @@
 来源：对 `decompiled_data1_full/clientlogic`（下称 CL）、`decompiled_data3_full/scriptclient`（下称 SC）与客户端二进制（`modkit/dev/client_calls.py`）的阅读，2026-11-28。
 文中"未验证"的都是没进过游戏的假设，汇总在最后一节。
 
+## 适用范围与已知限制（先读）
+
+`@hero(base=…)` 是“**与 base 同构的变体英雄**”：模型、职业（Career）、技能结构、专属机制都沿用 base，可以改数值（`m_BaseAttr` 等）、换开局武器、换技能位上的技能（数值派生）、起新名字。**只承诺这一类**。
+
+不保证（实机已经遇到、或按设计必然遇到）：
+- **带变身 / 姿态的英雄**（苍玦 220 等）：客户端的变身（`ASFormShift`、`HulkNormalForm.IsCanShiftForm`、第三人称相机、姿态内四个技能位的输入类）按英雄号 / 技能号写死，派生后即使别名了大部分入口，E 位变身仍未在游戏里跑通（见下“E 位不能变身”）。
+- **客户端按英雄号 / 技能号写死的逻辑**：手部节点名（201 / 205 特例）、音效组（`OCHero220Sound`）、`IsLion / IsOwl`、`PFHero.InitHeroCom` 的按英雄号建组件、技能位输入类的状态表等。已经覆盖的见“别名层”清单，其余靠创建期编号别名（SidScope）兜住读取；覆盖不到的会表现为缺手 / 缺音效 / 技能放不出。
+- 逻辑层写死的按英雄号比较靠 `m_SID = base` 自然等同；按技能号写死的靠技能别名层（19 个入口），不经这些入口的比较不覆盖。
+- 自己的 Career、专属觉醒、从零实现的新技能与第一人称动画不在本功能范围内（另一条调研线）。
+
 ## 模型：新英雄是 base 英雄的变体
 
 - 登记层：新英雄有自己的 SID（进全部英雄注册表、可选、可出战），数据类 `cl_hero.pc.h<SID>.CHeroData` 继承 base 的，类体里写的数值、技能槽、开局武器覆盖在上面。
@@ -113,14 +123,20 @@ Career 号（如 118）与英雄 SID（220）、模型号 Shape（1018）是三�
 | 按 `PerformSubType` / 技能 SID 常量选输入类（`CreateCareerAttInfo` 里 1334 → `ASHulkStrengthen`、1342 → `ASXianYinNormal`…） | 派生技能走子类型默认分支（`ASCareerNormal`） | 子类型 1 的派生技能与原版同走默认；1334 的派生（退出姿态）**不会**得到 `ASHulkStrengthen`（未覆盖，影响退出姿态的 E 位表现） |
 
 ### 创建期的英雄编号别名（SidScope，实机故障 A：炮手 560 进局没有手）
-- **根因**：`HeroHandSkinCtrl.Init`（0x17c76e0）内联读本地英雄 `PlayerProp.SID`：201 → 手部节点 `hero_fpp_102_A_L/R`，205 → `hero_fpp_101_A_L/R`（两个特例，名字互换），其它英雄按 `herodata[sid]` 的 Career（行内 +0x1c）拼 `hero_fpp_<Career>_A_L/R`。
-  以 205 为底的 mod 英雄（560）不在特例里，走通用分支，Career 102 恰是 201 的手部名，在 205 的手部预制体里 `Transform.Find` 找不到 → 左右手 SkinnedMeshRenderer 为空 → `InitSeasonHand → ChangeHandSkin` NRE → `SetHeroCtrl` 中断，后面的子系统都没初始化（Esc/Tab 的 `ASSelectManager.ChangeState` NRE、鼠标焦点拿不回来）。
-  拳师 501（底 220）走通用分支且 Career 118 与 220 一致，所以没出问题。与武器 1960（没有 `model=`）和加载器的资源别名无关（`GetHeroData` 的行克隆是对的，错的是硬编码的 201/205 特例）。
-- **统一修法**：这类读取是内联字段访问，不能逐处别名；创建函数执行期间把本地英雄的 `PlayerProp.SID` 临时换成 base 的，返回（或抛异常，Finalizer）后还原成 mod 的：
-  `SetHeroCtrl`（整个本地英雄创建，含 `CurWarHeroSID`——执行期间是 base，之后写回 mod 编号）与 `HeroHandSkinCtrl` 的 8 个方法（`Init / InitSeasonHand / ChangeHeroHand / ChangeWeaponHand / ChangeHandSkin / GetHandSkinned / TryInitInstallationHand / InitInstallationHand`，换手 / 换武器时还会再进）。
-  稳态（`AddClientSkill / CreateMouseCareer` 按 herodata 取技能位、开局武器、名字）仍用 mod 编号。日志 `GFDIAG sid-scope`。
-- **兜底**：`SetHeroCtrl` 的 Finalizer 对 mod 英雄抛出的异常记 `GFDIAG SetHeroCtrl-exception` 并吞掉，让调用方继续往下走（不至于卡在局内退不出）；后续初始化可能不完整，以日志为准。
-  没有做“按 base 重跑一次”：执行期间 SID 已经是 base，重跑得到同样的结果。
+- **根因**（IDA，`HeroHandSkinCtrl.Init`）：手部节点名取决于 `HeroHandSkinCtrl.playerCom`（`OCPlayerBase`，继承 `LuaComBase`）的 **`SID` 字段**（组件构造函数 `(pid, sid, shape, …)` 存下的英雄号），不是 `PlayerProp.SID`：
+  `playerCom.SID == 201 → hero_fpp_102_A_L/R`；`== 205 或 0 → hero_fpp_101_A_L/R`（默认值）；其它 → `GetHeroData(playerCom.SID).Career` 拼 `hero_fpp_<Career>_A_L/R`。
+  然后在手部预制体（`ModelData.HandModelFile`，按外形号取，克隆行与 base 相同）里 `Transform.Find(节点名)` 取左右手 `SkinnedMeshRenderer`，找不到就 `p.errprint("… 获取SkinnedMeshRenderer失败")` 并留空——`ChangeWeaponHand → ChangeHandSkin` 用空的 smr，没有手。
+  560（底 205）不在 205 特例里，走通用分支，Career 102 恰是 201 的名字，205 的手部预制体里没有 → 没手。拳师 501（底 220）走通用分支，Career 118 与 220 相同，所以有手。
+- **上一版为什么没修好**：只换了 `PlayerProp.SID`，读的却是 `LuaComBase.SID`（日志里 `sid-scope` 出现了，但没有换到读取点）。`SetHeroCtrl` 不再被异常中断是 `ChangeHandSkin` 对空 smr 的处理路径变了/被兜底吞掉，不代表手好了。
+- **与武器无关**：手部节点名只由英雄号决定；武器侧的手（`ChangeWeaponHand(shape, …)`）用写死的 `Home/hero_fpp_101_A_L/R`（武器预制体里的节点，见 `0x1817c6b19` 起），只看武器外形号 `shape`。
+  1960（无 `model=`，外形号沿用 1202 的）与 1950、与原版熔炉 1202 在这一步一样；所以 560 拿 1202 也会没手（静态推断），拿 1950 的 501 有手是因为英雄不同，不是武器不同。
+- **统一修法**：创建函数执行期间，本地英雄的编号在**所有读取点**上都是 base 的，返回（或抛异常，Finalizer）后还原：
+  `PlayerProp.SID`、`NewPlayerObject.ComLst` 里所有 `LuaComBase.SID == mod 编号` 的组件、传入的 `playerCom`。作用范围：`SetHeroCtrl`（整个本地英雄创建；`CurWarHeroSID` 执行期间是 base，之后写回 mod 编号）与
+  `HeroHandSkinCtrl` 的 8 个方法（`Init / InitSeasonHand / ChangeHeroHand / ChangeWeaponHand / ChangeHandSkin / GetHandSkinned / TryInitInstallationHand / InitInstallationHand`）。Init 内的读取是同步的，没有协程 / 下一帧 / 异步回调，作用域覆盖。
+  稳态（`AddClientSkill / CreateMouseCareer` 按 herodata 取技能位、开局武器、名字）仍用 mod 编号。
+- **兜底**：`SetHeroCtrl` 的 Finalizer 对 mod 英雄抛出的异常记 `GFDIAG SetHeroCtrl-exception` 并吞掉，调用方继续往下走（不至于卡在局内退不出）；后续初始化可能不完整，以日志为准。
+- **诊断**：`GFDIAG sid-scope`（换了哪些：PlayerProp、组件个数）；`GFDIAG hand`——每次进入 `HeroHandSkinCtrl` 的 8 个方法后记：方法名、执行期间的英雄号（应为 base）、是否换过、左右手 smr 是否存在、手部根节点名。
+  仍然没手时看 `leftSmr/rightSmr=False` 的那一行。**未确认**：IDA 里没有读出通用分支的具体节点名在 205 的手部预制体里是否确实不存在（推断自“Career 102 是 201 的名字”）；复测后 `hand` 日志里 `leftSmr=True` 才算验证。
 
 ### E 位不能变身（实机故障 B）的静态分析
 - **技能加两遍是原版行为**：日志里 560（原版结构的 205）也是同一批技能加两遍、顺序相同（`performid 2/4/5` 重复）。每遍里 `CreateCareerAttInfo` 对主技能按顺序执行，最后一个写 `+0x98`（E 位）的就是最终 E 位：

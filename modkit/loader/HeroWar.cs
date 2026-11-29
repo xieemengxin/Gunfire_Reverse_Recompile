@@ -323,38 +323,61 @@ static class CareerSpaceStatePatch
 // 创建完成后的稳态（按 herodata 取技能位、开局武器、名字）仍用 mod 编号。CurWarHeroSID 同样在 SetHeroCtrl 之后还原成 mod 编号。
 static class SidScope
 {
-    public readonly struct State
+    /// <summary>临时换过 SID 的对象：PlayerProp（服务端属性包里的 SID）与本地英雄的各个组件（LuaComBase.SID，构造函数参数存下来的编号）。</summary>
+    public sealed class State
     {
-        public readonly PlayerProp Prop;
-        public readonly int Own;
-        public readonly bool Restore;
-        public State(PlayerProp prop, int own, bool restore) { Prop = prop; Own = own; Restore = restore; }
+        public PlayerProp Prop;
+        public int Own;
+        public readonly List<LuaComBase> Coms = new();
     }
 
-    public static State Enter(PlayerProp prop, string where)
+    static void SwapCom(State st, LuaComBase c, int baseSid)
+    {
+        if (c == null || c.SID != st.Own) return;
+        c.SID = baseSid;
+        st.Coms.Add(c);
+    }
+
+    /// <summary>
+    ///     实机反汇编（IDA：HeroHandSkinCtrl.Init）：手部节点名读的是 HeroHandSkinCtrl.playerCom（OCPlayerBase）的 SID 字段——LuaComBase.SID，OCHero 等组件的构造函数存下的英雄号——
+    ///     不是 PlayerProp.SID，所以只换 PlayerProp 不够。两处都换：PlayerProp、本地英雄的组件列表（NewPlayerObject.ComLst）、以及传入的 playerCom。
+    /// </summary>
+    public static State Enter(PlayerProp prop, NewPlayerObject obj, LuaComBase com, string where)
     {
         try
         {
-            if (prop == null) return default;
-            var own = prop.SID;
+            var own = prop != null ? prop.SID : com != null ? com.SID : 0;
             var h = HeroAlias.FindMod(own);
-            if (h == null) return default;
-            prop.SID = h.Base;
-            HeroWar.Diag("sid-scope", $"{where}: PlayerProp.SID {own} -> {h.Base} (only while it runs)", 40);
-            return new State(prop, own, true);
+            if (h == null) return null;
+            var st = new State { Prop = prop, Own = own };
+            if (prop != null && prop.SID == own) prop.SID = h.Base;
+            else st.Prop = null;
+            SwapCom(st, com, h.Base);
+            var lst = obj?.ComLst;
+            if (lst != null)
+                for (var i = 0; i < lst.Count; i++) SwapCom(st, lst[i], h.Base);
+            HeroWar.Diag("sid-scope", $"{where}: hero SID {own} -> {h.Base} (PlayerProp={(st.Prop != null)}, components={st.Coms.Count}; only while it runs)", 40);
+            return st;
         }
         catch (Exception e)
         {
             Plugin.L.LogError($"GFDIAG sid-scope enter 失败（{where}）: {e.Message}");
-            return default;
+            return null;
         }
     }
 
     public static void Leave(State s)
     {
-        if (!s.Restore) return;
-        try { s.Prop.SID = s.Own; }
-        catch (Exception e) { Plugin.L.LogError($"GFDIAG sid-scope leave 失败: {e.Message}"); }
+        if (s == null) return;
+        try
+        {
+            if (s.Prop != null) s.Prop.SID = s.Own;
+            foreach (var c in s.Coms) c.SID = s.Own;
+        }
+        catch (Exception e)
+        {
+            Plugin.L.LogError($"GFDIAG sid-scope leave 失败: {e.Message}");
+        }
     }
 }
 
@@ -363,13 +386,13 @@ static class SetHeroCtrlScopePatch
 {
     [HarmonyPriority(Priority.First)]
     static void Prefix(NewPlayerObject playerobj, out SidScope.State __state) =>
-        __state = SidScope.Enter(playerobj?.playerProp, "SetHeroCtrl");
+        __state = SidScope.Enter(playerobj?.playerProp, playerobj, null, "SetHeroCtrl");
 
     // 兜底：创建本地英雄时抛异常会让后面的初始化全部跳过，玩家卡在局内（鼠标焦点、Esc 菜单都坏）。mod 英雄时记下异常并吞掉，让调用方继续往下走。
     static Exception Finalizer(Exception __exception, SidScope.State __state)
     {
         SidScope.Leave(__state);
-        if (__state.Restore)
+        if (__state != null)
         {
             HeroCtrlMgr.CurWarHeroSID = __state.Own;
             if (__exception != null)
@@ -392,7 +415,24 @@ static class HandSkinScopePatch
             yield return AccessTools.Method(typeof(HeroHandSkinCtrl), name);
     }
 
-    static void Prefix(out SidScope.State __state) => __state = SidScope.Enter(HeroHandSkinCtrl.playerProp, "HeroHandSkinCtrl");
+    static void Prefix(out SidScope.State __state) =>
+        __state = SidScope.Enter(HeroHandSkinCtrl.playerProp, null, HeroHandSkinCtrl.playerCom, "HeroHandSkinCtrl");
+
+    // 每次换手 / 换武器的诊断：这时 SID 仍是 base 的（Finalizer 才还原）；手部节点名由 Init 按 SID 决定（201 -> hero_fpp_102_A，205 / 0 -> hero_fpp_101_A，其它 hero_fpp_<Career>_A）
+    static void Postfix(System.Reflection.MethodBase __originalMethod, SidScope.State __state)
+    {
+        if (HeroWar.Active == null) return;
+        try
+        {
+            HeroWar.Diag("hand", $"{__originalMethod.Name}: heroSID(during)={HeroHandSkinCtrl.playerCom?.SID} scoped={(__state != null)} " +
+                                 $"leftSmr={(HeroHandSkinCtrl.herohandleftsmr != null)} rightSmr={(HeroHandSkinCtrl.herohandrightsmr != null)} " +
+                                 $"handTrans={(HeroHandSkinCtrl.HeroHandTrans != null ? HeroHandSkinCtrl.HeroHandTrans.name : "-")}", 60);
+        }
+        catch (Exception e)
+        {
+            Plugin.L.LogError($"GFDIAG hand 记录失败: {e.Message}");
+        }
+    }
 
     static Exception Finalizer(Exception __exception, SidScope.State __state)
     {
