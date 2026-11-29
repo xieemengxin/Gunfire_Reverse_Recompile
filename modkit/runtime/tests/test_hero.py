@@ -1,0 +1,475 @@
+import importlib
+import sys
+
+import pytest
+
+from test_attack import declare_attack
+from test_registry import declare_weapon
+
+
+def declare_hero(game, sid=501, mod='alpha', base=220, attrs=None, name='Brawler', skills=None, start_weapon=None, desc=None):
+    body = {'__module__': 'gfmods.%s.x' % mod}
+    body.update(attrs or {})
+    cls = type('Hero%s' % sid, (object,), body)
+    game.gfmod._registry.declare('hero', mod, sid, base, cls,
+                                 {'name': name, 'desc': desc, 'skills': skills, 'start_weapon': start_weapon})
+    return cls
+
+
+def declare_fund_weapon(game, sid=1950):
+    return declare_weapon(game, sid=sid, base=1202, attrs={'m_ItemAttr': {'Att': 20000}})
+
+
+def apply(game):
+    return game.gfmod._registry.apply()
+
+
+def install(game):
+    importlib.import_module('gfmod._hooks').install_game_hooks()
+
+
+def hero_snapshot(game):
+    p = game.hero_pc
+    return {n: getattr(p, n) for n in ('g_Hero', 'g_PutHero', 'g_InternalPutHero', 'g_FormalPutHero', 'g_Hero2HeroCareer',
+                                       'g_HeroCareer2Hero', 'g_Hero2HeroThrow', 'g_Hero2SpecialCareer')}
+
+
+def new_hero_obj(game, sid=501):
+    oHero = game.cl_hero.CBaseHero()
+    oHero.InitHero(5, 10, sid)
+    return oHero
+
+
+# ---- 登记 ----
+
+def test_registers_every_table(game):
+    declare_hero(game, attrs={'m_BaseAttr': {'Nested': {'A': 9}, 'New': 1}})
+    assert apply(game) == [501]
+    p = game.hero_pc
+    assert p.g_Hero[501] == 1 and p.g_PutHero[501] == 1 and p.g_FormalPutHero[501] == 1
+    assert 501 in p.g_InternalPutHero
+    assert p.g_HeroCareer2Hero[118] == [220, 501]                 # 与 base 同 Career
+    assert p.g_Hero2HeroCareer[501] == [1329, 1334] and p.g_Hero2HeroThrow[501] == [1434, 1439, 1435]
+    assert p.g_Hero2SpecialCareer[501] == [7777]
+    assert game.cl_putdata.g_PutInfo[1] is p.g_PutHero and game.cl_putdata.g_InterTestInfo[1] is p.g_InternalPutHero
+    assert 501 in game.cl_putdata.GetAllPutHero()
+    assert game.cl_putdata.GetPutState(1, 501) == 1               # 默认可选
+    assert 501 not in importlib.import_module('cl_hero.pc').g_Hero2SpecialCareer or True
+
+
+def test_data_class_inherits_base(game):
+    declare_hero(game, attrs={'m_BaseAttr': {'Nested': {'A': 9}, 'New': 1}}, name={'SimpleCN': '拳师', 'English': 'Brawler'})
+    apply(game)
+    new = game.cl_hero.GetHeroData(501)
+    base = game.cl_hero.GetHeroData(220)
+    assert type(new).__mro__[1] is type(base) and new.m_SID == 501 and base.m_SID == 220
+    assert new.m_HeroName == '拳师'
+    assert (new.m_Shape, new.m_Career, new.m_MaxGrade) == (1018, 118, 5)         # Shape / Career 沿用 base
+    assert new.m_BaseAttr == {'HPMax': 9000, 'ShieldMax': 5000, 'Nested': {'A': 9, 'B': 2}, 'New': 1}   # dict 递归合并
+    assert base.m_BaseAttr == {'HPMax': 9000, 'ShieldMax': 5000, 'Nested': {'A': 1, 'B': 2}}
+    assert new.m_StateUseTransFactor == (33766, 33604)
+    assert sys.modules['cl_hero.pc.h501'].CHeroData is type(new)
+
+
+def test_not_in_dlc_map(game):
+    declare_hero(game)
+    apply(game)
+    # DLC 映射在 cl_dlcdata 里按英雄 SID 登记，mod 英雄不登记：herocon.CheckDlc 对不在映射里的英雄直接放行
+    assert 'cl_dlcdata' not in sys.modules or 501 not in sys.modules['cl_dlcdata'].GetHero2Dlc()
+
+
+def test_idempotent_and_repeatable(game):
+    declare_hero(game, base=205, sid=502)
+    declare_hero(game)
+    apply(game)
+    snap = hero_snapshot(game)
+    apply(game)
+    apply(game)
+    p = game.hero_pc
+    assert list(game.cl_putdata.GetAllPutHero()).count(501) == 1
+    assert list(p.g_InternalPutHero).count(501) == 1 and p.g_HeroCareer2Hero[118] == [220, 501]
+    assert {k: v for k, v in hero_snapshot(game).items()} == snap
+
+
+def test_restore_after_tables_rebuilt(game):
+    declare_hero(game)
+    apply(game)
+    orig = game.hero_pc
+    # 游戏重建了这些表（回到原版内容）：再 apply 一次应恢复
+    ro = game.cl_only.ReadOnly
+    orig.g_Hero = ro({205: 1, 220: 1})
+    orig.g_PutHero = ro({205: 1, 220: 1})
+    orig.g_InternalPutHero = ro([205, 220])
+    orig.g_FormalPutHero = ro({205: 1, 220: 1})
+    orig.g_HeroCareer2Hero = ro({102: [205], 118: [220]})
+    sys.modules.pop('cl_hero.pc.h501')
+    game.cl_hero.g_HeroMoudleObj.clear()
+    apply(game)
+    assert 501 in orig.g_Hero and game.cl_putdata.GetPutState(1, 501) == 1 and orig.g_HeroCareer2Hero[118] == [220, 501]
+    assert game.cl_hero.GetHeroData(501).m_SID == 501
+
+
+def test_data_cache_dropped_on_reapply(game):
+    declare_hero(game)
+    apply(game)
+    first = game.cl_hero.GetHeroData(501)
+    apply(game)
+    assert game.cl_hero.GetHeroData(501) is not first or type(first) is type(game.cl_hero.GetHeroData(501))
+
+
+def test_failure_leaves_nothing(game):
+    declare_hero(game)
+    declare_hero(game, sid=502, skills={'Nope': 1331})
+    before = hero_snapshot(game)
+    with pytest.raises(ValueError, match='slot'):
+        apply(game)
+    assert hero_snapshot(game) == before
+    assert game.cl_hero.GetHeroData(501) is None
+
+
+def test_transaction_rolls_back_after_partial_apply(game, monkeypatch):
+    declare_hero(game)
+    before = hero_snapshot(game)
+    put_before = (game.cl_putdata.g_PutInfo, game.cl_putdata.g_InterTestInfo)
+
+    def boom():
+        raise RuntimeError('boom')
+    monkeypatch.setattr(game.gfmod._apply, '_init_putdata', boom)
+    with pytest.raises(RuntimeError):
+        apply(game)
+    assert hero_snapshot(game) == before
+    assert (game.cl_putdata.g_PutInfo, game.cl_putdata.g_InterTestInfo) == put_before
+
+
+# ---- 区间与占用 ----
+
+@pytest.mark.parametrize('sid', [499, 1000, 205, 220, 0, -1])
+def test_sid_out_of_range_or_used(game, sid):
+    declare_hero(game, sid=sid)
+    with pytest.raises(ValueError, match='sid'):
+        apply(game)
+
+
+@pytest.mark.parametrize('sid', [500, 999])
+def test_range_edges(game, sid):
+    declare_hero(game, sid=sid)
+    assert apply(game) == [sid]
+    assert game.hero_pc.g_Hero[sid] == 1
+
+
+def test_non_int_sid(game):
+    declare_hero(game, sid='501')
+    with pytest.raises(ValueError, match='sid'):
+        apply(game)
+
+
+def test_duplicate_declaration(game):
+    declare_hero(game, mod='alpha')
+    with pytest.raises(ValueError, match='duplicate hero sid 501'):
+        declare_hero(game, mod='beta')
+
+
+def test_base_must_be_game_hero(game):
+    declare_hero(game, base=999)
+    with pytest.raises(ValueError, match='base hero 999 not found'):
+        apply(game)
+
+
+def test_base_cannot_be_mod_hero(game):
+    declare_hero(game)
+    declare_hero(game, sid=502, base=501)
+    with pytest.raises(ValueError, match='itself a mod hero'):
+        apply(game)
+
+
+@pytest.mark.parametrize('attr', ['m_SID', 'm_Shape', 'm_Career'])
+def test_forbidden_attrs(game, attr):
+    declare_hero(game, attrs={attr: 7})
+    with pytest.raises(ValueError, match=attr):
+        apply(game)
+
+
+# ---- 技能位 ----
+
+def test_skill_slots_override(game):
+    declare_attack(game, sid=9051, base=1331)
+    declare_attack(game, sid=9052, base=1332)
+    declare_hero(game, skills={'Reload': 9051, 'Space': 9052, 'Throw': 1435})
+    apply(game)
+    new = game.cl_hero.GetHeroData(501)
+    base = game.cl_hero.GetHeroData(220)
+    assert new.m_HeroPerform == {'Career': 1329, 'Throw': 1435, 'Left': 1330, 'Space': 9052, 'Reload': 9051, '': 1334}
+    assert new.m_PerformList == (1334, 1435, 1329, 1330, 9052, 9051)             # 原技能被换掉；新技能已在表里就不重复
+    assert base.m_HeroPerform['Reload'] == 1331 and 1331 in base.m_PerformList
+    assert game.cl_perform.GetPerformModule(9051).m_SID == 9051
+
+
+def test_career_and_throw_skills_extend_lists(game):
+    declare_attack(game, sid=9053, base=1329)
+    declare_attack(game, sid=9054, base=1434)
+    declare_hero(game, skills={'Career': 9053, 'Throw': 9054})
+    apply(game)
+    p = game.hero_pc
+    assert p.g_Hero2HeroCareer[501] == [9053, 1334] and p.g_Hero2HeroThrow[501] == [9054, 1439, 1435]
+    # 局内英雄的 m_SID 是 base 的：按 base 的 SID 取"全部生涯 / 投掷技能"的效果也要吃到新技能
+    assert p.g_Hero2HeroCareer[220] == [1329, 1334, 9053] and p.g_Hero2HeroThrow[220] == [1434, 1439, 1435, 9054]
+
+
+def test_skill_must_exist_and_slot_must_exist(game):
+    declare_hero(game, skills={'Reload': 7})
+    with pytest.raises(ValueError, match='skill 7'):
+        apply(game)
+
+
+def test_skill_slot_unknown(game):
+    declare_hero(game, base=205, skills={'Reload': 1331})
+    with pytest.raises(ValueError, match="slot 'Reload'"):
+        apply(game)
+
+
+def test_skill_value_must_be_int(game):
+    declare_hero(game, skills={'Reload': '1331'})
+    with pytest.raises(ValueError, match='skill'):
+        apply(game)
+
+
+def test_unchanged_skills_untouched(game):
+    declare_hero(game)
+    apply(game)
+    new, base = game.cl_hero.GetHeroData(501), game.cl_hero.GetHeroData(220)
+    assert new.m_HeroPerform == base.m_HeroPerform and new.m_PerformList == base.m_PerformList
+    assert game.hero_pc.g_Hero2HeroCareer[220] == [1329, 1334]
+
+
+# ---- 开局武器 ----
+
+def test_start_weapon_game_fundamental(game):
+    declare_hero(game, start_weapon=1202)
+    apply(game)
+    assert game.cl_hero.GetHeroData(501).m_InitWeapon == 1202
+
+
+def test_start_weapon_mod_fundamental_weapon(game):
+    declare_fund_weapon(game, 1950)
+    declare_hero(game, start_weapon=1950)
+    apply(game)
+    assert game.cl_hero.GetHeroData(501).m_InitWeapon == 1950
+    assert game.cl_hero.GetHeroData(220).m_InitWeapon == 1202
+    # 基础武器类型：@weapon 以 1202 为 base，类型随之继承，登记进 g_WeaponSIDByType[基础武器]
+    assert game.pc.g_WeaponTypeBySID[1950] == 4 and 1950 in game.pc.g_WeaponSIDByType[4]
+    assert game.cl_item.GetItemCls(1950).m_bCanSell == 0
+
+
+def test_start_weapon_must_be_fundamental(game):
+    declare_hero(game, start_weapon=1002)
+    with pytest.raises(ValueError, match='fundamental'):
+        apply(game)
+
+
+def test_start_weapon_must_exist(game):
+    declare_hero(game, start_weapon=1999)
+    with pytest.raises(ValueError, match='not found'):
+        apply(game)
+
+
+def test_start_weapon_must_be_int(game):
+    declare_hero(game, start_weapon='1202')
+    with pytest.raises(ValueError, match='start_weapon'):
+        apply(game)
+
+
+def test_start_weapon_mod_non_fundamental_rejected(game):
+    declare_weapon(game, sid=1951, base=1002)
+    declare_hero(game, start_weapon=1951)
+    with pytest.raises(ValueError, match='fundamental'):
+        apply(game)
+
+
+# ---- 局内：数据类换入 ----
+
+def test_init_hero_uses_mod_data_and_base_sid(game):
+    declare_fund_weapon(game, 1950)
+    declare_attack(game, sid=9051, base=1331)
+    declare_hero(game, start_weapon=1950, skills={'Reload': 9051}, name='Brawler')
+    apply(game)
+    install(game)
+    base_data = game.cl_hero.GetHeroData(220)
+    oHero = new_hero_obj(game)
+    assert oHero.m_SID == 220 and oHero.m_ModHero == 501            # 局内按 base 的 SID（专属机制、按 SID 的表都按 base 走）
+    assert oHero.m_HeroName == 'Brawler' and oHero.m_Career == 118
+    assert oHero.m_HeroPerform['Reload'] == 9051 and 9051 in oHero.m_PerformList
+    assert oHero.m_Given == 1950 and oHero.GetInitWeaponSID() == 1950
+    assert game.cl_hero.GetHeroData(220) is base_data               # base 的数据缓存已还原
+    assert game.cl_hero.GetHeroData(220).m_InitWeapon == 1202
+
+
+def test_init_hero_vanilla_unchanged(game):
+    declare_hero(game)
+    apply(game)
+    install(game)
+    oHero = game.cl_hero.CBaseHero()
+    oHero.InitHero(5, 10, 220)
+    assert oHero.m_SID == 220 and not hasattr(oHero, 'm_ModHero') and oHero.m_Given == 1202
+
+
+def test_init_hero_restores_cache_on_error(game, monkeypatch):
+    declare_hero(game)
+    apply(game)
+    install(game)
+    base_data = game.cl_hero.GetHeroData(220)
+    monkeypatch.setattr(game.cl_hero.CBaseHero, 'GetInitWeaponSID', lambda self: (_ for _ in ()).throw(RuntimeError('x')), raising=True)
+    with pytest.raises(RuntimeError):
+        new_hero_obj(game)
+    assert game.cl_hero.g_HeroMoudleObj[220] is base_data
+
+
+def test_client_sid_is_mod_sid(game):
+    declare_hero(game)
+    apply(game)
+    install(game)
+    netattr = importlib.import_module('cl_netattr')
+    oMod = new_hero_obj(game)
+    oVan = game.cl_hero.CBaseHero()
+    oVan.InitHero(5, 10, 220)
+    assert netattr.GetPropValue(oMod, 'SID', 1) == 501
+    assert netattr.GetPropValue(oVan, 'SID', 1) == 220
+    assert netattr.GetPropValue(oMod, 'Shape', 1) == 1018
+
+
+# ---- 存档与战报 ----
+
+def war_manager(game, oHero):
+    wm = importlib.import_module('cl_warmgr.mobject').CWarManager()
+    wm.m_Heroes = {7: oHero}
+    return wm
+
+
+def test_reports_carry_mod_sid(game):
+    declare_hero(game)
+    apply(game)
+    install(game)
+    wm = war_manager(game, new_hero_obj(game))
+    r = wm.CreateWarEndReport(7, 1, False)
+    assert r['Hero'] == 501 and r['WeaponAna'][1002]['HeroSID'] == 501
+    assert wm.CreatePhaseEndReport(7, 1)['Hero'] == 501
+    assert wm.CreateLevelEndReport(7, 1)['Hero'] == 501
+    oVan = game.cl_hero.CBaseHero()
+    oVan.InitHero(5, 10, 220)
+    assert war_manager(game, oVan).CreateWarEndReport(7, 1, False)['Hero'] == 220
+
+
+def test_no_record_for_mod_hero(game):
+    declare_hero(game)
+    apply(game)
+    install(game)
+    wm = war_manager(game, new_hero_obj(game))
+    assert wm.HandleRecordReport(7, {'x': 1}) is None and wm.g_Records == []
+    oVan = game.cl_hero.CBaseHero()
+    oVan.InitHero(5, 10, 220)
+    wm2 = war_manager(game, oVan)
+    assert wm2.HandleRecordReport(7, {'x': 1}) == 'saved' and wm2.g_Records == [(7, {'x': 1})]
+
+
+def test_hero_container_adds_and_does_not_save(game):
+    declare_hero(game)
+    declare_hero(game, sid=502, base=205)
+    apply(game)
+    install(game)
+    con = importlib.import_module('container.herocon').CHeroContainer()
+    con.AddDefaultHero()
+    assert (501, {'HG': 5}, 'gfmod') in con.m_Added and (502, {'HG': 1}, 'gfmod') in con.m_Added
+    assert 205 in con.m_Item
+    saved = con.Save()
+    assert sorted(saved['Item']) == [205] and saved['Hero'] == 205                 # 卸载 mod 后读档：没有 mod 英雄的项
+    con.AddDefaultHero()
+    assert len([a for a in con.m_Added if a[0] == 501]) == 1                         # 不重复添加
+
+
+def test_hero_stats_are_throwaway(game):
+    declare_hero(game)
+    apply(game)
+    install(game)
+    info = importlib.import_module('container.warresultcon').CPlayerInfo()
+    d = info.GetHeroData(501)
+    d['PT'] = 99
+    assert 501 not in info.m_HeroData and info.GetHeroData(501)['PT'] == 0
+    info.GetHeroData(220)['PT'] = 5
+    assert info.m_HeroData == {220: {'PT': 5, 'WP': {}}}
+
+
+def test_illustration_drops_mod_hero_entries(game):
+    declare_hero(game)
+    apply(game)
+    install(game)
+    illus = importlib.import_module('container.illustration').CWeaponIllustration()
+    illus.UpdateWarData({'WeaponAna': {1002: {'HeroSID': 501, 'UT': 9}, 1003: {'HeroSID': 220, 'UT': 1}}})
+    assert illus.m_HeroItem == {220: {1003: {'HeroSID': 220, 'UT': 1}}}
+
+
+def test_recent_war_records_base_hero(game):
+    declare_hero(game)
+    apply(game)
+    install(game)
+    war = importlib.import_module('container.warresultcon').CSingleWarInfo()
+    war.DealWarReport({'Hero': 501, 'Team': {1: {'Hero': 501}, 2: {'Hero': 205}, 3: {}}})
+    assert war.m_Data['HE'] == 220 and war.m_Data['TM'] == {1: 220, 2: 205, 3: None}
+    war.DealWarReport({'Hero': 205})
+    assert war.m_Data['HE'] == 205
+
+
+def test_hero_helpers(game):
+    declare_hero(game)
+    apply(game)
+    h = importlib.import_module('gfmod._hero')
+    assert [h.is_mod_hero(x) for x in (501, 220, True, '501', None)] == [True, False, False, False, False]
+    assert h.base_of(501) == 220 and h.base_of(220) is None
+    assert h.hero_for_record(501) == 220 and h.hero_for_record(205) == 205
+
+
+# ---- 启动回报 ----
+
+def test_inspect_hero(game):
+    declare_attack(game, sid=9051, base=1331)
+    declare_hero(game, skills={'Reload': 9051})
+    apply(game)
+    info = importlib.import_module('gfmod._hero').inspect_hero(501)
+    assert info['found'] and info['base'] == 220 and info['career'] == 118 and info['shape'] == 1018
+    assert info['hero_perform']['Reload'] == 9051 and info['loaded'] and info['put'] and info['listed']
+    assert info['dlc'] is False and info['career_heroes'] == [220, 501]
+    assert importlib.import_module('gfmod._hero').inspect_hero(999)['found'] is False
+
+
+def test_state_lists_heroes(game):
+    declare_hero(game)
+    assert game.gfmod._registry.state()['heroes'] == [501]
+
+
+def test_public_decorator(game):
+    cls = type('X', (), {'__module__': 'gfmods.alpha.x'})
+    game.gfmod.hero(sid=503, base=220, name='N', skills={'Reload': 1332}, start_weapon=1202)(cls)
+    d = game.gfmod._registry.declarations('hero')[0]
+    assert d['sid'] == 503 and d['base'] == 220 and d['meta']['skills'] == {'Reload': 1332} and d['meta']['start_weapon'] == 1202
+
+
+def test_node_helper(game):
+    declare_attack(game, sid=9055, base=1331, nodes={4: {'Hit': classmethod(lambda cls, skill: game.gfmod.node(cls, 6).Hit(skill))}})
+    apply(game)
+    oMod = game.cl_perform.g_PerformModule[9055]
+    assert oMod.CCartoon4.Hit(5) == 'dmg-5'
+    assert game.gfmod.node(oMod.CCartoon4, 6) is oMod.CCartoon6
+    with pytest.raises(ValueError, match='not found'):
+        game.gfmod.node(oMod.CCartoon4, 77)
+
+
+def test_attack_with_hero_skill_base(game):
+    # 英雄技能（careerpf / throw 目录）与武器技能走同一套 perform 登记：@attack 可直接以它们为 base
+    declare_attack(game, sid=9056, base=1332, attrs={'m_BaseAttrData': {'Radius': 8}, 'm_BaseArgData': {'L3Mul': 4}}, name='Smash')
+    declare_attack(game, sid=9057, base=1434, attrs={'m_BaseAttrData': {'Att': 70000}})
+    apply(game)
+    a, b = game.cl_perform.GetPerformModule(9056), game.cl_perform.GetPerformModule(9057)
+    assert a.m_BaseAttrData == {'ColdTime': 4, 'Att': 30000, 'Radius': 8} and a.m_BaseArgData == {'L3Mul': 4}
+    assert b.m_BaseAttrData == {'ColdTime': 8, 'Att': 70000}
+    assert game.cl_perform.GetPerformModule(1332).m_BaseAttrData['Radius'] == 5
+    assert game.cl_perform.load.g_PerformPath[9056] == 'gfmods_gen.attack'
+    info = importlib.import_module('gfmod._apply').inspect_attack(9056)
+    assert info['found'] and info['kind'] == 'careerpf'

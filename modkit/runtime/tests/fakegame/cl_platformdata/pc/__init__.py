@@ -1,15 +1,15 @@
 from cl_only import ReadOnly
 
-g_ItemPath = ReadOnly({1002: 'weapon', 1003: 'weapon', 1004: 'weapon', 4502: 'bullet'})
-g_WeaponUnlock = ReadOnly((1002, 1003))
+g_ItemPath = ReadOnly({1002: 'weapon', 1003: 'weapon', 1004: 'weapon', 1202: 'weapon', 4502: 'bullet'})
+g_WeaponUnlock = ReadOnly((1002, 1003, 1202))
 g_WeaponLock = ReadOnly((1004,))
-g_WeaponPut = ReadOnly({1002: 1, 1003: 1, 1004: 1})
-g_WeaponInternalPut = ReadOnly([1002, 1003])
-g_WeaponTypeBySID = ReadOnly({1002: 1, 1003: 1, 1004: 2})
-g_WeaponSIDByType = ReadOnly({1: [1002, 1003], 2: [1004]})
+g_WeaponPut = ReadOnly({1002: 1, 1003: 1, 1004: 1, 1202: 1})
+g_WeaponInternalPut = ReadOnly([1002, 1003, 1202])
+g_WeaponTypeBySID = ReadOnly({1002: 1, 1003: 1, 1004: 2, 1202: 4})
+g_WeaponSIDByType = ReadOnly({1: [1002, 1003], 2: [1004], 4: [1202]})
 g_WeaponClassifyTag = ReadOnly({10: [1002, 1003], 11: [1002]})
 
-g_PerformPath = ReadOnly({9002: 'attack', 9404: 'attack'})
+g_PerformPath = ReadOnly({9002: 'attack', 9404: 'attack', 1329: 'careerpf', 1331: 'careerpf', 1332: 'careerpf', 1330: 'careerpf', 1434: 'throw', 1435: 'throw'})
 
 
 def GetItemPath(sid):

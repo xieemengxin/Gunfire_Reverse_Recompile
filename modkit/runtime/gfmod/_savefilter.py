@@ -2,6 +2,7 @@
 # mod 关 id 在写进存档（存档点、战绩里的关卡记录）之前换成它的 like 关（原版关）的 id。
 # 做法是在这三处写入函数外面包一层，把传入的战报换成去掉 mod SID 的副本；
 # 原战报对象不动，所以结算界面等其它读者不受影响。局内中途存档不经过这里，照常保存。
+from . import _hero
 from . import _hooks
 from . import _registry
 
@@ -57,10 +58,40 @@ def scrub_weapon_desc(desc):
     return desc
 
 
+def scrub_hero_ana(mapping):
+    # {武器: {'HeroSID': 英雄, ...}}：mod 英雄名下的条目去掉（战报里 mod 英雄的 HeroSID 已换成它自己的 SID，见 _hero._fix_report）
+    if not isinstance(mapping, dict):
+        return mapping
+    return dict((k, v) for k, v in mapping.items() if not (isinstance(v, dict) and _hero.is_mod_hero(v.get('HeroSID'))))
+
+
 def _illus_update(orig, self, dInfo, *args, **kwargs):
     if isinstance(dInfo, dict) and 'WeaponAna' in dInfo:
         dInfo = dict(dInfo)
-        dInfo['WeaponAna'] = scrub_keys(dInfo['WeaponAna'])
+        dInfo['WeaponAna'] = scrub_hero_ana(scrub_keys(dInfo['WeaponAna']))
+    return orig(self, dInfo, *args, **kwargs)
+
+
+def _team_heroes_to_base(dTeam):
+    # 近期战绩里队伍成员的英雄：mod 英雄换成它的 base（原版英雄），卸载 mod 后战绩界面按英雄号查表不会出错
+    if not isinstance(dTeam, dict):
+        return dTeam
+    dOut = {}
+    for k, dMember in dTeam.items():
+        if isinstance(dMember, dict) and _hero.is_mod_hero(dMember.get('Hero')):
+            dMember = dict(dMember)
+            dMember['Hero'] = _hero.hero_for_record(dMember['Hero'])
+        dOut[k] = dMember
+    return dOut
+
+
+def _recent_war_report(orig, self, dInfo, *args, **kwargs):
+    if isinstance(dInfo, dict) and (_hero.is_mod_hero(dInfo.get('Hero')) or 'Team' in dInfo):
+        dInfo = dict(dInfo)
+        if _hero.is_mod_hero(dInfo.get('Hero')):
+            dInfo['Hero'] = _hero.hero_for_record(dInfo['Hero'])
+        if 'Team' in dInfo:
+            dInfo['Team'] = _team_heroes_to_base(dInfo['Team'])
     return orig(self, dInfo, *args, **kwargs)
 
 
@@ -78,6 +109,7 @@ def _recent_level_report(orig, self, dInfo, *args, **kwargs):
         if 'Weapon' in dInfo:
             dInfo['Weapon'] = scrub_weapon_desc(dInfo['Weapon'])
         if isinstance(dInfo.get('Team'), dict):
+            dInfo['Team'] = _team_heroes_to_base(dInfo['Team'])
             dTeam = {}
             for k, dMember in dInfo['Team'].items():
                 if isinstance(dMember, dict) and 'Weapon' in dMember:
@@ -177,6 +209,7 @@ def install():
     _hooks.wrap('container.illustration', 'CWeaponIllustration.UpdateWarData')(_illus_update)
     _hooks.wrap('container.warresultcon', 'CPlayerInfo.LevelReport')(_player_level_report)
     _hooks.wrap('container.warresultcon', 'CSingleWarInfo.DealLevelReport')(_recent_level_report)
+    _hooks.wrap('container.warresultcon', 'CSingleWarInfo.DealWarReport')(_recent_war_report)
     _hooks.wrap('container.warresultcon', 'CPlayerInfo.AddKillBossDetail')(_kill_boss_detail)
     _hooks.wrap('container.warrecordcon', 'CWarRecordContainer.DealRecordReport')(_deal_record)
     _hooks.wrap('roomsub.playerop', 'WarLevelReport')(_level_report)

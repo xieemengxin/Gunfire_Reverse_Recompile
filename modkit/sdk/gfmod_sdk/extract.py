@@ -15,6 +15,7 @@ _WEAPON_PARAMS = ("sid", "base", "name", "desc", "skills", "effects", "model")
 _ATTACK_PARAMS = ("sid", "base", "name")
 _PATCH_PARAMS = ("sid", "name", "desc", "skills", "effects")
 _MONSTER_PARAMS = ("sid", "base", "name", "model")
+_HERO_PARAMS = ("sid", "base", "name", "desc", "skills", "start_weapon")
 _LEVEL_PARAMS = ("id", "map", "rooms", "layer", "slot", "weight", "exclusive", "like", "info", "topology", "name", "insert_before")
 _GAME_MAP_PARAMS = ("id", "dir")
 _NODE_RE = re.compile(r"^Node([0-9]+)$")
@@ -171,6 +172,38 @@ def _attack(call, cls, path, lineno):
         "class_name": cls.name,
         "lineno": lineno,
         "nodes": sorted(nodes),
+    }
+
+
+def _hero(call, cls, path, lineno):
+    args = _parse_args("hero", _HERO_PARAMS, ("sid", "base", "name"), call, path, lineno)
+    desc = args.get("desc")
+    skills = args.get("skills")
+    if skills is not None:
+        if not isinstance(skills, dict):
+            raise DeclarationError(path, lineno, "hero 的 skills 必须是 {技能槽: 技能 SID} 字典")
+        for slot, sid in skills.items():
+            if not isinstance(slot, str):
+                raise DeclarationError(path, lineno, "hero 的 skills 的槽名必须是字符串（Career / Throw / Left / Right / Space / Reload），实际为 %r" % (slot,))
+            if not _is_int(sid):
+                raise DeclarationError(path, lineno, "hero 的 skills 槽 %r 的值必须是技能 SID（整数）" % slot)
+    weapon = args.get("start_weapon")
+    if weapon is not None and not _is_int(weapon):
+        raise DeclarationError(path, lineno, "hero 的 start_weapon 必须是武器 SID（整数）")
+    for item in cls.body:
+        if (isinstance(item, ast.Assign) and len(item.targets) == 1 and isinstance(item.targets[0], ast.Name)
+                and item.targets[0].id in ("m_SID", "m_Shape", "m_Career")):
+            raise DeclarationError(path, item.lineno, "hero 不能设置 %s（模型与职业沿用 base 英雄）" % item.targets[0].id)
+    return {
+        "kind": "hero",
+        "sid": args["sid"],
+        "base": args["base"],
+        "name": _text_map(args["name"], path, lineno, "name"),
+        "desc": {} if desc is None else _text_map(desc, path, lineno, "desc"),
+        "skills": {} if skills is None else dict(skills),
+        "start_weapon": weapon,
+        "class_name": cls.name,
+        "lineno": lineno,
     }
 
 
@@ -356,6 +389,8 @@ def read_declarations(py_path):
                 result.append(_patch_weapon(deco, node, py_path, deco.lineno))
             elif isinstance(deco, ast.Call) and _deco_name(deco.func) == "attack":
                 result.append(_attack(deco, node, py_path, deco.lineno))
+            elif isinstance(deco, ast.Call) and _deco_name(deco.func) == "hero":
+                result.append(_hero(deco, node, py_path, deco.lineno))
             elif isinstance(deco, ast.Call) and _deco_name(deco.func) == "monster":
                 result.append(_monster(deco, node, py_path, deco.lineno))
     result.sort(key=lambda d: d["lineno"])

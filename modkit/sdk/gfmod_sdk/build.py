@@ -10,12 +10,14 @@ from . import mesh
 from .errors import BuildError
 from .extract import DeclarationError, read_declarations
 
-__all__ = ["BuildError", "WEAPON_SID_RANGE", "ATTACK_SID_RANGE", "MONSTER_SID_RANGE", "MONSTER_MODEL_OFFSET", "LEVEL_ID_RANGE", "MAP_ID_RANGE", "ID_RE", "build",
+__all__ = ["BuildError", "WEAPON_SID_RANGE", "ATTACK_SID_RANGE", "MONSTER_SID_RANGE", "HERO_SID_RANGE", "MONSTER_MODEL_OFFSET", "LEVEL_ID_RANGE", "MAP_ID_RANGE", "ID_RE", "build",
            "load_mod_json"]
 
 # 客户端按 1001 <= id <= 1999 判断是不是武器，所以只能用这个范围；是否与游戏现有武器冲突在加载时检查
 WEAPON_SID_RANGE = (1001, 1999)
 ATTACK_SID_RANGE = (9000, 9999)
+# 逻辑层英雄 SID 在网络里是 2 字节；官方英雄 201–223，mod 英雄取 500–999（加载器 ModScanner、运行时 _hero 同值）
+HERO_SID_RANGE = (500, 999)
 # 游戏现有怪物实例 SID 最大 39992；mod 怪物 SID 取 40010–49999，沿用 base 的 DataSID（种类编号），所以只要求 SID 不冲突
 MONSTER_SID_RANGE = (40010, 49999)
 # 游戏现有关 id 首位只有 1、7、9；第 2 位是幕号，百位是游戏类型。mod 关用首位 8：8 幕 x x 类型 x x
@@ -75,9 +77,9 @@ def _module_name(rel):
 
 def _validate(decls):
     ranges = {"weapon": ("武器", WEAPON_SID_RANGE), "attack": ("攻击技能", ATTACK_SID_RANGE),
-              "patch_weapon": ("武器", WEAPON_SID_RANGE), "monster": ("怪物", MONSTER_SID_RANGE),
+              "patch_weapon": ("武器", WEAPON_SID_RANGE), "hero": ("英雄", HERO_SID_RANGE), "monster": ("怪物", MONSTER_SID_RANGE),
               "level": ("关卡", LEVEL_ID_RANGE), "game_map": ("地图", MAP_ID_RANGE)}
-    seen = {"weapon": {}, "attack": {}, "monster": {}, "level": {}, "game_map": {}}
+    seen = {"weapon": {}, "attack": {}, "hero": {}, "monster": {}, "level": {}, "game_map": {}}
     acts = {}
     for d in decls:
         if d["kind"] == "act":
@@ -101,6 +103,8 @@ def _validate(decls):
             raise DeclarationError(d["path"], d["lineno"],
                                    "%s %d 重复，另一处在 %s" % (what, d["sid"], seen[d["kind"]][d["sid"]]))
         seen[d["kind"]][d["sid"]] = where
+        if d["kind"] == "hero" and d["start_weapon"] is not None and not WEAPON_SID_RANGE[0] <= d["start_weapon"] <= WEAPON_SID_RANGE[1]:
+            raise DeclarationError(d["path"], d["lineno"], "start_weapon %d 超出武器区间 [%d, %d]" % ((d["start_weapon"],) + WEAPON_SID_RANGE))
         if d["kind"] == "level":
             layer = d["layer"]
             if layer is None:
@@ -635,6 +639,13 @@ def build(src_dir, out_dir, compile_file=None):
             for d in sorted((d for d in decls if d["kind"] == "level"), key=lambda d: d["sid"])
         ],
     }
+    heroes = [
+        {"sid": d["sid"], "base": d["base"], "name": d["name"], "desc": d["desc"],
+         "skills": {k: d["skills"][k] for k in sorted(d["skills"])}, "start_weapon": d["start_weapon"]}
+        for d in sorted((d for d in decls if d["kind"] == "hero"), key=lambda d: d["sid"])
+    ]
+    if heroes:                             # 没有英雄的 mod 的 client.json 保持不变
+        client["heroes"] = heroes
     if map_products:                       # 没有地图的 mod 的 client.json 保持不变
         client["maps"] = [map_products[k]["client"] for k in sorted(map_products)]
 

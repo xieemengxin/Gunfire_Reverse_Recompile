@@ -114,6 +114,7 @@ def _on_release(orig, *args, **kwargs):
 def install_game_hooks():
     _netcheck.install()
     _savefilter.install()
+    _hero.install()
     wrap('cl_interface', 'CreateLogicGame')(_on_create)
     wrap('cl_interface', 'ReleaseLogicGame')(_on_release)
     reinstall()
@@ -121,3 +122,4 @@ def install_game_hooks():
 
 from . import _netcheck  # noqa: E402  放在末尾：_netcheck 反过来用到本模块的 wrap
 from . import _savefilter  # noqa: E402
+from . import _hero  # noqa: E402

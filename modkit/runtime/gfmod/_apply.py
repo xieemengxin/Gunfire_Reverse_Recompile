@@ -11,6 +11,7 @@ from . import _monster
 from . import _level
 from . import _act
 from . import _map
+from . import _hero
 
 # 客户端用写死的范围判断一个 ID 是不是武器（WeaponDefine.IsWeapon: 1001 <= id <= 1999），
 # 掉落物模型、武器信息面板都依赖它，所以 mod 武器只能用这个范围里游戏没占用的 ID。
@@ -226,6 +227,22 @@ def _find_nodes(oMod, iNode):
     return dFound
 
 
+g_AttackKind = {}   # 派生技能 SID -> base 技能所在目录（attack / careerpf / throw ...）
+
+
+def find_node(cls, number):
+    # 派生技能的节点方法里要用同一个技能里的另一个节点类（如 蓄力冲拳的命中节点要启动伤害节点）：
+    # cls 是被覆盖的节点类（__module__ 是克隆出来的模块），按节点号在那份模块里找
+    oMod = sys.modules.get(cls.__module__)
+    if oMod is None:
+        raise ValueError('gfmod.node: module %r of %r is not loaded' % (cls.__module__, cls))
+    dFound = _find_nodes(oMod, number)
+    lCls = list(dFound.values())
+    if not lCls:
+        raise ValueError('gfmod.node: node %r not found in %s' % (number, cls.__module__))
+    return lCls[0]
+
+
 def _build_attack(decl):
     if 'built' in decl:
         return decl['built']
@@ -239,6 +256,7 @@ def _build_attack(decl):
     oBaseMod = oPerform.g_PerformModule[decl['base']]
     sName = '%s.p%d' % (ATTACK_PKG, iSID)
     oMod = _clone_module(oBaseMod, sName)
+    g_AttackKind[iSID] = oBaseMod.__name__.rsplit('.', 2)[-2] if oBaseMod.__name__.count('.') >= 2 else ''
     dNodes = {}
     dPerform = {}
     for k, v in decl['cls'].__dict__.items():
@@ -299,6 +317,7 @@ def inspect_attack(sid):
     dInfo['module'] = oMod.__name__
     dInfo['name'] = oCls.m_Name
     dInfo['base_class'] = oCls.__mro__[1].__module__
+    dInfo['kind'] = g_AttackKind.get(sid, '')
     dNodes = {}
     for oVal in vars(oMod).values():
         if isinstance(oVal, type) and issubclass(oVal, oBaseCartoon) and oVal.__module__ == oMod.__name__:
@@ -406,7 +425,7 @@ def inspect_patch(sid):
 # 先应用的在前：武器引用技能，所以 attack 最前。
 # patch_weapon 在 weapon 之前：以被修改的原版武器为 base 的新武器，继承的是修改后的结果
 # （_build_weapon 在建类时就把 base 的 dict 合并进去，必须晚于补丁）。
-KIND_ORDER = ['attack', 'patch_weapon', 'weapon', 'monster', 'game_map', 'level']
+KIND_ORDER = ['attack', 'patch_weapon', 'weapon', 'hero', 'monster', 'game_map', 'level']
 # 允许同一 (kind, sid) 多次声明的 kind（多个 mod / 同一 mod 多次），按声明顺序依次应用
 REPEATABLE_KINDS = frozenset(['patch_weapon'])
 
@@ -414,6 +433,7 @@ HANDLERS = {
     'attack': apply_attack,
     'patch_weapon': apply_patch_weapon,
     'weapon': apply_weapon,
+    'hero': _hero.apply_hero,
     'monster': _monster.apply_monster,
     'game_map': _map.apply_map,
     'level': _level.apply_level,
@@ -422,8 +442,9 @@ HANDLERS = {
 
 
 def prepare(decls):
-    # 怪物与关卡：先全部校验并建好，之后才开始写表
+    # 英雄、怪物与关卡：先全部校验并建好，之后才开始写表
     try:
+        _hero.prepare(decls)
         _monster.prepare(decls)
         _map.prepare(decls)       # 先于关卡：关卡要查 mod 地图
         _level.prepare(decls)

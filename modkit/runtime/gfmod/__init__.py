@@ -8,6 +8,7 @@ from . import _act
 from . import _level
 from . import _map
 from . import _monster
+from . import _hero
 from . import _hooks
 from . import _insert
 from . import _log
@@ -15,7 +16,7 @@ from . import _netcheck
 from . import _registry
 from ._hooks import on_game_end, on_game_start, wrap
 
-__all__ = ['weapon', 'patch_weapon', 'attack', 'monster', 'level', 'act', 'game_map', 'on_game_start', 'on_game_end', 'wrap']
+__all__ = ['weapon', 'patch_weapon', 'attack', 'hero', 'node', 'monster', 'level', 'act', 'game_map', 'on_game_start', 'on_game_end', 'wrap']
 
 
 def _mod_id_of(cls):
@@ -50,6 +51,23 @@ def attack(sid, base, name=None):
         _registry.declare('attack', _mod_id_of(cls), sid, base, cls, {'name': name})
         return cls
     return deco
+
+
+def hero(sid, base, name, desc=None, skills=None, start_weapon=None):
+    # 新增英雄（base 英雄的变体）。sid 取 500–999；Shape / Career 沿用 base；类体覆盖英雄数据类（m_BaseAttr 等，dict 与 base 递归合并）。
+    # skills：{技能槽: 技能 SID}，槽是 base 的 m_HeroPerform 里有的键（Career / Throw / Left / Right / Space / Reload / ''）；值是原版或 @attack 派生的技能
+    # start_weapon：开局武器（顶替熔炉），必须是基础武器类型（以 1202 为 base 的 @weapon）；缺省沿用 base 的。desc 只有客户端用（选人界面的简介）
+    def deco(cls):
+        _registry.declare('hero', _mod_id_of(cls), sid, base, cls,
+                          {'name': name, 'desc': desc, 'skills': skills, 'start_weapon': start_weapon})
+        return cls
+    return deco
+
+
+def node(cls, number):
+    # 派生技能的节点方法里取同一个技能里的另一个节点类（节点的方法里 CCartoon6.Init(...) 这类全局名在作者模块里不存在，要经它找到克隆出来的那份）
+    from . import _apply
+    return _apply.find_node(cls, number)
 
 
 def monster(sid, base, name=None, model=None):
@@ -140,8 +158,8 @@ def _purge_mod_modules():
 
 def _result(session):
     dState = _registry.state()
-    _log.write('boot ok=%s mods=%s weapons=%s attacks=%s monsters=%s levels=%s maps=%s%s' % (
-        dState['ok'], dState['mods'], dState['weapons'], dState['attacks'], dState['monsters'], dState['levels'], dState['maps'],
+    _log.write('boot ok=%s mods=%s weapons=%s attacks=%s heroes=%s monsters=%s levels=%s maps=%s%s' % (
+        dState['ok'], dState['mods'], dState['weapons'], dState['attacks'], dState['heroes'], dState['monsters'], dState['levels'], dState['maps'],
         ('\n' + dState['error']) if dState['error'] else ''))
     dState['fingerprint'] = session.get('fingerprint')
     dState['hook_errors'] = list(_hooks.g_Errors)
@@ -190,6 +208,12 @@ def _result(session):
     try:
         for sID in dState['acts']:
             dState['inspect_acts'][str(sID)] = _act.inspect_act(sID)
+    except Exception:
+        dState['inspect_error'] = traceback.format_exc()
+    dState['inspect_heroes'] = {}
+    try:
+        for iSID in dState['heroes']:
+            dState['inspect_heroes'][str(iSID)] = _hero.inspect_hero(iSID)
     except Exception:
         dState['inspect_error'] = traceback.format_exc()
     dState['inspect_attacks'] = {}
