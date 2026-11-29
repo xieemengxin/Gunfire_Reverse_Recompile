@@ -14,7 +14,8 @@
 | 打开 / 刷新入口 | 面板每次显示走 `PC_Package_logic.OnEnable`；各卡自己在 `OnEnable` 里按位置取武器，并订阅 `Item_Event` / `Hero_Change` / `NPC_WEAPON_CHANGE`（`PCPackageWeaponHead_Logic.OnEnable`）刷新 |
 | 武器区节点 | `lay_package/lay_weapon`：`bullet_section`（弹药，`PackageBulletInfo_Logic`）、`list_equip`（`PCPackageChangeWeapon`，下面是三张卡与提示点）、`drag` |
 | `list_equip` 的子节点（1920x1080 参考，锚点都在中心） | `weapon_exchang`（换枪按钮 x=-291 y=15）；**`1`**（`PCPackageWeaponHead_Logic`，x=-592 y=315 宽 530，枢轴上缘）；**`2`**（同类，x=14）；**`3`**（`PCPackageBaseWeapon_Logic`，x=600 y=327 宽 536，旧式短卡）；`tips_1`(-592,-392) `tips_2`(14,-392) |
-| 弹药区 | `lay_package/lay_weapon/bullet_section`：枢轴左下角，位置 (337,-351)，尺寸 513x233（原来在右栏旧式短卡的下方） |
+| 弹药区 | `lay_package/lay_weapon/bullet_section`（`PackageBulletInfo_Logic`）：枢轴左下角 (0,0)，位置 (337,-351)，尺寸 513x233；自身无 LayoutGroup（内部 `bullet_bg` 是 HorizontalLayoutGroup，管子项，不管自己的位置）；父节点 `lay_weapon` 全拉伸、无布局组件 |
+| 备用武器槽 | **动态加载**的 `lay_myth_weapon`（`res/uisteam/panel_prefabs/package/lay_myth_weapon`，`PC_Package_MythWeapon_Logic`，由 `PC_Package_logic.LoadPanel` 在 `InitPanels` 里加载，所以不在 `pc_panel_package` 预制体里）：`extra_weapon_section` 枢轴 (0.5,1)，位置 (591,-352)，尺寸 486x175（`M1ContentSizeFitter + HorizontalLayoutGroup`：宽高由内容决定，三个 90x90 槽 `1/2/3`）；悬浮详情 `extra_weapon_show` 枢轴 (0.5,0)，位置 (588,-331)，宽 514。两块原来叠在右栏，合计 513 宽、约 408 高 |
 
 ### 武器卡
 
@@ -31,9 +32,10 @@
 1. **复用原版卡**：把二号位卡复制一份当第 3 张。必须先放进一个未激活的临时父节点、改名为 `3`、再挂回 `list_equip`——这样它第一次激活时 `Awake` 解析到 3，之后与一、二号位同一套脚本（名称、等级、元素、基础属性、铭刻列表，初始武器有铭刻时自然显示）。
 2. 旧式短卡用 `CanvasGroup`（alpha 0、不挡射线）屏蔽，不销毁、不停用，原脚本照常跑。
 3. 版式（`BagLayout`）：三张卡中心距 600（原一、二号位 606）→ x = -600 / 0 / 600，宽 530，最外缘 ±865，间隙 70；换枪按钮在一、二号位正中（x=-300）；
-   弹药区缩到 0.6 倍，右缘与最右一张卡对齐、贴在屏幕底边上 20px（x 起点 557，y=-520，高 140，在卡片下沿 y=-345 之下）；`tips_1/tips_2` 跟着卡走。
+   底部两块用同一个缩放（`BagBlocks.Place`）：合计宽不超过面板宽的 1/4、各自高不超过 1/5（1920x1080 下缩放 0.24，约 123x56 与 117x42），弹药区贴左下角、备用武器槽贴右下角（离边 20px），上缘都在卡片下沿（y=-345）之下；
+   备用武器槽的悬浮详情跟着槽水平居中、夹在面板内。脚本刷新或布局组件可能把位置 / 缩放改回去，所以 `BagUiTicker` 每 0.25 秒核对一次并改回（面板关闭 / 出错后停止）；`tips_1/tips_2` 跟着卡走。
 4. 启用条件：`auto` = 第 3 位当前武器的 SID 是 mod 声明了 `inscribable` 的武器（`client.json` 的 `weapons[].inscribable`）；`always` 任何时候都用；`off` 永不。出任何错都撤销改动并写日志。
-5. 日志：`背包[三卡] 模式=… 第3位 SID=… -> 用三卡版式；位1: SID=… 等级=… 铭刻N条[…] | 位2 … | 位3 …`，随后 `ShotService.Request(0.8, "bag")` 截一张。
+5. 启用判断：打开时判一次，之后每 0.25 秒再判（第 3 位数据晚到会补上，状态变化记一条日志）。日志：`背包[三卡] 模式=… 第3位 SID=… -> 用三卡版式；位1: SID=… 等级=… 铭刻N条[…] | 位2 … | 位3 …`，随后 `ShotService.Request(0.8, "bag")` 截一张。
 6. **没做的 / 没把握的**：长按弃枪在第 3 张卡上会发 `C2GSItemContainerOp`（逻辑层 `CFundamentalWeapon.ValidDrop` 为 0，期望被拒，见验证清单）；一、二号位弹药 / 换枪 `PCPackageChangeWeapon` 只管 1、2 位，未改；
    `lay_tag`（卡片右侧的标签条，默认关）在新间隙里会压到相邻卡。
 
@@ -58,7 +60,7 @@
 * 在面板右缘叠一张 330x600 的窄卡：标题（武器名 + 等级）、铭刻名称列表（`WarInscriptionManager.GetInscriptionList(物品ID)` 的 `name`，最多 6 条）、按钮（升级 / 蚀刻 / 洗练）。
 * 数据：第 3 位物品（`ItemManager.GetItemByPos(3)`）→ `WarInscriptionManager.ReturnCurInscriptionList()` 里 `m_ObjectID` 相同的单元 → 选项的费用与状态；"重铸"（双子）永不画，状态 2（隐藏）不画，状态 3 画灰。
 * 点击发与原版同一条请求 `WarInscriptionManager.SendRequest(物品ID, 选项号)`；扣钱、判断能不能升级全在逻辑层。
-* 刷新在 `InitPanel / RefreshPanel / ItemPropChange` 之后，`OnDisable` 隐藏。启用条件同背包。日志 `工匠[第3位] … 画自绘卡：物品=… 铭刻[…] 按钮[升级:300 蚀刻:600(灰) …]`，并截图 `smith3`。
+* 刷新在 `InitPanel / RefreshPanel / ItemPropChange` 之后，`OnDisable` 隐藏。启用条件同背包。日志 `工匠[第3位] … 画自绘卡：物品=… 铭刻[…] 按钮[升级:300 蚀刻:600(灰) …]`，并截图 `smith`（每次打开面板 0.5 秒后截一张，背包同理 `bag`）。
 
 ## 3. 局内 HUD 与拾取卡
 

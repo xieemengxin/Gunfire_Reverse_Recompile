@@ -107,7 +107,7 @@ static class SmithThirdView
 
         for (var i = 0; i < buttons.Count; i++) DrawButton(card, buttons[i], item.ItemID, i, zh);
         Plugin.L.LogInfo($"工匠[第3位] {why} 画自绘卡：{SmithThird.Describe(item.ItemID, item.SID, prop?.Grade ?? 0, names, buttons)}；原面板单元数={WarInscriptionManager.ReturnCurInscriptionList()?.Count}");
-        ShotService.Request(0.8f, "smith3");
+        ShotService.Request(0.5f, "smith");
     }
 
     static string ItemName(int sid)
@@ -154,6 +154,7 @@ static class SmithThirdPatches
     public static void Safe(UIScript.PCInscriptionShop_logic panel, string why)
     {
         if (Plugin.SmithMode == BagUiMode.Off) return;
+        if (why == "InitPanel") ShotService.Request(0.5f, "smith");        // 每次打开工匠面板都截一张（无论画没画自绘卡）
         try { SmithThirdView.Refresh(panel, why); }
         catch (Exception e) { Plugin.L.LogError($"工匠[第3位] {why} 处理失败: {e}"); }
     }

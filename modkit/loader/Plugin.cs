@@ -68,5 +68,6 @@ public class Plugin : BasePlugin
         ResTrace.Install(harmony);
         AddComponent<LookUpdater>();
         AddComponent<BannerTicker>();
+        AddComponent<BagUiTicker>();
     }
 }

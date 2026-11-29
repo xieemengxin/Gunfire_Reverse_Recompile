@@ -511,7 +511,19 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
     Check("三张卡左右对称、间距不超过上限", l.CardX.Count == 3 && l.CardX[1] == 0f && Math.Abs(l.CardX[0] + l.CardX[2]) < 1e-3f && l.Pitch == BagLayout.MaxPitch, l.Describe());
     Check("三张卡放得下：不越界、不重叠", l.Fits(), l.Describe());
     Check("卡片间留有空隙（换枪按钮在两张卡之间）", l.Pitch - BagLayout.CardWidth >= 60f && l.ExchangeX == (l.CardX[0] + l.CardX[1]) / 2f);
-    Check("弹药区缩小，右缘与最右一张卡对齐，在卡片下方", l.AmmoScaleUsed < 1f && Math.Abs(l.AmmoX + BagLayout.AmmoRefW * l.AmmoScaleUsed - l.RightEdge) < 1e-3f && l.AmmoY + BagLayout.AmmoRefH * l.AmmoScaleUsed < 315f - 660f + 1f && l.AmmoY >= -BagLayout.RefHeight / 2f, l.Describe());
+    var ammo = new BagBlock("ammo", 513f, 233f, 0f, 0f);
+    var extra = new BagBlock("extra", 486f, 175f, 0.5f, 1f);
+    var (pa, pe) = BagBlocks.Place(BagLayout.RefWidth, BagLayout.RefHeight, ammo, extra);
+    var cardsBottom = BagLayout.CardsTop - BagLayout.CardsHeight;
+    Check("底部两块：合计宽不超过面板 1/4、各自高不超过 1/5", pa.Width + pe.Width <= BagLayout.RefWidth / 4f + 1e-3f && pa.Height <= BagLayout.RefHeight / 5f && pe.Height <= BagLayout.RefHeight / 5f && pa.Scale == pe.Scale && pa.Scale < 0.5f, $"{pa.Scale} {pa.Width}+{pe.Width}");
+    Check("底部两块：分别贴左下角与右下角，互不重叠、不越界、在三张卡下方", pa.Left < -BagLayout.RefWidth / 2f + 30f && pe.Right > BagLayout.RefWidth / 2f - 30f && !BagBlocks.Overlap(pa, pe) && BagBlocks.Inside(pa, BagLayout.RefWidth, BagLayout.RefHeight, cardsBottom) && BagBlocks.Inside(pe, BagLayout.RefWidth, BagLayout.RefHeight, cardsBottom), $"{pa.Bottom}..{pa.Top} {pe.Bottom}..{pe.Top} 卡下缘 {cardsBottom}");
+    Check("枢轴位置换算（左下枢轴 / 上缘中点枢轴）", Math.Abs(pa.X - pa.Left) < 1e-3f && Math.Abs(pa.Y - pa.Bottom) < 1e-3f && Math.Abs(pe.X - (pe.Left + pe.Width / 2f)) < 1e-3f && Math.Abs(pe.Y - pe.Top) < 1e-3f);
+    var (px, py) = BagBlocks.Popup(pe, 514f, BagLayout.RefWidth);
+    Check("悬浮详情卡夹在面板内、在槽上方", Math.Abs(px) + 257f <= BagLayout.RefWidth / 2f && py > pe.Top);
+    var (sa, se) = BagBlocks.Place(1280f, 720f, ammo, extra);
+    Check("别的分辨率下仍满足占比与不重叠", sa.Width + se.Width <= 320f + 1e-3f && sa.Height <= 144f && !BagBlocks.Overlap(sa, se));
+    var (ta, te) = BagBlocks.Place(1920f, 1080f, new BagBlock("a", 100f, 50f, 0f, 0f), new BagBlock("b", 120f, 40f, 0f, 0f));
+    Check("本来就小的块不放大", ta.Scale == 1f && te.Scale == 1f);
     var two = BagLayout.Compute(2);
     Check("两张卡也能算（原版两枪位）", two.Fits() && two.CardX.Count == 2 && Math.Abs(two.CardX[0] + two.CardX[1]) < 1e-3f);
     var five = BagLayout.Compute(5);
@@ -535,6 +547,48 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
     Check("按钮自下而上排，不越出面板", SmithThird.ButtonY(0) < SmithThird.ButtonY(1) && SmithThird.ButtonY(2) + SmithThird.ButtonHeight / 2f <= SmithThird.PanelHeight / 2f && SmithThird.ButtonsTop(3) < SmithThird.PanelHeight / 2f);
     Check("标题", SmithThird.Title("铭刻手炮", 5, true) == "铭刻手炮  等级5" && SmithThird.Title(null, 0, false) == "Starting weapon");
     Check("日志写清各按钮", SmithThird.Describe(9, 1960, 5, new[] { "A", "B" }, b).Contains("升级:300") && SmithThird.Describe(9, 1960, 5, null, b).Contains("蚀刻:600(灰)"));
+}
+
+// ---- Harmony 补丁目标核对：读 interop 程序集的元数据，目标方法必须存在，且没写参数类型时不能有重载（否则运行时 Ambiguous match，PatchAll 中断）----
+{
+    var dll = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../dev/interop/Assembly-CSharp.dll"));
+    var loaderDir = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../loader"));
+    if (!File.Exists(dll)) Console.WriteLine("skip Harmony 补丁目标核对：没有 " + dll);
+    else
+    {
+        using var fs = File.OpenRead(dll);
+        using var pe = new System.Reflection.PortableExecutable.PEReader(fs);
+        var md = System.Reflection.Metadata.PEReaderExtensions.GetMetadataReader(pe);
+        var methods = new Dictionary<string, Dictionary<string, int>>();     // 类型全名 -> 方法名 -> 个数
+        foreach (var h in md.TypeDefinitions)
+        {
+            var t = md.GetTypeDefinition(h);
+            var full = (md.GetString(t.Namespace) is { Length: > 0 } ns ? ns + "." : "") + md.GetString(t.Name);
+            if (t.GetDeclaringType().IsNil == false) continue;
+            var d = new Dictionary<string, int>();
+            foreach (var mh in t.GetMethods()) { var n = md.GetString(md.GetMethodDefinition(mh).Name); d[n] = d.GetValueOrDefault(n) + 1; }
+            methods[full] = d;
+        }
+
+        var re = new System.Text.RegularExpressions.Regex(@"\[HarmonyPatch\(typeof\(([\w\.]+)\),\s*(?:""(\w+)""|nameof\(([\w\.]+)\))\s*(,[^\]]*)?\)\]");
+        var bad = new List<string>(); var seen = 0;
+        foreach (var f in Directory.GetFiles(loaderDir, "*.cs"))
+            foreach (System.Text.RegularExpressions.Match m in re.Matches(File.ReadAllText(f)))
+            {
+                var type = m.Groups[1].Value;
+                var name = m.Groups[2].Success ? m.Groups[2].Value : m.Groups[3].Value.Split('.').Last();
+                var tail = m.Groups[4].Value;
+                if (tail.Contains("MethodType")) continue;
+                seen++;
+                var where = Path.GetFileName(f) + ": " + type + "." + name;
+                var key = methods.ContainsKey(type) ? type : methods.Keys.FirstOrDefault(k => k.EndsWith("." + type, StringComparison.Ordinal));   // 源码里靠 using 省略了命名空间
+                if (key == null || !methods.TryGetValue(key, out var d)) { bad.Add(where + "（程序集里没有这个类型）"); continue; }
+                if (!d.TryGetValue(name, out var n)) { bad.Add(where + "（没有这个方法）"); continue; }
+                if (n > 1 && !tail.Contains("typeof(")) bad.Add(where + $"（有 {n} 个重载却没写参数类型）");
+            }
+
+        Check($"Harmony 补丁目标存在且不歧义（核对 {seen} 个）", bad.Count == 0, "\n  " + string.Join("\n  ", bad));
+    }
 }
 
 Console.WriteLine(failures == 0 ? "ALL PASSED" : $"{failures} FAILED");

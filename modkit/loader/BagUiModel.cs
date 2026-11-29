@@ -79,15 +79,13 @@ sealed class BagLayout
     public const float CardWidth = 530f;             // 一、二号位卡（PCPackageWeaponHead_Logic）的宽
     public const float MaxPitch = 600f;              // 相邻两张卡中心距的上限（原版一、二号位相距 606）
     public const float SideMargin = 40f;             // 最外侧卡离屏幕边缘的最小距离
-    public const float AmmoRefW = 513f, AmmoRefH = 233f;   // 弹药区（bullet_section）原尺寸，枢轴在左下角
-    public const float AmmoScale = 0.6f;
-    public const float AmmoBottomMargin = 20f;
+    public const float CardsTop = 315f, CardsHeight = 660f;   // 一、二号位卡的上缘与名义高度（卡片下缘 = 315 - 660）
+    public const float BlockMargin = 20f;            // 底部两块离屏幕边缘的距离
+    public const float MaxTotalWidthRatio = 0.25f, MaxHeightRatio = 0.2f;   // 两块合计宽不超过面板宽的 1/4，各自高不超过面板高的 1/5
 
     public List<float> CardX = new();                // 每张卡的中心 x（从左到右 = 一号位、二号位、初始武器）
     public float Pitch;
     public float ExchangeX;                          // 一、二号位之间的"换枪"按钮
-    public float AmmoScaleUsed;
-    public float AmmoX, AmmoY;                       // 弹药区左下角（枢轴）位置
     public float RightEdge;                          // 最右一张卡的右缘
 
     /// <summary>cards 张并排的武器卡（2 或 3）。</summary>
@@ -100,9 +98,6 @@ sealed class BagLayout
         for (var i = 0; i < cards; i++) l.CardX.Add((i - (cards - 1) / 2f) * l.Pitch);
         l.RightEdge = l.CardX[cards - 1] + CardWidth / 2f;
         l.ExchangeX = cards >= 2 ? (l.CardX[0] + l.CardX[1]) / 2f : 0f;
-        l.AmmoScaleUsed = AmmoScale;
-        l.AmmoX = l.RightEdge - AmmoRefW * AmmoScale;
-        l.AmmoY = -RefHeight / 2f + AmmoBottomMargin;
         return l;
     }
 
@@ -117,5 +112,56 @@ sealed class BagLayout
     }
 
     public string Describe() =>
-        $"卡中心 x=[{string.Join(", ", CardX.Select(x => x.ToString("0")))}] 间距={Pitch:0} 换枪按钮 x={ExchangeX:0} 弹药区缩放={AmmoScaleUsed:0.00} 左下角=({AmmoX:0},{AmmoY:0})";
+        $"卡中心 x=[{string.Join(", ", CardX.Select(x => x.ToString("0")))}] 间距={Pitch:0} 换枪按钮 x={ExchangeX:0}";
+}
+
+/// <summary>底部的一块（弹药区 / 备用武器槽）的原始矩形：尺寸与枢轴（0..1）。</summary>
+sealed class BagBlock
+{
+    public string Name;
+    public float W, H, PivotX, PivotY;
+    public BagBlock(string name, float w, float h, float pivotX, float pivotY) { Name = name; W = w; H = h; PivotX = pivotX; PivotY = pivotY; }
+}
+
+/// <summary>一块放到哪里：缩放，枢轴的 anchoredPosition（中心锚点坐标系），以及它占的矩形（左、下、宽、高）。</summary>
+sealed class BagBlockPlacement
+{
+    public string Name;
+    public float Scale, X, Y, Left, Bottom, Width, Height;
+    public float Right => Left + Width;
+    public float Top => Bottom + Height;
+}
+
+static class BagBlocks
+{
+    /// <summary>
+    /// 弹药区（左下角）与备用武器槽（右下角）：同一个缩放，使两块宽度之和不超过面板宽的 1/4、各自高度不超过面板高的 1/5，
+    /// 并保证不超过原尺寸（缩放 &lt;= 1）。cardsBottom：三张卡的下缘 y（中心为原点，向上为正），两块的上缘必须在它之下。
+    /// </summary>
+    public static (BagBlockPlacement Left, BagBlockPlacement Right) Place(float panelW, float panelH, BagBlock left, BagBlock right, float margin = BagLayout.BlockMargin)
+    {
+        var s = Math.Min(1f, (panelW * BagLayout.MaxTotalWidthRatio) / (left.W + right.W));
+        s = Math.Min(s, panelH * BagLayout.MaxHeightRatio / Math.Max(left.H, right.H));
+        return (Make(left, s, -panelW / 2f + margin, -panelH / 2f + margin), Make(right, s, panelW / 2f - margin - right.W * s, -panelH / 2f + margin));
+    }
+
+    static BagBlockPlacement Make(BagBlock b, float s, float left, float bottom) => new()
+    {
+        Name = b.Name, Scale = s, Left = left, Bottom = bottom, Width = b.W * s, Height = b.H * s,
+        X = left + b.PivotX * b.W * s, Y = bottom + b.PivotY * b.H * s,
+    };
+
+    public static bool Overlap(BagBlockPlacement a, BagBlockPlacement b) => a.Left < b.Right && b.Left < a.Right && a.Bottom < b.Top && b.Bottom < a.Top;
+
+    /// <summary>不越出面板，且上缘在 limitTop（三张卡下缘）之下。</summary>
+    public static bool Inside(BagBlockPlacement p, float panelW, float panelH, float limitTop) =>
+        p.Left >= -panelW / 2f - 1e-3f && p.Right <= panelW / 2f + 1e-3f && p.Bottom >= -panelH / 2f - 1e-3f && p.Top <= limitTop + 1e-3f;
+
+    /// <summary>备用武器槽的悬浮详情卡（枢轴在下缘中点）：水平居中于备用武器槽，夹在面板内，下缘贴在槽的上缘上方 gap 处。</summary>
+    public static (float X, float Y) Popup(BagBlockPlacement slot, float popupWidth, float panelW, float gap = 8f)
+    {
+        var x = slot.Left + slot.Width / 2f;
+        var lim = panelW / 2f - popupWidth / 2f;
+        return (Math.Max(-lim, Math.Min(lim, x)), slot.Top + gap);
+    }
 }
