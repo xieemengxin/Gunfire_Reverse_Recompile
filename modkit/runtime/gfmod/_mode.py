@@ -18,6 +18,7 @@ RULE_BASE = 19000          # mod 形态的禁止规则号：19000 起，按形�
 ID_RE = r'^[a-z][a-z0-9_]{0,23}$'
 
 g_Rules = {}               # 形态 id -> 禁止规则号（本轮登记的）
+g_OwnRules = set()
 g_SkillModes = {}          # 技能 SID -> 只能在这些形态内放
 g_Enter = {}               # enter 技能 SID -> 形态 id
 
@@ -87,7 +88,9 @@ def apply_mode(decl):
     lIds = sorted(d['sid'] for d in _registry.declarations('mode'))
     iRule = RULE_BASE + lIds.index(sId)
     oForbid = _game('cl_forbid')
-    if iRule in oForbid.g_Rule2Forbid and sId not in g_Rules:
+    # g_OwnRules 记下我们自己登记过的规则号，整个进程内不清空：每局开始会重新 apply，
+    # 那时 g_Rules 已被清空而表里还留着上一轮我们自己写的规则，不能把它当成“游戏已占用”（实机出过）。
+    if iRule in oForbid.g_Rule2Forbid and sId not in g_Rules and iRule not in g_OwnRules:
         raise ValueError('mode %s: forbid rule %d is already used by the game' % (sId, iRule))
     dTypes = {}
     for sName in dSpec['forbid']:
@@ -95,6 +98,7 @@ def apply_mode(decl):
             dTypes[iType] = 1
     _tables.set_item(oForbid, 'g_Rule2Forbid', iRule, dTypes)
     g_Rules[sId] = iRule
+    g_OwnRules.add(iRule)
     _log.write('GFDIAG mode register id=%s enter=%d rule=%d forbid=%s keys=%s'
                % (sId, dSpec['enter'], iRule, ','.join(dSpec['forbid']), ','.join('%s=%s' % (k, v['skill']) for k, v in sorted(dSpec['keys'].items()))))
 

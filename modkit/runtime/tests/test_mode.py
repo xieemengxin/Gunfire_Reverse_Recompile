@@ -121,3 +121,20 @@ def test_hero_mode_keys_invalid(game, meta, msg):
     game.gfmod._registry.g_Decls[-1]['meta'].update(meta)
     with pytest.raises(ValueError, match=msg):
         apply(game)
+
+
+def test_reapply_does_not_mistake_own_forbid_rule_for_the_games(game):
+    # 实机：每局开始重新 apply 时报 "forbid rule 19000 is already used by the game"——
+    # 表里留着上一轮我们自己写的规则，而本轮的登记表已清空。此后形态没有规则号、资源也没登记。
+    setup_fist(game)
+    apply(game)
+    mode = importlib.import_module('gfmod._mode')
+    forbid = importlib.import_module('cl_forbid')
+    rule = mode.g_Rules['fist']
+    kept = dict(forbid.g_Rule2Forbid[rule])
+    mode.g_Rules.clear()
+    if rule not in forbid.g_Rule2Forbid:           # 上一轮写的规则还在表里
+        importlib.import_module('gfmod._tables').set_item(forbid, 'g_Rule2Forbid', rule, kept)
+    decl = [d for d in game.gfmod._registry.declarations('mode')][0]
+    mode.apply_mode(decl)
+    assert mode.g_Rules['fist'] == rule
