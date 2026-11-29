@@ -112,16 +112,6 @@ def test_cli_prints_heroes(tmp_path, capsys):
     assert "英雄 sid: 501" in capsys.readouterr().out
 
 
-def test_example_hero_builds(tmp_path):
-    import os
-    src = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "examples", "example_hero")
-    build(src, tmp_path / "o", fake_compile)
-    c = json.loads((tmp_path / "o" / "example_hero" / "client.json").read_text(encoding="utf-8"))
-    assert [h["sid"] for h in c["heroes"]] == [501] and c["heroes"][0]["start_weapon"] == 1950
-    assert c["heroes"][0]["skills"] == {"": 9067, "Career": 9064, "Left": 9062, "Reload": 9060, "Right": 9068, "Space": 9061, "Throw": 9065}
-    assert [a["sid"] for a in c["attacks"]] == [9060, 9061, 9062, 9063, 9064, 9065, 9066, 9067, 9068, 9069, 9070, 9071, 9072, 9073, 9074, 9075]
-    assert [a["base"] for a in c["attacks"]] == [1331, 1332, 1330, 9404, 1329, 1434, 1435, 1334, 1336, 1335, 1681, 1337, 1439, 8020, 5327, 5337]
-    assert c["weapons"][0]["base"] == 1202 and c["weapons"][0]["skills"] == {"0": {"skill": 9063, "trigger": "TRIGGER_SINGLE"}}
 
 
 def test_extra_skills_extracted_and_built(tmp_path):

@@ -1,5 +1,5 @@
 """示例 example_ember（被动与状态的验收内容）：按 mod 的方式加载（_boot），再在假战场里走一遍：
-命中概率上灼烧、暴击必上、叠层与周期伤害（来源 = 英雄）、受击后护体（减伤系数）、击杀回血（精英多回）、英雄技能列表里有三个被动。"""
+建英雄（包过的 CBaseHero.InitHero）时三个被动授予原版英雄、命中概率上灼烧、暴击必上、叠层与周期伤害（来源 = 英雄）、受击后护体（减伤系数）、击杀回血（精英多回）。"""
 import importlib
 import os
 
@@ -16,22 +16,25 @@ def _files():
         return {'ember.py': f.read()}
 
 
+class Hero(FakeUnit):
+    def GetInitWeaponSID(self):            # 假游戏的 CBaseHero.InitHero 要它（开局武器）
+        return 1202
+
+
 def test_example_ember(game, finder_mod, tmp_path):
     mods = add_mods(tmp_path, finder_mod, [('example_ember', _files())])
     st = game.gfmod._boot(session(mods))
     assert st['ok'], st['error']
-    assert st['heroes'] == [502]
+    assert st['heroes'] == [] and 'cl_hero.CBaseHero.InitHero' in st['wraps']
     assert sorted(st['inspect_passives']) == ['18601', '18602', '18603'] and sorted(st['inspect_states']) == ['51001', '51002']
-    assert st['inspect_states']['51001']['in_g_State'] and st['inspect_passives']['18601']['heroes'] == [502]
-    lList = game.cl_hero.GetHeroData(502).m_PerformList
-    assert [s for s in lList if 18600 < s < 18700] == [18601, 18602, 18603]
+    assert st['inspect_states']['51001']['in_g_State'] and st['inspect_passives']['18601']['heroes'] == []
 
     w = FakeGame()
-    hero = FakeUnit(w, 1, 'hero', hp=10000, sid=502)
+    hero = Hero(w, 1, 'hero', hp=10000, sid=205)
     mob = FakeUnit(w, 5, 'monster', pos=(3.0, 0.0, 0.0), hp=100000)
     elite = FakeUnit(w, 6, 'elite', pos=(4.0, 0.0, 0.0), hp=100000)
-    for iSid in lList:                     # 游戏的 InitPerform：逐个 AddPerform（不认识的原版号在假容器里取不到，跳过）
-        hero.AddPerform(iSid, 1)
+    game.cl_hero.CBaseHero.InitHero(hero, 1, 1, 205)      # 游戏建原版英雄 205：示例包的那一层在原函数之后 grant 三个被动
+    assert sorted(hero.m_Perform.m_Perform) == [18601, 18602, 18603]
     assert hero.QueryAttr('HPMax') == 10800 and hero.QueryAttr('MoveSpeed') == 525
 
     S = importlib.import_module('gfmod._state')

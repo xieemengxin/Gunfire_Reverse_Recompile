@@ -40,22 +40,5 @@
       "effect": null,
       "weight": 0
     }
-  ],
-  "heroes": [
-    {
-      "sid": 502,
-      "base": 205,
-      "name": {
-        "SimpleCN": "余烬",
-        "English": "Ember"
-      },
-      "desc": {
-        "SimpleCN": "GFMod 示例：被动与状态（嗜血、引燃、余烬护体）。",
-        "English": "GFMod sample: passives and states."
-      },
-      "skills": {},
-      "start_weapon": null,
-      "extra_skills": []
-    }
   ]
 }

@@ -4,7 +4,7 @@
 （被动 perform、状态 CState、生命周期 CLifeCycle、消息中心），后续的铭刻 / 秘卷 / 祝福 / 觉醒 / 武器 / 怪物都建立在同一个"类体 → 生命周期函数"编译器上。
 
 约定：`CL/` = `decompiled_data1_full/clientlogic/`；`dump` = `modkit/dev/build/stubs/work/dump/dump.cs`；IDA 地址是旧版二进制（名字一致，地址不同）。
-示例：`modkit/examples/example_ember`（以太子为底的英雄「余烬」：三个被动 + 两个状态）；自检脚本：`modkit/skills/gfmod-effects/scripts/` 的 `check_effects.py`、`grant_passive.py`、`add_state.py`（用法见 `gfmod-effects` skill）。
+示例：`modkit/examples/example_ember`（三个被动 + 两个状态；被动包一层 `CBaseHero.InitHero` 用 `gfmod.grant` 授予所有英雄）；自检脚本：`modkit/skills/gfmod-effects/scripts/` 的 `check_effects.py`、`grant_passive.py`、`add_state.py`（用法见 `gfmod-effects` skill）。
 
 ## 1. 写法
 

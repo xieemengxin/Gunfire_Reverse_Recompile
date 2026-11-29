@@ -8,7 +8,7 @@
 | `loader/` | BepInEx 插件：发现 mod、算指纹、往客户端表加行、把引导代码送进逻辑层 |
 | `runtime/` | 游戏解释器里运行的 Python 包 `gfmod`：模块查找器、注册表、写表、每局钩子、联机握手 |
 | `sdk/` | 打包工具 `gfmod new / build / install / export` |
-| `examples/` | 示例 mod（`example_gun` 武器、`example_patch` 改原版武器、`example_stage` 怪物与关卡、`example_hero` 英雄（克隆形态）、`example_brawler` 从零的英雄与 `@skill`、`example_cannon` 可带铭刻的开局武器、`example_ricochet` 从零的武器技能与武器、`example_brute` 全新种类的怪物与怪物 AI） |
+| `examples/` | 示例 mod（`example_patch` 改原版武器、`example_stage` 怪物与关卡、`example_brawler` 从零的英雄与 `@skill`、`example_ricochet` 从零的武器技能与武器、`example_ember` 被动与状态、`example_brute` 全新种类的怪物与怪物 AI） |
 | `probe/` | 一次性探针插件（确认游戏侧事实用） |
 | `dev/` | 远程部署/启动脚本 `win.sh`、demo 打包、BepInEx 补丁 |
 | `docs/` | 武器表清单、demo 测试说明 |
@@ -37,7 +37,7 @@ class Prototype1:
   把原版武器的外观导出成目录（`model.json`、`textures/*.png`、`icon.png`，参考资料在 `reference/`，需要 UnityPy 和游戏资源索引，
   见 `modkit/assets/README.md`）→ 改里面的 PNG → 声明 `model="assets/proto3"`。没改过的图和 `model.json` 里没列出的条目保持原样；
   声明了 `model` 的武器有自己的外形号（= `sid`），`model.json` 的 `motion` 指明动作、骨架、持握沿用哪个原版外形号。
-  旧的 `look=` 参数已取消。示例见 `modkit/examples/example_gun/logic/models.py`。
+  旧的 `look=` 参数已取消。
 - 装饰器参数必须是字面量（打包工具静态读取它们生成客户端数据，不执行你的代码）。
 - 文本的键是语言代号：`SimpleCN`、`TraditionCN`、`English`、`Japanese` 等（游戏文本表 `normaltextdata_<代号>` 的后缀）。
 - `on_game_start(fn)` / `on_game_end(fn)`：每局开始 / 结束的回调；`wrap(模块名, 属性)`：包装游戏函数。
@@ -133,7 +133,7 @@ class Brawler:
 - mod 英雄默认可选，不受 DLC 锁限制（以 DLC 英雄为 base 也一样），登录时自动放进英雄容器并满级；英雄等级与统计不写进存档，卸载 mod 后读档当前英雄回退默认英雄。局内存档点不为 mod 英雄保存。
 - 额外技能：`extra_skills=[9081, {"skill": 9082, "key": "X"}]`，只接受 `@skill` 声明的技能（见下节；键缺省取 `@skill` 的 key，键名为 Unity KeyCode，除 W A S D E Q R F 外的大写字母 / F1–F12 / Mouse3–6 / Keypad0–9 / Alpha5–9）。`@attack` 派生的英雄技能放进来会在客户端抢走 E 位，所以报错，它们应放在 `skills=` 的槽里。
 - 新英雄在逻辑层和客户端都是自己的编号（501）；技能 `skills=`（技能位）与 `replace={base 技能: 自己的技能}`（不占位的技能）都用自己派生的技能 SID，游戏里按 base 技能 / 英雄编号写死的地方走别名层（见 `modkit/docs/hero_tables.md` 的清单）。Left / Right / Space / Reload 位仍需先 E 变身（客户端要求状态 33604）。
-- 节点方法里要取同一技能的另一个节点类用 `gfmod.node(cls, 节点号)`。示例 `modkit/examples/example_hero`；登记点、Career 使用点、客户端限制、存档处理与依据见 `modkit/docs/hero_tables.md`。
+- 节点方法里要取同一技能的另一个节点类用 `gfmod.node(cls, 节点号)`。登记点、Career 使用点、客户端限制、存档处理与依据见 `modkit/docs/hero_tables.md`。
 
 ### 从零的英雄（不写 base）
 
@@ -276,7 +276,7 @@ class Ember:
 - `fx.hit` / `fx.area`（即时伤害，可顺带加状态）、`fx.cast`（以服务器校验放一个原版技能；`@skill` 暂不支持服务器模式）；
   `fx.shield`（回护盾，面板数）、`fx.overshield(目标, 面板数, 秒)`（临时护盾：游戏的过量护盾，到期收回没被打掉的部分）、`fx.is_controlled(受击者)`（本平台的击飞 / 击退 / 击晕）；
   `@on(..., cooldown=4, cooldown_group="g")` 同组处理器共用内置冷却。数值单位：属性的 `add` 是内部单位（生命 / 护盾 / 护甲 = 面板 ×100），效果函数是面板数。
-- 示例 `modkit/examples/example_ember`；事件词表、两层登记点与依据、单位、生命周期、实机日志判据见 `modkit/docs/passive_and_state.md`。
+- 示例 `modkit/examples/example_ember`（三个被动用 `gfmod.grant` 授予所有英雄）；事件词表、两层登记点与依据、单位、生命周期、实机日志判据见 `modkit/docs/passive_and_state.md`。
   自检：`modkit/skills/gfmod-effects/scripts/` 的 `check_effects.py`、`grant_passive.py`、`add_state.py`。
 
 ## 初始武器带铭刻（基础武器 `inscribable=True`）
@@ -292,7 +292,6 @@ class EtchedCannon:
   不声明的基础武器与熔炉完全一样。逻辑层依据与取舍见 `modkit/docs/weapon_tables.md`「基础武器带铭刻」。
 - 客户端界面（`modkit/docs/weapon_ui.md`）：背包（Tab）的武器页用原版控件重新排版——一号位 / 二号位 / 初始武器三张原版武器卡并排（第三张克隆自二号位卡、标题"初始武器"），弹药块与备用武器块原样缩小放到底部左右两角；
   配置 `BagUi.WeaponPage`（`always` 缺省 / `auto` 仅有可铭刻初始武器时 / `off`）。工匠界面在右缘多画一张初始武器的卡（`SmithUi.Mode`，缺省 `auto`）。原版界面不销毁，出错自动还原。
-- 示例：`modkit/examples/example_cannon`（`@weapon(sid=1960, base=1202, inscribable=True)` + 以默认英雄 205 为底、开局带它的英雄 560）。
 
 ## 创意工坊（游戏内 mod 管理，本地部分）
 

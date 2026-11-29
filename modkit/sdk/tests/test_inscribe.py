@@ -68,11 +68,3 @@ def test_build_chain_through_mod_base_weapon(tmp_path):
 def test_build_rejects_non_base_weapon(tmp_path):
     with pytest.raises(DeclarationError, match="inscribable"):
         build_text(tmp_path, SRC % (1960, 1002, ", inscribable=True"))
-
-
-def test_example_cannon_builds(tmp_path):
-    src = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "examples", "example_cannon")
-    build(src, tmp_path / "o", fake_compile)
-    c = json.loads((tmp_path / "o" / "example_cannon" / "client.json").read_text(encoding="utf-8"))
-    assert c["weapons"][0]["sid"] == 1960 and c["weapons"][0]["inscribable"] is True and c["weapons"][0]["base"] == 1202
-    assert c["heroes"][0]["sid"] == 560 and c["heroes"][0]["base"] == 205 and c["heroes"][0]["start_weapon"] == 1960

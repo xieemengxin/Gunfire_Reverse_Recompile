@@ -1,24 +1,18 @@
 # GFMod 第一阶段 demo：测试说明
 
 demo 包：`modkit/dev/make_demo.sh` 生成 `modkit/dev/dist/gfmod-demo.zip`，内容是 BepInEx（本仓库从你的分支
-源码构建，带一处补丁）、GFMod 加载器、示例 mod `example_gun`（武器"试作一型"，SID 1901，以铁骑 1002 为基础：
-攻击 16000、射击间隔 200、弹匣 60）。
+源码构建，带一处补丁）、GFMod 加载器、示例 mod `example_ricochet`（从零的武器"回弹炮" SID 1951、"三连发射线枪" SID 1952，
+原版武器只当外形模板；数值、开火技能都是自己的，见 `weapon_fire.md`）。
 
 ## 安装
 
 把 zip 里 `gfmod-demo/` 下的全部内容解压到游戏根目录（`Gunfire Reborn.exe` 所在目录）。
-开发机上的那份已经装好。卸载：删掉 `BepInEx/mods/example_gun`（只卸 mod）或整个 `BepInEx` 目录加
+卸载：删掉 `BepInEx/mods/example_ricochet`（只卸 mod）或整个 `BepInEx` 目录加
 `winhttp.dll`、`doorstop_config.ini`、`.doorstop_version`、`dotnet/`（全部卸掉）。
 
 ## 启动后先看日志
 
-`BepInEx/LogOutput.log` 里应有（已在开发机上远程验证过）：
-
-```
-[Message:GFMod Loader] mod example_gun@0.1.0 武器 1 把
-[Message:GFMod Loader] 客户端武器表（TableDataManager.Init，语言 SimpleCN）：新增 1，刷新 0，总行数 74
-[Message:GFMod Loader] 逻辑层已加载 mod：武器 [1901]
-```
+`BepInEx/LogOutput.log` 里应有 `mod example_ricochet@0.1.0` 的加载记录与"客户端武器表 … 补入 2 行"；启动回报 `BepInEx/gfmod/report.json` 的 `weapons` 是 `[1951, 1952]`。
 
 逻辑层的事件记在 `BepInEx/gfmod/runtime.log`（开局、结束、拒绝开局、异常）。
 
@@ -27,11 +21,11 @@ demo 包：`modkit/dev/make_demo.sh` 生成 `modkit/dev/dist/gfmod-demo.zip`，�
 | # | 操作 | 预期 | 出问题时看 |
 |---|---|---|---|
 | 1 | 单机开一局 | 正常进入；`runtime.log` 出现 `game created id=… players=1` | `runtime.log`、`LogOutput.log` |
-| 2 | 拿到"试作一型"：掉落 / 武器箱里随机出现（与其它约 70 把武器同权重）；装了 GuGuMod 的话在 GMPro 面板执行 `from Utils import Utils; Utils.addWeapon(heroId, 1901, 1)` | 名称显示"试作一型"，描述是示例文字，外观和图标是铁骑；弹匣 60 发，射速明显快于铁骑 | 名称/描述不对 → `LogOutput.log` 里"客户端武器表"那行；拿不到 → `report.json` |
+| 2 | 拿到"回弹炮"：掉落 / 武器箱里随机出现（声明了 `drop=True`）；开发控制台 `gfmod run modkit/skills/gfmod-weapon/scripts/drop_weapon.py -- 1951` 直接掉在脚下 | 名称显示"回弹炮"，描述是示例文字，外观是烈焰弹丸；弹体反弹两次后爆炸 | 名称/描述不对 → `LogOutput.log` 里"客户端武器表"那行；拿不到 → `report.json` |
 | 3 | 打完或退出这一局，再开一局 | 第二局里武器仍然可用；`runtime.log` 有两次 `game created` | `runtime.log` |
-| 4 | 退出游戏，删掉 `BepInEx/mods/example_gun`，再进游戏 | 与原版一致；图鉴、解锁、存档正常 | 游戏表现 |
+| 4 | 退出游戏，删掉 `BepInEx/mods/example_ricochet`，再进游戏 | 与原版一致；图鉴、解锁、存档正常 | 游戏表现 |
 | 5 | 两台机器装相同的 demo，P2P 联机开一局 | 正常开局，双方都能看到并使用该武器；主机的 `runtime.log` 有 `players=2` | 两边的 `runtime.log` |
-| 6 | 一台装 demo、另一台删掉 `example_gun`（或是纯原版），由**装了 mod 的一方当主机** | 不开局；主机 `runtime.log` 有 `refused: … mod 不一致 …`；双方应看到一条提示 | 主机 `runtime.log`；并请告诉我双方各自看到了什么（提示有没有出现、界面停在哪） |
+| 6 | 一台装 demo、另一台删掉 `example_ricochet`（或是纯原版），由**装了 mod 的一方当主机** | 不开局；主机 `runtime.log` 有 `refused: … mod 不一致 …`；双方应看到一条提示 | 主机 `runtime.log`；并请告诉我双方各自看到了什么（提示有没有出现、界面停在哪） |
 | 7 | 同上，但由**没装 mod 的一方当主机** | 见下方"已知限制" | — |
 
 ## 已知限制（demo 阶段）
@@ -50,4 +44,4 @@ demo 包：`modkit/dev/make_demo.sh` 生成 `modkit/dev/dist/gfmod-demo.zip`，�
   因为逻辑层不会引用它，这一行不起作用。
 - 打包工具在 macOS 和 Windows 上都能编译 mod。两个平台的产物语义相同，但个别文件的字节可能不同
   （marshal 的引用标记取决于解释器内部的引用计数），所以联机双方要用**同一份构建产物**，不要各自从源码构建。
-- mod 武器的 SID 必须在 1001–1999 里游戏没占用的号（客户端按这个范围判断武器），外观只能复用现有武器。
+- mod 武器的 SID 必须在 1001–1999 里游戏没占用的号（客户端按这个范围判断武器）。

@@ -194,7 +194,7 @@ def test_example_ember_builds(tmp_path):
     src = os.path.join(MODKIT, "examples", "example_ember")
     build(src, tmp_path / "o", fake_compile)
     c = json.loads((tmp_path / "o" / "example_ember" / "client.json").read_text(encoding="utf-8"))
-    assert [h["sid"] for h in c["heroes"]] == [502] and c["heroes"][0]["base"] == 205
+    assert "heroes" not in c                       # 被动用代码授予所有英雄（gfmod.grant），示例不声明英雄
     assert [(s["sid"], s["kind"], s["max_stacks"], s["icon"]) for s in c["states"]] == [
         (51001, "debuff", 5, "assets/icons/burn.png"), (51002, "buff", 1, "assets/icons/ember_guard.png")]
     assert (tmp_path / "o" / "example_ember" / "assets" / "icons" / "burn.png").exists()

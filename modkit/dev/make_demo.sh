@@ -7,7 +7,8 @@ rm -rf "$OUT" "$OUT.zip" && mkdir -p "$OUT"
 cp -R dev/dist/BepInEx-Unity.IL2CPP-win-x64/. "$OUT"/
 loader/build.sh >/dev/null
 cp -R loader/out/. "$OUT/BepInEx"/
-sdk/gfmod build examples/example_gun -o examples/build >/dev/null
-sdk/gfmod install examples/build/example_gun "$OUT" >/dev/null
+TMPB="$(mktemp -d)"
+sdk/gfmod build examples/example_ricochet -o "$TMPB" >/dev/null
+sdk/gfmod install "$TMPB/example_ricochet" "$OUT" >/dev/null
 (cd dev/dist && zip -q -r gfmod-demo.zip gfmod-demo)
 echo "$PWD/$OUT.zip"
