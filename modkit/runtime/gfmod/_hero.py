@@ -40,7 +40,6 @@ CAREER_MIN, CAREER_MAX = 500, 65535  # Career 不进网络包；原版 101–150
 SCRATCH_PERFORMS = (1310, 4249)      # 全体英雄都带：冲刺（PF_SHIFT）与英雄通用被动
 SCRATCH_START_WEAPON = 1202          # 熔炉
 SCRATCH_MODEL_TEMPLATE = 1001        # cl_modeldefine.g_ModelDefine 照抄哪个英雄模型号的碰撞 / 寻路定义（原版 23 个英雄模型同值）
-RECORD_HERO = 205                    # 近期战绩里无 base 的 mod 英雄记成 DEFAULT_HERO（卸载 mod 后按英雄号查表不出错）
 SLOT_NAMES = ('Career', 'Throw')     # 无 base 英雄必须声明的展示技能位（客户端选人 / 技能面板按这两个键取表行）
 # 属性模板：键集合与缺省值照原版 205（cl_hero/pc/h205.py），作者用 attrs= 覆盖。SDK 的 gfmod_sdk.build.SCRATCH_BASE_ATTR 同值（测试断言）
 SCRATCH_BASE_ATTR = {
@@ -722,8 +721,16 @@ _g_Wrappers = {}
 
 
 def _fix_report(orig, self, pid, *args, **kwargs):
-    # 战报里的英雄记成 mod 英雄的 SID：这样长期统计（按 SID 记）能认出并丢掉它，不会算到 base 英雄头上
+    # 战报里的英雄记成 mod 英雄的 SID：这样长期统计（按 SID 记）能认出并丢掉它，不会算到 base 英雄头上。
+    # 队伍表里每个队友的 Hero（关卡结束战报，cl_warmgr/mobject.py:1914 取 oTeamHero.m_SID）同样换成各自的 mod 英雄 SID
     dInfo = orig(self, pid, *args, **kwargs)
+    if isinstance(dInfo, dict) and isinstance(dInfo.get('Team'), dict):
+        for dMember in dInfo['Team'].values():
+            if isinstance(dMember, dict) and 'Hero' in dMember and 'pid' in dMember:
+                oMember = self.GetHeroByPlayer(dMember['pid'])
+                iMemberMod = getattr(oMember, 'm_ModHero', 0) if oMember is not None else 0
+                if iMemberMod:
+                    dMember['Hero'] = iMemberMod
     oHero = self.GetHeroByPlayer(pid)
     iMod = getattr(oHero, 'm_ModHero', 0) if oHero is not None else 0
     if iMod and isinstance(dInfo, dict):
@@ -773,14 +780,6 @@ def _player_hero_data(orig, self, iHero, *args, **kwargs):
         self.AddNewDataKey(self.m_DefaultHeroData, dFake)
         return dFake
     return orig(self, iHero, *args, **kwargs)
-
-
-def hero_for_record(iHero):
-    # 近期战绩里的英雄：mod 英雄换成它的 base（卸载后客户端按它查英雄不会出错）；无 base 的换成 RECORD_HERO（205）
-    if is_scratch(iHero):
-        return RECORD_HERO
-    iBase = base_of(iHero)
-    return iHero if iBase is None else iBase
 
 
 SHELL_SLOTS = (('E', 'Career'), ('Q', 'Throw'))     # 外壳英雄的原版 E / Q：m_HeroPerform 里的 Career / Throw 技能

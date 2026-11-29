@@ -357,6 +357,9 @@ def test_reports_carry_mod_sid(game):
     oVan = game.cl_hero.CBaseHero()
     oVan.InitHero(5, 10, 220)
     assert war_manager(game, oVan).CreateWarEndReport(7, 1, False)['Hero'] == 220
+    wm.m_Heroes = {7: new_hero_obj(game), 8: oVan}
+    dTeam = wm.CreateLevelEndReport(8, 1)['Team']          # 队友表里的 mod 英雄同样是它自己的 SID（局内对象的 m_SID 是 base 220）
+    assert dTeam[107]['Hero'] == 501 and dTeam[108]['Hero'] == 220
 
 
 def test_no_record_for_mod_hero(game):
@@ -407,15 +410,21 @@ def test_illustration_drops_mod_hero_entries(game):
     assert illus.m_HeroItem == {220: {1003: {'HeroSID': 220, 'UT': 1}}}
 
 
-def test_recent_war_records_base_hero(game):
+def test_recent_war_never_records_mod_hero_as_vanilla(game):
     declare_hero(game)
     apply(game)
     install(game)
-    war = importlib.import_module('container.warresultcon').CSingleWarInfo()
-    war.DealWarReport({'Hero': 501, 'Team': {1: {'Hero': 501}, 2: {'Hero': 205}, 3: {}}})
-    assert war.m_Data['HE'] == 220 and war.m_Data['TM'] == {1: 220, 2: 205, 3: None}
-    war.DealWarReport({'Hero': 205})
-    assert war.m_Data['HE'] == 205
+    W = importlib.import_module('container.warresultcon')
+    recent = W.CRecentWarContainer()
+    recent.LevelReport({'FightIndex': 1, 'Hero': 501, 'Weapon': []})
+    recent.WarReport({'FightIndex': 1, 'Hero': 501, 'Report': {'CurLv': 1101178}})
+    assert recent.m_Wars == {}                                   # 自己是 mod 英雄：整条不写（HE 是必填，不记成 base 220）
+    recent.LevelReport({'FightIndex': 2, 'Hero': 205, 'Weapon': [],
+                        'Team': {1: {'Hero': 501, 'pid': 5}, 2: {'Hero': 205, 'pid': 6}}})
+    recent.WarReport({'FightIndex': 2, 'Hero': 205, 'Report': {'CurLv': 1101178}})
+    rec = recent.m_Wars[2].m_Data
+    assert rec['HE'] == 205 and rec['TM'] == {2: {'HE': 205, 'WP': []}}       # mod 英雄队友那一项去掉
+    assert 220 not in [m['HE'] for m in rec['TM'].values()]
 
 
 def test_hero_helpers(game):
@@ -424,7 +433,7 @@ def test_hero_helpers(game):
     h = importlib.import_module('gfmod._hero')
     assert [h.is_mod_hero(x) for x in (501, 220, True, '501', None)] == [True, False, False, False, False]
     assert h.base_of(501) == 220 and h.base_of(220) is None
-    assert h.hero_for_record(501) == 220 and h.hero_for_record(205) == 205
+    assert not hasattr(h, 'hero_for_record') and not hasattr(h, 'RECORD_HERO')
 
 
 # ---- 启动回报 ----

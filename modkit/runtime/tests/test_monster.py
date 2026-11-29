@@ -250,17 +250,36 @@ def install_filter(game):
     importlib.import_module('gfmod._hooks').install_game_hooks()
 
 
-def test_boss_detail_skips_mod_sid_but_kind_stats_follow_base(game):
-    declare_monster(game)
+class _Obj(object):
+    def __init__(self, **kw):
+        self.__dict__.update(kw)
+
+
+class _Game(object):
+    def __init__(self, objs):
+        self.m_Objs = objs
+
+    def GetObject(self, i):
+        return self.m_Objs.get(i)
+
+
+def test_mod_monster_kills_never_count_as_the_vanilla_kind(game):
+    declare_monster(game)                       # 40011，DataSID 沿用 base 21013 的 2101
     install_filter(game)
-    # 按 DataSID 记的：变体的击杀就是 base 种类的击杀，不过滤
-    illus = importlib.import_module('container.illustration').CMonsterIllustration()
-    illus.UpdateWarBackData({2101: 3})
-    assert illus.m_Killed == {2101: 3}
-    con = importlib.import_module('container.unlockprogresscon').CUnlockProgressContainer()
-    con.LevelReport2(None, {2101: {1: {0: 2}}})
-    assert con.m_AllKillMonsterInfo == {2101: {1: {0: 2}}}
-    # 按 SID 记的：过滤
+    oGame = _Game({1: _Obj(m_SID=21013, m_DataSID=2101, m_Boss=0), 2: _Obj(m_SID=40011, m_DataSID=2101, m_Boss=1),
+                   3: _Obj(m_SID=3901, m_DataSID=39, m_Boss=1)})
+    rep = importlib.import_module('cl_warmgr.warreport').CWarReportElement(oGame, [5])
+    for vid in (1, 2, 2, 3):
+        rep.OnKill(None, object(), {'VID': vid})
+    d = rep.m_WarReportData.m_PlayerData[5]
+    assert d['KillMonster'] == {2101: 1, 39: 1}                   # 按种类号记的：mod 怪物不算成原版的 2101
+    assert d['Kill'] == 4 and d['KillBoss'] == 3                  # 不带种类号的总数照常
+    assert rep.m_UnlockMonster == {2101: 1, 39: 1}                # 图鉴 / 解锁进度的 UnlockMonster 同样不算
+    assert d['KillBossDetail'] == {40011: 2, 3901: 1}             # 按 SID 记的在逻辑层照常，写存档时（AddKillBossDetail）过滤
+    trig = importlib.import_module('cl_progressunlock.trigger').CKillTrigger(_Obj(m_Game=oGame), [2101])
+    trig.OnKill({'VID': 2})
+    trig.OnKill({'VID': 1})
+    assert trig.m_Hits == [2101]                                  # 击杀解锁进度：只有原版的那只
     info = importlib.import_module('container.warresultcon').CPlayerInfo()
     data = {}
     report = {'KillBossDetail': {3901: 1, 40011: 2}}

@@ -200,8 +200,15 @@ def test_save_record_and_reports(game, moddir):
     assert con.m_Records[1]['Level']['LayerNum'] == 2
     con.DealRecordReport({'FightIndex': 2, 'SavedRecord': {'Level': {'LevelID': 8100103, 'LayerNum': 2, 'LevelNum': 1}}})
     assert 2 not in con.m_Records                                   # 在 mod 幕里不写存档点
+    con.DealRecordReport({'FightIndex': 2, 'SavedRecord': {'Level': {'LevelID': 1101177, 'LayerNum': 2, 'LevelNum': 2}}})
+    assert 2 not in con.m_Records                                   # mod 幕里用的原版关也一样：位置是 mod 幕的
+    con.DealRecordReport({'FightIndex': 2, 'SavedRecord': {'Hero': {'SID': 1}}})
+    assert 2 not in con.m_Records                                   # 没写的存档点之后的部分更新也不写
     con.DealRecordReport({'FightIndex': 3, 'SavedRecord': {'Hero': {'SID': 1}}})
     assert con.m_Records[3] == {'Hero': {'SID': 1}}
+    con.DealRecordReport({'FightIndex': 2, 'SavedRecord': {'Level': {'LevelID': 1101178, 'LayerNum': 3, 'LevelNum': 1}}})
+    con.DealRecordReport({'FightIndex': 2, 'SavedRecord': {'Hero': {'SID': 1}}})
+    assert con.m_Records[2] == {'Hero': {'SID': 1}}               # 回到原版幕写了完整存档点：之后的部分更新照常
     ctrl = importlib.import_module('cl_warmgr.levelctrl').CLevelCtrlElement()
     ctrl.Load({'LayerNum': 2, 'LevelNum': 1})
     assert ctrl.m_Saved['LayerNum'] == 3
@@ -210,10 +217,45 @@ def test_save_record_and_reports(game, moddir):
     op = importlib.import_module('roomsub.playerop')
     del op.g_Calls[:]
     op.WarEndReport(0, 1, 2, {'Report': {'Layer': 3, 'LayerLv': (3, 2), 'k': 1}})
-    op.WarEndReport(0, 1, 2, {'Report': {'Layer': 2, 'LayerLv': (2, 2)}})
+    op.WarEndReport(0, 1, 2, {'Report': {'Layer': 2, 'LayerLv': (2, 2), 'Level': 2}})
     op.WarEndReport(0, 1, 2, {'Report': {'Layer': 1, 'LayerLv': (1, 1)}})
-    assert [c[1]['Report'] for c in op.g_Calls] == [{'Layer': 2, 'LayerLv': (2, 2), 'k': 1}, {'Layer': 1, 'LayerLv': (1, 3)},
+    # 结束在 mod 幕里：不写成"前一幕的 Boss 位"，位置是每局都有的起点（不算进度、不触发按层解锁）
+    assert [c[1]['Report'] for c in op.g_Calls] == [{'Layer': 2, 'LayerLv': (2, 2), 'k': 1}, {'Layer': 1, 'LayerLv': (1, 0), 'Level': 0},
                                                    {'Layer': 1, 'LayerLv': (1, 1)}]
+
+
+def test_war_ending_in_mod_act_writes_no_recent_record(game, moddir):
+    free_levels(game, moddir)
+    act(game)
+    apply(game)
+    hooks(game)
+    install_filter(game)
+    recent = importlib.import_module('container.warresultcon').CRecentWarContainer()
+    op = importlib.import_module('roomsub.playerop')
+    op.g_EndSinks[:] = [recent.WarReport]
+    try:
+        recent.LevelReport({'FightIndex': 7, 'Hero': 205, 'Weapon': []})           # 局中已建的那条（未完成）
+        op.WarEndReport(0, 1, 2, {'FightIndex': 7, 'Hero': 205, 'Report': {'Layer': 2, 'Level': 1, 'CurLv': 1101177}})
+        assert 7 not in recent.m_Wars and recent.m_Removed == [(7, 'gfmod')]
+        op.WarEndReport(0, 1, 2, {'FightIndex': 8, 'Hero': 205, 'Report': {'Layer': 3, 'Level': 1, 'CurLv': 1101178}})
+        assert recent.m_Wars[8].m_Data['LA'] == 2 and recent.m_Wars[8].m_Data['CL'] == 1101178     # 原版幕照常、换回原版编号
+    finally:
+        op.g_EndSinks[:] = []
+
+
+def test_played_levels_in_mod_act_are_not_recorded(game, moddir):
+    free_levels(game, moddir)
+    act(game)
+    apply(game)
+    hooks(game)
+    install_filter(game)
+    res = importlib.import_module('container.warresultcon').CWarResultContainer()
+    # mod 幕（层 2）里打的原版关：游戏会按 GetBaseLayer 记成 like 幕（层 1）的位置——不写
+    res.RecordHistoryLevel({'Report': {'LevelID': 1101177}, 'LayerLv': (2, 2), 'BaseLayer': 1})
+    res.UpdateVisit({'Report': {'LevelID': 1101177}, 'LayerLv': (2, 2)})
+    assert res.m_LevelRecord == [] and res.m_MainLevelRecord == {} and res.m_VisitInfo is None
+    res.RecordHistoryLevel({'Report': {'LevelID': 1101178}, 'LayerLv': (3, 1), 'BaseLayer': 2})
+    assert res.m_LevelRecord == [1101178]
 
 
 def test_save_untouched_without_acts(game, moddir):
@@ -268,8 +310,8 @@ def test_act_first_save_and_reports(game, moddir):
     assert con.m_Records[2]['Level']['LayerNum'] == 2
     op = importlib.import_module('roomsub.playerop')
     del op.g_Calls[:]
-    op.WarEndReport(0, 1, 2, {'Report': {'Layer': 1, 'LayerLv': (1, 2)}})
-    assert op.g_Calls[0][1]['Report'] == {'Layer': 1, 'LayerLv': (1, 0)}      # 无前一幕：算第 1 幕的准备关，不触发解锁
+    op.WarEndReport(0, 1, 2, {'Report': {'Layer': 1, 'LayerLv': (1, 2), 'Level': 2}})
+    assert op.g_Calls[0][1]['Report'] == {'Layer': 1, 'LayerLv': (1, 0), 'Level': 0}      # 起点位置：不算进度、不触发解锁
 
 
 def test_act_first_with_insert_before_and_end(game, moddir):

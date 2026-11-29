@@ -146,7 +146,7 @@ def test_record_and_shell_rules(game):
     apply(game)
     h = H()
     assert h.is_scratch(540) and not h.is_scratch(205) and h.base_of(540) is None
-    assert h.hero_for_record(540) == h.RECORD_HERO == 205         # 近期战绩：无 base 的记成 205
+    assert not hasattr(h, 'RECORD_HERO')                          # 近期战绩不再记成 205：整条不写（test_hero）
     hero = new_hero_obj(game, 205)
     hero.m_ModHero = 540
     hero.m_HeroPerform = {'Career': 9090}

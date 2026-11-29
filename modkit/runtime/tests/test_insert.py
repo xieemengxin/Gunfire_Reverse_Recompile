@@ -224,14 +224,18 @@ def test_save_point_uses_original_numbering_and_load_converts_back(game, moddir)
     hooks(game)
     install_filter(game)
     con = importlib.import_module('container.warrecordcon').CWarRecordContainer()
-    for new, orig in ((1, 1), (2, 1), (3, 2), (4, 3)):          # 4 = Boss 位
-        con.DealRecordReport({'FightIndex': new, 'SavedRecord': {'Level': saved_level(game, LevelNum=new,
-                                                                                    LevelID=8100101 if new == 1 else 1101177)}})
-        rec = con.m_Records[new]['Level']
+    for new, orig in ((0, 0), (2, 1), (3, 2), (4, 3)):          # 0 = 准备关，4 = Boss 位
+        con.DealRecordReport({'FightIndex': new + 10, 'SavedRecord': {'Level': saved_level(game, LevelNum=new, LevelID=1101177)}})
+        rec = con.m_Records[new + 10]['Level']
         assert rec['LevelNum'] == orig
         assert rec['layerhide'] == {1: 1, 2: 2}                 # 插入的关序没有原版对应，去掉；其余换回原关序
-        assert rec['LevelID'] == (1101177)
+        assert rec['LevelID'] == 1101177
         assert rec['LevelCount'] == {3: 1}
+    con.DealRecordReport({'FightIndex': 1, 'SavedRecord': {'Level': saved_level(game, LevelNum=1, LevelID=8100101)}})
+    con.DealRecordReport({'FightIndex': 9, 'SavedRecord': {'Level': saved_level(game, LevelNum=1, LevelID=1101177)}})
+    assert 1 not in con.m_Records and 9 not in con.m_Records    # 存档点在插入的关序上：原版里没有这个位置，不写（不记成它沿用的原第 1 关）
+    ins_mod = importlib.import_module('gfmod._insert')
+    assert ins_mod.level_to_orig(1, 1) is None and ins_mod.slot_template(1, 1) == 1 and ins_mod.level_to_orig(1, 2) == 1
     ctrl = importlib.import_module('cl_warmgr.levelctrl').CLevelCtrlElement()
     ctrl.Load({'LayerNum': 1, 'LevelNum': 2, 'layerhide': {1: 1, 2: 2}, 'LevelID': 1101178})
     assert ctrl.m_Saved['LevelNum'] == 3 and ctrl.m_Saved['layerhide'] == {2: 1, 3: 2}

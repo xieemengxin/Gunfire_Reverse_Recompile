@@ -40,9 +40,13 @@ def act_count():
     return len(g_Layout['acts']) if g_Layout else 0
 
 
+def is_mod_layer(iLayer):
+    return bool(g_Layout) and iLayer in g_Layout['acts']
+
+
 def save_layer(iLayer):
-    """存档 / 战绩里写的层号：原版幕换回原版编号；mod 幕算"它前面那一幕的 Boss 位"返回 None 表示由调用方处理。"""
-    if g_Layout and iLayer in g_Layout['acts']:
+    """存档 / 战绩里写的层号：原版幕换回原版编号；mod 幕在原版里没有编号，返回 None（存档点 / 战绩里不写它）。"""
+    if is_mod_layer(iLayer):
         return None
     return to_orig_layer(iLayer)
 

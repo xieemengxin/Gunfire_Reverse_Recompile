@@ -296,47 +296,76 @@ def install_filter(game):
     importlib.import_module('gfmod._hooks').install_game_hooks()
 
 
-def test_save_level_id_maps_to_like(game, moddir):
+def test_mod_level_predicate(game, moddir):
     level(game, moddir)
     apply(game)
     sf = importlib.import_module('gfmod._savefilter')
-    assert sf.save_level_id(8100101) == 1101177 and sf.save_level_id(1101178) == 1101178
-    assert sf.save_level_id(None) is None and sf.save_level_id(True) is True
+    assert [sf.is_mod_level(x) for x in (8100101, 1101177, 1101178, None, True, '8100101')] == [True, False, False, False, False, False]
+    assert not hasattr(sf, 'save_level_id')                      # 不再有"换成 like 关"的换号
 
 
-def test_save_point_uses_like_level(game, moddir):
+def test_save_point_on_mod_level_is_not_written(game, moddir):
     level(game, moddir)
     apply(game)
     install_filter(game)
     con = importlib.import_module('container.warrecordcon').CWarRecordContainer()
-    info = {'FightIndex': 3, 'SavedRecord': {'Level': {'LevelID': 8100101, 'LayerNum': 1, 'LevelNum': 1},
+    con.DealRecordReport({'FightIndex': 2, 'SavedRecord': {'Level': {'LevelID': 1101178, 'LayerNum': 1, 'LevelNum': 0}, 'Hero': {'SID': 1}}})
+    old = copy.deepcopy(con.m_Records[2])
+    info = {'FightIndex': 2, 'SavedRecord': {'Level': {'LevelID': 8100101, 'LayerNum': 1, 'LevelNum': 1},
                                             'Drop': {'LEVEL': 8100101, 'WP': []}, 'Hero': {'SID': 1}}}
     before = copy.deepcopy(info)
     con.DealRecordReport(info)
-    rec = con.m_Records[3]
-    assert rec['Level'] == {'LevelID': 1101177, 'LayerNum': 1, 'LevelNum': 1}
-    assert rec['Drop'] == {'LEVEL': 1101177, 'WP': []} and rec['Hero'] == {'SID': 1}
-    assert info == before                            # 原对象不动
+    assert con.m_Records[2] == old and info == before            # 上一个存档点原样保留；原对象不动
+    con.DealRecordReport({'FightIndex': 2, 'SavedRecord': {'Drop': {'LEVEL': 8100101, 'WP': [1]}}})
+    con.DealRecordReport({'FightIndex': 2, 'SavedRecord': {'Hero': {'SID': 2}}})
+    assert con.m_Records[2] == old                               # 那个没写的存档点的部分更新也不写
+    con.DealRecordReport({'FightIndex': 4, 'SavedRecord': {'Drop': {'LEVEL': 8100101}}})
+    assert 4 not in con.m_Records                                # 部分更新本身带着 mod 关：不写
     con.DealRecordReport({'FightIndex': 4, 'SavedRecord': {'Hero': {'SID': 2}}})
     assert con.m_Records[4] == {'Hero': {'SID': 2}}
+    for rec in con.m_Records.values():                           # 存档里没有任何换成原版号的 mod 关
+        assert 1101177 not in (rec.get('Level', {}).get('LevelID'), rec.get('Drop', {}).get('LEVEL'))
 
 
-def test_level_reports_use_like_level(game, moddir):
+def level_info(level_id, layer=1, slot=1):
+    return {'Report': {'LevelID': level_id, 'LevelType': 1}, 'LayerLv': (layer, slot), 'BaseLayer': layer}
+
+
+def test_played_levels_drop_mod_levels(game, moddir):
     level(game, moddir)
     apply(game)
     install_filter(game)
+    res = importlib.import_module('container.warresultcon').CWarResultContainer()
+    res.RecordHistoryLevel(level_info(1101178, slot=2))
+    res.UpdateVisit(level_info(1101178, slot=2))
+    res.RecordHistoryLevel(level_info(8100101, slot=3))
+    res.UpdateVisit(level_info(8100101, slot=3))
+    assert res.m_LevelRecord == [1101178] and res.m_MainLevelRecord == {1: {2: 1101178}}
+    assert res.m_VisitInfo == (1, 2, 1101178)                    # 到过的最远处停在原版关上，不写成 mod 关 / like 关
     op = importlib.import_module('roomsub.playerop')
     del op.g_Calls[:]
     rep = {'Report': {1: {'LevelID': 8100101, 'x': 1}, 2: {'LevelID': 1101178}}, 'Type': 3}
-    before = copy.deepcopy(rep)
     op.WarLevelReport(0, 1, 2, rep)
-    assert op.g_Calls[0][1]['Report'] == {1: {'LevelID': 1101177, 'x': 1}, 2: {'LevelID': 1101178}}
-    assert rep == before
-    op.WarEndReport(0, 1, 2, {'Report': {'CurLv': 8100101, 'k': 1}})
-    assert op.g_Calls[1][1]['Report'] == {'CurLv': 1101177, 'k': 1}
-    op.WarEndReport(0, 1, 2, {'Report': {'CurLv': 1101178}})
-    op.WarLevelReport(0, 1, 2, {'Report': {}})
-    assert op.g_Calls[2][1]['Report'] == {'CurLv': 1101178}
+    assert op.g_Calls[0][1] is rep                               # 关卡结束战报不再整体换号：统计照常，只有写关 id 的地方过滤
+
+
+def test_war_ending_on_mod_level_writes_no_recent_record(game, moddir):
+    level(game, moddir)
+    apply(game)
+    install_filter(game)
+    recent = importlib.import_module('container.warresultcon').CRecentWarContainer()
+    op = importlib.import_module('roomsub.playerop')
+    op.g_EndSinks[:] = [recent.WarReport]
+    del op.g_Calls[:]
+    try:
+        rep = {'FightIndex': 5, 'Hero': 205, 'Report': {'CurLv': 8100101, 'k': 1}}
+        op.WarEndReport(0, 1, 2, rep)
+        assert op.g_Calls[0][1]['Report'] == {'CurLv': 8100101, 'k': 1}     # 结算界面看到的是真实的关（客户端有它的 levelconfigdata 行）
+        assert 5 not in recent.m_Wars                                        # 近期战绩的 CL 是必填：整条不写，不记成 like 关
+        op.WarEndReport(0, 1, 2, {'FightIndex': 6, 'Hero': 205, 'Report': {'CurLv': 1101178}})
+        assert recent.m_Wars[6].m_Data['CL'] == 1101178
+    finally:
+        op.g_EndSinks[:] = []
 
 
 def test_example_stage_declarations_apply(game):

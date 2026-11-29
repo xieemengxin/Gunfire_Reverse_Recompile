@@ -169,7 +169,7 @@ def layer_and_level_map(iLayer, dMap, lInserted, dOld):
     return dNew
 
 
-# ---- 存档：存档里永远写原版的关序 ----
+# ---- 存档：存档里永远写原版的关序；插入的关序在原版里没有位置，存档点落在它上面就不写 ----
 
 SAVE_COUNT_KEYS = ('layerhide', 'layerele', 'layerchallenge', 'layereventnpc', 'layershop', 'layercraftman', 'layergscashshop',
                    'layertask', 'petshop', 'regrouprelic', 'reliclottery', 'wandshop', 'diceshop', 's7shop', 's8shop', 's8task',
@@ -192,16 +192,25 @@ def report():
     for iLayer, t in sorted(g_Shift.items()):
         iSize = t['orig_size'] + len(t['inserted'])
         dOut[str(iLayer)] = {'orig_size': t['orig_size'], 'size': iSize, 'inserted': sorted(t['inserted']),
-                             'to_orig': {str(n): level_to_orig(iLayer, n) for n in range(0, iSize + 2)}}
+                             'to_orig': {str(n): slot_template(iLayer, n) for n in range(0, iSize + 2)}}
     return dOut
 
 
+def slot_template(iLayer, iSlot):
+    """这一局的关序取配置 / 显示时照抄的原关序：插入的关序照抄它沿用的原第 k 关（只用于表与显示，不写进存档）。"""
+    t = g_Shift.get(iLayer)
+    if t is not None and iSlot in t['inserted']:
+        return t['inserted'][iSlot]
+    return level_to_orig(iLayer, iSlot)
+
+
 def level_to_orig(iLayer, iSlot):
+    """这一局的关序 -> 原版里的同一个位置。插入的关序在原版里没有位置：返回 None（存档里不写它）。"""
     t = g_Shift.get(iLayer)
     if t is None:
         return iSlot
     if iSlot in t['inserted']:
-        return t['inserted'][iSlot]
+        return None
     return t['to_orig'].get(iSlot, iSlot)
 
 
@@ -216,20 +225,24 @@ def _map_counts(dCounts, fn, iLayer):
         return dCounts
     dOut = {}
     for k, v in dCounts.items():
-        if fn is level_to_orig and k in t['inserted']:
-            continue                      # 插入的关序没有原版对应：不写进存档
-        dOut[fn(iLayer, k)] = v
+        iNew = fn(iLayer, k)
+        if iNew is None:
+            continue                      # 插入的关序没有原版位置：不写进存档
+        dOut[iNew] = v
     return dOut
 
 
 def convert_level_dict(dLevel, fn):
-    """存档点里的 Level 字典（LayerNum / LevelNum / 各类每关序数量）整体换算；返回新字典（没有要换的就是原对象）。"""
+    """存档点里的 Level 字典（LayerNum / LevelNum / 各类每关序数量）整体换算；返回新字典（没有要换的就是原对象）。
+    存档点本身落在插入的关序上（换成原版时没有对应位置）返回 None：调用方不写这个存档点。"""
     if not isinstance(dLevel, dict) or dLevel.get('LayerNum') not in g_Shift:
         return dLevel
     iLayer = dLevel['LayerNum']
     dNew = dict(dLevel)
     if isinstance(dLevel.get('LevelNum'), int):
         dNew['LevelNum'] = fn(iLayer, dLevel['LevelNum'])
+        if dNew['LevelNum'] is None:
+            return None
     for sKey in SAVE_COUNT_KEYS:
         if sKey in dNew:
             dNew[sKey] = _map_counts(dNew[sKey], fn, iLayer)

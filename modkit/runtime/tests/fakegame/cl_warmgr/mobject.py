@@ -21,7 +21,9 @@ class CWarManager(object):
         return {'Hero': self.GetHeroByPlayer(pid).m_SID}
 
     def CreateLevelEndReport(self, pid, iType, iLeaveType=0):
-        return {'Hero': self.GetHeroByPlayer(pid).m_SID, 'WeaponAna': {}}
+        # 队伍表：键是英雄对象号，每项的 Hero 是 oTeamHero.m_SID（CL mobject.py:1907-1916）
+        dTeam = dict((100 + p, {'Hero': o.m_SID, 'pid': p, 'Name': ''}) for p, o in self.m_Heroes.items())
+        return {'Hero': self.GetHeroByPlayer(pid).m_SID, 'WeaponAna': {}, 'Team': dTeam}
 
     def HandleRecordReport(self, pid, dReport):
         self.g_Records.append((pid, dReport))
