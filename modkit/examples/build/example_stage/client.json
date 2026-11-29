@@ -67,9 +67,15 @@
         "meshes": {
           "monster_body_2002_11": "assets/grunt/meshes/monster_body_2002_11.gfmesh"
         }
-      }
+      },
+      "skeleton": null,
+      "skills": [],
+      "move_speed": null,
+      "elite": null,
+      "scale": null
     }
   ],
+  "acts": [],
   "levels": [
     {
       "id": 8100101,
