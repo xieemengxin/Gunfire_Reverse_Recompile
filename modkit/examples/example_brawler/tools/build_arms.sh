@@ -6,10 +6,13 @@
 #   3. 同步 GFModAssets 工程与素材到装了 Unity 的 Windows 机，批处理 GFModHeroHandBuild.Run
 #   4. 取回 pugilist_arms.bundle 到 ../assets/pugilist/
 #   5. 离线核对（arms_check.py）  6. 联系表（arms_sheet.py bundle -> dev/build/pugilist_arms/sheets/）
+# 外部来源（动画师做好的骨骼动画 / 用户的网格，可与脚本版混用）：带 --fbx / --mesh / --emit-build 时转给 build_arms_external.sh，
+#   build_arms.sh --fbx <动作.fbx> [--mesh <网格.fbx>|script] [--build <描述.json>] [--fill-missing script]；说明见 modkit/docs/hero_animation.md。
 # 约定（开发机）：Windows 机 ssh 主机名 CFT-Win，G 盘共享挂载在 /Volumes/192.168.100.249，Unity 在 G:\Program Files\Unity\Editor\Unity.exe（2018.4.36f1）。
 # 其它环境改下面的环境变量。GFMOD_HAND_PROJ 是远端工程目录名（默认用独立副本 hero_hand_proj，避免和别的批处理抢同一个工程）。
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
+case " $* " in *" --fbx "*|*" --mesh "*|*" --emit-build "*) exec "$HERE/build_arms_external.sh" "$@" ;; esac
 MODKIT="$(cd "$HERE/../../.." && pwd)"
 HOST="${GFMOD_UNITY_HOST:-CFT-Win}"
 SMB="${GFMOD_UNITY_SMB:-/Volumes/192.168.100.249/gfmod_unity}"

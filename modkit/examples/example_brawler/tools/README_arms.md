@@ -190,13 +190,33 @@ Unity.exe -batchmode -nographics -quit -projectPath <GFModAssets> -executeMethod
   - clip 曲线路径都能对应到预制体节点；
   - 根上有 MaterialCtrl 和 SkillHandController。
 - **端到端**：用包里的 clip 在包里的预制体上做 FK，与 Blender 侧真值对比。目前位置最大误差 2.2e-5 m，旋转矩阵元素最大误差 1.9e-5。
-- **动作抽查**：
+- **通用检查**（每个状态，动作来自哪里都查）：渲染开关；手在画面内（Enter 只看末帧、Exit 只看首帧、Hidden 要求看不见）；
+  近裁面；相邻帧转角；循环状态首末帧一致（手 ≤ 1 mm / 0.5°）。
+- **动作抽查**（只查来自 `arms_anim.py` 的状态，真值的 `source.states` 记着来源；外部动作不按这些数值卡）：
   - Punch 峰值时，拳套的拳（蒙在 R Hand 上的顶点）z 在 1.21–1.59 之间，手从 z 0.58 推到 1.24；
   - Uppercut 在 0.12–0.24 s 内，右手 y 从 −0.48 单调升到 0.02；
   - SlamLand 在 0–0.09 s 内，双手 y 从 0.15 单调降到 −0.215；
   - 各状态的渲染开关正确；
   - 可见状态里没有三角形穿过近裁面；
   - 相邻帧（1/60 s）手的朝向最大转角 33°（砸地最快一帧），阈值 45°。
+
+## 外部动作（动画师做好的骨骼动画 / 用户的网格）
+
+动作和网格都可以来自外部 FBX，也可以和脚本版混用（缺的状态用脚本版补、只换网格、只换动作）。约定、16 个状态的动画师清单、导出参数见
+[`modkit/docs/hero_animation.md`](../../../docs/hero_animation.md) 第 1 节。
+
+```
+tools/build_arms.sh --emit-build <描述.json>                                   # 构建描述模板（包名 pugilist_ext_arms）
+tools/build_arms.sh --fbx <动作.fbx> [--mesh <网格.fbx>|script] [--build <描述.json>] [--fill-missing script]
+tools/build_arms.sh --mesh <网格.fbx>                                           # 只换网格
+```
+
+- 带 `--fbx` / `--mesh` / `--emit-build` 时 `build_arms.sh` 转给 `build_arms_external.sh`：`arms_external.py`（Blender）把外部骨架每帧"相对静止姿态的世界变换"
+  搬到按 `skeleton.json` 重建的标准骨架上（与骨骼朝向无关），网格接到标准骨架，导出与脚本版同格式的 FBX / 真值 / 描述，之后 Unity、核对、联系表不变。
+- 外部骨架：68 根骨，名字与静止关节同 `skeleton.json`（偏差 ≤ 2 mm）；每个状态一个动作（名字 = 状态名，或描述的 `controller.states[].take`）；60 fps。
+- 缺状态默认报错并列出；`--fill-missing script` 用脚本版补。网格只能蒙在 `bones_like` 名单的骨上。
+- 产物与包都在 `modkit/dev/build/pugilist_arms/external/`（`--dest` 改包的位置）；拷进模型目录、在 `model.json` 登记成 `optional` 的包才会被用上。
+- 自测：`python3 tools/arms_external_selftest.py`（不经 Unity）。
 
 ## 已知限制
 

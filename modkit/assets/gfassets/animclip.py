@@ -551,6 +551,178 @@ def write_anim(clip: Clip, name: Optional[str] = None) -> Tuple[str, List[str]]:
     return "\n".join(L) + "\n", skipped
 
 
+# ---------------------------------------------------------------- .anim（YAML）读入
+_VEC_RE = re.compile(r"([xyzw]):\s*([^,}\s]+)")
+_SECTIONS = {"m_RotationCurves": ATTR_ROTATION, "m_EulerCurves": ATTR_EULER, "m_PositionCurves": ATTR_POSITION,
+             "m_ScaleCurves": ATTR_SCALE}
+_VEC_DIMS = {ATTR_ROTATION: 4, ATTR_EULER: 3, ATTR_POSITION: 3, ATTR_SCALE: 3}
+
+
+def _num(s: str) -> float:
+    s = s.strip()
+    if s.lower() in ("infinity", "inf"):
+        return INF
+    if s.lower() in ("-infinity", "-inf"):
+        return -INF
+    return float(s)
+
+
+def _vec_of(s: str, n: int) -> List[float]:
+    d = {k: _num(v) for k, v in _VEC_RE.findall(s)}
+    return [d.get(_AXES[i], 0.0) for i in range(n)]
+
+
+def _yaml_unquote(s: str) -> str:
+    s = s.strip()
+    if len(s) >= 2 and s[0] == s[-1] == '"':
+        body = s[1:-1]
+        out, i = [], 0
+        while i < len(body):
+            ch = body[i]
+            if ch == "\\" and i + 1 < len(body):
+                nx = body[i + 1]
+                if nx == "u" and i + 5 < len(body):
+                    out.append(chr(int(body[i + 2:i + 6], 16)))
+                    i += 6
+                    continue
+                out.append(nx)
+                i += 2
+                continue
+            out.append(ch)
+            i += 1
+        return "".join(out)
+    if len(s) >= 2 and s[0] == s[-1] == "'":
+        return s[1:-1].replace("''", "'")
+    return s
+
+
+def read_anim(text: str) -> Clip:
+    """Unity 2018.4 的 .anim（YAML 文本：write_anim 写的、或 Unity 编辑器保存的）-> Clip。
+
+    读 m_RotationCurves / m_EulerCurves / m_PositionCurves / m_ScaleCurves（向量曲线）与 m_FloatCurves（属性名按
+    KNOWN_FLOAT_ATTRS 反查哈希），以及采样率、起止时间、m_AnimationClipSettings 的标志。路径直接是字符串（.anim 里存的就是路径）。
+    m_EditorCurves（编辑器的分量曲线，与上面重复）、m_PPtrCurves 与事件不读。
+    """
+    clip = Clip(legacy=False)
+    lines = text.splitlines()
+    i, n = 0, len(lines)
+    section = None
+    cur = None            # (属性, 维数, 关键帧列表, 浮点属性名)
+    key = None
+
+    def flush_key():
+        nonlocal key
+        if key is not None and cur is not None:
+            cur[2].append(key)
+        key = None
+
+    def flush_curve(path: str):
+        nonlocal cur
+        flush_key()
+        if cur is None:
+            return
+        attr, dims, keys, fname = cur
+        if fname is not None:
+            c = Curve(path_hash=path_hash(path), attribute=path_hash(fname) if fname else 0, type_id=cur_class[0],
+                      comps=[[Key(k["time"], k["value"][0], k["in"][0], k["out"][0]) for k in keys]])
+        else:
+            c = Curve(path_hash=path_hash(path), attribute=attr,
+                      comps=[[Key(k["time"], k["value"][d], k["in"][d], k["out"][d]) for k in keys] for d in range(dims)])
+        c.path = path
+        c.source = "yaml"
+        clip.curves.append(c)
+        cur = None
+
+    cur_class = [TYPE_TRANSFORM]
+    pending_path = None
+    while i < n:
+        raw = lines[i]
+        line = raw.strip()
+        i += 1
+        if raw.startswith("  m_") and not raw.startswith("   "):
+            name, _, rest = line.partition(":")
+            if cur is not None and pending_path is not None:
+                flush_curve(pending_path)
+                pending_path = None
+            section = name if name in _SECTIONS or name == "m_FloatCurves" else None
+            rest = rest.strip()
+            if name == "m_Name":
+                clip.name = _yaml_unquote(rest)
+            elif name == "m_SampleRate":
+                clip.sample_rate = _num(rest)
+            elif name == "m_WrapMode":
+                clip.wrap_mode = int(_num(rest))
+            elif name == "m_Legacy":
+                clip.legacy = bool(int(_num(rest)))
+            elif name == "m_HasGenericRootTransform":
+                clip.has_generic_root_transform = bool(int(_num(rest)))
+            elif name == "m_HasMotionFloatCurves":
+                clip.has_motion_float_curves = bool(int(_num(rest)))
+            continue
+        if raw.startswith("    m_") and section is None:
+            name, _, rest = line.partition(":")
+            rest = rest.strip()
+            if name == "m_StartTime":
+                clip.start_time = _num(rest)
+            elif name == "m_StopTime":
+                clip.stop_time = _num(rest)
+            elif name in _SETTINGS_ORDER or name in _SETTINGS_FLAGS:
+                clip.settings[name] = _num(rest)
+            continue
+        if section is None:
+            continue
+        if raw.startswith("  - curve:"):
+            if cur is not None and pending_path is not None:
+                flush_curve(pending_path)
+                pending_path = None
+            if section == "m_FloatCurves":
+                cur = (0, 1, [], "")
+            else:
+                attr = _SECTIONS[section]
+                cur = (attr, _VEC_DIMS[attr], [], None)
+            cur_class[0] = TYPE_TRANSFORM
+            continue
+        if cur is None:
+            continue
+        if line.startswith("- serializedVersion:"):
+            flush_key()
+            key = {"time": 0.0, "value": [0.0] * cur[1], "in": [0.0] * cur[1], "out": [0.0] * cur[1]}
+            continue
+        k, _, v = line.partition(":")
+        v = v.strip()
+        if key is not None and k in ("time", "value", "inSlope", "outSlope"):
+            if k == "time":
+                key["time"] = _num(v)
+            else:
+                vals = _vec_of(v, cur[1]) if v.startswith("{") else [_num(v)]
+                key[{"value": "value", "inSlope": "in", "outSlope": "out"}[k]] = vals
+            continue
+        if k == "attribute" and cur[3] is not None:
+            cur = (cur[0], cur[1], cur[2], _yaml_unquote(v))
+            continue
+        if k == "classID":
+            cur_class[0] = int(_num(v))
+            continue
+        if k == "path":
+            flush_key()
+            pending_path = _yaml_unquote(v)
+            if cur[3] is None:          # 向量曲线：path 是最后一项
+                flush_curve(pending_path)
+                pending_path = None
+            continue
+        if k == "script" and cur is not None and pending_path is not None:   # 浮点曲线：script 是最后一项
+            flush_curve(pending_path)
+            pending_path = None
+    if cur is not None and pending_path is not None:
+        flush_curve(pending_path)
+    return clip
+
+
+def load_anim(path: str) -> Clip:
+    with open(path, encoding="utf-8") as f:
+        return read_anim(f.read())
+
+
 def anim_file_stem(name: str) -> str:
     s = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "_", name).strip()
     return s or "_"

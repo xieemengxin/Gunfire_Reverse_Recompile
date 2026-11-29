@@ -17,6 +17,12 @@
   python3 -m gfassets.herobody clips --body body.json -o <目录> [--model 110] [--prefix pugilist] [--roles a,b,...]
       按 body.json（骨架与骨盆高度）把模板 clip 按角色转好、对齐站位（ROLE_SPECS），写成 <目录>/<前缀>_<角色>_<键>.anim，
       并写 <目录>/manifest.json（含每个角色站位修正前后的脚点与朝向）。
+      外部动作覆盖同名 clip（herobody_anim；没给的键照旧用转换的）：
+        --anim <动作.fbx>     Blender 起始场景里做的动作（每个键一个 Action），Blender 无界面烘焙
+        --anim-dir <目录>     现成的 .anim（<键>.anim 或 <角色>.<键>.anim；例如 Unity 2018.4 里做的）
+  python3 -m gfassets.herobody start --body body.json -o <目录> [--refs pistol_stand,pistol_run_f] [--no-blender]
+      动画师的起始素材：Blender 起始场景 body_start.blend（骨架 + 参考网格 + 参考动作）、blender_body.py（导出 / 烘焙）、
+      clip_keys.json（键表）、anim/<键>.anim（每个键转换好、未做站位修正的 clip，Unity 作者的起点）。见 modkit/docs/hero_animation.md。
 """
 from __future__ import annotations
 
@@ -457,9 +463,16 @@ def fold_root(clip: animclip.Clip, q: Sequence[float], t: Sequence[float], rest:
         clip.curves[clip.curves.index(c)] = nc
 
 
-def write_clips(tpl: Template, body: dict, outdir: str, prefix: str, roles: Optional[Sequence[str]] = None) -> dict:
-    """按角色把模板 clip 转好、对齐站位、写成 <prefix>_<角色>_<键>.anim；返回清单（也写到 outdir/manifest.json）。"""
+def write_clips(tpl: Template, body: dict, outdir: str, prefix: str, roles: Optional[Sequence[str]] = None,
+                overrides: Optional[Dict[str, Tuple[animclip.Clip, str]]] = None) -> dict:
+    """按角色把模板 clip 转好、对齐站位、写成 <prefix>_<角色>_<键>.anim；返回清单（也写到 outdir/manifest.json）。
+
+    overrides：{"<键>" 或 "<角色>.<键>": (作者的 clip, 来源)}（herobody_anim 读入）。覆盖的键用作者的 clip（过 check_override），
+    之后与转换的 clip 一样叠站位修正；站位参考键被覆盖时，站位按作者的 clip 第 0 帧对齐。
+    """
     os.makedirs(outdir, exist_ok=True)
+    overrides = overrides or {}
+    used = set()
     k = float(body["pelvis_height"]) / tpl.pelvis_height()
     targets = body_paths(body)
     layout = {e["role"]: e for e in tpl.layout()}
@@ -472,6 +485,19 @@ def write_clips(tpl: Template, body: dict, outdir: str, prefix: str, roles: Opti
         for key in spec["keys"]:
             src_name = CLIP_KEYS[key].format(m=tpl.model)
             src = tpl.clips.get(src_name)
+            ov = role + "." + key if role + "." + key in overrides else (key if key in overrides else None)
+            if ov is not None:
+                from . import herobody_anim as _ha
+                oclip, osrc = overrides[ov]
+                clip, rep = _ha.prepare_override(oclip, targets, "%s_%s_%s" % (prefix, role, key), src)
+                errs, stats = _ha.check_override(body, clip, bool(int(clip.settings.get("m_LoopTime", 0))))
+                if errs:
+                    raise ValueError("%s（%s）没通过检查：\n  %s" % (ov, osrc, "\n  ".join(errs)))
+                rep["checks"] = stats
+                rep["override"] = ov
+                used.add(ov)
+                conv[key] = (clip, rep, osrc)
+                continue
             if src is None:
                 man["missing"].append({"role": role, "key": key, "source": src_name})
                 continue
@@ -503,6 +529,7 @@ def write_clips(tpl: Template, body: dict, outdir: str, prefix: str, roles: Opti
             with open(os.path.join(outdir, fname), "w", encoding="utf-8", newline="\n") as f:
                 f.write(text)
             man["clips"].append({"role": role, "key": key, "name": clip.name, "file": fname, "source": src_name,
+                                 "override": "override" in rep,
                                  "length": round(clip.length, 4), "loop": bool(int(clip.settings.get("m_LoopTime", 0))),
                                  "curves": len(clip.curves), "report": rep})
         after = _stance(_hc.world_matrices(tree, _sample(conv[spec["ref"]][0], 0.0), anim_path), rest_toe)
@@ -516,6 +543,11 @@ def write_clips(tpl: Template, body: dict, outdir: str, prefix: str, roles: Opti
                                   "target": {"feet": r3(target[0]), "yaw": round(target[1], 2)},
                                   "after": {"feet": r3(after[0]), "yaw": round(after[1], 2)},
                                   "correction": {"rotation": r3(cq), "translation": r3(ct)}}
+    if overrides:
+        man["overrides"] = {n: overrides[n][1] for n in sorted(used)}
+        unused = sorted(set(overrides) - used)
+        if unused:
+            man["unused_overrides"] = unused
     with open(os.path.join(outdir, "manifest.json"), "w", encoding="utf-8") as f:
         json.dump(man, f, ensure_ascii=False, indent=1)
     return man
@@ -536,8 +568,26 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     b.add_argument("--prefix", default=None, help="clip 名前缀（默认取 body.json 的 name）")
     b.add_argument("--roles", default=None, help="逗号分隔的角色（默认全部）")
     b.add_argument("--workdir", default=None)
+    b.add_argument("--anim", default=None, help="外部动作 FBX（Blender 起始场景导出；每个键一个 Action）")
+    b.add_argument("--anim-dir", default=None, help="现成 .anim 的目录（<键>.anim / <角色>.<键>.anim）")
+    b.add_argument("--blender", default=None)
+    c = sub.add_parser("start", help="动画师的起始素材（Blender 起始场景、键表、未做站位修正的参考 .anim）")
+    c.add_argument("--model", default=TEMPLATE_DEFAULT)
+    c.add_argument("--body", required=True)
+    c.add_argument("-o", "--out", required=True)
+    c.add_argument("--refs", default=",".join(("pistol_stand", "pistol_run_f")), help="放进起始场景的参考动作（逗号分隔的键）")
+    c.add_argument("--blender", default=None)
+    c.add_argument("--no-blender", action="store_true", help="不生成 body_start.blend（没有 Blender 时）")
+    c.add_argument("--workdir", default=None)
     args = ap.parse_args(argv)
     tpl = load_template(args.model, args.workdir)
+    if args.cmd == "start":
+        from . import herobody_anim as _ha
+        res = _ha.make_start_kit(tpl, args.body, args.out, [r for r in args.refs.split(",") if r], args.blender,
+                                 not args.no_blender)
+        print("start: %d 个参考 .anim、键表 %d 项 -> %s%s" % (res["anim"], res["keys"], args.out,
+                                                     "；Blender 起始场景 %s" % res["blend"] if res["blend"] else ""))
+        return 0
     if args.cmd == "template":
         os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
         with open(args.out, "w", encoding="utf-8") as f:
@@ -547,8 +597,26 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     with open(args.body, encoding="utf-8") as f:
         body = json.load(f)
     roles = args.roles.split(",") if args.roles else None
-    man = write_clips(tpl, body, args.out, args.prefix or body["name"], roles)
+    overrides = {}
+    if args.anim or args.anim_dir:
+        from . import herobody_anim as _ha
+        srcs = []
+        if args.anim:
+            srcs.append(_ha.bake_fbx(args.body, args.anim, args.blender))
+        if args.anim_dir:
+            srcs.append(_ha.load_anim_dir(args.anim_dir))
+        overrides = _ha.merge(*srcs)
+    man = write_clips(tpl, body, args.out, args.prefix or body["name"], roles, overrides)
     print("clips: %d 个（k=%.4f），缺 %d 个 -> %s" % (len(man["clips"]), man["k"], len(man["missing"]), args.out))
+    for c in man["clips"]:
+        if c["override"]:
+            ck = c["report"]["checks"]
+            print("  覆盖 %-10s %-15s <- %-28s %.3f s%s Bip001 最远 %.2f m%s%s" % (
+                c["role"], c["key"], c["source"], c["length"], "（循环）" if c["loop"] else "", ck["hip_range"],
+                "，首末帧差 %.2f°" % ck["loop_rot"] if "loop_rot" in ck else "",
+                "；" + "；".join(c["report"]["notes"]) if c["report"].get("notes") else ""))
+    for n in man.get("unused_overrides", []):
+        print("  没用上的覆盖 %s（--roles 没包含它的角色）" % n)
     for m in man["missing"]:
         print("  缺 %s/%s（%s）" % (m["role"], m["key"], m["source"]))
     for role, pl in man["placement"].items():

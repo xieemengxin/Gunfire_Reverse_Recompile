@@ -79,6 +79,24 @@ tools/build_body.sh --ybot "<下载的 Y Bot.fbx>"
 
 图标：`python3 tools/make_icons.py`（Pillow，原创，拳套剪影）→ `assets/pugilist/icons/`。
 
+## 外部动作（覆盖同名 clip）
+
+动画师在我们的 Biped 骨架上做的动作按 clip 键覆盖转换来的 clip，没给的键照旧用转换的。约定、29 个键的清单、Unity 里怎么做见
+[`modkit/docs/hero_animation.md`](../../../docs/hero_animation.md) 第 2 节。
+
+```
+PYTHONPATH=modkit/assets python3 -m gfassets.herobody start --body <spec>/body.json -o <目录>   # 起始素材：body_start.blend、键表、参考 .anim
+tools/build_body.sh --basic --anim <body_anim.fbx>          # Blender 起始场景里做的（每个键一个 Action）
+tools/build_body.sh --basic --anim-dir <目录>               # 现成的 .anim（<键>.anim 或 <角色>.<键>.anim，例如 Unity 2018.4 里做的）
+```
+
+- `--anim` 与 `--anim-dir` 可以一起给，同一个键只能出现一次；名字写 `<角色>.<键>` 只覆盖那个角色。
+- 覆盖的 clip 与转换的走同一条路：只搬旋转（位置只留 `Bip001` / `Prop1` / `Prop2` / `All_Root`），循环设置照模板，最后叠该角色的站位修正（`All_Root` 不用动）。
+- 检查：曲线路径都在骨架里；循环 clip 首末帧一致（≤ 2°、1 cm）；`Bip001` 原地（循环一圈净位移 ≤ 0.1 m，离第 0 帧 ≤ 1 m，一次性 ≤ 3 m）。
+- `manifest.json` 里覆盖的项 `"override": true`，`source` 是 `fbx:<动作>` / `anim:<文件>`。
+- `--basic` 会覆盖入库的基础版包：试验时用 `GFMOD_BODY_WORK=<别的目录>`，事后还原入库的包。
+- 自测：`python3 tools/body_anim_selftest.py`（不经 Unity；需要游戏资源包索引与 Blender）。
+
 ## 为什么 Y Bot 版不入库
 
 Y Bot 是 Adobe Mixamo 的第三方素材。它可以用在作品里，但不能把模型本身（包括转换后的网格、打进资源包的网格）当素材再分发。

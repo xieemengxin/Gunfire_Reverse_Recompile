@@ -6,6 +6,9 @@
 #   build_body.sh --ybot <Y Bot.fbx>      Y Bot 版（不入库，见 README_body.md）：mixamo Y Bot 改绑到 Biped 骨架
 #                                         -> assets/pugilist/body/pugilist_ybot.bundle
 # 选项：--hero-sid N（AniHeroRandomStateCtrl 的 actionSID，默认 0）  --no-render（不渲染预览）  --skip-unity（只做到规格目录）
+# 外部动作（覆盖同名 clip，没给的键照旧用模板转换的；两者可以一起给，同一个键只能出现一次；见 modkit/docs/hero_animation.md）：
+#   --anim <动作.fbx>     Blender 起始场景（herobody start）里做的动作，每个 clip 键一个 Action
+#   --anim-dir <目录>     现成的 .anim（<键>.anim 或 <角色>.<键>.anim，例如 Unity 2018.4 里做的）
 #
 # 需要：本地游戏资源包索引（python3 modkit/assets/gfassets.py index）、UnityPy、Blender（Y Bot 版与预览）、
 # 装了 Unity 2018.4.36f1 的 Windows 机（默认 ssh 主机 CFT-Win、G 盘共享挂在 /Volumes/192.168.100.249）。
@@ -25,18 +28,21 @@ PROJ="${GFMOD_BODY_PROJ:-gfmod_unity\\hero_body_proj}"       # Unity 工程副�
 PROJ_SMB="$SMB/${PROJ//\\//}"
 
 VARIANT=""; FBX=""; SID=0; RENDER=1; UNITY=1
+ANIM=""; ANIM_DIR=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --basic) VARIANT=basic ;;
     --ybot) VARIANT=ybot; FBX="$2"; shift ;;
     --hero-sid) SID="$2"; shift ;;
+    --anim) ANIM="$2"; shift ;;
+    --anim-dir) ANIM_DIR="$2"; shift ;;
     --no-render) RENDER=0 ;;
     --skip-unity) UNITY=0 ;;
     *) echo "未知参数 $1"; exit 2 ;;
   esac
   shift
 done
-[ -n "$VARIANT" ] || { sed -n '2,12p' "$0"; exit 2; }
+[ -n "$VARIANT" ] || { sed -n '2,15p' "$0"; exit 2; }
 if [ "$VARIANT" = basic ]; then
   OUT_BUNDLE="$EX/assets/pugilist/pugilist_body_basic.bundle"
 else
@@ -70,8 +76,13 @@ t = json.load(open(tpl, encoding="utf-8"))
 json.dump({"layout": t["layout"]}, open(os.path.join(spec, "layout.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
 PY
 
-echo "== 3. 转换 clip（只搬旋转）"
-python3 -m gfassets.herobody clips --body "$SPEC/body.json" -o "$SPEC/clips" --workdir "$W/tpl_cache"
+echo "== 3. 转换 clip（只搬旋转）${ANIM:+ + 外部动作 FBX}${ANIM_DIR:+ + 外部 .anim 目录}"
+# 外部动作当不可信数据：拷进单独的目录；FBX 由 Blender --factory-startup --disable-autoexec 烘焙
+AIN="$W/$VARIANT/anim_input"
+rm -rf "$AIN"; OV=()
+if [ -n "$ANIM" ]; then mkdir -p "$AIN"; cp "$ANIM" "$AIN/anim.fbx"; OV+=(--anim "$AIN/anim.fbx" --blender "$BLENDER"); fi
+if [ -n "$ANIM_DIR" ]; then mkdir -p "$AIN/anim_dir"; cp "$ANIM_DIR"/*.anim "$AIN/anim_dir/"; OV+=(--anim-dir "$AIN/anim_dir"); fi
+python3 -m gfassets.herobody clips --body "$SPEC/body.json" -o "$SPEC/clips" --workdir "$W/tpl_cache" ${OV[@]+"${OV[@]}"}
 
 [ "$UNITY" = 1 ] || { echo "规格目录：$SPEC"; exit 0; }
 echo "== 4. Unity 打包（${HOST}）"
