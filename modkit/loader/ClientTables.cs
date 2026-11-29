@@ -94,6 +94,33 @@ static class ClientTables
     ///     新英雄的 herodata 行：克隆 base 行（Shape / Career / 等级信息 / 天赋图标沿用），改名字、简介、Skill（技能槽 -> 技能 SID）、StartGun（开局武器）。
     ///     DefaultLock / Showable / CanGold / CanGSCashUnlock 沿用 base：选人界面的拥有状态来自逻辑层发来的英雄列表（mod 英雄登录时已在容器里），不看这几项。
     /// </summary>
+    /// <summary>
+    ///     赛季表 newseasondata 的 HeroIDLst 是每个赛季（含"经典模式"）可用英雄的白名单；不在里面的英雄
+    ///     在选人界面会提示"当前赛季无法使用 xx"。mod 英雄跟随 base：base 能用的赛季它也能用。
+    /// </summary>
+    public static void InjectSeasonHeroes(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.newseasondataclass> table, string source)
+    {
+        if (!Plugin.Active || table == null) return;
+        try
+        {
+            var added = 0;
+            foreach (var kv in table)
+            {
+                var lst = kv.Value?.HeroIDLst;
+                if (lst == null) continue;
+                foreach (var mod in Plugin.Scan.Mods)
+                foreach (var h in mod.Heroes)
+                    if (lst.Contains(h.Base) && !lst.Contains(h.Sid)) { lst.Add(h.Sid); added++; }
+            }
+
+            if (added > 0) Plugin.L.LogMessage($"客户端赛季表 newseasondata（{source}）：可用英雄列表补入 {added} 项");
+        }
+        catch (Exception e)
+        {
+            Plugin.L.LogError($"写 newseasondata 失败（{source}）: {e}");
+        }
+    }
+
     public static void InjectHeroData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.herodataclass> table, string source)
     {
         if (!Plugin.Active || table == null) return;
@@ -571,6 +598,25 @@ static class ModelTablePatch
     [HarmonyPatch(nameof(TableData.modeldata.GetPressData))]
     static void GetPressData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.modeldataclass> __result) =>
         ClientTables.InjectModelData(__result, "GetPressData");
+}
+
+[HarmonyPatch(typeof(TableData.newseasondata))]
+static class SeasonHeroTablePatch
+{
+    [HarmonyPostfix]
+    [HarmonyPatch(nameof(TableData.newseasondata.GetData))]
+    static void GetData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.newseasondataclass> __result) =>
+        ClientTables.InjectSeasonHeroes(__result, "GetData");
+
+    [HarmonyPostfix]
+    [HarmonyPatch(nameof(TableData.newseasondata.GetNormalData))]
+    static void GetNormalData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.newseasondataclass> __result) =>
+        ClientTables.InjectSeasonHeroes(__result, "GetNormalData");
+
+    [HarmonyPostfix]
+    [HarmonyPatch(nameof(TableData.newseasondata.GetPressData))]
+    static void GetPressData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.newseasondataclass> __result) =>
+        ClientTables.InjectSeasonHeroes(__result, "GetPressData");
 }
 
 [HarmonyPatch(typeof(TableData.herodata))]
