@@ -8,7 +8,7 @@
 | `loader/` | BepInEx 插件：发现 mod、算指纹、往客户端表加行、把引导代码送进逻辑层 |
 | `runtime/` | 游戏解释器里运行的 Python 包 `gfmod`：模块查找器、注册表、写表、每局钩子、联机握手 |
 | `sdk/` | 打包工具 `gfmod new / build / install / export` |
-| `examples/` | 示例 mod（`example_gun` 武器、`example_patch` 改原版武器、`example_stage` 怪物与关卡、`example_hero` 英雄） |
+| `examples/` | 示例 mod（`example_gun` 武器、`example_patch` 改原版武器、`example_stage` 怪物与关卡、`example_hero` 英雄、`example_cannon` 可带铭刻的开局武器） |
 | `probe/` | 一次性探针插件（确认游戏侧事实用） |
 | `dev/` | 远程部署/启动脚本 `win.sh`、demo 打包、BepInEx 补丁 |
 | `docs/` | 武器表清单、demo 测试说明 |
@@ -109,6 +109,21 @@ class Brawler:
 - 额外技能：`extra_skills=[{"key": "Z", "skill": 9061}]`（键名为 Unity KeyCode，除 W A S D E Q R F 外的大写字母 / F1–F12 / Mouse3–6 / Keypad0–9 / Alpha5–9）：逻辑层已把技能加进英雄；按键触发的客户端部分尚未实现。
 - 新英雄在逻辑层和客户端都是自己的编号（501）；技能 `skills=`（技能位）与 `replace={base 技能: 自己的技能}`（不占位的技能）都用自己派生的技能 SID，游戏里按 base 技能 / 英雄编号写死的地方走别名层（见 `modkit/docs/hero_tables.md` 的清单）。Left / Right / Space / Reload 位仍需先 E 变身（客户端要求状态 33604）。
 - 节点方法里要取同一技能的另一个节点类用 `gfmod.node(cls, 节点号)`。示例 `modkit/examples/example_hero`；登记点、Career 使用点、客户端限制、存档处理与依据见 `modkit/docs/hero_tables.md`。
+
+## 初始武器带铭刻（基础武器 `inscribable=True`）
+
+```python
+@weapon(sid=1960, base=1202, name={"SimpleCN": "铭刻手炮"}, inscribable=True, start_inscriptions=2)   # tags=[5, 26] 可另指铭刻 / 强化适用的标签
+class EtchedCannon:
+    m_ItemAttr = {'Att': 18000}
+```
+
+- 原版熔炉（初始武器位，装备位 3）不能带铭刻、不能升级。以 1202 为 base 并声明 `inscribable=True` 的 mod 基础武器会：带铭刻组件（开局 `start_inscriptions` 条，缺省按游戏对"此刻新造的武器"的规则）、
+  出现在工匠 NPC 的列表里（可升级、可蚀刻（英雄要有蚀刻能力）、可洗练）、可被强化；双子铭刻不参与第 3 位。**等级 = 两把主武器里较低的等级 + 在工匠处累计升的级数**，存档照常保存。
+  不声明的基础武器与熔炉完全一样。逻辑层依据与取舍见 `modkit/docs/weapon_tables.md`「基础武器带铭刻」。
+- 客户端界面（`modkit/docs/weapon_ui.md`）：背包（Tab）里初始武器改成与一、二号位同款的卡（带铭刻列表），弹药区缩小挪到底部右侧；工匠界面在右缘多画一张初始武器的卡。
+  都只在"第 3 位是 mod 声明了 inscribable 的武器"时启用，BepInEx 配置 `BagUi.Mode` / `SmithUi.Mode`（`auto` 默认 / `always` / `off`）可改；原版界面一律是屏蔽后自绘或复制，不销毁。
+- 示例：`modkit/examples/example_cannon`（`@weapon(sid=1960, base=1202, inscribable=True)` + 以默认英雄 205 为底、开局带它的英雄 560）。
 
 ## 测试
 
