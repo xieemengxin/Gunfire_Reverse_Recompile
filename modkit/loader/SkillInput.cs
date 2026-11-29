@@ -50,6 +50,8 @@ public class SkillTicker : MonoBehaviour
         {
             FovTween.LateTick();
             AimIndicator.Tick();
+            Tracer.Tick();
+            TimerBar.Tick();
             LaunchFx.LateTick();
             SkillBar.Tick();
             HudHide.Tick(HeroWar.Active);
@@ -235,7 +237,8 @@ static class SkillInput
         if (ChargesLeft(b.Row) <= 0) { why = "cooling"; return false; }
         if (b.Row.Cost.Count > 0 && !SkillMath.CanPay(b.Row.Cost, ResourceState.Get, ResourceState.TableMax, out var poor)) { why = poor; return false; }
         if (b.Row.Interval > 0 && lastFire.TryGetValue(b.Row.Sid, out var t) && Time.time - t < b.Row.Interval) { why = "interval"; return false; }
-        if (ModSkills.BusyLocalOther(b.Row.Charges > 1 ? b.Row.Sid : 0)) { why = "busy"; return false; }       // 充能技能（手炮）可以连发，不等自己的上一发结束
+        var blocker = ModSkills.BlockingRun(b.Row);
+        if (blocker != null) { why = $"blocked-by:{blocker.Row.Sid}"; return false; }     // 由正在放的技能的 blocking / cancel_by 决定
         return true;
     }
 
@@ -274,11 +277,24 @@ static class SkillInput
             }
         }
 
+        string viewKey = null;
+        if (SkillConfirm.ViewRun != null && !SkillConfirm.ViewRun.Finished && ResolveKey(SkillConfirm.ViewKey, out var vkc))
+        {
+            viewKey = SkillConfirm.ViewKey;
+            if (Input.GetKeyDown(vkc))
+            {
+                CameraRig.Toggle();
+                var act = ModeLogic.ActionOf(viewKey);
+                if (act != null) InputGate.SetPress(act, PressDecision.Swallow);
+            }
+        }
+
         foreach (var b in Bindings)
         {
             var down = Input.GetKeyDown(b.Key);
             var up = Input.GetKeyUp(b.Key);
             if (confirmKey != null && b.KeyName == confirmKey && (down || up)) continue;      // 这一下是确认键
+            if (viewKey != null && b.KeyName == viewKey && (down || up)) continue;            // 这一下是视角切换键
             if (!down && !up && !b.State.Charging) continue;
             var can = CanFire(b, out var why);
             if (down && b.Action != null)
@@ -341,6 +357,7 @@ static class SkillInput
             }
 
             var performId = map[sid];
+            ModSkills.InterruptFor(b.Row);         // 可被打断的旧技能先走 Halt 收尾（客户端 SkillHalt 会把 Halt 发给逻辑层）
             pendingCharge[sid] = ratio;
             var actNum = SkillManager.GetClientActNum();
             var skill = SkillManager.InitSkill(HeroCtrlMgr.HeroID, actNum, sid, performId, true, null, new SkillCusData(), 0, false, 0, false);

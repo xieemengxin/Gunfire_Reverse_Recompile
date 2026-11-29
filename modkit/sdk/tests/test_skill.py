@@ -67,10 +67,11 @@ def test_extract_skill(tmp_path):
     assert (n0["index"], n0["name"], n0["kind"], n1["index"], n1["kind"]) == (0, "Dash", "WinkPos", 1, "Timer")
     assert n0["charge"] == {"distance": [4.0, 12.0], "speed": [22.0, 32.0]}
     assert n0["params"] == {"radius": 1.4, "shape": "sphere", "target": "enemy", "stop_on_hit": False, "up_speed": 0.0,
-                            "acceleration": 1.0, "decrease": 2.0, "when": "after"}
+                            "acceleration": 1.0, "decrease": 2.0, "when": "after", "pitch": False}
     assert n0["callbacks"] == ["Hit"]
     assert n0["show"] == {"hit": [{"do": "camera_shake", "amp": [0.0, 0.0, 2.0], "speed": 9.0, "time": 0.2, "delay": 0.0}]}
-    assert n1["params"] == {"time": 0.3, "times": 1, "when": "after", "hover": False, "mark": 0.0, "mark_range": 30.0, "confirm": "none"} and n1["charge"] == {}
+    assert n1["params"] == {"time": 0.3, "times": 1, "when": "after", "hover": False, "mark": 0.0, "mark_range": 30.0, "confirm": "none",
+                            "progress": False, "view": "normal", "view_height": 16.0, "view_key": "none"} and n1["charge"] == {}
 
 
 def test_cold_time_override_and_forbid(tmp_path):
@@ -113,7 +114,8 @@ class K:
     ('radius = 1.4', 'distance = 5', "只能写一处"),
     ('"speed": [22, 32]', '"speed": [22]', "两个数"),
     ('"speed": [22, 32]', '"target": ["enemy", "all"]', "不能随蓄力变化"),
-    ('{"do": "weapon_down"}', '{"do": "sound"}', "预留"),
+    ('{"do": "weapon_down"}', '{"do": "hand_anim"}', "预留"),
+    ('{"do": "weapon_down"}', '{"do": "effect", "path": "boom"}', "FX_ALIASES"),
     ('{"do": "weapon_down"}', '{"do": "explode"}', "未知的表现步骤"),
     ('{"do": "weapon_down"}', '{"do": "weapon_down", "speed": 3}', "没有参数"),
     ('"amp": [0, 0, 2]', '"amp": [0, 2]', "三个数"),
@@ -321,7 +323,7 @@ class Cannon:
 '''
     d = read_declarations(w(tmp_path, src))[0]
     assert d["key"] is None and d["charges"] == 4 and d["interval"] == 0.33
-    assert d["nodes"][0]["kind"] == "RayCast" and d["nodes"][0]["params"]["distance"] == 60.0 and d["nodes"][0]["params"]["pierce"] == 0
+    assert d["nodes"][0]["kind"] == "RayCast" and d["nodes"][0]["params"]["distance"] == 60.0 and d["nodes"][0]["params"]["pierce"] == 1
     assert d["nodes"][1]["params"]["center"] == "prev_end" and d["nodes"][1]["params"]["shape"] == "sector" and d["nodes"][1]["params"]["height"] == 2.0
     c = build_mod(tmp_path / "b", {"logic/c.py": src})
     assert c["skills"][0]["charges"] == 4 and c["skills"][0]["interval"] == 0.33
@@ -419,9 +421,38 @@ class Slam:
         facing = "dash"
 '''
     d = read_declarations(w(tmp_path, src))[0]
-    assert d["aim"] == {"max_range": 15.0, "shape": "sector", "radius": 5.0, "angle": 140.0, "tap": 0.5, "tap_time": 0.2}
+    assert d["aim"] == {"max_range": 15.0, "shape": "sector", "radius": 5.0, "angle": 140.0, "tap": 0.5, "tap_time": 0.2, "inner": 0.0}
     assert d["nodes"][0]["params"]["lift"] == 1.3 and d["nodes"][1]["params"]["facing"] == "dash"
     c = build_mod(tmp_path / "b", {"logic/s.py": src})
     assert c["skills"][0]["aim"]["shape"] == "sector"
     assert "之一" in err(tmp_path, src.replace('"shape": "sector", "radius"', '"shape": "cone", "radius"'))
     assert "落点" in err(tmp_path, src.replace(', aim={"max_range": 15, "shape": "sector", "radius": 5, "angle": 140}', ''))
+
+
+def test_blocking_arc_and_steps_extracted(tmp_path):
+    src = '''from gfmod import node, skill
+@skill(9083, name="冲天拳", cooldown=8, blocking=0.22, cancel_by=[9081])
+class Up:
+    class Hit(node.DirectPos):
+        shape = "arc"
+        inner = 1.5
+        radius = 6
+        show = {"start": [{"do": "effect", "path": "explosion", "at": "end"}, {"do": "sound"}, {"do": "tracer"}]}
+    class Float(node.Timer):
+        time = 0.2
+        hover = True
+        progress = True
+        view = "topdown"
+'''
+    d = read_declarations(w(tmp_path, src))[0]
+    assert d["blocking"] == 0.22 and d["cancel_by"] == [9081]
+    assert d["nodes"][0]["params"]["shape"] == "arc" and d["nodes"][0]["params"]["inner"] == 1.5
+    steps = d["nodes"][0]["show"]["start"]
+    assert steps[0] == {"do": "effect", "path": "explosion", "at": "end", "time": 2.0, "scale": 1.0, "delay": 0.0}
+    assert steps[1]["path"] == "sound_explosion" and steps[2]["color"] == [1.0, 0.8, 0.35]
+    c = build_mod(tmp_path / "b", {"logic/s.py": src})
+    assert c["skills"][0]["blocking"] == 0.22 and c["skills"][0]["cancel_by"] == [9081]
+    c2 = build_mod(tmp_path / "c", {"logic/s.py": src.replace("blocking=0.22, cancel_by=[9081]", "blocking=True")})
+    assert c2["skills"][0]["blocking"] == -1.0
+    assert "blocking" in err(tmp_path, src.replace("blocking=0.22", 'blocking="x"'))
+    assert "FX_ALIASES" in err(tmp_path, src.replace('"path": "explosion"', '"path": "boom"'))

@@ -621,7 +621,7 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
     Bad("不认识的节点种类", Skill(9081, "Z", Node(0, "Laser", "{}")), contains: "种类");
     Bad("冲刺缺 distance", Skill(9081, "Z", Node(0, "WinkPos", "{\"speed\":20.0}")), contains: "distance");
     Bad("不蓄力的技能有蓄力区间", Skill(9081, "Z", wink), contains: "蓄力");
-    Bad("不认识的表现步骤", Skill(9081, "Z", timer.Replace("\"index\":1", "\"index\":0"), false, "{\"start\":[{\"do\":\"sound\",\"delay\":0.0}]}"), contains: "表现步骤");
+    Bad("不认识的表现步骤", Skill(9081, "Z", timer.Replace("\"index\":1", "\"index\":0"), false, "{\"start\":[{\"do\":\"hand_anim\",\"delay\":0.0}]}"), contains: "表现步骤");
     Bad("同一 mod 内重号", Skill(9081, "Z", timer.Replace("\"index\":1", "\"index\":0")) + "," + Skill(9081, "X", timer.Replace("\"index\":1", "\"index\":0")), contains: "9081");
     Bad("英雄额外技能不是 @skill", Skill(9081, "Z", timer.Replace("\"index\":1", "\"index\":0")), HeroJ(540, "{\"key\":\"X\",\"skill\":9060}"), "9060");
     root = NewRoot();
@@ -703,7 +703,7 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
         CopyDir(Path.Combine(built, "example_brawler"), Path.Combine(tmp, "example_brawler"));
         var ex = ModScanner.Scan(tmp);
         var slam = ex.Ok ? ex.Mods[0].Skills.Find(k => k.Sid == 9082) : null;
-        Check("示例 example_brawler：砸地按住瞄准（扇形指示器）+ 弧线突进 + 扇形冲击", slam != null && slam.Aim != null && slam.Aim.Shape == "sector" &&
+        Check("示例 example_brawler：砸地按住瞄准（宽口 U 形指示器）+ 弧线突进 + 环扇冲击", slam != null && slam.Aim != null && slam.Aim.Shape == "arc" && slam.Aim.Inner > 0 &&
               string.Join(",", slam.Nodes.ConvertAll(n => n.Kind)) == "JumpAttack,JumpAttack,DirectPos,Timer" && slam.Nodes[2].Str["facing"] == "dash", ex.Error);
         Check("示例 example_brawler：@skill、拳法形态与英雄按键覆盖", ex.Ok && ex.Mods[0].Skills.Count >= 4 && ex.Mods[0].ModeRows.Count == 1 &&
               ex.Mods[0].Heroes[0].Modes[0] == "fist" && ex.Mods[0].Heroes[0].Keys["E"].Skill == 9090 && ex.Mods[0].ModeRows[0].Keys["LeftShift"].Fallback == "vanilla", ex.Error);
@@ -845,6 +845,39 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
     aimRow.Aim.Shape = "cone";
     Check("落点指示器的形状不认识", SkillMath.Check(aimRow) != null);
 }
+
+// ---- 技能阻塞 / 打断、环扇、保活小圈、俯视镜头、特效别名 ----
+{
+    Check("阻塞：窗口内阻塞，窗口外可打断；True（-1）直到结束", SkillMath.Block(9083, 0.22, new List<int>(), 1, 0.1, 9081) == BlockDecision.Block &&
+          SkillMath.Block(9083, 0.22, new List<int>(), 1, 0.3, 9081) == BlockDecision.Interrupt && SkillMath.Block(9081, -1, new List<int>(), 1, 99, 9082) == BlockDecision.Block);
+    Check("阻塞：cancel_by 任何时候可打断；False 不阻塞；同一个充能技能连发互不影响", SkillMath.Block(9081, -1, new List<int> { 9082 }, 1, 0, 9082) == BlockDecision.Interrupt &&
+          SkillMath.Block(9091, 0, new List<int>(), 4, 0, 9082) == BlockDecision.Interrupt && SkillMath.Block(9091, -1, new List<int>(), 4, 0, 9091) == BlockDecision.Ignore);
+    var (outer, inner) = SkillMath.ArcRing(1.5, 6.5, 180, 0, 8);
+    Check("环扇：外环 / 内环点数一致，内半径与外半径正确、两端对称", outer.Count == 9 && inner.Count == 9 &&
+          Math.Abs(Math.Sqrt(outer[4].X * outer[4].X + outer[4].Z * outer[4].Z) - 6.5) < 1e-9 && Math.Abs(inner[4].Z - 1.5) < 1e-9 &&
+          Math.Abs(outer[0].X + outer[8].X) < 1e-9 && Math.Abs(outer[0].Z) < 1e-9);
+    var (vx0, vz0) = SkillMath.OrbitVelocity(0.03, 0.5, 0);
+    double px = 0, pz = 0, maxd = 0;
+    for (var k = 0; k < 500; k++) { var (vx, vz) = SkillMath.OrbitVelocity(0.03, 0.5, k * 0.001); px += vx * 0.001; pz += vz * 0.001; maxd = Math.Max(maxd, Math.Sqrt(px * px + pz * pz)); }
+    Check("保活小圈：一周回到原处，最远约 2r", Math.Abs(px) < 1e-3 && Math.Abs(pz) < 1e-3 && maxd > 0.055 && maxd < 0.065 && Math.Abs(vx0) < 1e-9 && vz0 > 0);
+    var cam = SkillMath.TopdownCamera(10, 0, 20, 0, 1, 16, 7);
+    Check("俯视镜头：落点正上方偏后", cam == (10, 16, 13));
+    Check("倒计时比例", SkillMath.Remaining01(0, 4, 1) == 0.75 && SkillMath.Remaining01(0, 4, 9) == 0 && SkillMath.Remaining01(0, 4, -1) == 1);
+    Check("特效别名 -> 路径，其它原样", SkillMath.FxPath("explosion") == "Res/Effects/Prefabs/hero/1409/1409_explosion" && SkillMath.FxPath("Res/X/y") == "Res/X/y");
+    var root = NewRoot();
+    var d = Path.Combine(root, "a");
+    Directory.CreateDirectory(Path.Combine(d, "logic"));
+    File.WriteAllText(Path.Combine(d, "mod.json"), "{\"id\":\"a\",\"version\":\"1\",\"requires\":[],\"modules\":[\"m\"]}");
+    File.WriteAllText(Path.Combine(d, "logic", "m.pyc"), "x");
+    File.WriteAllText(Path.Combine(d, "client.json"), "{\"skills\":[{\"sid\":9083,\"key\":\"V\",\"name\":{},\"desc\":{},\"icon\":null,\"cooldown\":8.0,\"hold\":false,\"charge_time\":1.0,\"blocking\":0.22,\"cancel_by\":[9081],\"forbid_rule\":0,\"show\":{},\"nodes\":[{\"index\":0,\"name\":\"W\",\"kind\":\"Timer\",\"params\":{\"time\":0.2},\"charge\":{},\"show\":{\"end\":[{\"do\":\"effect\",\"path\":\"explosion\",\"at\":\"end\",\"time\":2.0,\"scale\":1.0,\"delay\":0.0}]}}]}]}");
+    var r = ModScanner.Scan(root);
+    var sk = r.Ok ? r.Mods[0].Skills[0] : null;
+    Check("技能：blocking / cancel_by 与表现步骤的字符串参数", sk != null && sk.Blocking == 0.22 && sk.CancelBy[0] == 9081 && sk.Nodes[0].Show["end"][0].Str["path"] == "explosion" &&
+          sk.Nodes[0].Show["end"][0].Str["at"] == "end", r.Error);
+}
+
+Check("击飞消息：击退带的低弧线带 :k", LaunchMsg.TryParse("gfmod:launch:0.60:0.50:k", out var kh, out _, out var kk) && kk && kh == 0.6 &&
+      LaunchMsg.TryParse("gfmod:launch:3.00:1.00", out _, out _, out var kk2) && !kk2 && !LaunchMsg.TryParse("gfmod:launch:1:1:x", out _, out _, out _));
 
 void CopyDir(string from, string to)
 {

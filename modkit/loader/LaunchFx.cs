@@ -35,7 +35,7 @@ static class LaunchFx
 
     static readonly Dictionary<int, State> states = new();
 
-    public static void Start(OCAni ani, double height, double time)
+    public static void Start(OCAni ani, double height, double time, bool knock = false)
     {
         var root = ani.gameTrans;
         if (root == null)
@@ -49,7 +49,8 @@ static class LaunchFx
         if (states.TryGetValue(key, out var st))
         {
             st.Arc = LaunchArc.Start(now, height, time, st.Arc);
-            SkillDiag.Log("launch-relaunch-" + ani.ObjectID, $"launch relaunch obj={ani.ObjectID} from={st.Arc.Y0:0.00} peak={st.Arc.Peak:0.00} time={time:0.00}", 10);
+            if (knock) SkillDiag.Log("launch-handoff-" + ani.ObjectID, $"launch -> knock handoff obj={ani.ObjectID} y0={st.Arc.Y0:0.00} peak={st.Arc.Peak:0.00} time={time:0.00}", 20);
+            else SkillDiag.Log("launch-relaunch-" + ani.ObjectID, $"launch relaunch obj={ani.ObjectID} from={st.Arc.Y0:0.00} peak={st.Arc.Peak:0.00} time={time:0.00}", 10);
             return;
         }
 
@@ -165,7 +166,7 @@ static class LaunchTriggerPatch
         {
             if (aniname.StartsWith(LaunchMsg.Prefix, StringComparison.Ordinal))
             {
-                if (LaunchMsg.TryParse(aniname, out var h, out var t)) LaunchFx.Start(__instance, h, t);
+                if (LaunchMsg.TryParse(aniname, out var h, out var t, out var knock)) LaunchFx.Start(__instance, h, t, knock);
                 else SkillDiag.Log("launch-bad", $"launch bad-message text={aniname}", 5);
             }
             else if (ModeMsg.TryParse(aniname, out var id, out var on)) ModeState.OnSync(__instance.ObjectID, id, on);

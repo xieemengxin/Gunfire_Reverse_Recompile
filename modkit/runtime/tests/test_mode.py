@@ -27,10 +27,15 @@ def hero_obj(iID=7):
     return importlib.import_module('cl_warrior').CWarrior(iID)
 
 
-def cast(game, sid, oHero):
+def cast(game, sid, oHero, end=True):
+    # end=True：放完（技能结束）——否则它一直算"正在放"，按 blocking 缺省值会阻塞之后的技能
     skill = FakeSkill()
     skill.GetAttack = lambda: oHero
-    module(game, sid).Action(skill)
+    skill.m_Base = {'AID': oHero.m_ID}
+    oMod = module(game, sid)
+    oMod.Action(skill)
+    if end:
+        oMod.End(skill)
     return skill
 
 

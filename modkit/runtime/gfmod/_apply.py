@@ -376,6 +376,7 @@ def begin_round():
     _act.begin_round()
     _mode.begin_round()
     _resource.begin_round()
+    _skill.g_Active.clear()          # 新的一局：上一局正在放的技能都已不存在
     _level.begin_round()
     _map.begin_round()
     bHad = bool(g_Saved)

@@ -6,6 +6,7 @@
 // 再用 LineRenderer 画精确的范围边界（圆 / 扇形）与从自己指向落点的线。取不到预制体时只用 LineRenderer。日志关键字 GFDIAG skill aim。
 // 落点交给 SkillRun.MarkPoint，JumpAttack(toward="mark") 朝它冲刺。
 using System;
+using System.Collections.Generic;
 using SkillBolt;
 using UnityEngine;
 
@@ -21,8 +22,10 @@ static class AimIndicator
     static SkillRow previewRow;
     static float previewStart;
     public static SkillRun MarkOwner;
-    static float radius, range, angle;
-    static bool sector;
+    static float radius, range, angle, inner;
+    static bool sector, arc;
+    static GameObject fillGo;
+    static Mesh fillMesh;
     public static Vector3 Point;
     public static Vector3 Facing = Vector3.forward;
 
@@ -37,7 +40,7 @@ static class AimIndicator
     {
         previewRow = row;
         previewStart = Time.time;
-        Configure((float)row.Aim.Radius, (float)row.Aim.MaxRange, (float)row.Aim.Angle, row.Aim.Shape == "sector");
+        Configure((float)row.Aim.Radius, (float)row.Aim.MaxRange, (float)row.Aim.Angle, row.Aim.Shape == "sector", row.Aim.Shape == "arc", (float)row.Aim.Inner);
         SkillDiag.Log("skill-aim-begin-" + row.Sid, $"skill aim preview sid={row.Sid} shape={row.Aim.Shape} radius={row.Aim.Radius:0.0} range={row.Aim.MaxRange:0.0} prefab={(prefab != null)}", 10);
     }
 
@@ -63,7 +66,7 @@ static class AimIndicator
     public static void BeginMark(SkillRun run, float r, float maxRange)
     {
         MarkOwner = run;
-        Configure(r, maxRange, 360f, false);
+        Configure(r, maxRange, 360f, false, false, 0f);
         SkillDiag.Log("skill-aim-mark-" + run.Row.Sid, $"skill aim mark sid={run.Row.Sid} radius={r:0.0} range={maxRange:0.0} prefab={(prefab != null)} at={Point}", 10);
     }
 
@@ -128,12 +131,14 @@ static class AimIndicator
     }
 
     // ---- 画 ----
-    static void Configure(float r, float maxRange, float ang, bool isSector)
+    static void Configure(float r, float maxRange, float ang, bool isSector, bool isArc, float innerR)
     {
         radius = r;
         range = maxRange;
         angle = ang;
         sector = isSector;
+        arc = isArc;
+        inner = Math.Max(0, Math.Min(innerR, r - 0.1f));
         EnsureObjects();
         SetVisible(true);
         try { Place(false, 0f); }
@@ -149,13 +154,26 @@ static class AimIndicator
             {
                 prefab = ObjectPoolManager.Instance?.CreatePersistGameObject(PrefabPath);
                 if (prefab != null) UnityEngine.Object.DontDestroyOnLoad(prefab.gameObject);
-                SkillDiag.Log("skill-aim-prefab", $"skill aim prefab {PrefabPath} loaded={(prefab != null)}", 3);
+                SkillDiag.Log("skill-aim-prefab", $"skill aim prefab {PrefabPath} loaded={(prefab != null ? "yes" : "no")}", 3);
             }
             catch (Exception e)
             {
                 prefab = null;
                 SkillDiag.Log("skill-aim-prefab", $"skill aim prefab {PrefabPath} failed: {e.Message} (line ring only)", 3);
             }
+        }
+
+        if (fillGo == null)
+        {
+            // 扇形 / 环扇的半透明填充（原版落点预制体只有圆形；风格取同样的蓝色）
+            fillGo = new GameObject("gfmod_aim_fill");
+            UnityEngine.Object.DontDestroyOnLoad(fillGo);
+            fillMesh = new Mesh();
+            fillGo.AddComponent<MeshFilter>().mesh = fillMesh;
+            var mr = fillGo.AddComponent<MeshRenderer>();
+            var sh = Shader.Find("Sprites/Default") ?? Shader.Find("UI/Default");
+            if (sh != null) mr.material = new Material(sh) { color = new Color(0.25f, 0.6f, 1f, 0.35f) };
+            fillGo.SetActive(false);
         }
 
         if (lineGo != null) return;
@@ -188,12 +206,43 @@ static class AimIndicator
         return line;
     }
 
+    /// <summary>填充网格：外环与内环之间的三角带（内半径 0 时退化成扇形）。</summary>
+    static void FillRing(List<(double X, double Z)> outerPts, List<(double X, double Z)> innerPts, float y)
+    {
+        if (fillMesh == null) return;
+        var n = outerPts.Count;
+        var verts = new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<Vector3>(n * 2);
+        for (var k = 0; k < n; k++)
+        {
+            verts[k] = Point + new Vector3((float)outerPts[k].X, y - 0.01f, (float)outerPts[k].Z);
+            verts[n + k] = Point + new Vector3((float)innerPts[k].X, y - 0.01f, (float)innerPts[k].Z);
+        }
+
+        var tris = new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<int>((n - 1) * 6);
+        for (var k = 0; k < n - 1; k++)
+        {
+            tris[k * 6] = k;
+            tris[k * 6 + 1] = k + 1;
+            tris[k * 6 + 2] = n + k;
+            tris[k * 6 + 3] = k + 1;
+            tris[k * 6 + 4] = n + k + 1;
+            tris[k * 6 + 5] = n + k;
+        }
+
+        fillMesh.Clear();
+        fillMesh.vertices = verts;
+        fillMesh.triangles = tris;
+        fillMesh.RecalculateBounds();
+    }
+
     static void SetVisible(bool on)
     {
         try
         {
             if (lineGo != null) lineGo.SetActive(on);
-            if (prefab != null) prefab.gameObject.SetActive(on);
+            var filled = sector || arc;                     // 圆形用原版预制体；扇形 / 环扇用自己的网格（形状与命中区域一致）
+            if (prefab != null) prefab.gameObject.SetActive(on && !filled);
+            if (fillGo != null) fillGo.SetActive(on && filled);
         }
         catch { }
     }
@@ -201,13 +250,30 @@ static class AimIndicator
     static void Draw(Vector3 self)
     {
         var y = 0.06f;
-        if (sector && angle < 359f)
+        if (arc)
+        {
+            var facingA = Math.Atan2(Facing.x, Facing.z);
+            var (outerPts, innerPts) = SkillMath.ArcRing(inner, radius, angle, facingA, ArcSegments);
+            edge.loop = true;
+            edge.positionCount = outerPts.Count + innerPts.Count;
+            for (var k = 0; k < outerPts.Count; k++) edge.SetPosition(k, Point + new Vector3((float)outerPts[k].X, y, (float)outerPts[k].Z));
+            for (var k = 0; k < innerPts.Count; k++)
+            {
+                var q = innerPts[innerPts.Count - 1 - k];
+                edge.SetPosition(outerPts.Count + k, Point + new Vector3((float)q.X, y, (float)q.Z));
+            }
+
+            FillRing(outerPts, innerPts, y);
+        }
+        else if (sector && angle < 359f)
         {
             var facing = Math.Atan2(Facing.x, Facing.z);
             var pts = SkillMath.SectorOutline(radius, angle, facing, ArcSegments);
             edge.loop = false;
             edge.positionCount = pts.Count;
             for (var k = 0; k < pts.Count; k++) edge.SetPosition(k, Point + new Vector3((float)pts[k].X, y, (float)pts[k].Z));
+            var (o2, i2) = SkillMath.ArcRing(0, radius, angle, facing, ArcSegments);
+            FillRing(o2, i2, y);
         }
         else
         {
@@ -246,8 +312,24 @@ static class SkillConfirm
         SkillDiag.Log($"skill-confirm-arm-{run.Row.Sid}-{node}", $"skill confirm armed sid={run.Row.Sid} node={node} key={key}", 10);
     }
 
+    public static SkillRun ViewRun;
+    public static string ViewKey;
+
+    public static void ArmView(SkillRun run, string key)
+    {
+        ViewRun = run;
+        ViewKey = key;
+        SkillDiag.Log($"skill-view-arm-{run.Row.Sid}", $"skill view-key armed sid={run.Row.Sid} key={key}", 10);
+    }
+
     public static void Disarm(SkillRun run)
     {
+        if (ViewRun == run)
+        {
+            ViewRun = null;
+            ViewKey = null;
+        }
+
         if (Run != run) return;
         Run = null;
         Key = null;

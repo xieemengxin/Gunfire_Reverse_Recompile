@@ -72,7 +72,7 @@ class Pugilist:
 | `DirectPos` 球形检测 | `radius`\*（3）、`center`（`self` / `front`）、`offset`\*（0，`front` 时在准星水平方向前方多远）、`target`、`pierce_static`（False） | `([radius], attshape=SPHERE, targettype, pierceStatic, explosion=False, multipleExplode=False)`：读 `Start / End / Ray` | `(skill, 球心, 球心 + 方向, [radius], SPHERE, target, pierce, False, EXT_NONE, False, 0)`，当场检测、当场结束 |
 | `Timer` 计时 | `time`（必填，秒）、`times`（1）、`hover`（False）、`mark`（0）、`mark_range`（30）、`confirm`（`none`） | `(time × 100, times)`，不等客户端数据；客户端报 `Over` 时提前结束（`TimerCartoon.IsOver` 认客户端的 `Over`） | `(skill, time × 100, times)`；`hover`：节点期间本机重力置 0，每帧把速度设成缓慢下沉 0.6 米/秒（结束还原 `ReturnCurrentGravity()` 读到的值；下沉是保活，见下）；`mark`：落点圈（落点指示器的圆形，见下）；`confirm`：`SetEnableManualEnd()` + `ShootEnd = false`，按下确认键时 `ShootEnd = true`，`IsOverCtrl` 随即报 `Over` |
 | `JumpAttack` 三维冲刺 | `toward`（`aim` / `up` / `down` / `mark`）、`lift`（0：在地面上起冲时方向 = 水平朝目标 + 向上 × lift，人在空中不加）、`speed`\*（30）、`time`\*（0.5 秒；朝 `mark` 且不加 lift 时到点即停：距离 / 速度 + 0.06 秒）、`radius`（0.6）、`stop_on_hit`（True） | `(0, 0, time × 100, 最短时长, speed, 1)`：读客户端的 `Direction`，登记冲刺检查（finalSpeed 非零 → 不限时长）；客户端报 `End` 后 `Final = End` | `(skill, 方向, 0, 0, time × 100, 最短时长, speed, 1, radius, stop_on_hit, 0.9, 1.4, False)`：不受重力；碰到敌人 / 地形（stop_on_hit）且过了最短时长（0.05 秒；不停时 = 总时长）或到时间结束。原版 1341 天袭冲锋同一个节点 |
-| `RayCast` 瞬发射线 | `distance`\*（60 米）、`radius`（0）、`pierce`（0）、`target` | `(pierce, distance, 500, targettype=, effect=0, radius=, flyover=0, passid=0)`：读客户端的 `Start / End / Ray`；命中敌人调 `Hit`，打到地形是 `HitStatic` | `(skill, 镜头中心, 镜头中心, 准星点, pierce, distance, 500, target, null, 0, null, 0, radius, 0, 0, CRT_EXTCHECK_ONE_DISTANCE)`：命中扫描，第一帧打完（原版 1331 是同一个节点但用飞行速度） |
+| `RayCast` 瞬发射线 | `distance`\*（60 米）、`radius`（0）、`pierce`（1：能命中几个目标；两层在它用完时停——客户端 `UpdateCheckRay` 里 `m_pierce == 0` 直接跳出命中循环，逻辑层 `HitTargetClient` 要求 `Pierce > 0` 才处理 `Ray`，所以 0 = 永远打不中，实机出过）、`target` | `(pierce, distance, 500, targettype=, effect=0, radius=, flyover=0, passid=0)`：读客户端的 `Start / End / Ray`；命中敌人调 `Hit`，打到地形是 `HitStatic` | `(skill, 镜头中心, 镜头中心, 准星点, pierce, distance, 500, target, null, 0, null, 0, radius, 0, 0, CRT_EXTCHECK_ONE_DISTANCE)`：命中扫描，第一帧打完（原版 1331 是同一个节点但用飞行速度） |
 
 | `JumpCrash` 起跳下砸 | `up_speed`\*（9）、`h_speed`\*（10）、`down_speed`（12）、`aim`（False） | `(h_speed, up_speed, down_speed)`：只记速度并登记冲刺检查（`UpSpeed` 非零 → 不限冲刺时长）；客户端过最高点报 `Trigger`、落地报 `Over` | `(skill, h_speed, up_speed, down_speed)` → `CharacterMotionManager.JumpCrashState`：沿英雄朝向抛物线起跳，过最高点加 `down_speed` 下落，落地结束。`aim=True` 时按准星落点（`GetGroundPos(GetSceneCenterPosition)`）与本机重力估算飞行时间，水平速度 = 水平距离 / 飞行时间（不超过 `h_speed`） |
 
@@ -80,8 +80,13 @@ class Pugilist:
 - 技能的 `aim`：`@skill(aim={"max_range": 15, "shape": "sector" | "circle", "radius": 5, "angle": 140, "tap": 0.5, "tap_time": 0.2})`。有它时按住键瞄准（不论 `hold`），地面显示范围、跟准星，人物照常移动；松开释放。按住不到 `tap_time` 秒 = 轻点：落点取准星水平方向 `max_range × tap` 处。
 - Timer 的 `mark > 0`（悬停选点）：节点期间显示圆形，节点结束时定下。
 - 落点：镜头中心射线打地面（`Physics.Raycast`，掩码同游戏的落地检测 `0xC1000001`），离自己水平超过最远距离时拉回，指向天空时取准星水平方向最远处，再从上方向下打一条射线贴地。
-- 画法：优先用原版落点预制体 `Res/Effects/Prefabs/common/landing_point`（`ObjectPoolManager.CreatePersistGameObject`，按 2 × 半径缩放）做地面效果；再用 LineRenderer 画精确的边界（圆或朝向扇形）与从自己指向落点的线（着色器 `Sprites/Default`，退到 `UI/Default` / `Unlit/Color`）。取不到预制体时只有线。
+- 画法：圆形用原版落点预制体 `Res/Effects/Prefabs/common/landing_point`（`ObjectPoolManager.CreatePersistGameObject`，按 2 × 半径缩放，蓝色地面填充）；扇形 / 环扇用自己的网格画同样风格的蓝色半透明填充，形状与命中区域一致；再用 LineRenderer 画精确的边界（圆或朝向扇形）与从自己指向落点的线（着色器 `Sprites/Default`，退到 `UI/Default` / `Unlit/Color`）。取不到预制体时只有线。
 - 落点交给 `SkillRun.MarkPoint`，`JumpAttack(toward="mark")` 朝它冲刺（三层都校验：技能有 `aim`，或前面有 `mark > 0` 的 Timer）。`DirectPos(facing="dash")` 朝本次最近一次 JumpAttack 的水平方向（冲击扇形、击退都沿它）。
+
+`WinkPos` 另有 `pitch`（False）：人在空中时沿准星方向（含俯仰）冲刺（示例崩拳：冲天拳挑起敌人后在空中接崩拳）。
+`JumpAttack` 在地面上朝上冲时 `needJump=true`（先起跳离开地面）：`needJump=false` 时贴地的角色控制器不升空（实机出过：终结技只有动画没升空）。
+Timer 另有 `progress`（屏幕中下方倒计时条）、`view`（`normal` / `topdown`：俯视——主相机渲染前（`Camera.onPreCull`）挪到落点正上方偏后看向落点，渲染后（`onPostRender`）还原，游戏自己的第一人称镜头与准星射线不受影响）、`view_key`（节点期间切换俯视 / 第一人称，这一下不交给原版）、`view_height`（16 米）。
+悬停（`hover`）的保活改为绕极小的圈：半径 = `HeroMoveNet.minMoveDis` × 0.6、周期 0.5 秒，一周回到原处，看上去不动，但每半圈位移就超过阈值、客户端发一包。日志 `skill hover keepalive minMoveDis=… orbit-radius=…`。施放结束时 `skill finish … rise=<施放期间最高点比起点高多少>`。
 
 **砸地的实现**（示例 9082）：`JumpAttack(toward="mark", lift=1.3, time=0.15, stop_on_hit=False)` 短促弧线起跳 → `JumpAttack(toward="mark", speed=32, time≤0.6)` 直扑落点（到点即停，碰到地面 / 敌人即停）→ `DirectPos(shape="sector", center="self", facing="dash")` 落地瞬间扇形冲击 → `fx.knockback(dir=节点方向, lift=…)` 向前上方击退。全程是受控突进（不受重力）。
 逻辑层位移校验的依据（`cl_movectrl/clientctrl.py` 的 `CDashStatus`）：冲刺包要求这次施放的 `ActNum` 已登记冲刺检查（JumpAttack 的 `InitTraceClient` 里 `AddDashCtrlCheck`，否则 `no dash data` 拉回）；`UpSpeed`（= finalSpeed，我们固定 1）非零时不查冲刺时长（否则 `dashtime`）；每段位移 `MoveTo` 到客户端位置、偏差超过容差才 `endfail`；**不查速度**。
@@ -95,7 +100,9 @@ class Pugilist:
 
 落地冲击接一个 `DirectPos(center="self")`：它在 JumpCrash 结束（落地）时才建，此刻自己的位置就是落点（原版 1332 同样在落地后取自身位置建范围检测）。
 
-`DirectPos` 另有：`shape`（`sphere` / `sector`，扇形两层的参数都是 `[半径, 高度, 全角]`，方向是准星水平方向）、`angle`\*（90 度）、`height`（2 米）；
+射线的终点客户端自己再算一遍（`Physics.Raycast`，掩码同游戏射线 `0xC0111811`：场景 + 怪物）：命中就是命中点，都没命中是最远射程处，记进 `NodeEnds`，`DirectPos(center="prev_end")` 与 `at="end"` 的表现用它（游戏的 `GetEndPositionInCrt` 在节点结束后读的 `m_final` 不可靠）。日志 `kind=RayCast … start= dir= hit=<碰撞体(层)> end=`、`skill node prev_end … ours= game=`。
+
+`DirectPos` 另有：`shape`（`sphere` / `sector` / `arc`，扇形两层的参数都是 `[半径, 高度, 全角]`，方向是准星水平方向；`arc` = 环扇（宽口 U）：按外半径的扇形检测，逻辑层把离中心比 `inner` 近的受击者筛掉，日志 `logic Hit-skip … reason=inside-inner`）、`inner`（0）、`angle`\*（90 度）、`height`（2 米）；
 `center` 多一个 `prev_end`：上一个节点的终点（客户端 `CArgBase.GetEndPositionInCrt(skill, 上一个节点的 m_SID)`：射线是命中点、没打中是最远处；冲刺是终点），逻辑层按客户端报的 `Start` 走，不用自己算。
 
 **充能**：`@skill(cooldown=0.8, charges=4, interval=0.33)` → `MaxCover = 4`、`ColdTime = 80`、`UseInterval = 33`。原版的 cover 机制就是"一格冷却完接着下一格"（`performcon.AddColdTime` 把每次使用往冷却队列后面追加一格），`UseInterval` 是两次使用的最小间隔，不用另写。
@@ -123,6 +130,9 @@ class Pugilist:
 | `weapon_up` | `time`（0.2） | `CActionBase.AllWeaponUp(skill, time × 100, false)` |
 | `camera_shake` | `time`（0.2）、`speed`（9）、`amp`（`[0, 0, 3]`） | `CActionBase.CustomCameraShake(skill, speed, time, amp, Attack)`。缺省值照原版 9314 的 `(9, 0.2, (0, 0, 4))` |
 | `fov` | `delta`（8 度）、`time`（0.1）、`back`（0） | 加载器自己在 LateUpdate 里对主相机做补间；`back > 0` 时这么多秒后缓回（回弹），否则保持到技能结束、0.15 秒内缓回 |
+| `effect` | `path`（别名 `explosion` / `explosion_small` / `hit_flesh`，或 `Res/…` 路径）、`at`（`self` / `end`）、`time`（2 秒）、`scale`（1） | `ObjectPoolManager.CreateGameObjectByPrefab_PR` 生成、`DeleteObject(t, time)` 到点回收（不依赖技能对象的加载路径，同 `EffectManager.AddEffect`）；日志 `skill effect … loaded=yes/no` |
+| `sound` | `path`（`sound_explosion` / `sound_hit` 或 `Res/Sound/…`）、`at` | `CActionBase.SoundEffectNew(skill, () => DYResourceManager.CreateObjectAsyncForSkill(sid, path), pos, …)` |
+| `tracer` | `time`（0.08）、`width`（0.08）、`color`（[1, 0.8, 0.35]） | 从手的位置（主相机视口右下）到本节点终点的一道快速光线（头部 time 秒到达，尾部随后淡出）；纯表现 |
 | `hitstop` | `time`（0.06 秒）、`scale`（0.05） | 顿帧：`CActionBase.SetAnimatorSpeedRecover(skill, scale, time × 100, 1, AttackHand)` 与 `Vit`（受击方）各一次，把施放者手部与受击者的动画放慢到 `scale`，到点还原。不动全局时间（不再写 `Time.timeScale`，那会拖慢整个客户端的计时与特效）；形态进出的时间线没有技能对象，跳过 |
 | `jump` | `height`（2 米） | `HMMJS.SetJumperHeight(h)` + `CharacterMotionManager.OnStartJump(true, 0, …)`，按普通跳跃上报（JUMP 状态），逻辑层不校验速度。1.2 秒后 `ReSetJumperHeight` |
 
@@ -210,6 +220,21 @@ class Pugilist:
 ### 数值放在文件顶部
 
 声明里的参数可以引用**文件顶层**定义的常量：字面量、常量表达式（`+ - * /`、取负）、对常量字典 / 列表的下标。示例把手感参数集中在 `FIST = {...}` 里，节点写 `charge = {"distance": FIST["dash_distance"]}`、`time = FIST["knock_time"] + 0.1`。函数调用等非常量表达式仍然报"必须是字面量"。
+
+## 技能之间的阻塞与打断（`@skill(blocking=, cancel_by=)`）
+
+- `blocking=True`（缺省，最保守）：放出后直到本技能结束都阻塞其它 mod 技能；`False`：不阻塞；秒数 N：前 N 秒阻塞，之后按别的 mod 技能会打断本技能。`cancel_by=[SID…]`：这些技能任何时候都能打断本技能。同一个充能技能自己连发互不影响。
+- 客户端（按下时判断，`SkillMath.Block`）：被阻塞时 `skill press … why=blocked-by:<SID>`；可打断时先对旧技能 `CSkillBase.SkillHalt(true, false)`（本机删节点、删禁止、恢复表现，并发 `C2GSHaltAction` 给逻辑层），日志 `skill interrupt old=… by=… age=…`，再放新技能。
+- 逻辑层（权威）：每个 @skill 的 `CanUse` 复核同一规则（`_skill.blocked_by`，按帧数），拒绝时 `logic refuse sid=… reason=blocked-by sid=… elapsed=… window=…`；新技能 Action 里把英雄正在放的旧技能 `Halt('gfmod-interrupt')`（`logic interrupt hero=… old=… by=…`），旧技能的节点结束、不再结算后续命中。
+- 原版冲刺 / 跳跃能否在技能中使用由技能类体的 `m_ForbidRule` 决定（0 = 不加禁止规则）。
+
+## 受控状态（击飞 / 击退 / 击晕叠加）
+
+每只怪一份（逻辑层 `_gfmod_ctrl`）：`kind`、`land`（位移 / 浮空结束的帧）、`until`（控制结束的帧）、`height`。规则（纯函数 `_fx.plan_control` / `stun_start`，`tests/test_control.py`）：
+- 位移按本次刷新，控制时间取较长（`until = max(旧, 现在 + 本次总时长)`）。
+- 击退打到正在被击飞的怪：接管——先解除击飞的定身（它带免击退 / 免重击，不解除推不动），再按新方向推；客户端从当前浮空高度重新起弧（至少 0.6 米）落地。日志逻辑层 `knock start … airborne=True from=launch height=…`、客户端 `launch -> knock handoff obj=… y0=…`（击退的低弧线消息带 `:k`）。`airborne_scale` 给浮空目标的击退距离加成，`fx.airborne(skill)` 判断当前目标是否浮空（示例崩拳对浮空目标伤害 / 击退 ×1.25）。
+- 击飞打到正在被击退的怪：照常定身起抛（客户端从当前高度起抛）。
+- 击晕 `fx.stun(skill, victim=None, time=0.9, delay=None)`：原版 st33504"通用限时禁锢"（`cl_state.AddState`，定身、AI 暂停、原版禁锢表现）；缺省等目标当前的位移 / 浮空结束才开始（先被打飞，落地后眩晕）。Boss、免定身（`FIGHT3_KEY_IGNOREIMMOBILIZE`）、已死亡不吃（`stun skip … reason=`）。状态来源信息在调用时取下，延后生效时技能结束了也没关系。日志 `stun start … wait_frames=… after=knock`、`stun apply … ok=True`。
 
 ## 每局重新登记：全有或全无
 
@@ -437,6 +462,8 @@ class FistStance:
 - 第一人称手臂动画（`hand_anim`）、特效（`effect`）、音效（`sound`）三种表现步骤。
 - 原语 `PowerJump`、`EventTrigger`，以及 `DirectPos` 的圆柱等形状。
 - 落点指示器的原版预制体按 2 × 半径缩放是推测（预制体原始尺寸没核对）；精确边界以 LineRenderer 为准。
+- 俯视镜头只改渲染（onPreCull / onPostRender），没有接游戏的第三人称镜头模式；准星与落点仍按第一人称算。
+- 第一人称手臂动画（`hand_anim`）；顿帧只放慢动画，不冻结受击者的位移。
 - 技能栏用的是自绘格子，没有复用原版 E / Q 的图标控件（冷却转圈、动画状态机）；原版 HUD 只是隐藏。
 - 循环节点：同一个节点建多次、序号大于 0。
 - 落地震屏和尘土特效。

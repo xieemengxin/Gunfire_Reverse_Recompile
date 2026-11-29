@@ -24,6 +24,8 @@
       "charge_time": 1.0,
       "charges": 1,
       "interval": 0.0,
+      "blocking": -1.0,
+      "cancel_by": [],
       "forbid_rule": 1044,
       "show": {
         "start": [
@@ -42,6 +44,7 @@
           "name": "Dash",
           "kind": "WinkPos",
           "params": {
+            "pitch": true,
             "radius": 1.2,
             "stop_on_hit": true,
             "target": "enemy",
@@ -76,6 +79,7 @@
             "angle": 90.0,
             "facing": "aim",
             "height": 2.0,
+            "inner": 0.0,
             "pierce_static": false,
             "shape": "sphere"
           },
@@ -119,7 +123,11 @@
             "hover": false,
             "mark": 0.0,
             "mark_range": 30.0,
+            "progress": false,
             "times": 1,
+            "view": "normal",
+            "view_height": 16.0,
+            "view_key": "none",
             "when": "after"
           },
           "charge": {},
@@ -146,13 +154,16 @@
       "charges": 1,
       "interval": 0.0,
       "aim": {
-        "angle": 140.0,
-        "max_range": 15.0,
-        "radius": 5.0,
-        "shape": "sector",
+        "angle": 180.0,
+        "inner": 1.5,
+        "max_range": 25.0,
+        "radius": 6.5,
+        "shape": "arc",
         "tap": 0.5,
-        "tap_time": 0.2
+        "tap_time": 0.15
       },
+      "blocking": -1.0,
+      "cancel_by": [],
       "forbid_rule": 0,
       "show": {},
       "nodes": [
@@ -162,7 +173,7 @@
           "kind": "JumpAttack",
           "params": {
             "lift": 1.3,
-            "speed": 14.0,
+            "speed": 16.0,
             "stop_on_hit": false,
             "time": 0.15,
             "toward": "mark",
@@ -177,7 +188,7 @@
           "name": "Dive",
           "kind": "JumpAttack",
           "params": {
-            "speed": 32.0,
+            "speed": 45.0,
             "time": 0.6,
             "toward": "mark",
             "lift": 0.0,
@@ -193,12 +204,13 @@
           "name": "Impact",
           "kind": "DirectPos",
           "params": {
-            "angle": 140.0,
+            "angle": 180.0,
             "center": "self",
             "facing": "dash",
             "height": 3.0,
-            "radius": 5.0,
-            "shape": "sector",
+            "inner": 1.5,
+            "radius": 6.5,
+            "shape": "arc",
             "target": "enemy",
             "offset": 0.0,
             "pierce_static": false,
@@ -206,6 +218,14 @@
           },
           "charge": {},
           "show": {
+            "hit": [
+              {
+                "do": "hitstop",
+                "scale": 0.05,
+                "time": 0.06,
+                "delay": 0.0
+              }
+            ],
             "start": [
               {
                 "do": "camera_shake",
@@ -219,9 +239,17 @@
                 "delay": 0.0
               },
               {
-                "do": "hitstop",
-                "scale": 0.05,
-                "time": 0.06,
+                "do": "effect",
+                "at": "end",
+                "path": "explosion_small",
+                "scale": 1.5,
+                "time": 1.5,
+                "delay": 0.0
+              },
+              {
+                "do": "sound",
+                "at": "end",
+                "path": "sound_explosion",
                 "delay": 0.0
               }
             ]
@@ -237,7 +265,11 @@
             "hover": false,
             "mark": 0.0,
             "mark_range": 30.0,
+            "progress": false,
             "times": 1,
+            "view": "normal",
+            "view_height": 16.0,
+            "view_key": "none",
             "when": "after"
           },
           "charge": {},
@@ -254,8 +286,8 @@
         "English": "Skyward Fist"
       },
       "desc": {
-        "SimpleCN": "向前上方挥出一拳并跃起：面前的敌人受到伤害并被击飞。",
-        "English": "Leap with a rising punch: enemies in front of you are hit and launched into the air."
+        "SimpleCN": "向前上方挥出一拳并快速升空：面前的敌人受到伤害并被挑飞到与你同高；空中可立刻接崩拳、砸地或手炮。",
+        "English": "A rising punch that rockets you upward: enemies in front are launched to your height. Chain into Collapsing Fist, Ground Slam or the Hand Cannon mid-air."
       },
       "icon": null,
       "cooldown": 8.0,
@@ -263,16 +295,10 @@
       "charge_time": 1.0,
       "charges": 1,
       "interval": 0.0,
+      "blocking": 0.22,
+      "cancel_by": [],
       "forbid_rule": 0,
-      "show": {
-        "start": [
-          {
-            "do": "jump",
-            "height": 2.5,
-            "delay": 0.0
-          }
-        ]
-      },
+      "show": {},
       "nodes": [
         {
           "index": 0,
@@ -286,6 +312,7 @@
             "angle": 90.0,
             "facing": "aim",
             "height": 2.0,
+            "inner": 0.0,
             "pierce_static": false,
             "shape": "sphere",
             "when": "after"
@@ -310,14 +337,34 @@
         {
           "index": 1,
           "name": "Rise",
+          "kind": "JumpAttack",
+          "params": {
+            "speed": 29.545454545454547,
+            "stop_on_hit": false,
+            "time": 0.22,
+            "toward": "up",
+            "lift": 0.0,
+            "radius": 0.6,
+            "when": "after"
+          },
+          "charge": {},
+          "show": {}
+        },
+        {
+          "index": 2,
+          "name": "Float",
           "kind": "Timer",
           "params": {
-            "time": 0.6,
+            "hover": true,
+            "time": 0.2,
             "confirm": "none",
-            "hover": false,
             "mark": 0.0,
             "mark_range": 30.0,
+            "progress": false,
             "times": 1,
+            "view": "normal",
+            "view_height": 16.0,
+            "view_key": "none",
             "when": "after"
           },
           "charge": {},
@@ -346,6 +393,8 @@
       "cost": {
         "rage": -1
       },
+      "blocking": -1.0,
+      "cancel_by": [],
       "forbid_rule": 0,
       "show": {},
       "nodes": [
@@ -354,9 +403,9 @@
           "name": "Rise",
           "kind": "JumpAttack",
           "params": {
-            "speed": 22.0,
+            "speed": 35.0,
             "stop_on_hit": false,
-            "time": 0.35,
+            "time": 0.4,
             "toward": "up",
             "lift": 0.0,
             "radius": 0.6,
@@ -372,32 +421,26 @@
           "params": {
             "confirm": "Mouse0",
             "hover": true,
-            "mark": 6.0,
-            "mark_range": 28.0,
-            "time": 1.6,
+            "mark": 7.0,
+            "mark_range": 30.0,
+            "progress": true,
+            "time": 4.0,
+            "view": "topdown",
+            "view_height": 16.0,
+            "view_key": "Mouse1",
             "times": 1,
             "when": "after"
           },
           "charge": {},
-          "show": {
-            "start": [
-              {
-                "do": "fov",
-                "delta": 10.0,
-                "time": 0.3,
-                "back": 0.0,
-                "delay": 0.0
-              }
-            ]
-          }
+          "show": {}
         },
         {
           "index": 2,
           "name": "Dive",
           "kind": "JumpAttack",
           "params": {
-            "speed": 48.0,
-            "time": 1.0,
+            "speed": 55.0,
+            "time": 1.2,
             "toward": "mark",
             "lift": 0.0,
             "radius": 0.6,
@@ -413,11 +456,12 @@
           "kind": "DirectPos",
           "params": {
             "center": "self",
-            "radius": 7.0,
+            "radius": 8.0,
             "target": "enemy",
             "angle": 90.0,
             "facing": "aim",
             "height": 2.0,
+            "inner": 0.0,
             "offset": 0.0,
             "pierce_static": false,
             "shape": "sphere",
@@ -425,22 +469,38 @@
           },
           "charge": {},
           "show": {
+            "hit": [
+              {
+                "do": "hitstop",
+                "scale": 0.05,
+                "time": 0.08,
+                "delay": 0.0
+              }
+            ],
             "start": [
               {
                 "do": "camera_shake",
                 "amp": [
                   0.0,
                   0.0,
-                  9.0
+                  12.0
                 ],
                 "speed": 16.0,
-                "time": 0.5,
+                "time": 0.6,
                 "delay": 0.0
               },
               {
-                "do": "hitstop",
-                "scale": 0.05,
-                "time": 0.08,
+                "do": "effect",
+                "at": "end",
+                "path": "explosion",
+                "scale": 2.5,
+                "time": 2.5,
+                "delay": 0.0
+              },
+              {
+                "do": "sound",
+                "at": "end",
+                "path": "sound_explosion",
                 "delay": 0.0
               },
               {
@@ -463,7 +523,11 @@
             "hover": false,
             "mark": 0.0,
             "mark_range": 30.0,
+            "progress": false,
             "times": 1,
+            "view": "normal",
+            "view_height": 16.0,
+            "view_key": "none",
             "when": "after"
           },
           "charge": {},
@@ -489,6 +553,8 @@
       "charge_time": 1.0,
       "charges": 1,
       "interval": 0.0,
+      "blocking": -1.0,
+      "cancel_by": [],
       "forbid_rule": 1044,
       "show": {},
       "nodes": [
@@ -502,7 +568,11 @@
             "hover": false,
             "mark": 0.0,
             "mark_range": 30.0,
+            "progress": false,
             "times": 1,
+            "view": "normal",
+            "view_height": 16.0,
+            "view_key": "none",
             "when": "after"
           },
           "charge": {},
@@ -528,6 +598,8 @@
       "charge_time": 1.0,
       "charges": 4,
       "interval": 0.33,
+      "blocking": 0.0,
+      "cancel_by": [],
       "forbid_rule": 1044,
       "show": {
         "start": [
@@ -536,10 +608,17 @@
             "amp": [
               0.0,
               0.0,
-              1.5
+              2.5
             ],
-            "speed": 20.0,
+            "speed": 22.0,
             "time": 0.08,
+            "delay": 0.0
+          },
+          {
+            "do": "fov",
+            "back": 0.08,
+            "delta": -2.0,
+            "time": 0.03,
             "delay": 0.0
           }
         ]
@@ -552,12 +631,26 @@
           "params": {
             "distance": 60.0,
             "target": "enemy",
-            "pierce": 0,
+            "pierce": 1,
             "radius": 0.0,
             "when": "after"
           },
           "charge": {},
-          "show": {}
+          "show": {
+            "start": [
+              {
+                "do": "tracer",
+                "time": 0.07,
+                "width": 0.09,
+                "color": [
+                  1.0,
+                  0.8,
+                  0.35
+                ],
+                "delay": 0.0
+              }
+            ]
+          }
         },
         {
           "index": 1,
@@ -570,13 +663,31 @@
             "angle": 90.0,
             "facing": "aim",
             "height": 2.0,
+            "inner": 0.0,
             "offset": 0.0,
             "pierce_static": false,
             "shape": "sphere",
             "when": "after"
           },
           "charge": {},
-          "show": {}
+          "show": {
+            "start": [
+              {
+                "do": "effect",
+                "at": "end",
+                "path": "explosion",
+                "scale": 0.8,
+                "time": 2.0,
+                "delay": 0.0
+              },
+              {
+                "do": "sound",
+                "at": "end",
+                "path": "sound_explosion",
+                "delay": 0.0
+              }
+            ]
+          }
         }
       ]
     }

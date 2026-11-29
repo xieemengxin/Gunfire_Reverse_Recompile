@@ -39,6 +39,24 @@ def key_ok(key, allow_override=False):
     return bool(re.match(KEY_RE, key)) and key not in KEY_RESERVED
 
 
+def check_blocking(where, blocking, cancel_by):
+    """技能的 blocking（True = 直到本技能结束都阻塞其它 mod 技能；False = 不阻塞；秒数 = 前 N 秒阻塞，之后可被其它技能打断衔接）
+    与 cancel_by（任何时候都能打断本技能的技能 SID 列表）。返回 (blocking 秒数，-1 表示直到结束；cancel_by 列表)。"""
+    if blocking is True:
+        fBlock = -1.0
+    elif blocking is False:
+        fBlock = 0.0
+    elif _is_num(blocking) and 0 <= blocking <= 30:
+        fBlock = float(blocking)
+    else:
+        raise SpecError('%s 的 blocking 必须是 True / False / [0, 30] 内的秒数，实际为 %r' % (where, blocking))
+    if cancel_by is None:
+        cancel_by = []
+    if not isinstance(cancel_by, (list, tuple)) or any(not isinstance(x, int) or isinstance(x, bool) for x in cancel_by):
+        raise SpecError('%s 的 cancel_by 必须是技能 SID 的列表' % where)
+    return fBlock, sorted(set(cancel_by))
+
+
 def check_aim(where, aim):
     """技能的 aim：None 或 {参数: 值}；返回补齐缺省后的 dict（或 None）。"""
     if aim is None:
@@ -100,14 +118,16 @@ PRIMITIVES = {
         'radius': ('float', 1.2, True, (0.1, 6.0)),         # 路径命中半径（米，shape=sphere 时有效）
         'shape': ('enum', 'sphere', False, ('sphere', 'line')),
         'target': ('enum', 'enemy', False, ('enemy', 'all')),
-        'stop_on_hit': ('bool', False, False, None),         # True：撞到第一个敌人就停在它面前（冲刺命中即停）
+        'stop_on_hit': ('bool', False, False, None),
+        'pitch': ('bool', False, False, None),                # 人在空中时沿准星方向（含俯仰）冲刺；在地面上仍是水平         # True：撞到第一个敌人就停在它面前（冲刺命中即停）
         'up_speed': ('float', 0.0, False, (0.0, 30.0)),
         'acceleration': ('float', 1.0, False, (0.0, 10.0)),
         'decrease': ('float', 2.0, False, (0.0, 10.0)),
     },
     'DirectPos': {                                 # 瞬时范围检测（球 / 扇形），命中的每个目标调一次 Hit
         'radius': ('float', 3.0, True, (0.1, 20.0)),
-        'shape': ('enum', 'sphere', False, ('sphere', 'sector')),
+        'shape': ('enum', 'sphere', False, ('sphere', 'sector', 'arc')),   # arc：环扇（宽口 U）= 半径 radius、张角 angle 的扇形去掉内半径 inner 以内
+        'inner': ('float', 0.0, False, (0.0, 19.0)),          # arc 的内半径（米）：离中心比它近的不算命中（逻辑层按受击者到中心的水平距离筛）
         'angle': ('float', 90.0, True, (1.0, 360.0)),         # 扇形全角（度）
         'height': ('float', 2.0, False, (0.1, 20.0)),         # 扇形高度（米）
         'center': ('enum', 'self', False, ('self', 'front', 'prev_end')),   # prev_end：上一个节点的终点（射线命中点 / 冲刺终点）
@@ -119,7 +139,7 @@ PRIMITIVES = {
     'RayCast': {                                   # 瞬发射线（命中扫描）：从镜头中心朝准星，第一帧打完；命中敌人调 Hit，打到地形算命中点
         'distance': ('float', 60.0, True, (1.0, 200.0)),
         'radius': ('float', 0.0, False, (0.0, 3.0)),          # 射线粗细（0 = 细射线）
-        'pierce': ('int', 0, False, (0, 10)),                 # 穿透几个敌人
+        'pierce': ('int', 1, False, (1, 10)),                 # 能命中几个目标（1 = 只打第一个；两层都在这个数用完时停，0 时两层都不处理命中）
         'target': ('enum', 'enemy', False, ('enemy', 'all')),
     },
     'JumpCrash': {                                 # 起跳下砸：沿准星水平方向抛物线起跳，过最高点后加速下落，落地结束（后面接 DirectPos center="self" 做落地冲击）
@@ -139,7 +159,11 @@ PRIMITIVES = {
     'Timer': {                                     # 计时：每 time 秒调一次 Trigger，共 times 次；用来延时、维持技能
         'time': ('float', None, False, (0.04, 30.0)),
         'times': ('int', 1, False, (1, 100)),
-        'hover': ('bool', False, False, None),                # 本机悬停：节点期间重力为 0、竖直速度清零（只在施放者自己的客户端）
+        'hover': ('bool', False, False, None),                # 本机悬停：节点期间重力为 0、竖直速度清零（只在施放者自己的客户端；绕极小的圈保活移动包）
+        'progress': ('bool', False, False, None),             # 屏幕中下方显示本节点的倒计时进度条
+        'view': ('enum', 'normal', False, ('normal', 'topdown')),   # 节点期间的视角：topdown = 镜头升到高处俯视（落点跟着视角移动）
+        'view_key': ('enum', 'none', False, ('none', 'Mouse0', 'Mouse1', 'E', 'Q', 'LeftShift', 'F', 'R')),   # 节点期间按它切换俯视 / 第一人称
+        'view_height': ('float', 16.0, False, (4.0, 60.0)),   # 俯视时镜头比自己高多少（米）
         'mark': ('float', 0.0, False, (0.0, 20.0)),           # >0：显示这么大半径的落点圈，跟着准星落在地面上，节点结束时定下（JumpAttack toward="mark" 朝它）
         'mark_range': ('float', 30.0, False, (1.0, 100.0)),   # 落点圈离自己的最远水平距离
         'confirm': ('enum', 'none', False, ('none', 'Mouse0', 'Mouse1', 'E', 'Q', 'LeftShift', 'F', 'R')),   # 按这个键提前结束本节点（这一下不交给原版、也不放别的技能）
@@ -165,6 +189,12 @@ STEPS = {
             'back': ('float', 0.0, (0.0, 3.0))},                       # back > 0：这么多秒后缓回原值（回弹）；0：保持到技能结束
     'hitstop': {'time': ('float', 0.06, (0.01, 0.5)), 'scale': ('float', 0.05, (0.0, 1.0))},   # 顿帧：本机时间放慢到 scale 倍，持续 time 秒（真实时间）
     'jump': {'height': ('float', 2.0, (0.2, 8.0))},
+    # 特效 / 音效：path 是游戏资源路径或别名（见 FX_ALIASES）；at = self（自己）/ end（本节点的终点：射线命中点、范围检测中心、冲刺终点；技能级时间线是自己）
+    'effect': {'path': ('str', 'explosion', None), 'at': ('enum', 'end', ('self', 'end')), 'time': ('float', 2.0, (0.1, 10.0)),
+               'scale': ('float', 1.0, (0.1, 10.0))},
+    'sound': {'path': ('str', 'sound_explosion', None), 'at': ('enum', 'end', ('self', 'end'))},
+    # 曳光：从屏幕右下（手的位置）到本节点终点的一道快速光线（纯表现，命中仍是瞬时的）
+    'tracer': {'time': ('float', 0.08, (0.02, 1.0)), 'width': ('float', 0.08, (0.01, 1.0)), 'color': ('vec3', [1.0, 0.8, 0.35], (0.0, 1.0))},
 }
 STEP_DELAY = ('float', 0.0, (0.0, 10.0))
 
@@ -172,13 +202,22 @@ STEP_DELAY = ('float', 0.0, (0.0, 10.0))
 # 按住不到 tap_time 秒就松开 = 轻点：落点取准星水平方向 max_range × tap。落点交给 JumpAttack(toward="mark")。
 AIM = {
     'max_range': ('float', 15.0, (1.0, 60.0)),
-    'shape': ('enum', 'circle', ('circle', 'sector')),
+    'shape': ('enum', 'circle', ('circle', 'sector', 'arc')),
+    'inner': ('float', 0.0, (0.0, 19.0)),
     'radius': ('float', 4.0, (0.5, 20.0)),
     'angle': ('float', 120.0, (10.0, 360.0)),
     'tap': ('float', 0.5, (0.0, 1.0)),
     'tap_time': ('float', 0.2, (0.05, 1.0)),
 }
-RESERVED_STEPS = ('hand_anim', 'effect', 'sound')
+RESERVED_STEPS = ('hand_anim',)
+# 特效 / 音效的别名（游戏里通用、不依赖某个英雄资源包的资源）
+FX_ALIASES = {
+    'explosion': 'Res/Effects/Prefabs/hero/1409/1409_explosion',        # 手雷爆炸（effectdata 1179，手雷 2001–2003 共用）
+    'explosion_small': 'Res/Effects/Prefabs/weapon/9404/9404_hit_wall',
+    'hit_flesh': 'Res/Effects/Prefabs/weapon/common/commonM_hit_monster',
+    'sound_explosion': 'Res/Sound/ExploseSound1',
+    'sound_hit': 'Res/Sound/commoneffect/WeaponHit_Common_Body_1p',
+}
 
 
 class SpecError(ValueError):
@@ -285,7 +324,13 @@ def check_show(where, show, events):
                 if sKey not in dSpec:
                     raise SpecError('%s：步骤 %s 没有参数 %r' % (where, sDo, sKey))
                 sType, _, oRange = dSpec[sKey]
-                if sType == 'vec3':
+                if sType == 'str':
+                    v = dStep[sKey]
+                    if not isinstance(v, str) or not v or (v not in FX_ALIASES and not v.startswith('Res/')):
+                        raise SpecError('%s：步骤 %s 的 %s 必须是 FX_ALIASES 里的别名（%s）或以 Res/ 开头的资源路径，实际为 %r'
+                                        % (where, sDo, sKey, ' / '.join(sorted(FX_ALIASES)), v))
+                    dNorm[sKey] = v
+                elif sType == 'vec3':
                     v = dStep[sKey]
                     if not isinstance(v, (list, tuple)) or len(v) != 3 or not all(_is_num(x) for x in v):
                         raise SpecError('%s：步骤 %s 的 %s 必须是三个数' % (where, sDo, sKey))

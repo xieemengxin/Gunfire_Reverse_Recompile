@@ -197,6 +197,7 @@ def collect(decl):
         raise ValueError('skill %d: the first node cannot use center="prev_end"' % iSID)
     try:
         dAim = S.check_aim('skill %d' % iSID, dMeta.get('aim'))
+        fBlock, lCancelBy = S.check_blocking('skill %d' % iSID, dMeta.get('blocking', True), dMeta.get('cancel_by'))
     except S.SpecError as e:
         raise ValueError(str(e))
     for i, dNode in enumerate(lNodes):
@@ -216,7 +217,8 @@ def collect(decl):
         raise ValueError('skill %d: m_BaseAttrData must be a dict' % iSID)
     decl['spec'] = {'nodes': lNodes, 'attrs': dAttrs, 'callbacks': dCallbacks, 'show': dShow,
                     'cooldown': float(fCool), 'hold': bHold, 'charge_time': float(fChargeTime),
-                    'charges': iCharges, 'interval': float(fInterval), 'cost': dCost, 'aim': dAim}
+                    'charges': iCharges, 'interval': float(fInterval), 'cost': dCost, 'aim': dAim,
+                    'blocking': fBlock, 'cancel_by': lCancelBy}
     return decl['spec']
 
 
@@ -296,6 +298,119 @@ def _remember_geo(oSkill, cls, dCartoon):
         pass
 
 
+def _arc_skip(cls, oSkill, iVid):
+    """环扇（shape="arc"）：受击者到中心的水平距离小于内半径时不算命中，返回原因；其它情形返回 None。"""
+    if cls._gf_kind != 'DirectPos' or cls._gf_fixed.get('shape') != 'arc':
+        return None
+    fInner = cls._gf_fixed.get('inner', 0.0)
+    oGeo = _cache(oSkill)['geo'].get(cls.m_SID)
+    if fInner <= 0 or not oGeo or iVid is None:
+        return None
+    try:
+        oVictim = oSkill.m_Game.GetObject(iVid)
+        vPos = oVictim.GetPos()
+    except Exception:
+        return None
+    vC = oGeo[0]
+    fD = ((vPos[0] - vC[0]) ** 2 + (vPos[2] - vC[2]) ** 2) ** 0.5
+    return 'inside-inner(%.2f<%.2f)' % (fD, fInner) if fD < fInner else None
+
+
+# ---- 技能之间的阻塞与打断（@skill(blocking=, cancel_by=)），两层同一规则 ----
+g_Active = {}      # 英雄 ID -> {id(技能对象): (技能 SID, 开始帧, 技能对象)}：本平台 @skill 正在放的
+ACTIVE_MAX_SECONDS = 30.0      # 超过这么久还没收到 End / Halt 的记录当作已失效（技能对象被游戏直接回收的情形）
+
+
+def _hero_id(oSkill):
+    dBase = getattr(oSkill, 'm_Base', None)
+    if isinstance(dBase, dict) and dBase.get('AID') is not None:
+        return dBase['AID']
+    oAttack = oSkill.GetAttack() if hasattr(oSkill, 'GetAttack') else None
+    return getattr(oAttack, 'm_ID', None)
+
+
+def _frame(oGame):
+    try:
+        return oGame.GetFrameNum()
+    except Exception:
+        return 0
+
+
+def block_window_frames(fBlock):
+    """blocking 秒数 -> 帧数；-1（直到结束）返回 None。"""
+    if fBlock < 0:
+        return None
+    from . import _fx
+    return 0 if fBlock == 0 else _fx._frames(fBlock)
+
+
+def blocked_by(iHero, iNewSID, iNow, dSpecOf):
+    """新技能 iNewSID 此刻是否被英雄正在放的某个技能阻塞：返回 (阻塞它的 SID, 原因) 或 None。
+    规则：旧技能在 blocking 窗口内、且新技能不在旧技能的 cancel_by 里 -> 阻塞；同一个充能技能自己连发不算。"""
+    dMine = g_Active.get(iHero) or {}
+    for iKey, (iOld, iStart, oOld) in sorted(dMine.items()):
+        if _stale(oOld, iStart, iNow):
+            dMine.pop(iKey, None)
+            continue
+        dOld = dSpecOf(iOld)
+        if dOld is None:
+            continue
+        if iOld == iNewSID and dOld.get('charges', 1) > 1:
+            continue
+        if iNewSID in dOld.get('cancel_by', []):
+            continue
+        iWin = block_window_frames(dOld.get('blocking', -1.0))
+        if iWin is None or iNow - iStart < iWin:
+            return iOld, 'blocked-by sid=%d elapsed=%d window=%s' % (iOld, iNow - iStart, 'end' if iWin is None else iWin)
+    return None
+
+
+def _stale(oOld, iStart, iNow):
+    from . import _fx
+    if getattr(oOld, 'm_HaltRS', None) or not getattr(oOld, 'm_Base', True):
+        return True
+    return iNow - iStart > _fx._frames(ACTIVE_MAX_SECONDS)
+
+
+def _spec_of(iSID):
+    dDecl = find_decl(iSID)
+    return dDecl.get('spec') if dDecl else None
+
+
+def _register_active(oSkill, iSID):
+    iHero = _hero_id(oSkill)
+    if iHero is None:
+        return
+    g_Active.setdefault(iHero, {})[id(oSkill)] = (iSID, _frame(oSkill.m_Game), oSkill)
+
+
+def _unregister_active(oSkill):
+    iHero = _hero_id(oSkill)
+    dMine = g_Active.get(iHero)
+    if dMine is not None:
+        dMine.pop(id(oSkill), None)
+        if not dMine:
+            g_Active.pop(iHero, None)
+
+
+def _interrupt_others(oSkill, iSID):
+    """新技能开始：英雄正在放的其它 @skill 走 Halt 收尾（客户端一般已先 Halt；这里保证逻辑层一致，不再结算旧技能后续的命中）。"""
+    iHero = _hero_id(oSkill)
+    for iKey, (iOld, _s, oOld) in sorted((g_Active.get(iHero) or {}).items()):
+        if oOld is oSkill:
+            continue
+        dOld = _spec_of(iOld) or {}
+        if iOld == iSID and dOld.get('charges', 1) > 1:
+            continue
+        _log.write('GFDIAG skill logic interrupt hero=%s old=%d by=%d' % (iHero, iOld, iSID))
+        g_Active.get(iHero, {}).pop(iKey, None)
+        try:
+            if not getattr(oOld, 'm_HaltRS', None):
+                oOld.Halt('gfmod-interrupt')
+        except Exception:
+            _log.write('GFDIAG skill logic interrupt-error old=%d\n%s' % (iOld, traceback.format_exc()))
+
+
 def direction_of(oSkill):
     """这次施放最近一个节点的水平方向（冲刺 / 出拳的方向），没有则为 None。"""
     return _cache(oSkill).get('dir')
@@ -311,7 +426,7 @@ def _logic_args(sKind, dVals):
                                                  'targettype': iTarget, 'hitOver': dVals['stop_on_hit'], 'bWaitOverTime': False,
                                                  'upSpeed': dVals['up_speed']}
     if sKind == 'DirectPos':
-        if dVals.get('shape') == 'sector':
+        if dVals.get('shape') in ('sector', 'arc'):          # arc 按扇形检测，内半径以内的受击者在 Hit 里筛掉
             lArgs, iShape = [dVals['radius'], dVals['height'], dVals['angle']], D.ATT_SHAPE_SECTOR      # 两层都是 [半径, 高度, 全角]
         else:
             lArgs, iShape = [dVals['radius']], D.ATT_SHAPE_SPHERE
@@ -373,10 +488,14 @@ def _make_node_class(iSID, iIndex, dNode, sModName):
                 pass
 
     def Hit(cls, oSkill):
+        iVid = getattr(oSkill, 'm_Update', {}).get('CurVID')
+        sSkip = _arc_skip(cls, oSkill, iVid)
+        if sSkip:
+            diag('arc-skip-%d-%d' % (iSID, cls.m_SID), 'logic Hit-skip sid=%d node=%d victim=%s reason=%s' % (iSID, cls.m_SID, iVid, sSkip))
+            return
         dHits = _cache(oSkill)['hits']
         dHits[cls.m_SID] = dHits.get(cls.m_SID, 0) + 1
-        diag('hit-%d-%d' % (iSID, cls.m_SID), 'logic Hit sid=%d node=%d victim=%s'
-             % (iSID, cls.m_SID, getattr(oSkill, 'm_Update', {}).get('CurVID')))
+        diag('hit-%d-%d' % (iSID, cls.m_SID), 'logic Hit sid=%d node=%d victim=%s' % (iSID, cls.m_SID, iVid))
         _call_author(iSID, sNode, 'Hit', dCb.get('Hit'), cls, oSkill)
 
     def Trigger(cls, oSkill):
@@ -478,14 +597,18 @@ def build(decl):
             except Exception:
                 _log.write('GFDIAG res pay-error sid=%d\n%s' % (iSID, traceback.format_exc()))
         _call_author(iSID, '-', 'Start', dCb.get('Start'), oAuthor, oSkill)
+        _interrupt_others(oSkill, iSID)
+        _register_active(oSkill, iSID)
         oRoot.Init(oSkill, {}, 1, 0)
 
     def End(oSkill):
         diag('skill-end-%d' % iSID, 'logic skill-end sid=%d' % iSID)
+        _unregister_active(oSkill)
         _call_author(iSID, '-', 'End', dCb.get('End'), oAuthor, oSkill)
 
     def Halt(oSkill):
         diag('skill-halt-%d' % iSID, 'logic skill-halt sid=%d' % iSID)
+        _unregister_active(oSkill)
         _call_author(iSID, '-', 'Halt', dCb.get('Halt'), oAuthor, oSkill)
 
     def GetSkillCacheIndex():
@@ -519,12 +642,16 @@ def build(decl):
     }
     bModeOnly = iSID in g_ModeHooks['required']
     dCost = dSpec['cost']
-    if bModeOnly or dCost:
+    if True:        # 所有 @skill：形态、资源、技能之间的阻塞
         def CanUse(self, oWarrior, dInfo, *args, **kwargs):
             from . import _mode, _resource
             sWhy = _mode.allowed(oWarrior, iSID) if bModeOnly else None
             if sWhy is None and dCost:
                 sWhy = _resource.can_pay(oWarrior, dCost)
+            if sWhy is None:
+                tBlock = blocked_by(getattr(oWarrior, 'm_ID', None), iSID, _frame(getattr(oWarrior, 'm_Game', None)), _spec_of)
+                if tBlock is not None:
+                    sWhy = tBlock[1]
             if sWhy is not None:
                 diag('refuse-%d-%s' % (iSID, sWhy.split(' ')[0]), 'logic refuse sid=%d reason=%s' % (iSID, sWhy))
                 return getattr(D, 'SKILLRET_FAIL', 0)

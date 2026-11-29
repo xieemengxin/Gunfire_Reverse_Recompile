@@ -130,6 +130,8 @@ public sealed class SkillRow
     public int Charges = 1;                      // 充能格数（MaxCover）
     public Dictionary<string, double> Cost = new(StringComparer.Ordinal);   // 花费的资源：id -> 数量（-1 = 要求满、扣到 0）
     public AimSpec Aim;                          // 落点指示器（按住瞄准、松开释放）；null = 没有
+    public double Blocking = -1;                 // 放出后阻塞其它 mod 技能多久（秒；-1 = 直到结束，0 = 不阻塞）
+    public List<int> CancelBy = new();           // 任何时候都能打断本技能的技能
     public double Interval;                      // 两次使用的最小间隔（秒）
     public int ForbidRule;                       // skillinfo.ForbidRule
     public Dictionary<string, List<SkillStep>> Show = new(StringComparer.Ordinal);   // start / end
@@ -147,7 +149,7 @@ public sealed class KeyBind
 /// <summary>技能的落点指示器（@skill(aim=...)）。</summary>
 public sealed class AimSpec
 {
-    public double MaxRange = 15, Radius = 4, Angle = 120, Tap = 0.5, TapTime = 0.2;
+    public double MaxRange = 15, Radius = 4, Angle = 120, Tap = 0.5, TapTime = 0.2, Inner;
     public string Shape = "circle";
 }
 
@@ -188,7 +190,8 @@ public sealed class SkillStep
     public string Do;
     public double Delay;
     public Dictionary<string, double> Num = new(StringComparer.Ordinal);
-    public double[] Vec;                          // amp 等三元组
+    public Dictionary<string, string> Str = new(StringComparer.Ordinal);   // path / at 等字符串参数
+    public double[] Vec;                          // amp / color 等三元组
 }
 
 public sealed class ModInfo
@@ -450,11 +453,15 @@ public static class ModScanner
             double D(string n, double def) => aim.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : def;
             row.Aim = new AimSpec
             {
-                MaxRange = D("max_range", 15), Radius = D("radius", 4), Angle = D("angle", 120), Tap = D("tap", 0.5), TapTime = D("tap_time", 0.2),
+                MaxRange = D("max_range", 15), Radius = D("radius", 4), Angle = D("angle", 120), Tap = D("tap", 0.5), TapTime = D("tap_time", 0.2), Inner = D("inner", 0),
                 Shape = Str(aim, "shape") ?? "circle"
             };
         }
 
+        if (k.TryGetProperty("blocking", out var bl) && bl.ValueKind == JsonValueKind.Number) row.Blocking = bl.GetDouble();
+        if (k.TryGetProperty("cancel_by", out var cb) && cb.ValueKind == JsonValueKind.Array)
+            foreach (var x in cb.EnumerateArray())
+                if (x.ValueKind == JsonValueKind.Number) row.CancelBy.Add(x.GetInt32());
         if (k.TryGetProperty("cost", out var cost) && cost.ValueKind == JsonValueKind.Object)
             foreach (var c in cost.EnumerateObject())
                 if (c.Value.ValueKind == JsonValueKind.Number) row.Cost[c.Name] = c.Value.GetDouble();
@@ -507,6 +514,7 @@ public static class ModScanner
                     if (p.Name == "do") continue;
                     if (p.Name == "delay" && p.Value.ValueKind == JsonValueKind.Number) step.Delay = p.Value.GetDouble();
                     else if (p.Value.ValueKind == JsonValueKind.Number) step.Num[p.Name] = p.Value.GetDouble();
+                    else if (p.Value.ValueKind == JsonValueKind.String) step.Str[p.Name] = p.Value.GetString();
                     else if (p.Value.ValueKind == JsonValueKind.Array) step.Vec = p.Value.EnumerateArray().Select(x => x.GetDouble()).ToArray();
                 }
 

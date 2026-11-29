@@ -10,10 +10,22 @@
 # knockback（击退）：沿给定的水平方向把怪物推出去一段（逻辑层 PushMove，客户端按服务器下发的推动轨迹显示），期间硬直；可选低弧线上抛（复用击飞的客户端表现）。
 #   先硬直后推：硬直（monsteragent.Struck）会 StopMoving，放在推之后会把推截断——原版 PushMoveVictim 后接 PerformThumpMonster 的写法就是这样把击退吃掉的。
 #   撞墙：推完后量实际位移，不到期望距离的 WALL_RATIO 视为途中被挡（墙 / 障碍 / 导航边界），追加一次伤害并延长硬直（需要技能还没结束）。
+#
+# 受控状态（每只怪一份，_gfmod_ctrl）：击飞 / 击退 / 击晕不各管一摊，按统一规则叠加（纯函数 plan_control / stun_start，测试覆盖）：
+#   * 每次生效记下 kind（launch / knock / stun）、land（位移 / 浮空结束的帧）、until（控制结束的帧）、height（击飞高度）。
+#   * 控制时间取较长：until = max(旧 until, 现在 + 本次总时长)；位移（land）按本次刷新。
+#   * 击退打到正在被击飞的怪：击退接管——先解除击飞的定身（它带免击退 / 免重击），再按新方向推；客户端从当前浮空高度重新起弧（至少 HANDOFF_LIFT 米）落地。
+#   * 击飞打到正在被击退的怪：照常定身起抛（客户端从当前高度起抛）。
+#   * 击晕：在位移 / 浮空结束（land）之后才开始（先被打飞，落地后眩晕剩余时间），用原版"通用限时禁锢"状态 33504。
 import math
 import traceback
 
 from . import _log
+
+CTRL_ATTR = '_gfmod_ctrl'
+HANDOFF_LIFT = 0.6                    # 击退接管击飞时，客户端重新起弧的最低高度（米）
+STUN_STATE = 33504                    # 原版 st33504 "通用限时禁锢"（CommonSetImmobilize；免定身 / 无敌 Boss 不吃）
+STUN_TIMER = 'gfmod_stun_start'
 
 LAUNCH_KEY = 'gfmod_launch'
 LAUNCH_TIMER = 'gfmod_launch_end'
@@ -36,6 +48,62 @@ def _num(v):
     return isinstance(v, (int, float)) and not isinstance(v, bool)
 
 
+def _now(oGame):
+    try:
+        return oGame.GetFrameNum()
+    except Exception:
+        return 0
+
+
+def ctrl_of(oVictim, iNow=None):
+    """这只怪当前生效的受控状态（已过期返回 None）。"""
+    d = getattr(oVictim, CTRL_ATTR, None)
+    if not d:
+        return None
+    if iNow is not None and d['until'] <= iNow and d['land'] <= iNow:
+        return None
+    return d
+
+
+def plan_control(cur, kind, now, move_frames, total_frames, height=0.0):
+    """纯函数：在 cur（可为 None / 已过期）上叠加一次 kind 效果，返回 (新状态, 来源)。来源 = 被接管的效果（cur 仍在位移 / 控制中时），否则 None。
+    规则：位移（land）按本次刷新；控制时间取较长；击飞高度记最新的。"""
+    active = cur is not None and (cur['until'] > now or cur['land'] > now)
+    src = cur['kind'] if active else None
+    until = max(cur['until'] if active else 0, now + total_frames)
+    land = now + move_frames
+    if kind == 'stun' and active:
+        land = cur['land']                # 击晕不产生位移：保留当前的位移结束帧
+    new = {'kind': kind, 'land': land, 'until': max(until, land), 'height': height if kind == 'launch' else (cur['height'] if active else 0.0),
+           'start': now}
+    return new, src
+
+
+def stun_start(cur, now):
+    """击晕开始的帧：正在位移 / 浮空时等它结束（落地后才晕），否则马上。"""
+    if cur is not None and cur.get('land', 0) > now:
+        return cur['land']
+    return now
+
+
+def airborne(skill_or_victim, victim=None):
+    """目标此刻是否在被本平台击飞（浮空中）。"""
+    if hasattr(skill_or_victim, 'm_Update'):
+        _, _, oVictim = _resolve(skill_or_victim, victim)
+        oGame = skill_or_victim.m_Game
+    else:
+        oVictim, oGame = skill_or_victim, getattr(skill_or_victim, 'm_Game', None)
+    d = ctrl_of(oVictim, _now(oGame)) if oVictim is not None else None
+    return bool(d and d['kind'] == 'launch' and d['land'] > _now(oGame))
+
+
+def _set_ctrl(oVictim, d):
+    try:
+        setattr(oVictim, CTRL_ATTR, d)
+    except Exception:
+        pass
+
+
 def check_args(height, time, stun):
     if not _num(height) or not 0 < height <= MAX_HEIGHT:
         raise ValueError('gfmod.fx.launch: height must be meters in (0, %s], got %r' % (MAX_HEIGHT, height))
@@ -48,8 +116,9 @@ def check_args(height, time, stun):
     return float(height), float(time), float(stun)
 
 
-def message(height, time):
-    return '%s%.2f:%.2f' % (LAUNCH_PREFIX, height, time)
+def message(height, time, knock=False):
+    # knock=True：击退带的低弧线（客户端据此区分"击飞"与"击退接管"，日志 launch -> knock handoff）
+    return '%s%.2f:%.2f%s' % (LAUNCH_PREFIX, height, time, ':k' if knock else '')
 
 
 def _resolve(skill_or_attacker, victim):
@@ -117,12 +186,16 @@ def launch(skill_or_attacker, victim=None, height=3.0, time=0.9, stun=None, anim
 
     oVictim.Remove_Call_Out(LAUNCH_TIMER)      # 连续被击飞：定身时间从这次重新算
     oVictim.Call_Out(Release, iFrames, LAUNCH_TIMER)
+    iNow = _now(oGame)
+    dNew, sFrom = plan_control(ctrl_of(oVictim, iNow), 'launch', iNow, _frames(fTime), iFrames, fHeight)
+    _set_ctrl(oVictim, dNew)
     oSnet = _game('cl_snetwar')
     oSnet.GS2CMonsterActionSM(oVictim, ACTION_SM_TRIGGER, message(fHeight, fTime), 0.0)
     if anim:
         D = _game('cl_commondefines')
         oSnet.GS2CStruckMonster(oVictim, D.THUMP_TYPE_NORMAL, D.MONSTER_PART_UNTAGGED)   # 通用的受击动作（陷阱重击也用它），不针对某种怪
-    _log.write('GFDIAG launch start victim=%s attacker=%s height=%.2f time=%.2f stun_frames=%d' % (iVid, iAttack, fHeight, fTime, iFrames))
+    _log.write('GFDIAG launch start victim=%s attacker=%s height=%.2f time=%.2f stun_frames=%d from=%s'
+               % (iVid, iAttack, fHeight, fTime, iFrames, sFrom or '-'))
     return True
 
 
@@ -185,16 +258,29 @@ def falloff_factor(vCenter, vPos, radius, far):
 
 
 def knockback(skill_or_attacker, victim=None, dir=None, distance=6.0, time=0.4, lift=0.0, stun=0.3,
-              wall_att=0, wall_stun=0.6, falloff=None, anim=True, away_from=None):
+              wall_att=0, wall_stun=0.6, falloff=None, anim=True, away_from=None, airborne_scale=1.0):
     """击退：在 @skill 节点的 Hit 里调用（victim 缺省为当前命中的目标）。
     dir：水平方向 (x, y, z)，缺省取这次施放最近节点的方向（冲刺 / 出拳方向），再没有就从施放者指向目标。
     distance / time：推出去的距离（米）与用时（秒）；lift：低弧线上抛的高度（米，0 不抛）；stun：推完后的硬直（秒）。
     wall_att：途中撞墙时追加的伤害（PerformDamage 的 Att，0 不加）；wall_stun：撞墙后再硬直多久。
     falloff：(中心点, 半径, 边缘系数)：离中心越远推得越近（主目标最远）。away_from：给一个点时沿"点 -> 目标"推（爆炸向外推）。
+    airborne_scale：目标正在被击飞（浮空）时距离乘的倍率。击退打到正在被击飞的怪时接管（见文件头的受控状态规则）。
     生效返回 True，免疫 / 推不动返回 False。"""
     check_knock_args(distance, time, lift, stun, wall_att, wall_stun)
+    if not _num(airborne_scale) or not 0.1 <= airborne_scale <= 5:
+        raise ValueError('gfmod.fx.knockback: airborne_scale must be in [0.1, 5], got %r' % (airborne_scale,))
     oGame, iAttack, oVictim = _resolve(skill_or_attacker, victim)
     iVid = getattr(oVictim, 'm_ID', victim)
+    iNow = _now(oGame)
+    dCur = ctrl_of(oVictim, iNow) if oVictim is not None else None
+    bAir = bool(dCur and dCur['kind'] == 'launch' and dCur['land'] > iNow)
+    if dCur is not None and dCur['kind'] == 'launch' and (getattr(oVictim, 'm_ImmobilizeSource', None) or {}).get(LAUNCH_KEY):
+        # 接管：先解除击飞的定身（它带免击退 / 免重击，不解除推不动）
+        try:
+            oVictim.Remove_Call_Out(LAUNCH_TIMER)
+            oVictim.ClearImmobilize(LAUNCH_KEY, iAttack)
+        except Exception:
+            _log.write('GFDIAG knock handoff-error victim=%s\n%s' % (iVid, traceback.format_exc()))
     sWhy = knock_immune_reason(oVictim)
     if sWhy is not None:
         _log.write('GFDIAG knock skip victim=%s reason=%s' % (iVid, sWhy))
@@ -219,6 +305,8 @@ def knockback(skill_or_attacker, victim=None, dir=None, distance=6.0, time=0.4, 
     if falloff is not None:
         vCenter, fRadius, fFar = falloff
         fDist *= falloff_factor(vCenter, vPos, float(fRadius), float(fFar))
+    if bAir:
+        fDist *= float(airborne_scale)
     fDist = max(0.5, fDist)
     fSpeed = fDist / float(time)
     monsteragent = _game('cl_betree.monsteragent')
@@ -229,12 +317,16 @@ def knockback(skill_or_attacker, victim=None, dir=None, distance=6.0, time=0.4, 
         return False
     oSnet = _game('cl_snetwar')
     D = _game('cl_commondefines')
-    if lift > 0:
-        oSnet.GS2CMonsterActionSM(oVictim, ACTION_SM_TRIGGER, message(float(lift), float(time) + 0.1), 0.0)
+    fLift = max(float(lift), HANDOFF_LIFT) if bAir else float(lift)
+    if fLift > 0:
+        # 客户端从当前高度重新起弧（击飞中的怪：从空中被打飞出去并落地）
+        oSnet.GS2CMonsterActionSM(oVictim, ACTION_SM_TRIGGER, message(fLift, float(time) + 0.1, True), 0.0)
+    dNew, sFrom = plan_control(dCur, 'knock', iNow, _frames(time), _frames(time + stun))
+    _set_ctrl(oVictim, dNew)
     if anim:
         oSnet.GS2CStruckMonster(oVictim, D.THUMP_TYPE_NORMAL, D.MONSTER_PART_UNTAGGED)
-    _log.write('GFDIAG knock start victim=%s dir=(%.2f,%.2f) dist=%.2f time=%.2f speed=%.1f lift=%.2f stun=%.2f'
-               % (iVid, vDir[0], vDir[2], fDist, time, fSpeed, lift, stun))
+    _log.write('GFDIAG knock start victim=%s dir=(%.2f,%.2f) dist=%.2f time=%.2f speed=%.1f lift=%.2f stun=%.2f airborne=%s from=%s height=%.2f'
+               % (iVid, vDir[0], vDir[2], fDist, time, fSpeed, fLift, stun, bAir, sFrom or '-', dCur['height'] if dCur else 0.0))
 
     def Check():
         try:
@@ -266,6 +358,75 @@ def knockback(skill_or_attacker, victim=None, dir=None, distance=6.0, time=0.4, 
 
     oVictim.Remove_Call_Out(KNOCK_TIMER)
     oVictim.Call_Out(Check, _frames(time) + 1, KNOCK_TIMER)
+    return True
+
+
+# ---- 击晕 ----
+def stun_immune_reason(oVictim):
+    D = _game('cl_commondefines')
+    if oVictim is None:
+        return 'no-victim'
+    if not getattr(oVictim, 'm_FightType', 0) & D.WARRIOR_MONSTER:
+        return 'not-monster'
+    if oVictim.IsDead():
+        return 'dead'
+    if oVictim.m_FightType & D.WARRIOR_BOSS == D.WARRIOR_BOSS:
+        return 'boss'
+    if oVictim.CheckLogicKey(D.FIGHT3_KEY_IGNOREIMMOBILIZE):
+        return 'immune-immobilize'
+    return None
+
+
+def stun(skill, victim=None, time=0.9, delay=None):
+    """击晕：给目标加原版"通用限时禁锢"（33504：定身、AI 暂停，原版的禁锢表现）time 秒。
+    delay 缺省 = 等目标当前的位移 / 浮空结束（先被打飞，落地后再晕）；给秒数则固定延后。Boss、免定身、已死亡不生效。生效（或已排上）返回 True。"""
+    if not _num(time) or not 0.1 <= time <= 10:
+        raise ValueError('gfmod.fx.stun: time must be seconds in [0.1, 10], got %r' % (time,))
+    if delay is not None and (not _num(delay) or not 0 <= delay <= 5):
+        raise ValueError('gfmod.fx.stun: delay must be seconds in [0, 5], got %r' % (delay,))
+    oGame, iAttack, oVictim = _resolve(skill, victim)
+    iVid = getattr(oVictim, 'm_ID', victim)
+    sWhy = stun_immune_reason(oVictim)
+    if sWhy is not None:
+        _log.write('GFDIAG stun skip victim=%s reason=%s' % (iVid, sWhy))
+        return False
+    iNow = _now(oGame)
+    dCur = ctrl_of(oVictim, iNow)
+    iStart = iNow + _frames(delay) if delay is not None and delay > 0 else stun_start(dCur, iNow)
+    iFrames = _frames(time)
+    # 状态的来源信息现在就取下来：延后生效时技能可能已经结束
+    dData = {'AID': iAttack, 'arg': {}}
+    dBase = getattr(skill, 'm_Base', None)
+    if isinstance(dBase, dict):
+        try:
+            if dBase.get('RS') is not None:
+                dData['RS'] = dBase['RS'].ExtInfo({'ActNum': 0})
+            for k in ('pfid', 'PFLV', 'ActNum'):
+                if k in dBase:
+                    dData[k] = dBase[k]
+        except Exception:
+            _log.write('GFDIAG stun reason-error victim=%s\n%s' % (iVid, traceback.format_exc()))
+
+    def Apply():
+        try:
+            if oVictim.IsDead():
+                return
+            D = _game('cl_commondefines')
+            oState = _game('cl_state').AddState(oVictim, STUN_STATE, D.STATE_TIME_LIMIT, iFrames, dData)
+            if oState:
+                oState.Enable(oVictim)
+            _log.write('GFDIAG stun apply victim=%s state=%d frames=%d ok=%s' % (iVid, STUN_STATE, iFrames, bool(oState)))
+        except Exception:
+            _log.write('GFDIAG stun apply-error victim=%s\n%s' % (iVid, traceback.format_exc()))
+
+    dNew, _ = plan_control(dCur, 'stun', iNow, 0, (iStart - iNow) + iFrames)
+    _set_ctrl(oVictim, dNew)
+    _log.write('GFDIAG stun start victim=%s time=%.2f wait_frames=%d after=%s' % (iVid, time, iStart - iNow, dCur['kind'] if dCur else '-'))
+    if iStart > iNow:
+        oVictim.Remove_Call_Out(STUN_TIMER)
+        oVictim.Call_Out(Apply, iStart - iNow, STUN_TIMER)
+    else:
+        Apply()
     return True
 
 

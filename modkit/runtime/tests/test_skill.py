@@ -127,7 +127,8 @@ def _bad_node_class(game):
     ({'hold': True, 'nodes': [('Dash', 'WinkPos', {'distance': 5.0, 'charge': {'distance': [3.0, 8.0]}})]}, '只能写一处'),
     ({'hold': True, 'nodes': [('W', 'Timer', {'time': 1.0, 'charge': {'time': [1.0, 2.0]}})]}, '不能随蓄力变化'),
     ({'nodes': [('J', 'PowerJump', {})]}, '预留'),
-    ({'nodes': [('W', 'Timer', {'time': 1.0, 'show': {'hit': [{'do': 'sound'}]}})]}, '预留'),
+    ({'nodes': [('W', 'Timer', {'time': 1.0, 'show': {'hit': [{'do': 'hand_anim'}]}})]}, '预留'),
+    ({'nodes': [('W', 'Timer', {'time': 1.0, 'show': {'hit': [{'do': 'effect', 'path': 'nope'}]}})]}, 'FX_ALIASES'),
     ({'nodes': [('W', 'Timer', {'time': 1.0, 'show': {'boom': []}})]}, '未知事件'),
     ({'attrs': {'m_SID': 1}}, 'cannot be set'),
     ({'attrs': {'m_PFType': 1}}, 'cannot be set'),
@@ -505,7 +506,7 @@ def test_knockback_stagger_first_then_push(game):
     assert m.pushes == [((0.0, 0.0, 1.0), 20.0, 0.4)]
     assert m.struck == [('gfmod_knock', 22)]                # (0.4 + 0.5) 秒 * 25 帧
     assert m.events == ['struck', 'push']                   # 先硬直后推（硬直会 StopMoving，放在后面会把推截断）
-    assert snet.g_Sent == [('ActionSM', 5, 1, 'gfmod:launch:1.00:0.50', 0.0), ('Struck', 5, 1, 1)]   # 低弧线上抛复用击飞的表现
+    assert snet.g_Sent == [('ActionSM', 5, 1, 'gfmod:launch:1.00:0.50:k', 0.0), ('Struck', 5, 1, 1)]   # 低弧线上抛复用击飞的表现
     assert m.timers['gfmod_knock_end'][1] == 11
 
 

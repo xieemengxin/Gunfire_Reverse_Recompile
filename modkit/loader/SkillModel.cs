@@ -14,7 +14,7 @@ public static class SkillMath
     public const int ChargeKey = 0x47460001;     // 节点数据 Dict 里的蓄力键（_skillspec.CHARGE_KEY）
     public const int ChargeScale = 1000;
     public static readonly string[] Kinds = { "WinkPos", "DirectPos", "Timer", "RayCast", "JumpCrash", "JumpAttack" };
-    public static readonly string[] Steps = { "weapon_down", "weapon_up", "camera_shake", "fov", "jump", "hitstop" };
+    public static readonly string[] Steps = { "weapon_down", "weapon_up", "camera_shake", "fov", "jump", "hitstop", "effect", "sound", "tracer" };
 
     /// <summary>节点要求上一个节点命中过才建（when = after_hit）。</summary>
     public static bool NeedsHit(SkillNodeRow node) => node.Str.TryGetValue("when", out var w) && w == "after_hit";
@@ -67,8 +67,8 @@ public static class SkillMath
             if (Array.IndexOf(Steps, st.Do) < 0) return $"表现步骤 '{st.Do}' 不认识";
         if (row.ChargeTime <= 0) return "charge_time 必须大于 0";
         if (row.Charges < 1 || row.Charges > 20) return $"charges {row.Charges} 不在 1-20 内";
-        if (row.Aim != null && (row.Aim.MaxRange <= 0 || row.Aim.Radius <= 0 || (row.Aim.Shape != "circle" && row.Aim.Shape != "sector")))
-            return "aim 的 max_range / radius 必须大于 0，shape 只能是 circle / sector";
+        if (row.Aim != null && (row.Aim.MaxRange <= 0 || row.Aim.Radius <= 0 || (row.Aim.Shape != "circle" && row.Aim.Shape != "sector" && row.Aim.Shape != "arc")))
+            return "aim 的 max_range / radius 必须大于 0，shape 只能是 circle / sector / arc";
         return null;
     }
 
@@ -133,6 +133,61 @@ public static class SkillMath
 
     /// <summary>冲向落点的时长：不超过 time，到点即停（距离 / 速度 再留 0.06 秒）。</summary>
     public static double DashTimeToPoint(double dist, double speed, double time) => speed <= 0 ? time : Math.Min(time, dist / speed + 0.06);
+
+    /// <summary>
+    ///     技能之间的阻塞（@skill(blocking=, cancel_by=)，与逻辑层 _skill.blocked_by 同一规则）：正在放的技能 old 已放了 age 秒，
+    ///     新技能 newSid 能不能按：old 在 blocking 窗口内（-1 = 直到结束）且 newSid 不在 old 的 cancel_by 里 -> 阻塞；同一个充能技能自己连发不算。
+    ///     返回 Block（不能按）、Interrupt（能按，按下时先 Halt 旧技能）、Ignore（同一个充能技能，互不影响）。
+    /// </summary>
+    public static BlockDecision Block(int oldSid, double blocking, List<int> cancelBy, int oldCharges, double age, int newSid)
+    {
+        if (oldSid == newSid && oldCharges > 1) return BlockDecision.Ignore;
+        if (cancelBy != null && cancelBy.Contains(newSid)) return BlockDecision.Interrupt;
+        if (blocking < 0 || age < blocking) return BlockDecision.Block;
+        return BlockDecision.Interrupt;
+    }
+
+    /// <summary>环扇（宽口 U）的填充三角形：内半径 inner、外半径 outer、全角 angleDeg、朝向 facing（弧度，绕 y，0 = +z）；返回 (外环点, 内环点) 各 segments+1 个（相对圆心，水平面）。</summary>
+    public static (List<(double X, double Z)> Outer, List<(double X, double Z)> Inner) ArcRing(double inner, double outer, double angleDeg, double facing, int segments)
+    {
+        var o = new List<(double, double)>();
+        var i = new List<(double, double)>();
+        var half = Math.Min(360, angleDeg) * Math.PI / 360.0;
+        for (var k = 0; k <= segments; k++)
+        {
+            var a = facing - half + 2 * half * k / segments;
+            o.Add((Math.Sin(a) * outer, Math.Cos(a) * outer));
+            i.Add((Math.Sin(a) * inner, Math.Cos(a) * inner));
+        }
+
+        return (o, i);
+    }
+
+    /// <summary>倒计时进度条的比例（1 -> 0）。</summary>
+    public static double Remaining01(double start, double duration, double now) => duration <= 0 ? 0 : Math.Max(0, Math.Min(1, 1 - (now - start) / duration));
+
+    /// <summary>俯视镜头：在自己正上方 height、略向后 back 的位置看向落点。返回镜头位置（落点 tx,ty,tz；自己 sx,sy,sz；朝向 fx,fz 为水平单位向量）。</summary>
+    public static (double X, double Y, double Z) TopdownCamera(double sx, double sy, double sz, double fx, double fz, double height, double back) =>
+        (sx - fx * back, sy + height, sz - fz * back);
+
+    /// <summary>保活小圈：半径 r、周期 period 秒；返回本帧应有的水平速度（米/秒），一周内位移相对起点最远 2r，回到原处。</summary>
+    public static (double Vx, double Vz) OrbitVelocity(double r, double period, double t)
+    {
+        var w = 2 * Math.PI / Math.Max(0.05, period);
+        return (-r * w * Math.Sin(w * t), r * w * Math.Cos(w * t));
+    }
+
+    /// <summary>特效 / 音效别名 -> 资源路径（与 _skillspec.FX_ALIASES 同值；其它以 Res/ 开头的原样）。</summary>
+    public static readonly Dictionary<string, string> FxAliases = new(StringComparer.Ordinal)
+    {
+        ["explosion"] = "Res/Effects/Prefabs/hero/1409/1409_explosion",
+        ["explosion_small"] = "Res/Effects/Prefabs/weapon/9404/9404_hit_wall",
+        ["hit_flesh"] = "Res/Effects/Prefabs/weapon/common/commonM_hit_monster",
+        ["sound_explosion"] = "Res/Sound/ExploseSound1",
+        ["sound_hit"] = "Res/Sound/commoneffect/WeaponHit_Common_Body_1p",
+    };
+
+    public static string FxPath(string aliasOrPath) => aliasOrPath != null && FxAliases.TryGetValue(aliasOrPath, out var p) ? p : aliasOrPath;
 
     /// <summary>资源满时的提示字。</summary>
     public static string ReadyText(string lang) => lang switch
@@ -313,12 +368,17 @@ public static class LaunchMsg
     public static string Format(double height, double time) =>
         Prefix + height.ToString("0.00", CultureInfo.InvariantCulture) + ":" + time.ToString("0.00", CultureInfo.InvariantCulture);
 
-    public static bool TryParse(string text, out double height, out double time)
+    public static bool TryParse(string text, out double height, out double time) => TryParse(text, out height, out time, out _);
+
+    /// <summary>knock：第三段是 "k"（击退带的低弧线，逻辑层 fx.knockback 发；没有第三段是击飞）。</summary>
+    public static bool TryParse(string text, out double height, out double time, out bool knock)
     {
         height = time = 0;
+        knock = false;
         if (text == null || !text.StartsWith(Prefix, StringComparison.Ordinal)) return false;
         var parts = text.Substring(Prefix.Length).Split(':');
-        if (parts.Length != 2) return false;
+        if (parts.Length == 3 && parts[2] == "k") knock = true;
+        else if (parts.Length != 2) return false;
         if (!double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out height)) return false;
         if (!double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out time)) return false;
         return height > 0 && height <= LaunchArc.MaxPeak && time >= 0.05 && time <= 5;
@@ -455,6 +515,8 @@ public static class ModeLogic
 }
 
 public enum PressDecision { Vanilla, Swallow, Fire, Exit }
+
+public enum BlockDecision { Ignore, Interrupt, Block }
 
 /// <summary>逻辑层的形态广播："gfmod:mode:&lt;id&gt;:&lt;0|1&gt;"（_mode.MESSAGE）。</summary>
 public static class ModeMsg
