@@ -73,6 +73,9 @@ Unity.exe -batchmode -nographics -quit -projectPath <GFModAssets> -executeMethod
 场景节点布局、`ScenePrefabComponent` 的字段值、层（地面/墙/掩体 0，AirWall 24）、光照与雾的数值都照原版 1230111。`Assets/GFMapGen/` 是生成物（每次重建）。
 `map.json` 里的 `meshes`（OBJ 网格碰撞）生成 `MeshFilter` + `MeshRenderer` + `MeshCollider`（OBJ 按 `gfmaps/meshio.py` 的约定读：X 取反、绕序反向）。
 
+`map.json` 里的 `visuals` + `materials`（`.gfvm` 渲染网格与贴图，格式见 `modkit/docs/map_format.md`）生成带贴图材质的 `MeshRenderer`（挂在对应 `Area<N>` 预制体下）；贴图复制进工程、导入成压缩纹理（<= 1024、带 mipmap）。
+碰撞体写 `"render": false` 则只生成碰撞体不生成占位渲染器。生成的网格 > 65000 顶点时用 32 位索引。输出的 `map_client.json` 带 `visuals`（渲染器 / 三角面 / 子网格 / 材质 / 贴图数）。
+
 ### 从场景导出（GFModMapExport）
 
 ```

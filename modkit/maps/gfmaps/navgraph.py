@@ -128,3 +128,80 @@ def surface_gaps(nm, verts, tris):
                 ys = l1[m] * a[m, 1] + l2[m] * b[m, 1] + l3[m] * c[m, 1]
                 out.append(float(np.min(np.abs(ys - y))))
     return out
+
+
+def reachable_keys(nm, seeds, ytol=1.5):
+    """从 seeds（世界坐标 (x, y, z)）所在的多边形出发可达的多边形集合 {(tile, poly)}。种子不在任何多边形里抛 ValueError。"""
+    polys, adj = build_graph(nm)
+    comps = components(polys, adj)
+    keep = set()
+    for s in seeds:
+        hit = find_poly(polys, s[0], s[1], s[2], ytol)
+        if hit is None:
+            raise ValueError('seed point (%.2f, %.2f, %.2f) is not on any navigation polygon (within %.1f m height)' % (s[0], s[1], s[2], ytol))
+        for comp in comps:
+            if hit[0] in set(comp):
+                keep.update(comp)
+                break
+    return keep, polys
+
+
+def prune_unreachable(nm, seeds, ytol=1.5):
+    """就地删除"从 seeds 出发走不到"的多边形（屋顶、摆件顶面等孤岛），返回报告 dict。
+    每个瓦片：保留多边形重新编号（内部邻接 neis 重映射，入口边原样），顶点 / 细节网格 / 细节三角形压紧，dtLink 用 navlink.link_tiles 重建；
+    整块被删空的瓦片连同它的缓存层（tile cache 的压缩层）一起去掉。areaindex 是按区域包围盒列出的瓦片坐标，与是否有多边形无关，保持不变。
+    本工具烘出的瓦片没有 BV 树（bvTree 为空）；若有则报错（需要重建，尚未实现）。"""
+    from .navlink import link_tiles
+    keep, polys = reachable_keys(nm, seeds, ytol)
+    before = len(polys)
+    new_tiles, kept_idx = [], []
+    for ti, t in enumerate(nm.tiles):
+        if t.bvTree:
+            raise ValueError('tile has a BV tree; pruning would need to rebuild it')
+        if t.offMeshCons:
+            raise ValueError('tiles with off-mesh connections are not supported by prune_unreachable')
+        old2new = {}
+        for pi, p in enumerate(t.polys):
+            if (ti, pi) in keep:
+                old2new[pi] = len(old2new)
+        if not old2new:
+            continue
+        used = sorted({i for pi in old2new for i in t.polys[pi][1][:t.polys[pi][4]]})
+        vmap = {v: k for k, v in enumerate(used)}
+        t.verts = [t.verts[i] for i in used]
+        np_, ndm, ndv, ndt = [], [], [], []
+        for pi in sorted(old2new):
+            p = t.polys[pi]
+            n = p[4]
+            vs = tuple(vmap[i] for i in p[1][:n]) + tuple(p[1][n:])
+            neis = []
+            for e in range(6):
+                nei = p[2][e]
+                if e < n and nei != 0 and not nei & 0x8000:
+                    if nei - 1 not in old2new:
+                        raise ValueError('internal link from a kept polygon to a removed one')
+                    nei = old2new[nei - 1] + 1
+                neis.append(nei)
+            np_.append((p[0], vs, tuple(neis), p[3], p[4], p[5]))
+            if t.detailMeshes:
+                vb, tb, vc, tc = t.detailMeshes[pi]
+                ndm.append((len(ndv), len(ndt), vc, tc))
+                ndv.extend(t.detailVerts[vb:vb + vc]); ndt.extend(t.detailTris[tb:tb + tc])
+        t.polys, t.detailMeshes, t.detailVerts, t.detailTris = np_, ndm, ndv, ndt
+        new_tiles.append(t)
+        kept_idx.append(ti)
+    gone = {(nm.tiles[i].x, nm.tiles[i].y, nm.tiles[i].layer) for i in range(len(nm.tiles)) if i not in set(kept_idx)}
+    nm.tiles = link_tiles(new_tiles)
+    nm.cache_tiles = [c for c in nm.cache_tiles
+                      if (c.header['tx'], c.header['ty'], c.header['tlayer']) not in gone]
+    return {'polys_before': before, 'polys_after': sum(len(t.polys) for t in nm.tiles), 'tiles_before': len(nm.tiles) + len(gone),
+            'tiles_after': len(nm.tiles)}
+
+
+def drop_orphan_cache_tiles(nm):
+    """烘焙偶尔产出没有对应导航瓦片的缓存层（该层没有可走多边形）。原版文件里缓存层与导航瓦片一一对应，这里去掉多余的缓存层；返回去掉的个数。"""
+    have = {(t.x, t.y, t.layer) for t in nm.tiles}
+    keep = [c for c in nm.cache_tiles if (c.header['tx'], c.header['ty'], c.header['tlayer']) in have]
+    n = len(nm.cache_tiles) - len(keep)
+    nm.cache_tiles = keep
+    return n

@@ -125,3 +125,16 @@ def test_line_points_must_be_walkable(tmp_path):
 def test_no_maps_keeps_client_json_unchanged(tmp_path):
     out, client = do_build(tmp_path, {"logic/guns.py": "from gfmod import weapon\n"})
     assert "maps" not in client
+
+
+def test_visuals_and_materials_keys_are_accepted(tmp_path):
+    """视觉网格与材质（只给客户端 Unity 工具用）不影响逻辑层产物；碰撞体可以 render:false。"""
+    boxes = json.loads(map_json())["boxes"]
+    for b in boxes:
+        b["render"] = False
+    extra = {"boxes": boxes, "visuals": [{"name": "v", "area": 1, "file": "visual/v.gfvm", "shadows": False}],
+             "materials": {"m": {"texture": "textures/m.jpg"}, "water": {"color": [0.1, 0.3, 0.3, 1.0]}}}
+    a, _ = do_build(tmp_path / "a", files(**{"maps/room/map.json": map_json(**extra)}))
+    b_, _ = do_build(tmp_path / "b", files())
+    pn = lambda o: json.loads((o / "maps/8000101/map.json").read_text(encoding="utf-8"))["pack"]
+    assert pn(a) == pn(b_)                  # render / visuals / materials 不进逻辑层，包指纹相同

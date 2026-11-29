@@ -52,12 +52,24 @@ public static class GFModMapGen
     {
         public string Name; public int Area; public string Mode; public string Kind;
         public Vector3 Center, Size, Rotation;
+        public bool Render = true;      // map.json 的 render:false = 只碰撞不画（视觉由 visuals 提供）
+    }
+
+    class VisualDesc
+    {
+        public string Name; public int Area; public string File; public bool Shadows = true;
+    }
+
+    class MaterialDesc
+    {
+        public string Texture; public Color Color = Color.white; public bool HasColor;
     }
 
     class MeshDesc
     {
         public string Name; public int Area; public string Mode; public string Kind; public string File;
         public Vector3 Position, Rotation, Scale;
+        public bool Render = true;
     }
 
     static float F(object o)
@@ -104,6 +116,7 @@ public static class GFModMapGen
             box.Center = V3(Get(d, "center"), Vector3.zero);
             box.Size = V3(Get(d, "size"), Vector3.one);
             box.Rotation = V3(Get(d, "rotation"), Vector3.zero);
+            if (Get(d, "render") is bool) box.Render = (bool)Get(d, "render");
             list.Add(box);
             i++;
         }
@@ -130,10 +143,80 @@ public static class GFModMapGen
             m.Rotation = V3(Get(d, "rotation"), Vector3.zero);
             var sc = Get(d, "scale");
             m.Scale = sc is double ? Vector3.one * (float)(double)sc : V3(sc, Vector3.one);
+            if (Get(d, "render") is bool) m.Render = (bool)Get(d, "render");
             list.Add(m);
             i++;
         }
         return list;
+    }
+
+    static List<VisualDesc> ReadVisuals(Dictionary<string, object> root)
+    {
+        var list = new List<VisualDesc>();
+        var vs = Get(root, "visuals") as List<object>;
+        if (vs == null) return list;
+        int i = 0;
+        foreach (var o in vs)
+        {
+            var d = (Dictionary<string, object>)o;
+            var v = new VisualDesc();
+            v.Name = Get(d, "name") as string ?? ("visual" + i);
+            v.File = Get(d, "file") as string;
+            if (string.IsNullOrEmpty(v.File)) throw new Exception("visuals[" + i + "].file missing");
+            v.Area = Get(d, "area") != null ? (int)(double)Get(d, "area") : 1;
+            if (Get(d, "shadows") is bool) v.Shadows = (bool)Get(d, "shadows");
+            list.Add(v);
+            i++;
+        }
+        return list;
+    }
+
+    static Dictionary<string, MaterialDesc> ReadMaterials(Dictionary<string, object> root)
+    {
+        var res = new Dictionary<string, MaterialDesc>();
+        var ms = Get(root, "materials") as Dictionary<string, object>;
+        if (ms == null) return res;
+        foreach (var kv in ms)
+        {
+            var d = (Dictionary<string, object>)kv.Value;
+            var m = new MaterialDesc();
+            m.Texture = Get(d, "texture") as string;
+            if (Get(d, "color") is List<object>) { m.Color = Col(Get(d, "color"), Color.white); m.HasColor = true; }
+            res[kv.Key] = m;
+        }
+        return res;
+    }
+
+    // .gfvm（见 modkit/maps/gfmaps/visual.py）：Unity 局部坐标的顶点 / 法线 / UV + 按材质名分的子网格。返回网格与每个子网格的材质名。
+    public static Mesh LoadGfvm(string path, out List<string> subNames)
+    {
+        subNames = new List<string>();
+        using (var br = new BinaryReader(File.OpenRead(path)))
+        {
+            if (new string(br.ReadChars(4)) != "GFVM") throw new Exception("not a GFVM file: " + path);
+            uint ver = br.ReadUInt32();
+            if (ver != 1) throw new Exception("unsupported GFVM version " + ver);
+            int n = (int)br.ReadUInt32(), subs = (int)br.ReadUInt32();
+            var pos = new Vector3[n]; var nrm = new Vector3[n]; var uv = new Vector2[n];
+            for (int i = 0; i < n; i++) pos[i] = new Vector3(br.ReadSingle(), br.ReadSingle(), br.ReadSingle());
+            for (int i = 0; i < n; i++) nrm[i] = new Vector3(br.ReadSingle(), br.ReadSingle(), br.ReadSingle());
+            for (int i = 0; i < n; i++) uv[i] = new Vector2(br.ReadSingle(), br.ReadSingle());
+            var mesh = new Mesh();
+            if (n > 65000) mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
+            mesh.vertices = pos; mesh.normals = nrm; mesh.uv = uv;
+            mesh.subMeshCount = subs;
+            for (int s = 0; s < subs; s++)
+            {
+                int ln = br.ReadUInt16();
+                subNames.Add(Encoding.UTF8.GetString(br.ReadBytes(ln)));
+                int k = (int)br.ReadUInt32();
+                var idx = new int[k];
+                for (int i = 0; i < k; i++) idx[i] = (int)br.ReadUInt32();
+                mesh.SetTriangles(idx, s);
+            }
+            mesh.RecalculateBounds();
+            return mesh;
+        }
     }
 
     // OBJ 约定（与 modkit/maps/gfmaps/meshio.py 一致）：文件里的 (x, y, z) 是 Unity 局部坐标 (-x, y, z)，三角形绕序反向。
@@ -174,6 +257,8 @@ public static class GFModMapGen
         var root = (Dictionary<string, object>)MiniJson.Parse(File.ReadAllText(jsonPath, Encoding.UTF8));
         var boxes = ReadBoxes(root, false);
         var meshDescs = ReadMeshes(root);
+        var visDescs = ReadVisuals(root);
+        var matDescs = ReadMaterials(root);
         string mapDir = Path.GetDirectoryName(Path.GetFullPath(jsonPath));
         var areaList = new List<int>();
         var areasRaw = Get(root, "areas") as List<object>;
@@ -223,6 +308,57 @@ public static class GFModMapGen
             mats[kv.Key] = m;
         }
 
+        // 视觉：贴图 -> 材质（替身 shader，加载器换成游戏的同名 shader；贴图同时写进 _MainTex 与 _BaseMap）
+        var texAssets = new Dictionary<string, Texture2D>();
+        var visMats = new Dictionary<string, Material>();
+        AssetDatabase.CreateFolder(gen, "tex");
+        foreach (var kv in matDescs)
+        {
+            var md = kv.Value;
+            var mat = new Material(shader);
+            Texture2D tex = null;
+            if (!string.IsNullOrEmpty(md.Texture))
+            {
+                if (!texAssets.TryGetValue(md.Texture, out tex))
+                {
+                    string src = Path.Combine(mapDir, md.Texture);
+                    if (!File.Exists(src)) throw new Exception("texture not found: " + src);
+                    string dst = gen + "/tex/" + kv.Key + Path.GetExtension(src).ToLowerInvariant();
+                    File.Copy(src, Path.Combine(Path.GetDirectoryName(Application.dataPath), dst), true);
+                    AssetDatabase.ImportAsset(dst, ImportAssetOptions.ForceSynchronousImport);
+                    var ti = (TextureImporter)AssetImporter.GetAtPath(dst);
+                    ti.textureType = TextureImporterType.Default;
+                    ti.sRGBTexture = true;
+                    ti.mipmapEnabled = true;
+                    ti.maxTextureSize = 1024;
+                    ti.textureCompression = TextureImporterCompression.Compressed;
+                    ti.isReadable = false;
+                    ti.SaveAndReimport();
+                    tex = AssetDatabase.LoadAssetAtPath<Texture2D>(dst);
+                    texAssets[md.Texture] = tex;
+                }
+                mat.SetTexture("_MainTex", tex);
+                mat.SetTexture("_BaseMap", tex);
+            }
+            var c = md.HasColor ? md.Color : Color.white;
+            mat.SetColor("_BaseColor", c);
+            mat.SetColor("_Color", c);
+            mat.name = "gfmap_vis_" + kv.Key;
+            AssetDatabase.CreateAsset(mat, gen + "/shared/gfmap_vis_" + kv.Key + ".mat");
+            visMats[kv.Key] = mat;
+        }
+        var visMeshes = new List<Mesh>();
+        var visSubNames = new List<List<string>>();
+        for (int vi = 0; vi < visDescs.Count; vi++)
+        {
+            List<string> names;
+            var vm = LoadGfvm(Path.Combine(mapDir, visDescs[vi].File), out names);
+            vm.name = "gfmap_vis_" + visDescs[vi].Name;
+            AssetDatabase.CreateAsset(vm, gen + "/shared/" + vm.name + ".asset");
+            visMeshes.Add(vm);
+            visSubNames.Add(names);
+        }
+
         // 预制体。资源地址（小写）与游戏里的 PrefabPath 一致：res/artmaprootprefab/<id>/area<N> 等
         var assetPaths = new List<string>();
         var addrs = new List<string>();
@@ -237,14 +373,37 @@ public static class GFModMapGen
             foreach (var b in boxes)
             {
                 if (b.Area != area || b.Mode != "BLOCK") continue;
-                AddBox(go.transform, b, mesh, mats.ContainsKey(b.Kind) ? mats[b.Kind] : mats["wall"], true, LayerDefault);
+                AddBox(go.transform, b, mesh, mats.ContainsKey(b.Kind) ? mats[b.Kind] : mats["wall"], b.Render, LayerDefault);
                 n++;
             }
             foreach (var m in meshDescs)
             {
                 if (m.Area != area || m.Mode != "BLOCK") continue;
-                AddMesh(go.transform, m, meshAssets[m.File], mats.ContainsKey(m.Kind) ? mats[m.Kind] : mats["wall"], true, LayerDefault);
+ AddMesh(go.transform, m, meshAssets[m.File], mats.ContainsKey(m.Kind) ? mats[m.Kind] : mats["wall"], m.Render, LayerDefault);
                 n++;
+            }
+            for (int vi = 0; vi < visDescs.Count; vi++)
+            {
+                if (visDescs[vi].Area != area) continue;
+                var vgo = new GameObject(visDescs[vi].Name);
+                vgo.layer = LayerDefault;
+                vgo.isStatic = true;
+                vgo.transform.SetParent(go.transform, false);
+                vgo.AddComponent<MeshFilter>().sharedMesh = visMeshes[vi];
+                var vr = vgo.AddComponent<MeshRenderer>();
+                var arr = new Material[visSubNames[vi].Count];
+                for (int k = 0; k < arr.Length; k++)
+                {
+                    Material mm;
+                    if (!visMats.TryGetValue(visSubNames[vi][k], out mm)) throw new Exception("visual " + visDescs[vi].Name + " uses undefined material '" + visSubNames[vi][k] + "'");
+                    arr[k] = mm;
+                }
+                vr.sharedMaterials = arr;
+                vr.lightProbeUsage = UnityEngine.Rendering.LightProbeUsage.Off;
+                vr.reflectionProbeUsage = UnityEngine.Rendering.ReflectionProbeUsage.BlendProbes;
+                vr.shadowCastingMode = visDescs[vi].Shadows ? UnityEngine.Rendering.ShadowCastingMode.On : UnityEngine.Rendering.ShadowCastingMode.Off;
+                vr.receiveShadows = true;
+                vr.motionVectorGenerationMode = MotionVectorGenerationMode.Object;
             }
             string res = "Res/ArtMapRootPrefab/" + id + "/Area" + area;
             SavePrefab(go, gen, res, assetPaths, addrs);
@@ -319,7 +478,10 @@ public static class GFModMapGen
         sb.Append("],\n  \"colliders\": {");
         bool first = true;
         foreach (var kv in counts) { sb.Append(first ? "" : ", ").Append('"').Append(kv.Key).Append("\": ").Append(kv.Value); first = false; }
-        sb.Append("}\n}\n");
+        int vt = 0, vv = 0, vs2 = 0;
+        for (int vi = 0; vi < visMeshes.Count; vi++) { vt += visMeshes[vi].triangles.Length / 3; vv += visMeshes[vi].vertexCount; vs2 += visMeshes[vi].subMeshCount; }
+        sb.Append("},\n  \"visuals\": {\"renderers\": ").Append(visMeshes.Count).Append(", \"triangles\": ").Append(vt).Append(", \"vertices\": ").Append(vv)
+          .Append(", \"submeshes\": ").Append(vs2).Append(", \"materials\": ").Append(visMats.Count).Append(", \"textures\": ").Append(texAssets.Count).Append("}\n}\n");
         File.WriteAllText(Path.Combine(outDir, "map_client.json"), sb.ToString(), new UTF8Encoding(false));
         Debug.Log("GFModMapGen wrote bundles to " + outDir);
     }

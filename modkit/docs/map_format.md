@@ -29,9 +29,11 @@ maps/room/
 | `areas` | 区域号列表，缺省 = walkable / boxes / meshes 里出现的 area + 99。场景里每个 area 对应 `MapRoot/Area<N>`，逻辑层 `Scene_Load` 的 `Areas` 取自关卡的 `arealine`（地图声明的、没有线路的区域如 99 会自动补成空占位） |
 | `walkable` | `[{area, rect:[x0,z0,x1,z1], y}]`：可行走的矩形，只用于 `nav.mode = "flat"`。所有矩形的 `y` 必须相同（单层平面导航）；矩形小于 `2*0.6+0.1` 米会报错 |
 | `meshes` | `[{name, file, area, kind, mode, position, rotation, scale, nav}]`：三角网格碰撞体（任意模型：斜坡、高低差、不规则几何）。`file` 是地图目录里的 OBJ（相对路径，不能出目录）；`position` / `rotation`（Unity 欧拉角）/ `scale`（数或 3 个数，必须为正）缺省为 0 / 0 / 1；`mode`、`area`、`kind`、`nav` 同盒子。需要 `nav.mode = "bake"` |
-| `nav` | `{mode, areas, settings}`。`mode`：`"flat"`（缺省，上面的平面生成）或 `"bake"`（把 boxes + meshes 的碰撞几何交给游戏自带的 `RecastTool64.dll` 烘焙，可以有斜坡与高低差；此时不写 `walkable`）。`areas`：`{"99": [x0,y0,z0,x1,y1,z1]}` 给没有几何的区域（如 99）指定包围盒，缺省取全图包围盒。`settings`：覆盖烘焙参数（`agentMaxSlope` 等，见 `maps/tools/navbake/README.md`） |
+| `nav` | `{mode, areas, settings}`。`mode`：`"flat"`（缺省，上面的平面生成）或 `"bake"`（把 boxes + meshes 的碰撞几何交给游戏自带的 `RecastTool64.dll` 烘焙，可以有斜坡与高低差；此时不写 `walkable`）。`areas`：`{"99": [x0,y0,z0,x1,y1,z1]}` 给没有几何的区域（如 99）指定包围盒，缺省取全图包围盒。`settings`：覆盖烘焙参数（`agentMaxSlope` 等，见 `maps/tools/navbake/README.md`）。`keep_connected_from`：`[[x,y,z], ...]` 种子点（出生点），烘焙后只保留从这些点走得到的连通块，其余孤岛（摆件 / 屋顶 / 墙顶的可走表面）连同缓存层一起删掉（`navgraph.prune_unreachable`；种子必须落在导航多边形里，否则报错）；只用于 `bake`，进 `prebuilt` 的指纹 |
 | `prebuilt` | 相对目录。里面有预先生成好的 `map.pxsc`、`map.map3dnavmesh`、`prebuilt.json`（`gfmod build-map <地图目录> <地图号> --prebuilt` 生成）。有它时 `gfmod build` 不需要 cooking / 烘焙工具，直接用这些文件（pxsc 内嵌的地图号改写成实际地图号）；`prebuilt.json` 里存着 map.json 几何部分与网格文件的指纹，作者改了几何却没重新生成会报"预构建文件已过期" |
-| `boxes` | `[{name, area, kind, mode, center:[x,y,z], size:[x,y,z], rotation:[x,y,z]}]`：盒子碰撞体。`mode`：`BLOCK`（缺省，进 `Area<N>` 预制体，层 0）、`AIRWALL`（进 `AirWall` 预制体，层 24，不画）、`IMPENETRABLE`；`kind`：`floor/wall/cover`，只决定颜色；`rotation` 是 Unity 欧拉角（度）；`nav:false` 让它不参与导航 |
+| `visuals` | `[{name, area, file, shadows}]`：只画不碰的渲染网格。`file` 是地图目录里的 `.gfvm`（`gfmaps/visual.py`：Unity 局部坐标的顶点 / 法线 / UV + 按材质名分的子网格，坐标不做 OBJ 的 X 取反）；`area` 决定挂在哪个 `Area<N>` 预制体下；`shadows` 缺省 true（false = 不投影，地面 / 水面用）。每项生成一个 `MeshFilter` + `MeshRenderer`（光照探针 Off、接收阴影开、静态）。大场景要自己把同一区域内的网格按空间格 / 材质合并成少量大块（绘制调用数 = 各块的子网格数之和），见 `examples/example_temple/tools/build_scene.py` |
+| `materials` | `{材质名: {texture, color}}`：`.gfvm` 子网格引用的材质。`texture`：地图目录里的图片（jpg / png，缩到 <= 1024 再给；Unity 里导入成压缩纹理）；`color`：RGBA（缺省白）。材质用替身 shader `Lightweight Render Pipeline/M1/Scene`，贴图同时写进 `_MainTex` 与 `_BaseMap`，加载器换成游戏的同名 shader 后按名字保留 |
+| `boxes` | `[{name, area, kind, mode, center:[x,y,z], size:[x,y,z], rotation:[x,y,z]}]`：盒子碰撞体。`mode`：`BLOCK`（缺省，进 `Area<N>` 预制体，层 0）、`AIRWALL`（进 `AirWall` 预制体，层 24，不画）、`IMPENETRABLE`；`kind`：`floor/wall/cover`，只决定颜色；`rotation` 是 Unity 欧拉角（度）；`nav:false` 让它不参与导航；`render:false` 不生成占位渲染器（视觉由 `visuals` 提供；`meshes` 项同样支持） |
 | `scene` | 可选。`colors:{floor,wall,cover}`、`light_color`、`light_intensity`、`ambient_sky/equator/ground`、`ambient_intensity`、`fog_color/fog_start/fog_end`。缺省取原版 1230111 的光照与雾 |
 | `client` | 可选。`{scene, assets}` 改包的路径 |
 
@@ -41,7 +43,8 @@ maps/room/
 - **pxsc**：每个不同的 OBJ 文件 cook 成一个 `TriangleMeshPrefab`（`gfcook`，PhysX 4.0，BVH33 / RTree，`eFORCE_32BIT_INDICES`，与原版 cooked 流逐字节同一套参数，见 `maps/tools/gfcook/README.md`），每个 `meshes` 项一个 `TriangleMeshCollider`（type 5，位置、缩放、四元数、材质 2）。`hashid` 取 cooked 流的内容哈希。
 - **导航**：boxes（12 个三角形）+ meshes（按位姿缩放）按区域分组交给 `RecastTool64.dll`（`gfmaps/bake.py` → `tools/navbake`）：agent 1.8 / 0.6 / 0.5、最大坡度 45°、体素 0.1、瓦片 7.2m，与原版头部一致；AIRWALL 与 `nav:false` 的碰撞体不参与；网格原点 = 参与烘焙的几何的最小角；`areaindex` 每个区域一张表，另外每个区域（99 除外）补一张 区域+1000 的表。
   可行走面 = 法线与 +Y 夹角不超过最大坡度的面，在 agent 半径 0.6 内缩；斜坡、台阶（爬升 ≤ 0.5m）、多层都能走。**顶面 y 相差 > 0.5m 的相邻表面不连通**——高台要靠斜坡上去（示例就是这样）。
-  掩体、墙顶这类"够不到的高处表面"也会被烘成独立的可行走块（连通块数在自检里以警告提示，线路里的出生点 / 刷怪点应放在主连通块里）。
+  掩体、墙顶这类"够不到的高处表面"也会被烘成独立的可行走块（连通块数在自检里以警告提示，线路里的出生点 / 刷怪点应放在主连通块里）；
+  要删掉它们就在 `nav` 里写 `keep_connected_from`（见上表），只留出生点可达的那一块。烘焙偶尔多产出一个没有对应导航瓦片的缓存层（该层没有可走多边形），`bake` 模式下自动去掉，使缓存层与瓦片一一对应。
 - 自检（`gfmod build-map`）：解析回来并回环、链接对称、瓦片数；线路里的出生点 / 刷怪点 / NPC 要落在导航多边形里（xz 在多边形内、高度与多边形相差 ≤ 1m）。
 
 ### 从 Unity 场景导出

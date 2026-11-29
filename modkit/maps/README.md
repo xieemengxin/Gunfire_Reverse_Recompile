@@ -4,7 +4,7 @@ mod 自带地图的逻辑层数据（`.pxsc` 物理碰撞、`.map3dnavmesh` 导�
 
 | 部件 | 作用 | 在哪运行 | 需要什么 |
 |---|---|---|---|
-| `gfmaps/`（Python） | 读写 pxsc / navmesh / hidepos / FLS 包；`build_map` 由 `map.json` 生成逻辑层；平面导航（`nav.mode "flat"`）纯 Python 生成 | 任意系统 | Python 3、numpy |
+| `gfmaps/`（Python） | 读写 pxsc / navmesh / hidepos / FLS 包 / 渲染网格 `.gfvm`（`visual.py`）；`build_map` 由 `map.json` 生成逻辑层；平面导航（`nav.mode "flat"`）纯 Python 生成；`navgraph.prune_unreachable` 剔除导航孤岛（`nav.keep_connected_from`） | 任意系统 | Python 3、numpy |
 | `tools/gfcook` + `gfmaps/cook.py` | 三角网格 / 凸包 cooking（PhysX 4.0 官方源码），`meshes` 需要它 | `gfcook.exe` 只在 Windows 上 | 编一次 exe（Visual Studio C++ 工具集 + Python，见 `tools/gfcook/README.md`），然后 `GFMOD_COOK=<exe>` 或放 `modkit/dev/dist/gfcook.exe` |
 | `tools/navbake` + `gfmaps/bake.py` | 用游戏自带的 `RecastTool64.dll` 烘焙导航（`nav.mode "bake"`） | 64 位 Windows（ctypes 加载 dll） | 游戏目录：`GFMOD_GAME_DIR=<游戏目录>`（读其中的 `Gunfire Reborn_Data/Plugins/RecastTool64.dll`，只读，复制到临时目录再加载）+ 64 位 Python 3 |
 | `modkit/unity`（`GFModMapGen` / `GFModMapExport`） | 由 `map.json` 生成客户端场景 + 预制体并打成两个 Unity 包；从 Unity 场景导出 `map.json` + OBJ | 装了 Unity 2018.4.36f1 的机器（Windows / macOS） | 见 `modkit/unity/README.md` |
@@ -26,4 +26,5 @@ Unity 自带 PhysX 3.4，cooked 格式与游戏的 4.0 不兼容，所以 cookin
 
     GFMOD_COOK_SSH='CFT-Win:G:\gfmod_build\gfcook40\gfcook.exe' GFMOD_BAKE_SSH='CFT-Win|G:/gfmod_build/recast|G:\gfmod_build\recast\RecastTool64.dll' python3 -m unittest discover -s .
 
+`examples/example_temple` 是体量最大的实例（60 x 80m、24 万三角面的古建筑寺庙，素材由 Blender 批量转换，布局由数据表生成，见它的 README）。
 `gfmaps/navcompare.py`（两张导航的覆盖对比）与 `gfmaps/navgraph.py`（连通块、点所在多边形、多边形顶点到碰撞面的距离）是自检 / 对照用的工具。

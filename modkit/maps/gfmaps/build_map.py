@@ -236,12 +236,18 @@ class MapSpec:
         nav = d.get('nav') or {}
         if not isinstance(nav, dict):
             raise MapError('nav must be an object')
-        unknown = sorted(set(nav) - {'mode', 'areas', 'settings'})
+        unknown = sorted(set(nav) - {'mode', 'areas', 'settings', 'keep_connected_from'})
         if unknown:
             raise MapError('nav has unknown keys: %s' % ', '.join(unknown))
         self.nav_mode = nav.get('mode', 'flat')
         if self.nav_mode not in ('flat', 'bake'):
             raise MapError('nav.mode must be "flat" or "bake", got %r' % (self.nav_mode,))
+        kc = nav.get('keep_connected_from')
+        if kc is not None and (not isinstance(kc, list) or not kc):
+            raise MapError('nav.keep_connected_from must be a non-empty list of [x, y, z] points')
+        self.nav_keep_from = [_vec(p, 3, 'nav.keep_connected_from[%d]' % i) for i, p in enumerate(kc or [])]
+        if self.nav_keep_from and nav.get('mode', 'flat') != 'bake':
+            raise MapError('nav.keep_connected_from only applies to nav.mode "bake"')
         self.nav_settings = nav.get('settings') or {}
         if not isinstance(self.nav_settings, dict):
             raise MapError('nav.settings must be an object')
@@ -304,6 +310,8 @@ class MapSpec:
             h.update(m.file_bytes())
         part([self.nav_mode, self.nav_settings, sorted((a, list(v)) for a, v in self.nav_area_bounds.items()), self.areas,
               [(w.area, w.x0, w.z0, w.x1, w.z1, w.y) for w in self.walk]])
+        if self.nav_keep_from:         # 没有这个选项的旧地图指纹不变
+            part(['keep_connected_from', self.nav_keep_from])
         return h.hexdigest()
 
     def world_aabb(self):
@@ -496,7 +504,16 @@ def bake_navmesh_for(spec, game_dir=None):
         raise MapError('nav.mode "bake" needs the baking tool: %s' % e)
     except bake.BakeError as e:
         raise MapError('baking the navigation failed: %s' % e)
-    return NavMesh.from_bytes(raw)
+    nm = NavMesh.from_bytes(raw)
+    from . import navgraph
+    navgraph.drop_orphan_cache_tiles(nm)
+    if spec.nav_keep_from:
+        try:
+            rep = navgraph.prune_unreachable(nm, spec.nav_keep_from)
+        except ValueError as e:
+            raise MapError('nav.keep_connected_from: %s' % e)
+        spec.prune_report = rep
+    return nm
 
 
 def _build_navmesh_flat(spec):
