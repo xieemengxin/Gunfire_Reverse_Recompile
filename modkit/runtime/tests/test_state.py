@@ -75,6 +75,7 @@ def test_rollback_from_empty(game):
     ({'save': True, 'duration': 5.0}, 'permanent'),
     ({'tags': 'fire'}, 'tags'),
     ({'effect': ''}, 'effect'),
+    ({'effect': 'fx/burn'}, 'effect'),
     ({'show': 1}, 'show'),
 ])
 def test_invalid(game, kw, msg):
@@ -221,3 +222,15 @@ def test_passive_applies_state_on_hit(game):
     st = mob.m_State.GetItemBySID(51001)
     assert S().stacks(mob, 51001) == 3 and st.m_StateInfo['AID'] == 1 and st.m_StateInfo['RS'].m_Perform == 18601
     assert S().inspect_state(51001)['in_g_State'] and S().inspect_state(51001)['stack'] == 'refresh'
+
+
+def test_reenable_keeps_stacks(game):
+    declare_state(game, max_stacks=5, body={'attrs': [game.gfmod.A.pct('MoveSpeed', -10)]})
+    apply(game)
+    w, hero, mob = world()
+    st = game.gfmod.fx.state(mob, 51001, stacks=3)
+    assert S().stacks(mob, 51001) == 3 and mob.QueryAttr('MoveSpeed') == 350
+    st.Disable(mob)                                        # 离场 / 队友 AI 接管：游戏 DisableAllState，实例留在容器里
+    assert mob.QueryAttr('MoveSpeed') == 500
+    st.Enable(mob)                                         # 回来：层数不变、不再加层
+    assert S().stacks(mob, 51001) == 3 and mob.QueryAttr('MoveSpeed') == 350

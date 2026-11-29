@@ -80,7 +80,7 @@ def collect(decl):
     if not isinstance(lTags, (list, tuple)) or any(not isinstance(t, str) or not t for t in lTags):
         raise ValueError('%s: tags must be a list of strings' % w)
     sEffect = m.get('effect')
-    if sEffect is not None and (not isinstance(sEffect, str) or not sEffect):
+    if sEffect is not None and (not isinstance(sEffect, str) or not sEffect.startswith('Res/')):
         raise ValueError('%s: effect must be a prefab path (an existing effect, e.g. "Res/Effects/...") or None' % w)
     body = _effect.collect_body(decl['cls'], w, 1, HOOKS, _events.check)
     decl['spec'] = dict(body, sid=iSid, name=m.get('name'), kind=sKind, duration=float(fDur) if fDur else None, stack=sStack, max_stacks=iMax,
@@ -165,7 +165,10 @@ def _enter(spec):
         oState = oLifeCycle.GetObject()
         iSid = spec['sid']
         iStacks = int((getattr(oState, 'm_StateInfo', None) or {}).get('arg', {}).get(STACK_ARG, 1) or 1)
-        if counting(spec):
+        if counting(spec) and oState.GetCount() > 0:
+            # 重新启用（离场 / 队友 AI 接管后回来：游戏的 m_CurCount 跨 Disable / Enable 保留）：层数还在，只重登记属性，不再加层
+            _apply_scaled(spec, oTarget, oLifeCycle, int(oState.GetCount()))
+        elif counting(spec):
             oState.AddCount(oTarget, iStacks)        # 'Count' 回调按层数登记属性
             if oState.GetCount() <= 0:
                 _apply_scaled(spec, oTarget, oLifeCycle, 1)
