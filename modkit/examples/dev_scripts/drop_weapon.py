@@ -5,7 +5,7 @@ import cl_framegame
 import cl_item
 from cl_commondefines import NWARRIOR_DROP_EQUIP
 
-WEAPON = 1951        # 示例 example_ricochet 的回弹炮；1952 = 三连发射线枪
+WEAPON = 1952        # 示例 example_ricochet 的回弹炮；1952 = 三连发射线枪
 GRADE = 1
 
 lGames = cl_framegame.GetAllGame()
