@@ -472,3 +472,55 @@ def invulnerable(skill, time=3.0, full=False, until_skill_end=True):
     oAttack = skill.GetAttack() if hasattr(skill, 'GetAttack') else None
     _log.write('GFDIAG fx invulnerable hero=%s state=%d time=%.2f until_skill_end=%s' % (getattr(oAttack, 'm_ID', '?'), iState, time, until_skill_end))
     return True
+
+
+# ---- 受击者 / 护盾 / 冷却（觉醒等效果常用） ----
+def victim(skill):
+    """当前命中的受击者对象（节点 Hit 回调里）；没有时 None。"""
+    try:
+        return _resolve(skill, None)[2]
+    except Exception:
+        return None
+
+
+def _hero_of(skill_or_hero):
+    if hasattr(skill_or_hero, 'm_Update') and hasattr(skill_or_hero, 'GetAttack'):
+        return skill_or_hero.GetAttack()
+    return skill_or_hero
+
+
+def shield(skill_or_hero, amount):
+    """给英雄（或施放者）恢复护盾 amount 点（夹到护盾上限；英雄死亡时不做）。走游戏的 HPDirectModify('Shield', …)：飘字、同步与原版回盾相同。"""
+    if not _num(amount) or amount <= 0:
+        raise ValueError('fx.shield: amount must be a positive number, got %r' % (amount,))
+    oHero = _hero_of(skill_or_hero)
+    if oHero is None or oHero.IsDead():
+        return 0
+    try:
+        iRoom = max(0, int(oHero.QueryAttr('ShieldMax')) - int(oHero.Shield()))
+        iAdd = min(iRoom, int(round(amount)))
+        if iAdd <= 0:
+            return 0
+        oReason = _game('cl_object.reason').CStrReason('gfmod.shield')
+        oHero.HPDirectModify('Shield', oHero.m_ID, iAdd, oReason)
+        return iAdd
+    except Exception:
+        _log.write('GFDIAG fx shield-error\n%s' % traceback.format_exc())
+        return 0
+
+
+def refund_cooldown(skill, seconds, sid=None):
+    """把技能（缺省：这个技能对象自己的技能号）当前剩余冷却减少 seconds 秒（不会减成负的；充能技能减的是正在恢复的那一格）。
+    走英雄技能容器的 ModifyColdTime（会把冷却同步给客户端）。"""
+    if not _num(seconds) or seconds <= 0:
+        raise ValueError('fx.refund_cooldown: seconds must be positive, got %r' % (seconds,))
+    oHero = _hero_of(skill)
+    dBase = getattr(skill, 'm_Base', None)
+    iSid = sid if sid is not None else (dBase.get('pfid') if isinstance(dBase, dict) else None)     # 技能对象的 m_Base['pfid'] = 技能号
+    try:
+        oHero.m_Perform.ModifyColdTime(iSid, -_frames(seconds))
+        _log.write('GFDIAG fx refund-cooldown hero=%s sid=%s seconds=%.2f' % (getattr(oHero, 'm_ID', '?'), iSid, seconds))
+        return True
+    except Exception:
+        _log.write('GFDIAG fx refund-cooldown-error sid=%s\n%s' % (iSid, traceback.format_exc()))
+        return False

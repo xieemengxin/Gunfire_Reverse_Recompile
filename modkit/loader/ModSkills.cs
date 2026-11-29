@@ -488,7 +488,8 @@ sealed class SkillRun
 
     static bool Flag(SkillNodeRow n, string name) => n.Flag.TryGetValue(name, out var b) && b;
 
-    float V(SkillNodeRow n, string name, double fallback = 0) => (float)SkillMath.Value(n, name, Charge, fallback);
+    float V(SkillNodeRow n, string name, double fallback = 0) =>
+        (float)(Ctrl ? SkillMath.ValueMine(n, name, Charge, fallback) : SkillMath.Value(n, name, Charge, fallback));     // 觉醒修正只算自己放的
 
     /// <summary>准星的水平方向（拿不到时用角色朝向）。</summary>
     Vector3 AimFlat()

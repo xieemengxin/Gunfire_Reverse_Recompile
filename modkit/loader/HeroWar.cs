@@ -64,6 +64,7 @@ static class HeroWar
             diagCount.Clear();
             HandAnim.Forget();
             Active = HeroAlias.FindMod(CharaterData.CurFightheroSID);
+            AwakenState.Recompute("war-begin");      // 等级被动（本局英雄的）与觉醒等级（TalentManager）
             if (Active != null)
                 Plugin.L.LogMessage($"GFDIAG war-begin hero={Active.Sid} base={Active.Base} ({where})" +
                                     (Active.Scratch ? $" GFDIAG hero-scratch war-begin career={Active.Career} shape={Active.Shape}" : ""));

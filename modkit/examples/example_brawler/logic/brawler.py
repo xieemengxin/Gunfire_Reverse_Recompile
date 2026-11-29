@@ -15,7 +15,7 @@
 # 类属性是两层共用的参数；charge 给出"蓄力为 0 / 蓄满"时的取值，按蓄力比例插值；Hit 等回调在逻辑层执行，用 cl_action 自由写。
 # show 是客户端表现时间线（只在施放者自己的屏幕上执行；节点的 hit 时间线每个节点只执行一次）。
 import cl_action
-from gfmod import fx, hero, mode, node, resource, skill
+from gfmod import awaken, awaken_level, fx, grade, hero, mode, node, resource, resource_add, resource_value, skill
 
 # ---- 手感参数：集中在这里调（[a, b] 表示 蓄力为 0 时 a、蓄满时 b）----
 FIST = {
@@ -89,6 +89,46 @@ def _lerp(pair, k):
     return pair[0] + (pair[1] - pair[0]) * k
 
 
+# ---- 觉醒（@awaken，在文件末尾声明）：技能回调里按等级取加成。修正表（mods）之外的效果都写在这里 ----
+AWK = {"long_reach": 18501, "quick_breath": 18502, "rising_dragon": 18503, "earth_split": 18504,        # 觉醒 / 等级被动用被动号段 18500–19999
+       "magazine": 18505, "quick_reload": 18506, "dense_barrage": 18507, "iron_guard": 18508,
+       "seething": 18509, "cataclysm_plus": 18510, "embers": 18511, "overflow": 18512}
+AWK_VAL = {                                     # 每级的数值（下标 = 等级 - 1）
+    "long_reach_knock": [1.1, 1.2, 1.35],       # 崩拳击退距离倍数
+    "rising_refund": [1.0, 1.5, 2.0],           # 冲天拳命中浮空敌人：返还冷却（秒）
+    "earth_split_stun": [0.3, 0.6, 0.9],        # 砸地眩晕延长（秒）
+    "iron_guard_shield": [60, 120, 180],        # 形态内技能命中：恢复护盾（点，每次施放最多一次）
+    "cataclysm_att": [1.2, 1.4, 1.6],           # 终结技伤害倍数
+    "embers_rage": [8.0, 14.0, 20.0],           # 终结技每击杀返还拳意
+    "overflow_att": [1.1, 1.2, 1.3],            # 拳意满时技能伤害倍数
+}
+
+
+def _awk(skill, key, table=None):
+    """觉醒 key 的等级对应的数值（table 缺省同名）；没有这个觉醒时返回 None。"""
+    lvl = awaken_level(skill, AWK[key])
+    if lvl <= 0:
+        return None
+    vals = AWK_VAL[table or key]
+    return vals[min(lvl, len(vals)) - 1]
+
+
+def _att(skill, base):
+    """伤害（Att）：拳意满时有"满溢"觉醒的加成。"""
+    bonus = _awk(skill, "overflow", "overflow_att")
+    if bonus and resource_value(skill, "rage") >= FINALE["rage_max"]:
+        base *= bonus
+    return int(base)
+
+
+def _on_hit(skill):
+    """形态内技能命中的共通效果："铁拳护体"恢复护盾（每次施放最多一次）。"""
+    amount = _awk(skill, "iron_guard", "iron_guard_shield")
+    if amount and not skill.m_Cache.get("gf_iron_guard"):
+        skill.m_Cache["gf_iron_guard"] = True
+        fx.shield(skill, amount)
+
+
 @skill(sid=9081, icon="assets/icons/skills/9081.png", cooldown=FIST["cooldown"], hold=True, charge_time=FIST["charge_time"], hold_move_scale=FIST["hold_move_scale"],
        name={"SimpleCN": "崩拳", "TraditionCN": "崩拳", "English": "Collapsing Fist"},
        desc={"SimpleCN": "按住蓄力（最多 1 秒），松开向准星方向冲出：撞到第一个敌人即停，一拳把面前的敌人沿出拳方向打飞；撞墙额外受伤。蓄力越久冲得越远、打得越重。",
@@ -126,8 +166,10 @@ class CollapsingFist:
         def Hit(cls, skill):
             k = cls.charge(skill)                      # 0..1：这次蓄了多少
             bonus = FIST["airborne_bonus"] if fx.airborne(skill) else 1.0      # 打浮空中的敌人（冲天拳挑起的）有加成
-            cl_action.PerformDamage(skill, {"Att": int(skill.m_Cache["Att"] * _lerp(FIST["punch_att"], k) * bonus)})
-            fx.knockback(skill, dir=cls.direction(skill), distance=_lerp(FIST["knock_distance"], k), time=FIST["knock_time"],
+            cl_action.PerformDamage(skill, {"Att": _att(skill, skill.m_Cache["Att"] * _lerp(FIST["punch_att"], k) * bonus)})
+            _on_hit(skill)
+            knock = _lerp(FIST["knock_distance"], k) * (_awk(skill, "long_reach", "long_reach_knock") or 1.0)
+            fx.knockback(skill, dir=cls.direction(skill), distance=knock, time=FIST["knock_time"],
                          lift=_lerp(FIST["knock_lift"], k), stun=FIST["knock_stun"], wall_att=FIST["wall_att"], wall_stun=FIST["wall_stun"],
                          falloff=(cls.origin(skill), FIST["punch_radius"], FIST["knock_side"]), airborne_scale=FIST["airborne_bonus"])
 
@@ -175,10 +217,11 @@ class GroundSlam:
 
         @classmethod
         def Hit(cls, skill):
-            cl_action.PerformDamage(skill, {"Att": int(skill.m_Cache["Att"] * SLAM["att"])})
+            cl_action.PerformDamage(skill, {"Att": _att(skill, skill.m_Cache["Att"] * SLAM["att"])})
+            _on_hit(skill)
             fx.knockback(skill, dir=cls.direction(skill), distance=SLAM["knock_distance"], time=SLAM["knock_time"],
                          stun=0.1, lift=SLAM["knock_lift"])
-            fx.stun(skill, time=SLAM["stun"])          # 先被打飞，落地后再晕（等击退结束）
+            fx.stun(skill, time=SLAM["stun"] + (_awk(skill, "earth_split", "earth_split_stun") or 0.0))   # 先被打飞，落地后再晕（等击退结束）
 
     class Recover(node.Timer):                         # 收招
         time = 0.25
@@ -204,7 +247,12 @@ class SkywardFist:
 
         @classmethod
         def Hit(cls, skill):
-            cl_action.PerformDamage(skill, {"Att": skill.m_Cache["Att"]})
+            refund = _awk(skill, "rising_dragon", "rising_refund")
+            if refund and fx.airborne(skill) and not skill.m_Cache.get("gf_refund"):     # 挑到已经浮空的敌人：返还冷却（每次施放一次）
+                skill.m_Cache["gf_refund"] = True
+                fx.refund_cooldown(skill, refund)
+            cl_action.PerformDamage(skill, {"Att": _att(skill, skill.m_Cache["Att"])})
+            _on_hit(skill)
             fx.launch(skill, height=SKYWARD["launch_height"], time=SKYWARD["launch_time"])   # Boss / 霸体 / 免控的怪不吃，返回 False
 
     class Rise(node.JumpAttack):                       # 受控快速升空（不是跳跃初速度 + 重力的慢起）
@@ -242,7 +290,8 @@ class HandCannon:
         @classmethod
         def Hit(cls, skill):
             k = cls.pellet_scale(skill)                # 这一发的距离衰减倍数（1 -> falloff）
-            cl_action.PerformDamage(skill, {"Att": int(skill.m_Cache["Att"] * CANNON["pellet_att"] * k)})
+            cl_action.PerformDamage(skill, {"Att": _att(skill, skill.m_Cache["Att"] * CANNON["pellet_att"] * k)})
+            _on_hit(skill)
 
 
 @resource(id="rage", max=FINALE["rage_max"], gain={"damage": FINALE["rage_per_damage"], "kill": FINALE["rage_per_kill"]},
@@ -261,7 +310,8 @@ class Cataclysm:
 
     @classmethod
     def Start(cls, skill):
-        fx.invulnerable(skill, FINALE["invulnerable"])     # 只免伤害（不丢仇恨）；技能结束（含被打断）即移除
+        hover_bonus = [0.0, 1.0, 1.5, 2.0][awaken_level(skill, AWK["cataclysm_plus"])]    # "天崩"延长的悬停时间，免伤跟着延长
+        fx.invulnerable(skill, FINALE["invulnerable"] + hover_bonus)       # 只免伤害（不丢仇恨）；技能结束（含被打断）即移除
 
     class Rise(node.JumpAttack):                       # 受控上升约 14 米（期间免伤）
         toward = "up"
@@ -302,7 +352,12 @@ class Cataclysm:
 
         @classmethod
         def Hit(cls, skill):
-            cl_action.PerformDamage(skill, {"Att": int(skill.m_Cache["Att"] * FINALE["att"])})
+            cl_action.PerformDamage(skill, {"Att": _att(skill, skill.m_Cache["Att"] * FINALE["att"] * (_awk(skill, "cataclysm_plus", "cataclysm_att") or 1.0))})
+            _on_hit(skill)
+            rage = _awk(skill, "embers", "embers_rage")
+            victim = fx.victim(skill)
+            if rage and victim is not None and victim.IsDead():
+                resource_add(skill, "rage", rage)        # 余烬：终结技击杀返还拳意
             vCenter = cls.origin(skill) or skill.GetAttack().GetPos()
             fx.knockback(skill, away_from=vCenter, distance=FINALE["knock_distance"], time=0.45, lift=FINALE["knock_lift"], stun=0.1)
             fx.stun(skill, time=FINALE["stun"])        # 落地后击晕
@@ -340,6 +395,149 @@ class FistStance:
       defend="shield",
       start_weapon=1202,
       modes=["fist"],
-      keys={"E": 9090, "Q": None})                    # 形态外：E 变身；Q 只吃掉（这个英雄没有原版投掷）
+      keys={"E": 9090, "Q": None},                     # 形态外：E 变身；Q 只吃掉（这个英雄没有原版投掷）
+      trees=[{"name": {"SimpleCN": "拳劲", "TraditionCN": "拳勁", "English": "Fist Force"},
+              "desc": {"SimpleCN": "崩拳、冲天拳与砸地更远、更快、更重。", "English": "Farther, faster, heavier fists."}},
+             {"name": {"SimpleCN": "炮火", "TraditionCN": "炮火", "English": "Cannonade"},
+              "desc": {"SimpleCN": "手炮弹仓更大、装填更快、弹幕更密；命中护身。", "English": "Bigger magazine, faster reload, denser blasts."}},
+             {"name": {"SimpleCN": "怒意", "TraditionCN": "怒意", "English": "Fury"},
+              "desc": {"SimpleCN": "拳意来得更快，毁天灭地更强。", "English": "Faster fury and a stronger Cataclysm."}}])
 class Pugilist:
     pass
+
+
+# ---- 觉醒（局内拿金杯时三选一；同一个再抽到升一级）。mods 是对技能 / 资源参数的修正（两层同一公式），其余效果写在上面的技能回调里 ----
+# 树 1 拳劲
+@awaken(sid=AWK["long_reach"], hero=540, max_level=3, weight=10, tree=1,
+        name={"SimpleCN": "崩山步", "TraditionCN": "崩山步", "English": "Mountain Step"},
+        desc={"SimpleCN": ["崩拳冲刺距离 {mul0}%，击退距离 +10%", "崩拳冲刺距离 {mul0}%，击退距离 +20%", "崩拳冲刺距离 {mul0}%，击退距离 +35%"],
+              "English": ["Collapsing Fist dash {mul0}%, knockback +10%", "dash {mul0}%, knockback +20%", "dash {mul0}%, knockback +35%"]})
+class MountainStep:
+    mods = [{"skill": 9081, "param": "Dash.distance", "mul": [1.15, 1.3, 1.5]}]
+
+
+@awaken(sid=AWK["quick_breath"], hero=540, max_level=3, weight=10, tree=1,
+        name={"SimpleCN": "一息蓄劲", "TraditionCN": "一息蓄勁", "English": "Single Breath"},
+        desc={"SimpleCN": "崩拳蓄满所需时间 {mul0}%", "English": "Collapsing Fist charge time {mul0}%"})
+class SingleBreath:
+    mods = [{"skill": 9081, "param": "charge_time", "mul": [0.85, 0.7, 0.55]}]
+
+
+@awaken(sid=AWK["rising_dragon"], hero=540, max_level=3, weight=8, tree=1,
+        name={"SimpleCN": "升龙余韵", "TraditionCN": "升龍餘韻", "English": "Rising Dragon"},
+        desc={"SimpleCN": ["冲天拳冷却 {add0} 秒；挑中已浮空的敌人时返还 1 秒冷却", "冲天拳冷却 {add0} 秒；挑中已浮空的敌人时返还 1.5 秒冷却",
+                           "冲天拳冷却 {add0} 秒；挑中已浮空的敌人时返还 2 秒冷却"],
+              "English": ["Skyward Fist cooldown {add0} s; hitting an airborne enemy refunds 1 s", "cooldown {add0} s; refund 1.5 s", "cooldown {add0} s; refund 2 s"]})
+class RisingDragon:
+    mods = [{"skill": 9083, "param": "cooldown", "add": [-1.0, -2.0, -3.0]}]
+
+
+@awaken(sid=AWK["earth_split"], hero=540, max_level=3, weight=8, tree=1,
+        name={"SimpleCN": "裂地", "TraditionCN": "裂地", "English": "Earth Split"},
+        desc={"SimpleCN": ["砸地冲击范围 {mul0}%，眩晕 +0.3 秒", "砸地冲击范围 {mul0}%，眩晕 +0.6 秒", "砸地冲击范围 {mul0}%，眩晕 +0.9 秒"],
+              "English": ["Ground Slam area {mul0}%, stun +0.3 s", "area {mul0}%, stun +0.6 s", "area {mul0}%, stun +0.9 s"]})
+class EarthSplit:
+    mods = [{"skill": 9082, "param": "Impact.radius", "mul": [1.1, 1.2, 1.3]},
+            {"skill": 9082, "param": "Impact.near", "mul": [1.1, 1.2, 1.3]},
+            {"skill": 9082, "param": "aim.radius", "mul": [1.1, 1.2, 1.3]},          # 落点指示器跟着变大
+            {"skill": 9082, "param": "aim.near", "mul": [1.1, 1.2, 1.3]}]
+
+
+# 树 2 炮火
+@awaken(sid=AWK["magazine"], hero=540, max_level=3, weight=10, tree=2,
+        name={"SimpleCN": "扩容弹仓", "TraditionCN": "擴容彈倉", "English": "Extended Magazine"},
+        desc={"SimpleCN": "手炮充能 {add0}", "English": "Hand Cannon charges {add0}"})
+class ExtendedMagazine:
+    mods = [{"skill": 9091, "param": "charges", "add": [1, 2, 3]}]
+
+
+@awaken(sid=AWK["quick_reload"], hero=540, max_level=3, weight=10, tree=2,
+        name={"SimpleCN": "速装", "TraditionCN": "速裝", "English": "Quick Reload"},
+        desc={"SimpleCN": "手炮每发恢复时间 {mul0}%", "English": "Hand Cannon recovery time {mul0}%"})
+class QuickReload:
+    mods = [{"skill": 9091, "param": "cooldown", "mul": [0.9, 0.8, 0.7]}]
+
+
+@awaken(sid=AWK["dense_barrage"], hero=540, max_level=3, weight=8, tree=2,
+        name={"SimpleCN": "密集弹幕", "TraditionCN": "密集彈幕", "English": "Dense Barrage"},
+        desc={"SimpleCN": "手炮弹丸 {add0}，散布 {mul1}%", "English": "Hand Cannon pellets {add0}, spread {mul1}%"})
+class DenseBarrage:
+    mods = [{"skill": 9091, "param": "Shot.pellets", "add": [2, 4, 6]},
+            {"skill": 9091, "param": "Shot.spread", "mul": [0.9, 0.8, 0.7]}]
+
+
+@awaken(sid=AWK["iron_guard"], hero=540, max_level=3, weight=8, tree=2,
+        name={"SimpleCN": "铁拳护体", "TraditionCN": "鐵拳護體", "English": "Iron Guard"},
+        desc={"SimpleCN": ["拳法形态下技能命中时恢复 60 点护盾（每次施放一次）", "命中时恢复 120 点护盾", "命中时恢复 180 点护盾"],
+              "English": ["Fist Stance skill hits restore 60 shield (once per cast)", "restore 120 shield", "restore 180 shield"]})
+class IronGuard:
+    pass
+
+
+# 树 3 怒意
+@awaken(sid=AWK["seething"], hero=540, max_level=3, weight=10, tree=3,
+        name={"SimpleCN": "怒火中烧", "TraditionCN": "怒火中燒", "English": "Seething"},
+        desc={"SimpleCN": "拳意获取 {mul0}%", "English": "Fury gain {mul0}%"})
+class Seething:
+    mods = [{"resource": "rage", "param": "gain", "mul": [1.25, 1.5, 1.8]}]
+
+
+@awaken(sid=AWK["cataclysm_plus"], hero=540, max_level=3, weight=8, tree=3,
+        name={"SimpleCN": "天崩", "TraditionCN": "天崩", "English": "Skyfall"},
+        desc={"SimpleCN": ["毁天灭地范围 {mul0}%、伤害 +20%，悬停时间 {add2} 秒", "毁天灭地范围 {mul0}%、伤害 +40%，悬停时间 {add2} 秒",
+                           "毁天灭地范围 {mul0}%、伤害 +60%，悬停时间 {add2} 秒"],
+              "English": ["Cataclysm area {mul0}%, damage +20%, hover {add2} s", "area {mul0}%, damage +40%, hover {add2} s",
+                          "area {mul0}%, damage +60%, hover {add2} s"]})
+class Skyfall:
+    mods = [{"skill": 9084, "param": "Impact.radius", "mul": [1.15, 1.3, 1.45]},
+            {"skill": 9084, "param": "Aim.mark", "mul": [1.15, 1.3, 1.45]},          # 落点圈跟着变大
+            {"skill": 9084, "param": "Aim.time", "add": [1.0, 1.5, 2.0]}]
+
+
+@awaken(sid=AWK["embers"], hero=540, max_level=3, weight=8, tree=3,
+        name={"SimpleCN": "余烬", "TraditionCN": "餘燼", "English": "Embers"},
+        desc={"SimpleCN": ["毁天灭地每击杀一个敌人返还 8 点拳意", "每击杀返还 14 点拳意", "每击杀返还 20 点拳意"],
+              "English": ["Cataclysm kills refund 8 Fury each", "refund 14 Fury each", "refund 20 Fury each"]})
+class Embers:
+    pass
+
+
+@awaken(sid=AWK["overflow"], hero=540, max_level=3, weight=6, tree=3,
+        name={"SimpleCN": "满溢", "TraditionCN": "滿溢", "English": "Overflow"},
+        desc={"SimpleCN": ["拳意满时技能伤害 +10%", "拳意满时技能伤害 +20%", "拳意满时技能伤害 +30%"],
+              "English": ["Skill damage +10% at full Fury", "+20% at full Fury", "+30% at full Fury"]})
+class Overflow:
+    pass
+
+
+# ---- 英雄等级被动（1–5 级各一条；mod 英雄始终满级，全部生效；等级面板显示 name / desc） ----
+@grade(sid=18521, hero=540, level=1, name={"SimpleCN": "强健体魄", "English": "Sturdy Frame"},
+       desc={"SimpleCN": "生命上限 {attr_add0}", "English": "Max HP {attr_add0}"})
+class GradeSturdy:
+    attrs = [{"attr": "HPMax", "add": 800}]
+
+
+@grade(sid=18522, hero=540, level=2, name={"SimpleCN": "迅捷步法", "English": "Swift Feet"},
+       desc={"SimpleCN": "移动速度 {attr_pct0}%", "English": "Move speed {attr_pct0}%"})
+class GradeSwift:
+    attrs = [{"attr": "MoveSpeed", "pct": 5}]
+
+
+@grade(sid=18523, hero=540, level=3, name={"SimpleCN": "炮膛精修", "English": "Tuned Chamber"},
+       desc={"SimpleCN": "手炮每发恢复时间 {mul0}%", "English": "Hand Cannon recovery time {mul0}%"})
+class GradeChamber:
+    mods = [{"skill": 9091, "param": "cooldown", "mul": 0.9}]
+
+
+@grade(sid=18524, hero=540, level=4, name={"SimpleCN": "蓄势待发", "English": "Primed"},
+       desc={"SimpleCN": "每局开始时拳意 +30", "English": "Start each run with 30 Fury"})
+class GradePrimed:
+    @classmethod
+    def on_gain(cls, hero, level):
+        resource_add(hero, "rage", 30.0, "grade")
+
+
+@grade(sid=18525, hero=540, level=5, name={"SimpleCN": "坚韧护盾", "English": "Stalwart Shield"},
+       desc={"SimpleCN": "护盾上限 {attr_add0}", "English": "Max shield {attr_add0}"})
+class GradeStalwart:
+    attrs = [{"attr": "ShieldMax", "add": 600}]

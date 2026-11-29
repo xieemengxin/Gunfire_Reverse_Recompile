@@ -176,9 +176,12 @@ def _scratch_body(decl):
     for sSlot in SLOT_NAMES:
         if dSlots[sSlot] not in lList:
             lList.append(dSlots[sSlot])
+    from . import _awaken
+    dGrade, iMaxGrade = _awaken.grade_info(decl['sid'])      # @grade：1–5 级各一条英雄等级被动（没有就是 0 级）
     return {
         'm_HeroName': 'hero%d' % decl['sid'], 'm_Shape': shape_of(decl), 'm_Career': career_of(decl),
-        'm_InitGrade': 0, 'm_MaxGrade': 0, 'm_GradeInfo': {}, 'm_AttPerform': 0,
+        # m_InitGrade 必须是 0：AddHeroGradePerform 按 range(m_InitGrade, m_Grade + 1) 逐级加被动
+        'm_InitGrade': 0, 'm_MaxGrade': iMaxGrade, 'm_GradeInfo': dGrade, 'm_AttPerform': 0,
         'm_DefendTrend': DEFEND_TRENDS[dMeta.get('defend', 'shield')],
         'm_InitWeapon': SCRATCH_START_WEAPON,
         'm_PerformList': tuple(lList),
@@ -565,7 +568,12 @@ def _init_hero(orig, self, iHeroGrade, iPlayerGrade, iHeroSID):
     # 无 base 的英雄：局内 m_SID 就是自己的号（按英雄号写死的比较全不命中 = 普通英雄），只需先记下 m_ModHero
     if is_scratch(iHeroSID):
         self.m_ModHero = iHeroSID
+        oData = _a()._game('cl_hero').GetHeroData(iHeroSID)
+        if oData is not None and oData.m_MaxGrade:
+            iHeroGrade = oData.m_MaxGrade        # mod 英雄始终满级（不靠存档容器里的等级：新手模式、数据迁移清零等都覆盖到）
         oRet = orig(self, iHeroGrade, iPlayerGrade, iHeroSID)
+        from . import _awaken
+        _awaken.on_hero_init(self)
         diag('hero-scratch-init', 'mod=%d logic_sid=%s career=%s shape=%s perform_list=%r hero_perform=%r' % (
             iHeroSID, getattr(self, 'm_SID', None), getattr(self, 'm_Career', None), getattr(self, 'm_Shape', None),
             tuple(getattr(self, 'm_PerformList', ())), getattr(self, 'm_HeroPerform', None)))

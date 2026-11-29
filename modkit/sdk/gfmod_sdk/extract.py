@@ -18,7 +18,9 @@ _ATTACK_PARAMS = ("sid", "base", "name")
 _PATCH_PARAMS = ("sid", "name", "desc", "skills", "effects")
 _MONSTER_PARAMS = ("sid", "base", "name", "model")
 _HERO_PARAMS = ("sid", "base", "name", "desc", "skills", "start_weapon", "extra_skills", "replace", "modes", "keys",
-                "career", "shape", "model", "slots", "attrs", "defend", "career_skills")   # 与运行时 gfmod.hero 的参数次序相同
+                "career", "shape", "model", "slots", "attrs", "defend", "career_skills", "trees")   # 与运行时 gfmod.hero 的参数次序相同
+_AWAKEN_PARAMS = ("sid", "hero", "name", "desc", "icon", "max_level", "weight", "tree")   # 与运行时 gfmod.awaken 的参数次序相同
+_GRADE_PARAMS = ("sid", "hero", "level", "name", "desc")                                 # 与运行时 gfmod.grade 的参数次序相同
 _MODE_PARAMS = ("id", "enter", "keys", "exit_key", "forbid", "show")   # 与运行时 gfmod.mode 的参数次序相同
 _LEVEL_PARAMS = ("id", "map", "rooms", "layer", "slot", "weight", "exclusive", "like", "info", "topology", "name", "insert_before")
 _GAME_MAP_PARAMS = ("id", "dir")
@@ -307,7 +309,7 @@ def _hero(call, cls, path, lineno):
     if scratch:
         extra_fields = _scratch_fields(args, path, lineno)
     else:
-        for k in ("career", "shape", "model", "slots", "attrs", "career_skills"):
+        for k in ("career", "shape", "model", "slots", "attrs", "career_skills", "trees"):
             if args.get(k) is not None:
                 raise DeclarationError(path, lineno, "hero 的 %s 只对没有 base 的英雄有意义（写了 base 的英雄沿用 base 的模型、职业与属性）" % k)
         if args.get("defend", "shield") != "shield":
@@ -358,7 +360,22 @@ def _scratch_fields(args, path, lineno):
     if model is not None and (not isinstance(model, str) or not model):
         raise DeclarationError(path, lineno, "hero 的 model 必须是模型目录（相对 mod 根的路径字符串）")
     return {"career": args.get("career"), "shape": args.get("shape"), "model": model, "slots": dict(slots),
-            "attrs": dict(attrs or {}), "defend": defend, "career_skills": list(cs or [])}
+            "attrs": dict(attrs or {}), "defend": defend, "career_skills": list(cs or []), "trees": _trees(args.get("trees"), path, lineno)}
+
+
+def _trees(value, path, lineno):
+    """觉醒的三棵树（herodata.TalentIconInfo 1–3）：[{"name": 文本, "desc": 文本}, …]，最多 3 项；没写的树名字为空。"""
+    if value is None:
+        return []
+    if not isinstance(value, (list, tuple)) or len(value) > 3:
+        raise DeclarationError(path, lineno, 'hero 的 trees 必须是最多 3 项的列表：[{"name": …, "desc": …}, …]（觉醒树 1–3）')
+    out = []
+    for i, t in enumerate(value):
+        if not isinstance(t, dict) or "name" not in t or set(t) - {"name", "desc"}:
+            raise DeclarationError(path, lineno, 'hero 的 trees[%d] 必须是 {"name": 文本, "desc": 文本}' % i)
+        out.append({"name": _text_map(t["name"], path, lineno, "trees[%d].name" % i),
+                    "desc": _text_map(t["desc"], path, lineno, "trees[%d].desc" % i) if t.get("desc") is not None else {}})
+    return out
 
 
 def _hero_modes(value, path, lineno):
@@ -632,6 +649,100 @@ def _skill(call, cls, path, lineno):
     }
 
 
+def _awaken_desc(value, max_level, path, lineno):
+    """desc：文本（每级相同）、{语言: 文本}，或 {语言: [每级一条]}。返回 {语言: [max_level 条]}。"""
+    if value is None:
+        return {}
+    if isinstance(value, str):
+        value = {"default": value}
+    if not isinstance(value, dict):
+        raise DeclarationError(path, lineno, "awaken 的 desc 必须是文本、{语言: 文本} 或 {语言: [每级一条]}")
+    out = {}
+    for lang, v in value.items():
+        if isinstance(v, str):
+            out[lang] = [v] * max_level
+        elif isinstance(v, (list, tuple)) and len(v) == max_level and all(isinstance(x, str) for x in v):
+            out[lang] = list(v)
+        else:
+            raise DeclarationError(path, lineno, "awaken 的 desc[%r] 必须是文本或 %d 条文本（每级一条）" % (lang, max_level))
+    return out
+
+
+def _awaken(call, cls, path, lineno):
+    args = _parse_args("awaken", _AWAKEN_PARAMS, ("sid", "hero", "name"), call, path, lineno)
+    if not _is_int(args["hero"]):
+        raise DeclarationError(path, lineno, "awaken 的 hero 必须是英雄 SID")
+    mx = args.get("max_level", 1)
+    if mx not in S.AWAKEN_LEVELS or isinstance(mx, bool):
+        raise DeclarationError(path, lineno, "awaken 的 max_level 只能是 %s（客户端选择面板每个选项只有 3 个等级槽，2 级时动画按 3 级播）"
+                               % " 或 ".join(str(x) for x in S.AWAKEN_LEVELS))
+    weight = args.get("weight", 10)
+    if not _is_int(weight) or not 1 <= weight <= 1000:
+        raise DeclarationError(path, lineno, "awaken 的 weight 必须是 [1, 1000] 内的整数（金杯三选一里被抽到的相对权重）")
+    tree = args.get("tree", 1)
+    if not _is_int(tree) or not 1 <= tree <= 3:
+        raise DeclarationError(path, lineno, "awaken 的 tree 必须是 1、2 或 3（英雄 trees= 里的第几棵树）")
+    icon = args.get("icon")
+    if icon is not None and (not isinstance(icon, str) or not icon.lower().endswith(".png")):
+        raise DeclarationError(path, lineno, "awaken 的 icon 必须是 mod 目录里的 PNG 路径（相对 mod 根目录）")
+    mods, attrs = _passive_body(cls, path, "awaken")
+    return {
+        "kind": "awaken",
+        "sid": args["sid"],
+        "base": None,
+        "hero": args["hero"],
+        "name": _text_map(args["name"], path, lineno, "name"),
+        "desc": _awaken_desc(args.get("desc"), mx, path, lineno),
+        "icon": icon,
+        "max_level": mx,
+        "weight": weight,
+        "tree": tree,
+        "mods_raw": mods,              # build 时对照 @skill / @resource 校验成规范形式（S.check_mods）
+        "attrs_raw": attrs,
+        "class_name": cls.name,
+        "lineno": lineno,
+    }
+
+
+def _passive_body(cls, path, what):
+    """@awaken / @grade 的类体：mods、attrs 两个字面量（其余是逻辑层代码：on_gain / on_lose 等）；不能写 m_*。"""
+    mods = attrs = None
+    for item in cls.body:
+        if isinstance(item, ast.Assign) and len(item.targets) == 1 and isinstance(item.targets[0], ast.Name):
+            name = item.targets[0].id
+            if name == "mods":
+                mods = _literal(item.value, path, item.lineno, "%s 的 mods" % what)
+            elif name == "attrs":
+                attrs = _literal(item.value, path, item.lineno, "%s 的 attrs" % what)
+            elif name.startswith("m_"):
+                raise DeclarationError(path, item.lineno, "%s 不能在类体里设置 %s（模块由平台生成；效果用 mods / attrs / on_gain）" % (what, name))
+    return mods, attrs
+
+
+def _grade(call, cls, path, lineno):
+    args = _parse_args("grade", _GRADE_PARAMS, ("sid", "hero", "level", "name"), call, path, lineno)
+    if not _is_int(args["hero"]):
+        raise DeclarationError(path, lineno, "grade 的 hero 必须是英雄 SID")
+    if args["level"] not in (1, 2, 3, 4, 5):
+        raise DeclarationError(path, lineno, "grade 的 level 必须是 1–5（英雄等级）")
+    mods, attrs = _passive_body(cls, path, "grade")
+    return {
+        "kind": "grade",
+        "sid": args["sid"],
+        "base": None,
+        "hero": args["hero"],
+        "level": args["level"],
+        "name": _text_map(args["name"], path, lineno, "name"),
+        "desc": _awaken_desc(args.get("desc"), 1, path, lineno),
+        "max_level": 1,
+        "icon": None,
+        "mods_raw": mods,
+        "attrs_raw": attrs,
+        "class_name": cls.name,
+        "lineno": lineno,
+    }
+
+
 def _monster(call, cls, path, lineno):
     args = _parse_args("monster", _MONSTER_PARAMS, ("sid", "base"), call, path, lineno)
     name = args.get("name")
@@ -829,6 +940,10 @@ def read_declarations(py_path):
                 result.append(_mode(deco, node, py_path, deco.lineno))
             elif isinstance(deco, ast.Call) and _deco_name(deco.func) == "skill":
                 result.append(_skill(deco, node, py_path, deco.lineno))
+            elif isinstance(deco, ast.Call) and _deco_name(deco.func) == "awaken":
+                result.append(_awaken(deco, node, py_path, deco.lineno))
+            elif isinstance(deco, ast.Call) and _deco_name(deco.func) == "grade":
+                result.append(_grade(deco, node, py_path, deco.lineno))
             elif isinstance(deco, ast.Call) and _deco_name(deco.func) == "monster":
                 result.append(_monster(deco, node, py_path, deco.lineno))
     result.sort(key=lambda d: d["lineno"])

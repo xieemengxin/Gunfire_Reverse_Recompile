@@ -123,6 +123,30 @@ class Pugilist:
 - 自己的 Career（缺省 = sid）与模型号（缺省 = sid + 10000），不借任何原版英雄；没有原版 E / Q（技能全是 `@skill`），原版 E / Q / 单位技能的入口与 HUD 一律关掉。
 - 技能手动作用表现步骤 `{"do": "hand_anim", "state": "Punch"}`（状态名来自 `model.json` 的 `hand.states`）；`gfmod build` 会离线核对资源包（需要 UnityPy），不过就构建失败。
 - 资源管线：`gfmod export hand 101`（技能手骨架参考）、示例的 `tools/build_arms.sh` / `build_body.sh`。示例 `modkit/examples/example_brawler`；表、E/Q 输入位为空的处理、资源路径与依据见 `modkit/docs/hero_from_scratch.md`。
+- 选人界面：加载器给从零英雄在酒馆空桌上建座位与镜头目标（`_Selecthome` 预制体根为单位变换、脚底在原点、脸朝 +Z）。
+
+### 觉醒与英雄等级被动（`@awaken` / `@grade`，只用于没有 base 的英雄）
+
+```python
+@hero(sid=540, ..., trees=[{"name": "拳劲"}, {"name": "炮火"}, {"name": "怒意"}])           # 觉醒树 1–3 的名字 / 说明
+@awaken(sid=18501, hero=540, max_level=3, weight=10, tree=1, name={"SimpleCN": "崩山步"},
+        desc={"SimpleCN": "崩拳冲刺距离 {mul0}%"})                                          # 占位符按每级数值渲染
+class MountainStep:
+    mods = [{"skill": 9081, "param": "Dash.distance", "mul": [1.15, 1.3, 1.5]}]            # 技能 / 资源参数修正（两层同一公式）
+    attrs = [{"attr": "HPMax", "add": [100, 200, 300]}]                                    # 英雄属性
+    @classmethod
+    def on_gain(cls, hero, level): ...                                                     # 另有对称的 on_lose
+
+@grade(sid=18521, hero=540, level=1, name="强健体魄", desc="生命上限 {attr_add0}")          # 英雄等级 1–5 级各一条（mod 英雄始终满级）
+class Sturdy:
+    attrs = [{"attr": "HPMax", "add": 800}]
+```
+
+- 号段 18500–19999（被动号段，不占玩家可施放技能的 9001–9999）；`max_level` 只能是 1 或 3（客户端选择面板只有 3 个等级槽）；每个英雄至少 3 个觉醒、每棵树最多 6 个。
+- 修正项：`"节点名.参数"`、`cooldown`、`charges`、`charge_time`、`hold_move_scale`、`aim.<参数>`，以及 `{"resource": id, "param": "gain"}`；值 = 基础 × mul + add，夹到参数范围。
+  技能回调里用 `gfmod.awaken_level(skill, sid)` 查等级，`gfmod.resource_value / resource_add`、`fx.shield / fx.refund_cooldown / fx.victim` 写效果。
+- 金杯三选一会抽到它们（每局金杯实例里注入英雄 Career 的抽取表），客户端从游戏自己的觉醒等级表读等级。示例 `example_brawler`（三棵树 12 个觉醒 + 5 条等级被动）；
+  登记点、两层生效方式与依据见 `modkit/docs/hero_from_scratch.md`「觉醒」「英雄等级被动」。自检：`examples/dev_scripts/check_awakens.py`、`grant_awaken.py`。
 
 ## 从零写主动技能（`@skill`）
 

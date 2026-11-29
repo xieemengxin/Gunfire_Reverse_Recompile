@@ -71,7 +71,9 @@ Career 号（如 118）与英雄 SID（220）、模型号 Shape（1018）是三�
   `GetBenedictionPut`（`cl_platformdata/pc/__init__.py:1794`）按 `g_BenedictionCareer` + `Career2Hero` 判祝福是否投放；SC `herocon.CHero.InitHero`（`m_Career`）与 `GetHeroInfo` 的 `Career`。
 - 客户端表：`herodata.Career`；`talentdata.Career`（320 行）、`benedictiondata.UseHero`（值是 Career，如 116）、`careerpfdata`（`CareerPerformSubType` 等）；
   `HeroData$$GetHeroDataByCareer / GetHeroSIDByCareer` 遍历 `herodata` 取**第一个** Career 相同的行（枚举顺序 = 插入顺序，base 先于 mod 行，**未验证**）。
-- 觉醒 / 祝福 / 升华：都按 Career 归属，所以克隆英雄默认全部继承。"自己的 Career 与专属觉醒"是后续任务，要改的点就是上面这些（`talentdata` / `benedictiondata` 按 Career 补行 + 逻辑层 `m_Career` 与 `Career2Hero`）。
+- 觉醒 / 祝福：按 Career 归属，所以克隆英雄默认全部继承。升华 / 成长树**不是**按 Career，而是按英雄 SID（SC `container/sublimationcon.py` 的 `m_LimitHero`；
+  客户端 `SublimeData.GetHeroSublimeData(heroSID)`），克隆英雄的号是自己的，所以没有升华节点。
+  自己的 Career 与专属觉醒见 `hero_from_scratch.md`「觉醒」（无 base 的英雄 + `@awaken`）。
 
 ## 技能
 

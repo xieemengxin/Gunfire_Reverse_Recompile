@@ -62,7 +62,8 @@ class Pugilist:
 |---|---|---|
 | `herodata[sid]` | `ID / Name / HeroBrief / Career / Shape / DefendTrend / StartGun`；`Skill = {"Career", "Throw", "": 1310}`；`BaseAttr`（Hp / Shield / ShieldRate / ShieldInterval / MoveSpeed / Armor，来自 attrs）；`HeroGradeInfo` 1–5 级都指向自己的 herogradepfdata 行，`CostNeed 999999 / LevelNeed 999`（等级面板按 1–5 直接取，缺键 KeyNotFound；需求达不到 = 不出可升级提示）；`TalentIconInfo` 1–3；图标号；`Showable = 1`；`DefaultLock / CanGold / Gold / CanGSCashUnlock / GSCashConsume = 0` | `Skill` 三个键：选人 `PCCharaterPanel_Logic.SetHeroInfo`、技能说明 `ShowByType`、技能视频 `GetMainAndMinorClip`、背包技能页 `PC_SkillInfo_Logic.InitSkillInfo` 都 `get_Item`；`BaseAttr.MoveSpeed` 是 `GetSpeedMul`（0x180ff12e0）/ `SetTpsAni`（0x18151c1b0）的除数；`Showable` 是 `HeroData.UpdateAvaibleData` 的 `cmp [rax+0x7c],1` |
 | `modeldata[shape]` | 路径一律 `Res/Characters/Hero/<shape>/<shape>[后缀]`：`HandModelFile = HandSkinModelFile = …/<shape>`、`TeamModelFile = _Teammate`、`ModelFile = _Body`、`GalleryModelFile = _Show`；`_Show_Home` / `_Selecthome` 由游戏在 HandModelFile 后面拼。音效、死亡计时（`DieInfo`）、跳跃、布娃娃模板路径、半径 / 高度共用 1001 那一行的（所有英雄模型共用的数据，不是外观） | `NewPlayerObject.CreateModel`（0x181379a30）、`ShowCurHeroModel`（0x180cc6650）、`InitHeroList`（0x180c8fe00）、`ShowModelOnWarEnd`（0x180bc4cd0）、`CreateTeamHero3DModel`（0x1811c56f0）；`OCRagdollPlayAni.CreateRagdoll` 用 `get_Item` 取 `DieInfo[0]` |
-| `herogradepfdata` | 键 `9000000 + sid × 10 + 级`，`Name "-"` | `GetHeroGradepfData`（0x1809f2e10）缺行返回 null，调用方直接用 |
+| `herogradepfdata` | 每级一行：声明了 `@grade` 的级，键就是那条等级被动的技能号（原版也是），`Name / Desc` = 它的名字 / 说明；没声明的级用占位键 `9000000 + sid × 10 + 级`。`HeroGradeInfo[级] = {HeroGradepfID, CostNeed 0, LevelNeed 1}` | `GetHeroGradepfData`（0x1809f2e10）缺行返回 null，调用方直接用；等级面板见第 11 节 |
+| `talentdata` | 每个 `@awaken` 一行，见第 10 节 | |
 | `throwdata` | Throw 位 @skill 的行（careerpfdata 的行 @skill 本来就有） | 选人 / 技能页按 `Skill["Throw"]` 取 throwdata |
 | `icondata` | 每个 @skill 一行（键 `9100000 + 技能号`；@skill 表行的 `IconID` 指向它），每个从零英雄最多 6 行（键 `9200000 + sid × 10 + k`：0 头像四种、1 附加、2 祝福、3–5 觉醒）。从原版 3002 行复制（借它的图集路径），给了 PNG 的字段把路径最后一段换成 `gfmodicn_<键>_<字段>`，`LoadSubSprite / LoadSubSpriteInAtlas` 前缀据此交出 mod 的图；没给的保留原版路径 | `InitSkillInfo` 等按 `IconID` 取行后直接读 `IconPath`，缺行空引用 |
 | `newseasondata.HeroIDLst` | 每个赛季（含经典模式）都补进去 | 不在白名单里选人界面提示“当前赛季无法使用” |
@@ -161,23 +162,103 @@ class Pugilist:
 - 根：层 13、tag “Third person”（tag 序号 20022，打包时复制游戏的 TagManager）；`Animator` + `AnimCtrl`（Awake 里 `logWarnings = false`，缺参数不报警）+ `MaterialCtrl`；`AimIK` 可省（Start 里有才配置）。
 - `ShowModelOnWarEnd` 取 `GalleryModelFile` 实例的 `GetChild(0)` 的 Animator 设 Trigger `Win` / `Lose`：`_Show` 必须是“根 → 子节点（Animator）”两层，没有子节点空引用。
 - `CreateTeamHero3DModel` 要 `ModelFile`（`_Body`）根上有 `CapsuleCollider`；赛季主页取 `AniHeroRandomStateCtrl`（可省）。原版 `_Body` 的 controller 写死了 `action == 205`，要用自己的。
-- 选人场景按 `CharaterHeroModel_3D/<sid>` 子节点放 `_Selecthome`，新 SID 没有这个槽位：选人界面不显示 3D 模型、镜头不移动、不报错。
+- 选人界面的槽位与镜头见第 12 节。
 - 第三人称武器握持表 `ThirdPlayerWeaponConfig` 按 `"{武器}_{英雄}"` 查，查不到就不调整：武器挂在 `Prop1` 的默认局部变换上。
 - 示例的做法（`examples/example_brawler/tools/README_body.md`）：模板英雄 110 的 Biped 骨架与 controller 参数（31 个，`WeaponType` 缺省 1201、`IsAlive` 缺省 true）照抄；
   `GunPose` 层按 `WeaponType` 切手枪 / 步枪 / 近战三组 `MoveDirX/MoveDirY` 混合树，`All Override_Die` 层做倒地 / 濒死 / 爬 / 起身 / 救人；clip 从 110 转换（保留旋转，`Bip001` 位置按骨盆高度比放大）。
   已知：身体在根节点后方偏得比原版多（`Bip001` 水平位置也一起放大了），与胶囊 / 名字标记错开；没有开火后坐、换弹、跳跃与近战 / 弓 / 矛的攻击层；没有 `AimIK`、没有 `_Alpha` 第二渲染器。
 
-## 10. 诊断关键字（ASCII，可 grep）
+## 10. 觉醒（`@awaken`）
+
+局内拿金杯时三选一的英雄专属升级。逻辑层是 `PF_TYPE_TALENT` 的被动（`CTalent`），客户端是 `talentdata` 行。从零生成，不克隆原版觉醒。
+
+```python
+@hero(sid=540, ..., trees=[{"name": {...}, "desc": {...}}, {...}, {...}])     # 三棵树的名字 / 说明（herodata.TalentIconInfo 1–3）
+@awaken(sid=18501, hero=540, max_level=3, weight=10, tree=1, name={...}, desc={"SimpleCN": "崩拳冲刺距离 {mul0}%"}, icon=None)
+class MountainStep:
+    mods = [{"skill": 9081, "param": "Dash.distance", "mul": [1.15, 1.3, 1.5]}]     # 对本英雄 @skill / @resource 参数的修正
+    attrs = [{"attr": "HPMax", "add": [100, 200, 300]}]                             # 英雄属性（随这一级生效、换级时换成新一级的值）
+    @classmethod
+    def on_gain(cls, hero, level): ...                                              # 自由代码；对称的 on_lose(cls, hero, level)
+# 技能回调里：gfmod.awaken_level(skill 或 hero, sid) -> 0..max_level
+```
+
+**号段**：18500–19999（被动号段；原版 16794–20010 整段没有技能号；技能号在网络里 2 字节）。不与 `@skill` 共用 9001–9999——那段只留给玩家可施放的技能（客户端 `SKillID2SkillType` 只对它取禁止类型）。
+SDK 的静态占用清单 `game_skill_sids.json` 来自 `g_PerformPath` + `p*.py`，已含原版觉醒号；运行时 / 加载器再查一遍。
+
+**等级**：`max_level` 只能是 1 或 3。客户端选择面板（`pc_panel_talentchoose*`）每个选项只有 `Area_ItemLevel_1..3` 三个等级槽：第 4 级 `PCTalentChoose.SetInfo`（0x180c61ae0）空引用；2 级时等级动画按 3 级播。原版 320 行也只有这两种。
+
+**逻辑层登记**（`_awaken.py`，依据见 `modkit/dev/build/awaken/logic/NOTES.md`）：
+- 模块 `gfmods_gen.awaken.p<sid>`：`CPerform(CTalent)`，`m_Career` = 英雄的 Career、`m_MaxLevel`、`m_MaxUpgradeTimes = max_level - 1`（金杯排除满级与"全满"判定用 `GetMaxUpgradeLevel() = m_MaxUpgradeTimes + 1`，缺省 0 会让觉醒选一次就再也抽不到）、
+  `m_TalentType` = 树（与客户端 `talentdata.Type` 一致）、`m_IsRareTalent 0`、`m_DieDisable 0`（三个基类没有缺省值，缺了 AttributeError）；每级一个 `m_EnableActionInfo / m_DisableActionInfo`（游戏每级一个生命周期：换级时先关旧级、改等级、再开新级）。
+  登记进 `cl_perform.g_PerformModule`、`cl_perform.load.g_PerformPath`、`sys.modules`。
+- 觉醒库 `cl_platformdata.pc.g_TalentLibrary[Career] = {觉醒: 权重}`（只读表整体重绑）：`CheckHasAllTalent`（"全满"判定）、按权重随机发觉醒、AI 队友、融合玩法的禁用检查都读它。
+- 金杯抽取表：各玩法的觉醒小游戏数据类（`cl_wardata/w*/minigame.py` 的 4001–4004，14 个玩法 20 个类）的 `m_ChooseWeight[Career][树][觉醒]`。不逐类改：
+  包一层基类 `cl_minigame.mg_talent.CRewardChooseTalentGame.OnInit`，在**实例**的 `m_ChooseWeight`（`InitMiniGame` 从类表深拷贝来的）里补上 mod 英雄的 Career。所有子类（升级 / 稀有 / 阶段 / 直给 / 交换）的 OnInit 都 super 到这里，且在生成候选之前；
+  职业不在表里时原版直接返回空池（`mg_talent.py:66`）。两张表的觉醒集合一致（只有抽取表 -> 全满恒真、选一次被回收；只有库 -> 金杯永远空）。不登记 `g_CommonTalentLibrary`（融合玩法给别的英雄拿的通用觉醒）。
+- 选中：`RewardTalent → m_TalentCon.AddTalent(sid, 当前 + 1)`；死亡不丢（`m_DieDisable 0`）；换关英雄对象不变，觉醒一直在；局内存档点对 mod 英雄本来就不写。
+- 近期战绩（SC `warresultcon.DealLevelReport` 写长期存档的 `TL / TLS`）：`_savefilter` 去掉 mod 觉醒号（自己与队友）。
+
+**参数修正（两层同一公式）**：值 = 基础值 × Π mul + Σ add，夹到该参数的合法范围，整数参数四舍六入五成双（`_skillspec.mod_totals / mod_value`；加载器 `AwakenMath.Totals / Value`；三处测试用同一组数）。
+- 节点参数（`"节点名.参数"`，数值型的都行）：逻辑层在节点取值处（`_skill.node_values_of`：按蓄力插值之后）乘上；客户端在 `SkillRun.V` 里（只对自己放的技能，`SkillMath.ValueMine`）。
+- `cooldown / charges`：落在逻辑层技能对象的属性上（`ColdTime / MaxCover`，`AttrChange(属性, "gfmod-awaken", 0, 差值)`，差值 = 修正后 − 声明值；换级 / 移除时重算），属性包与冷却包随之下发；
+  客户端技能栏的格数与单格时长按同一公式改技能行（`AwakenMods.ApplyRows`）。`interval` 不开放：`UseInterval` 不在网络属性表里，改了以后下发属性时 KeyError（`cl_netattr.py:394`）。
+- `charge_time / hold_move_scale / aim.<参数>`：只有客户端用，改技能行。
+- `{"resource": id, "param": "gain"}`：资源获取速度（`_resource._gain` 里乘），只在逻辑层。
+- 只影响拥有该觉醒的那个玩家：逻辑层按施放者算；客户端只对本地英雄的觉醒、只在自己放的技能上生效。
+
+**客户端读等级，不另建同步通道**：游戏自己把觉醒等级发给所有玩家（`talentcon.AddTalent / Upgrade / Degrade → GS2CAddTalent{iHero, sid, 等级, 上限}`，换图 / 重连 `Refresh` 再发一次）→ `Talent.TalentManager.AddTalent`。
+加载器读 `TalentManager.GetPlayerTalent(HeroCtrlMgr.HeroID, sid).BaseGrade`，在 `AddTalent / DelTalent / ClearAll` 之后与进局时重算（`AwakenState`）。
+
+**客户端表**（`AwakenTables.cs`，依据见 `modkit/dev/build/awaken/client/NOTES.md`）：`talentdata` 补行（`GetData / GetNormalData / GetPressData` 每次重新反序列化，客户端没有按 Career 的索引）：
+`ID, Name, IconID, Type = 树, Career = 英雄的 Career（不等时进"他职业觉醒"）, UpLevel = max_level - 1, TalentDescDic{级: {Level, Desc, UpCost 0, BriefDesc}}, Desc = 满级说明, Rare / PassiveMap / CommonTalent 0`。
+图标 `icondata` 键 `9300000 + sid`（声明了 icon 时）；没有就用所在树的图标，再没有用原版 2025 的。选择面板、背包格子、结算页对缺行不判空：所有客户端都必须装同一份 mod（mod 指纹保证）。
+`desc` 里的占位符由 SDK 按每级数值渲染：`{mulN}`（第 N 条修正的百分比变化，带符号）、`{addN}`、`{attr_addN}`、`{attr_pctN}`、`{level}`；客户端文本本身没有占位符（TMP 富文本，可写 `<color>`）。
+
+**构建期校验**：hero 必须是本 mod 里没有 base 的英雄；每个英雄至少 3 个觉醒（金杯一次给 3 个，`mg_talent.py:137-141`）、每棵树最多 6 个（树面板的格子；多出的不显示）；修正项对照 `@skill / @resource`。
+
+## 11. 英雄等级被动（`@grade`）
+
+```python
+@grade(sid=18521, hero=540, level=1, name={...}, desc={"SimpleCN": "生命上限 {attr_add0}"})
+class Sturdy:
+    attrs = [{"attr": "HPMax", "add": 800}]        # 也可写 mods / on_gain / on_lose，同 @awaken（只有一级）
+```
+
+- 逻辑层：模块 `gfmods_gen.grade.p<sid>`（`CPerform(CHeroGradePassive)`）；英雄数据类 `m_InitGrade 0`、`m_MaxGrade` = 最高声明级、`m_GradeInfo{级: {'Perform', 'Cost': 0, 'NeedPlayerGrade': 0}}`。
+  `CBaseHero.AddHeroGradePerform` 按 `range(m_InitGrade, m_Grade + 1)` 逐级加（所以 `m_InitGrade` 必须是 0）；`_hero._init_hero` 把传入的英雄等级换成 `m_MaxGrade`（mod 英雄始终满级，不靠存档里的等级）。
+  局外 home 容器按满级加入（`_add_default_hero` 的 `HG = m_MaxGrade`），不写存档、升级入口拒绝（已满）。真正的局外升级与存档属于以后的"存档"专题。
+- 客户端：等级来自 home 的英雄等级（`GS2CHeroInfo → CharaterData.OwnHeroSIDDict[sid].grade`）= 满级；等级面板（`PCCharaterLevelPanel_Logic.RefreshLevelInfo`）每级显示 `herogradepfdata(HeroGradepfID).Desc`、
+  满级时（`HeroGradeInfo.Count == 等级`）五行都点亮、升级按钮隐藏。`LevelNeed 1`：满级后"需要等级"标记按玩家等级判断。
+- 等级被动的 `mods` 在两层都按"英雄等级 ≥ 该级"生效（客户端：本局英雄是这个从零英雄时全部生效）。
+
+## 12. 选人界面的 3D 模型（`SelectSlot.cs`）
+
+选人界面不是单独的场景，就是主界面的酒馆（`home.unity`）：所有英雄同时坐在 `HeroAndCM/CharaterHeroModel_3D/<sid>` 槽位上（8 张大桌，每桌 2 人），选中某个英雄只是把镜头飞到 `CM_NewRoot` 下的 `Hero<sid>` 目标点
+（`TimeLineManager.PlayToTarget → SmoothCameraMovement.SetTarget`，与 Timeline 无关；名字表是 `CM_NewRoot` 上的 `UGUILink`）。新 SID 缺两样：槽位（`InitHeroList` 只在 `<sid>` 子节点存在且为空时实例化 `{HandModelFile}_Selecthome`）与镜头目标（找不到时什么都不做）。
+- 槽位：`PCCharaterPanel_Logic.InitHeroList` 前建 `<sid>`，放在空着的 T6 桌（原版 222 / 223 预留、当前没有英雄）上照搬 T3 桌 221 的座位：脚点 (12.455, 2.01, 9.533)、朝向 yaw 99.2°、缩放 1（真人比例，与主界面 `_Show_Home` 一致；原版是 0.5–1 m 的 Q 版）。
+  多个从零英雄共用这个座位，`CharaterData.SetCurSelectHeroSID` 之后只显示选中的那个。
+- 镜头：`SmoothCameraMovement.SetTarget("Hero<sid>")` 前若名字表里没有，从 `Hero221` 克隆、放到 (14.893, 2.903, 9.139) / yaw 278°，`SmoothCameraData` 的字段引用逐个照抄（`exitAniName` 丢了的话离开选人时选人模型不会被关掉），登记进 `UGUILink.links` 并 `ReBuildLinkMap()`。
+- 都是场景节点的子节点，随场景销毁；每次先查再建，进出选人多次不会重复。
+- `_Selecthome` 预制体的根必须是单位变换、脚底在原点、脸朝 +Z（槽位负责摆放；原版的根偏移是和各英雄自己的 clip 配套的）。`herocheck_body` 在构建时核对。
+- 官方以后发布 222 / 223 时要换座位（槽位按我们自己的 SID 建，不会冲突，但会和新英雄坐在同一处）。
+
+## 13. 诊断关键字（ASCII，可 grep）
 
 `GFDIAG hero-scratch-register / hero-scratch-init / hero-scratch-guard`（运行时 `runtime.log`）；
-`GFDIAG hero-scratch war-begin / herodata / modeldata / herogradepfdata / icondata / res-… / gate-… / hud-e / hud-q / slots-… / guard-error-… / SetHeroCtrl-exception`、`GFDIAG hand`、`GFDIAG hand-anim`（客户端 `LogOutput.log`）。
-自检脚本：`gfmod run examples/dev_scripts/check_scratch_hero.py`（逻辑层登记是否齐全、本地英雄的技能表与形态 / 资源状态）。
+`GFDIAG hero-scratch war-begin / herodata / modeldata / herogradepfdata / icondata / talentdata-… / res-… / gate-… / hud-e / hud-q / slots-… / guard-error-… / SetHeroCtrl-exception / select-slot-…`、`GFDIAG hand`、`GFDIAG hand-anim`、`GFDIAG awaken levels […] mods …`（客户端 `LogOutput.log`）；
+`GFDIAG awaken register / register-grade / choose-weights / gain / attr / enable-error / logic-error`（运行时 `runtime.log`）。
+自检脚本：`gfmod run examples/dev_scripts/check_scratch_hero.py`（逻辑层登记是否齐全、本地英雄的技能表与形态 / 资源状态）；
+`check_awakens.py`（觉醒库、各玩法金杯、等级被动、已获得的觉醒与各技能参数的基础值 / 修正后的值）；`grant_awaken.py`（直接给当前英雄某个觉醒 N 级）。
 
-## 11. 未实机验证的点
+## 14. 未实机验证的点
 
 - 选人界面 / 背包技能页 / 结算 / 主界面对从零构造的行的实际表现（等级面板在 `m_MaxGrade = 0` 时的显示、空觉醒面板、技能视频面板 `VideoPath` 为空）。
 - 纯 mod 路径：`ObjectPoolManager` 的池对 mod 预制体的复用与回收、异步入口的调用方是否接受同步返回的实例。
 - 输入位作用域里惰性对象的实际行为（基类虚方法的返回值来自反编译，没有逐个跑过）。
 - `PlayerUnitSkillInfo`（+0xA0）其余 18 处读取。
 - 技能手 SMR 超出原版包围盒时被剔除（武器 SMR 不更新 bounds）。
-- 第三人称握持偏差、选人场景没有 3D 模型。
+- 第三人称握持偏差。
+- 选人界面：座位与镜头的取景只做了离线几何计算；直接赋 `SmoothCameraData` 的 Odin 字段引用在实机上的行为；选人界面的 UIName 是不是 `Hero`（推断）。
+- 觉醒：交换 / 降级换升级 / 融合等玩法对 mod 觉醒的处理（`on_lose` 与属性重算挂在每级的 Disable 上）；选择面板 `herotype` 动画参数对新英雄号停在缺省状态（纯视觉）。
+- 等级面板在 `HeroGradeInfo` 满级时的显示；`@grade` 的属性在 InitHero 时加上是否与原版顺序一致。

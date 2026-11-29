@@ -80,15 +80,16 @@ static class HeroScratch
         attr.MoveSpeed = Attr(h, "MoveSpeed");
         attr.Armor = Attr(h, "Armor");
         r.BaseAttr = attr;
-        // 等级：逻辑层 m_MaxGrade = 0（不能升级）。客户端的等级面板按 1–5 级直接取，键缺了就 KeyNotFound；
-        // 每级指向自己的 herogradepfdata 行，需求设成达不到的值（不出"可升级"提示）
+        // 等级：等级面板按 1–5 级直接取（键缺了 KeyNotFound）。每级的 HeroGradepfID = 那一级的等级被动号（@grade，原版也是被动技能号），
+        // 没声明的级指向占位行。逻辑层的英雄等级 = m_MaxGrade（有 @grade 时满级，面板显示满级、五条说明都点亮；没有时 0 级）。
+        // 需求 LevelNeed 1 / CostNeed 0：满级后"需要等级"标记按玩家等级判断，1 最稳
         var grades = new Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.HeroGrade>();
         for (var g = 1; g <= Grades; g++)
         {
             var one = new DataHelper.HeroGrade();
-            one.HeroGradepfID = GradeRowId(h.Sid, g);
-            one.CostNeed = 999999;
-            one.LevelNeed = 999;
+            one.HeroGradepfID = GradeSid(h, g);
+            one.CostNeed = 0;
+            one.LevelNeed = 1;
             grades[g] = one;
         }
 
@@ -98,9 +99,10 @@ static class HeroScratch
         {
             var one = new DataHelper.TalentIconInfo();
             one.IconID = HeroIcons.TalentIconId(h, t, generic);
-            one.TypeName = "";
-            one.Desc = "";
-            one.TalentDesc = "";
+            var tree = t <= h.Trees.Count ? h.Trees[t - 1] : default;      // 觉醒树的名字 / 说明（@hero(trees=...)）
+            one.TypeName = ModSkills.Text(tree.Name, lang) ?? "";
+            one.Desc = ModSkills.Text(tree.Desc, lang) ?? "";
+            one.TalentDesc = one.Desc;
             talents[t] = one;
         }
 
@@ -119,6 +121,16 @@ static class HeroScratch
     }
 
     public static int GradeRowId(int sid, int grade) => GradeRowBase + sid * 10 + grade;
+
+    static AwakenRow GradeOf(HeroRow h, int level)
+    {
+        foreach (var g in h.Grades)
+            if (g.GradeLevel == level) return g;
+        return null;
+    }
+
+    /// <summary>某级的 herogradepfdata 键：声明了 @grade 就是它的被动号，否则是占位键。</summary>
+    public static int GradeSid(HeroRow h, int level) => GradeOf(h, level)?.Sid ?? GradeRowId(h.Sid, level);
 
     public static void InjectHeroData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.herodataclass> table, string source, string lang)
     {
@@ -211,16 +223,18 @@ static class HeroScratch
         try
         {
             var added = 0;
+            var lang = ClientTables.CurrentLanguageCode();
             foreach (var (_, h) in All())
                 for (var g = 1; g <= Grades; g++)
                 {
-                    var id = GradeRowId(h.Sid, g);
+                    var id = GradeSid(h, g);
                     if (table.ContainsKey(id)) continue;
+                    var grade = GradeOf(h, g);
                     var r = new DataHelper.herogradepfdataclass();
-                    r.Name = "-";
-                    r.Desc = "";
-                    r.GraphPaperID = 0;
-                    r.SublimeID = 0;
+                    r.Name = grade != null ? ModSkills.Text(grade.Name, lang) ?? "-" : "-";      // 名字只在成长选择面板显示
+                    r.Desc = grade != null ? AwakenTables.GradeText(grade, lang) : "";             // 等级面板每级一条说明
+                    r.GraphPaperID = 0;       // 客户端没有读者
+                    r.SublimeID = 0;          // 0 = 不关联升华（各处查不到就跳过）
                     table[id] = r;
                     added++;
                 }

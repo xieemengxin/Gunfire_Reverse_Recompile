@@ -9,6 +9,13 @@ g_WeaponTypeBySID = ReadOnly({1002: 1, 1003: 1, 1004: 2, 1202: 4})
 g_WeaponSIDByType = ReadOnly({1: [1002, 1003], 2: [1004], 4: [1202]})
 g_WeaponClassifyTag = ReadOnly({10: [1002, 1003], 11: [1002]})
 
+g_TalentLibrary = ReadOnly({101: {2025: 10, 2026: 10}})
+
+
+def GetTalentLibrary():
+    return g_TalentLibrary
+
+
 g_PerformPath = ReadOnly({9002: 'attack', 9404: 'attack', 1329: 'careerpf', 1331: 'careerpf', 1332: 'careerpf', 1330: 'careerpf', 1334: 'careerpf', 1434: 'throw', 1435: 'throw', 13801: 'weaponenhance', 13802: 'weaponenhance', 13803: 'weaponenhance'})
 
 

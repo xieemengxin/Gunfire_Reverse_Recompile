@@ -899,6 +899,599 @@
       "only_in_mode": "fist"
     }
   ],
+  "awakens": [
+    {
+      "sid": 18501,
+      "hero": 540,
+      "name": {
+        "SimpleCN": "崩山步",
+        "TraditionCN": "崩山步",
+        "English": "Mountain Step"
+      },
+      "desc": {
+        "SimpleCN": [
+          "崩拳冲刺距离 +15%，击退距离 +10%",
+          "崩拳冲刺距离 +30%，击退距离 +20%",
+          "崩拳冲刺距离 +50%，击退距离 +35%"
+        ],
+        "English": [
+          "Collapsing Fist dash +15%, knockback +10%",
+          "dash +30%, knockback +20%",
+          "dash +50%, knockback +35%"
+        ]
+      },
+      "icon": null,
+      "max_level": 3,
+      "weight": 10,
+      "tree": 1,
+      "mods": [
+        {
+          "target": "skill",
+          "id": 9081,
+          "param": "Dash.distance",
+          "add": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "mul": [
+            1.15,
+            1.3,
+            1.5
+          ],
+          "type": "float",
+          "min": 0.5,
+          "max": 30.0
+        }
+      ]
+    },
+    {
+      "sid": 18502,
+      "hero": 540,
+      "name": {
+        "SimpleCN": "一息蓄劲",
+        "TraditionCN": "一息蓄勁",
+        "English": "Single Breath"
+      },
+      "desc": {
+        "SimpleCN": [
+          "崩拳蓄满所需时间 -15%",
+          "崩拳蓄满所需时间 -30%",
+          "崩拳蓄满所需时间 -45%"
+        ],
+        "English": [
+          "Collapsing Fist charge time -15%",
+          "Collapsing Fist charge time -30%",
+          "Collapsing Fist charge time -45%"
+        ]
+      },
+      "icon": null,
+      "max_level": 3,
+      "weight": 10,
+      "tree": 1,
+      "mods": [
+        {
+          "target": "skill",
+          "id": 9081,
+          "param": "charge_time",
+          "add": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "mul": [
+            0.85,
+            0.7,
+            0.55
+          ],
+          "type": "float",
+          "min": 0.05,
+          "max": 10.0
+        }
+      ]
+    },
+    {
+      "sid": 18503,
+      "hero": 540,
+      "name": {
+        "SimpleCN": "升龙余韵",
+        "TraditionCN": "升龍餘韻",
+        "English": "Rising Dragon"
+      },
+      "desc": {
+        "SimpleCN": [
+          "冲天拳冷却 -1 秒；挑中已浮空的敌人时返还 1 秒冷却",
+          "冲天拳冷却 -2 秒；挑中已浮空的敌人时返还 1.5 秒冷却",
+          "冲天拳冷却 -3 秒；挑中已浮空的敌人时返还 2 秒冷却"
+        ],
+        "English": [
+          "Skyward Fist cooldown -1 s; hitting an airborne enemy refunds 1 s",
+          "cooldown -2 s; refund 1.5 s",
+          "cooldown -3 s; refund 2 s"
+        ]
+      },
+      "icon": null,
+      "max_level": 3,
+      "weight": 8,
+      "tree": 1,
+      "mods": [
+        {
+          "target": "skill",
+          "id": 9083,
+          "param": "cooldown",
+          "add": [
+            -1.0,
+            -2.0,
+            -3.0
+          ],
+          "mul": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "type": "float",
+          "min": 0.1,
+          "max": 600.0
+        }
+      ]
+    },
+    {
+      "sid": 18504,
+      "hero": 540,
+      "name": {
+        "SimpleCN": "裂地",
+        "TraditionCN": "裂地",
+        "English": "Earth Split"
+      },
+      "desc": {
+        "SimpleCN": [
+          "砸地冲击范围 +10%，眩晕 +0.3 秒",
+          "砸地冲击范围 +20%，眩晕 +0.6 秒",
+          "砸地冲击范围 +30%，眩晕 +0.9 秒"
+        ],
+        "English": [
+          "Ground Slam area +10%, stun +0.3 s",
+          "area +20%, stun +0.6 s",
+          "area +30%, stun +0.9 s"
+        ]
+      },
+      "icon": null,
+      "max_level": 3,
+      "weight": 8,
+      "tree": 1,
+      "mods": [
+        {
+          "target": "skill",
+          "id": 9082,
+          "param": "Impact.radius",
+          "add": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "mul": [
+            1.1,
+            1.2,
+            1.3
+          ],
+          "type": "float",
+          "min": 0.1,
+          "max": 20.0
+        },
+        {
+          "target": "skill",
+          "id": 9082,
+          "param": "Impact.near",
+          "add": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "mul": [
+            1.1,
+            1.2,
+            1.3
+          ],
+          "type": "float",
+          "min": 0.0,
+          "max": 10.0
+        },
+        {
+          "target": "skill",
+          "id": 9082,
+          "param": "aim.radius",
+          "add": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "mul": [
+            1.1,
+            1.2,
+            1.3
+          ],
+          "type": "float",
+          "min": 0.5,
+          "max": 20.0
+        },
+        {
+          "target": "skill",
+          "id": 9082,
+          "param": "aim.near",
+          "add": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "mul": [
+            1.1,
+            1.2,
+            1.3
+          ],
+          "type": "float",
+          "min": 0.0,
+          "max": 10.0
+        }
+      ]
+    },
+    {
+      "sid": 18505,
+      "hero": 540,
+      "name": {
+        "SimpleCN": "扩容弹仓",
+        "TraditionCN": "擴容彈倉",
+        "English": "Extended Magazine"
+      },
+      "desc": {
+        "SimpleCN": [
+          "手炮充能 +1",
+          "手炮充能 +2",
+          "手炮充能 +3"
+        ],
+        "English": [
+          "Hand Cannon charges +1",
+          "Hand Cannon charges +2",
+          "Hand Cannon charges +3"
+        ]
+      },
+      "icon": null,
+      "max_level": 3,
+      "weight": 10,
+      "tree": 2,
+      "mods": [
+        {
+          "target": "skill",
+          "id": 9091,
+          "param": "charges",
+          "add": [
+            1.0,
+            2.0,
+            3.0
+          ],
+          "mul": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "type": "int",
+          "min": 1.0,
+          "max": 20.0
+        }
+      ]
+    },
+    {
+      "sid": 18506,
+      "hero": 540,
+      "name": {
+        "SimpleCN": "速装",
+        "TraditionCN": "速裝",
+        "English": "Quick Reload"
+      },
+      "desc": {
+        "SimpleCN": [
+          "手炮每发恢复时间 -10%",
+          "手炮每发恢复时间 -20%",
+          "手炮每发恢复时间 -30%"
+        ],
+        "English": [
+          "Hand Cannon recovery time -10%",
+          "Hand Cannon recovery time -20%",
+          "Hand Cannon recovery time -30%"
+        ]
+      },
+      "icon": null,
+      "max_level": 3,
+      "weight": 10,
+      "tree": 2,
+      "mods": [
+        {
+          "target": "skill",
+          "id": 9091,
+          "param": "cooldown",
+          "add": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "mul": [
+            0.9,
+            0.8,
+            0.7
+          ],
+          "type": "float",
+          "min": 0.1,
+          "max": 600.0
+        }
+      ]
+    },
+    {
+      "sid": 18507,
+      "hero": 540,
+      "name": {
+        "SimpleCN": "密集弹幕",
+        "TraditionCN": "密集彈幕",
+        "English": "Dense Barrage"
+      },
+      "desc": {
+        "SimpleCN": [
+          "手炮弹丸 +2，散布 -10%",
+          "手炮弹丸 +4，散布 -20%",
+          "手炮弹丸 +6，散布 -30%"
+        ],
+        "English": [
+          "Hand Cannon pellets +2, spread -10%",
+          "Hand Cannon pellets +4, spread -20%",
+          "Hand Cannon pellets +6, spread -30%"
+        ]
+      },
+      "icon": null,
+      "max_level": 3,
+      "weight": 8,
+      "tree": 2,
+      "mods": [
+        {
+          "target": "skill",
+          "id": 9091,
+          "param": "Shot.pellets",
+          "add": [
+            2.0,
+            4.0,
+            6.0
+          ],
+          "mul": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "type": "int",
+          "min": 1.0,
+          "max": 30.0
+        },
+        {
+          "target": "skill",
+          "id": 9091,
+          "param": "Shot.spread",
+          "add": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "mul": [
+            0.9,
+            0.8,
+            0.7
+          ],
+          "type": "float",
+          "min": 0.0,
+          "max": 30.0
+        }
+      ]
+    },
+    {
+      "sid": 18508,
+      "hero": 540,
+      "name": {
+        "SimpleCN": "铁拳护体",
+        "TraditionCN": "鐵拳護體",
+        "English": "Iron Guard"
+      },
+      "desc": {
+        "SimpleCN": [
+          "拳法形态下技能命中时恢复 60 点护盾（每次施放一次）",
+          "命中时恢复 120 点护盾",
+          "命中时恢复 180 点护盾"
+        ],
+        "English": [
+          "Fist Stance skill hits restore 60 shield (once per cast)",
+          "restore 120 shield",
+          "restore 180 shield"
+        ]
+      },
+      "icon": null,
+      "max_level": 3,
+      "weight": 8,
+      "tree": 2,
+      "mods": []
+    },
+    {
+      "sid": 18509,
+      "hero": 540,
+      "name": {
+        "SimpleCN": "怒火中烧",
+        "TraditionCN": "怒火中燒",
+        "English": "Seething"
+      },
+      "desc": {
+        "SimpleCN": [
+          "拳意获取 +25%",
+          "拳意获取 +50%",
+          "拳意获取 +80%"
+        ],
+        "English": [
+          "Fury gain +25%",
+          "Fury gain +50%",
+          "Fury gain +80%"
+        ]
+      },
+      "icon": null,
+      "max_level": 3,
+      "weight": 10,
+      "tree": 3,
+      "mods": [
+        {
+          "target": "resource",
+          "id": "rage",
+          "param": "gain",
+          "add": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "mul": [
+            1.25,
+            1.5,
+            1.8
+          ],
+          "type": "float",
+          "min": 0.0,
+          "max": 1000.0
+        }
+      ]
+    },
+    {
+      "sid": 18510,
+      "hero": 540,
+      "name": {
+        "SimpleCN": "天崩",
+        "TraditionCN": "天崩",
+        "English": "Skyfall"
+      },
+      "desc": {
+        "SimpleCN": [
+          "毁天灭地范围 +15%、伤害 +20%，悬停时间 +1 秒",
+          "毁天灭地范围 +30%、伤害 +40%，悬停时间 +1.5 秒",
+          "毁天灭地范围 +45%、伤害 +60%，悬停时间 +2 秒"
+        ],
+        "English": [
+          "Cataclysm area +15%, damage +20%, hover +1 s",
+          "area +30%, damage +40%, hover +1.5 s",
+          "area +45%, damage +60%, hover +2 s"
+        ]
+      },
+      "icon": null,
+      "max_level": 3,
+      "weight": 8,
+      "tree": 3,
+      "mods": [
+        {
+          "target": "skill",
+          "id": 9084,
+          "param": "Impact.radius",
+          "add": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "mul": [
+            1.15,
+            1.3,
+            1.45
+          ],
+          "type": "float",
+          "min": 0.1,
+          "max": 20.0
+        },
+        {
+          "target": "skill",
+          "id": 9084,
+          "param": "Aim.mark",
+          "add": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "mul": [
+            1.15,
+            1.3,
+            1.45
+          ],
+          "type": "float",
+          "min": 0.0,
+          "max": 20.0
+        },
+        {
+          "target": "skill",
+          "id": 9084,
+          "param": "Aim.time",
+          "add": [
+            1.0,
+            1.5,
+            2.0
+          ],
+          "mul": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "type": "float",
+          "min": 0.04,
+          "max": 30.0
+        }
+      ]
+    },
+    {
+      "sid": 18511,
+      "hero": 540,
+      "name": {
+        "SimpleCN": "余烬",
+        "TraditionCN": "餘燼",
+        "English": "Embers"
+      },
+      "desc": {
+        "SimpleCN": [
+          "毁天灭地每击杀一个敌人返还 8 点拳意",
+          "每击杀返还 14 点拳意",
+          "每击杀返还 20 点拳意"
+        ],
+        "English": [
+          "Cataclysm kills refund 8 Fury each",
+          "refund 14 Fury each",
+          "refund 20 Fury each"
+        ]
+      },
+      "icon": null,
+      "max_level": 3,
+      "weight": 8,
+      "tree": 3,
+      "mods": []
+    },
+    {
+      "sid": 18512,
+      "hero": 540,
+      "name": {
+        "SimpleCN": "满溢",
+        "TraditionCN": "滿溢",
+        "English": "Overflow"
+      },
+      "desc": {
+        "SimpleCN": [
+          "拳意满时技能伤害 +10%",
+          "拳意满时技能伤害 +20%",
+          "拳意满时技能伤害 +30%"
+        ],
+        "English": [
+          "Skill damage +10% at full Fury",
+          "+20% at full Fury",
+          "+30% at full Fury"
+        ]
+      },
+      "icon": null,
+      "max_level": 3,
+      "weight": 6,
+      "tree": 3,
+      "mods": []
+    }
+  ],
   "heroes": [
     {
       "sid": 540,
@@ -1009,7 +1602,144 @@
             "assets/pugilist/icons/talent3.png"
           ]
         }
-      }
+      },
+      "trees": [
+        {
+          "name": {
+            "SimpleCN": "拳劲",
+            "TraditionCN": "拳勁",
+            "English": "Fist Force"
+          },
+          "desc": {
+            "SimpleCN": "崩拳、冲天拳与砸地更远、更快、更重。",
+            "English": "Farther, faster, heavier fists."
+          }
+        },
+        {
+          "name": {
+            "SimpleCN": "炮火",
+            "TraditionCN": "炮火",
+            "English": "Cannonade"
+          },
+          "desc": {
+            "SimpleCN": "手炮弹仓更大、装填更快、弹幕更密；命中护身。",
+            "English": "Bigger magazine, faster reload, denser blasts."
+          }
+        },
+        {
+          "name": {
+            "SimpleCN": "怒意",
+            "TraditionCN": "怒意",
+            "English": "Fury"
+          },
+          "desc": {
+            "SimpleCN": "拳意来得更快，毁天灭地更强。",
+            "English": "Faster fury and a stronger Cataclysm."
+          }
+        }
+      ],
+      "grades": [
+        {
+          "sid": 18521,
+          "level": 1,
+          "name": {
+            "SimpleCN": "强健体魄",
+            "English": "Sturdy Frame"
+          },
+          "desc": {
+            "SimpleCN": [
+              "生命上限 +800"
+            ],
+            "English": [
+              "Max HP +800"
+            ]
+          },
+          "mods": []
+        },
+        {
+          "sid": 18522,
+          "level": 2,
+          "name": {
+            "SimpleCN": "迅捷步法",
+            "English": "Swift Feet"
+          },
+          "desc": {
+            "SimpleCN": [
+              "移动速度 +5%"
+            ],
+            "English": [
+              "Move speed +5%"
+            ]
+          },
+          "mods": []
+        },
+        {
+          "sid": 18523,
+          "level": 3,
+          "name": {
+            "SimpleCN": "炮膛精修",
+            "English": "Tuned Chamber"
+          },
+          "desc": {
+            "SimpleCN": [
+              "手炮每发恢复时间 -10%"
+            ],
+            "English": [
+              "Hand Cannon recovery time -10%"
+            ]
+          },
+          "mods": [
+            {
+              "target": "skill",
+              "id": 9091,
+              "param": "cooldown",
+              "add": [
+                0.0
+              ],
+              "mul": [
+                0.9
+              ],
+              "type": "float",
+              "min": 0.1,
+              "max": 600.0
+            }
+          ]
+        },
+        {
+          "sid": 18524,
+          "level": 4,
+          "name": {
+            "SimpleCN": "蓄势待发",
+            "English": "Primed"
+          },
+          "desc": {
+            "SimpleCN": [
+              "每局开始时拳意 +30"
+            ],
+            "English": [
+              "Start each run with 30 Fury"
+            ]
+          },
+          "mods": []
+        },
+        {
+          "sid": 18525,
+          "level": 5,
+          "name": {
+            "SimpleCN": "坚韧护盾",
+            "English": "Stalwart Shield"
+          },
+          "desc": {
+            "SimpleCN": [
+              "护盾上限 +600"
+            ],
+            "English": [
+              "Max shield +600"
+            ]
+          },
+          "mods": []
+        }
+      ]
     }
   ]
 }

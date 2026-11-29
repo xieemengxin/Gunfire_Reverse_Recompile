@@ -81,6 +81,8 @@ public sealed class HeroRow
     public Dictionary<string, float> BaseAttr = new(StringComparer.Ordinal);     // herodata.BaseAttr：Hp / Shield / ShieldRate / ShieldInterval / MoveSpeed / Armor
     public int Defend = 1;                                                        // herodata.DefendTrend（1 护盾 / 2 护甲 / 0 无）
     public List<int> CareerSkills = new();
+    public List<(Dictionary<string, string> Name, Dictionary<string, string> Desc)> Trees = new();   // 觉醒树 1–3 的名字 / 说明（herodata.TalentIconInfo）
+    public List<AwakenRow> Grades = new();                                        // 英雄等级被动（@grade，GradeLevel 1–5；mod 英雄始终满级）
     public HeroModelSpec Model;                                                   // 英雄模型目录（kind: hero），null 表示没有
     public Dictionary<string, string> Name = new();
     public Dictionary<string, string> Desc = new();
@@ -185,6 +187,7 @@ public sealed class ModeRow
 
 public sealed class SkillNodeRow
 {
+    public int SkillSid;                         // 所属技能（觉醒修正按 (技能, "节点名.参数") 查）
     public int Index;
     public string Name;
     public string Kind;                          // WinkPos / DirectPos / Timer
@@ -220,6 +223,7 @@ public sealed class ModInfo
     public List<ResourceRow> ResourceRows = new();
     public List<PatchRow> Patches = new();
     public List<HeroRow> Heroes = new();
+    public List<AwakenRow> Awakens = new();
     public List<MonsterRow> Monsters = new();
     public List<LevelRow> Levels = new();
     public List<MapRow> Maps = new();
@@ -327,6 +331,10 @@ public static class ModScanner
             if (client.TryGetProperty("skills", out var skills) && skills.ValueKind == JsonValueKind.Array)
                 foreach (var k in skills.EnumerateArray())
                     mod.Skills.Add(ReadSkillRow(k, dir));
+
+            if (client.TryGetProperty("awakens", out var aw) && aw.ValueKind == JsonValueKind.Array)
+                foreach (var a in aw.EnumerateArray())
+                    mod.Awakens.Add(AwakenRow.Read(a, dir));
 
             if (client.TryGetProperty("resources", out var res) && res.ValueKind == JsonValueKind.Array)
                 foreach (var r in res.EnumerateArray())
@@ -491,7 +499,7 @@ public static class ModScanner
         if (k.TryGetProperty("nodes", out var nodes) && nodes.ValueKind == JsonValueKind.Array)
             foreach (var n in nodes.EnumerateArray())
             {
-                var node = new SkillNodeRow { Index = n.GetProperty("index").GetInt32(), Name = Str(n, "name"), Kind = Str(n, "kind") };
+                var node = new SkillNodeRow { Index = n.GetProperty("index").GetInt32(), Name = Str(n, "name"), Kind = Str(n, "kind"), SkillSid = row.Sid };
                 if (n.TryGetProperty("params", out var ps) && ps.ValueKind == JsonValueKind.Object)
                     foreach (var p in ps.EnumerateObject())
                         switch (p.Value.ValueKind)
@@ -568,6 +576,15 @@ public static class ModScanner
         if (h.TryGetProperty("career_skills", out var cs) && cs.ValueKind == JsonValueKind.Array)
             foreach (var x in cs.EnumerateArray()) row.CareerSkills.Add(x.GetInt32());
         if (h.TryGetProperty("model", out var m) && m.ValueKind == JsonValueKind.Object) row.Model = HeroModelSpec.Read(m, modDir);
+        if (h.TryGetProperty("trees", out var tr) && tr.ValueKind == JsonValueKind.Array)
+            foreach (var t in tr.EnumerateArray()) row.Trees.Add((StrMap(t, "name"), StrMap(t, "desc")));
+        if (h.TryGetProperty("grades", out var gr) && gr.ValueKind == JsonValueKind.Array)
+            foreach (var g in gr.EnumerateArray())
+            {
+                var grade = AwakenRow.Read(g, modDir);
+                grade.Hero = row.Sid;
+                row.Grades.Add(grade);
+            }
     }
 
     static ModelSpec ReadModel(JsonElement m)
@@ -612,6 +629,29 @@ public static class ModScanner
                 Skill = slot.Value.GetProperty("skill").GetInt32(),
                 Trigger = Str(slot.Value, "trigger")
             };
+    }
+
+    /// <summary>觉醒：号段同 @skill、英雄是没有 base 的 mod 英雄、等级 / 树 / 修正项合法（SDK 已校验，这里防产物被改坏或版本不匹配）。</summary>
+    public static string CheckAwaken(AwakenRow row, IEnumerable<ModInfo> mods, IReadOnlyDictionary<int, SkillRow> skillRows)
+    {
+        if (row.Sid < AwakenMath.SidMin || row.Sid > AwakenMath.SidMax) return $"SID 不在 {AwakenMath.SidMin}-{AwakenMath.SidMax} 内";
+        HeroRow hero = null;
+        foreach (var m in mods)
+        foreach (var h in m.Heroes)
+            if (h.Sid == row.Hero) hero = h;
+        if (hero == null || !hero.Scratch) return $"英雄 {row.Hero} 不是没有 base 的 mod 英雄";
+        if (row.MaxLevel != 1 && row.MaxLevel != 3) return $"max_level {row.MaxLevel} 只能是 1 或 3";
+        if (row.Tree < 1 || row.Tree > 3) return $"tree {row.Tree} 不在 1-3 内";
+        foreach (var kv in row.Desc)
+            if (kv.Value.Count != row.MaxLevel) return $"desc[{kv.Key}] 的条数 {kv.Value.Count} 不等于 max_level {row.MaxLevel}";
+        foreach (var md in row.Mods)
+        {
+            if (md.Add.Length != row.MaxLevel || md.Mul.Length != row.MaxLevel) return $"修正 {md.Param} 的级数与 max_level 不符";
+            if (md.Target == "skill" && !skillRows.ContainsKey(md.Skill)) return $"修正的技能 {md.Skill} 不是 @skill 技能";
+            if (md.Target != "skill" && md.Target != "resource") return $"修正的对象 '{md.Target}' 不认识";
+        }
+
+        return null;
     }
 
     /// <summary>从零的英雄：区间、展示技能位（Career / Throw 必须是 @skill，"" 是冲刺）、BaseAttr.MoveSpeed &gt; 0（移动速度换算的除数）、模型号与怪物模型不冲突。</summary>
@@ -755,6 +795,17 @@ public static class ModScanner
                 scratchCareer[row.Career] = row.Sid;
                 scratchShape[row.Shape] = row.Sid;
             }
+        }
+
+        var awakenOwner = new Dictionary<int, string>();
+        foreach (var mod in mods)
+        foreach (var row in mod.Awakens)
+        {
+            var bad = CheckAwaken(row, mods, skillRows);
+            if (bad != null) return $"mod '{mod.Id}' 的觉醒 {row.Sid}: {bad}";
+            if (awakenOwner.TryGetValue(row.Sid, out var owner)) return $"觉醒 SID {row.Sid} 冲突: '{owner}' 与 '{mod.Id}'";
+            if (skillRows.ContainsKey(row.Sid)) return $"觉醒 SID {row.Sid} 与 @skill 重号（mod '{mod.Id}'）";
+            awakenOwner[row.Sid] = mod.Id;
         }
 
         var monsterOwner = new Dictionary<int, string>();

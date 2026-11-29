@@ -16,6 +16,8 @@ static class ModIcons
     public const string Marker = "gfmodicn_";
     public const int SkillBase = 9_100_000;
     public const int HeroBase = 9_200_000;
+    public const int AwakenBase = 9_300_000;
+    const int GenericAwakenIcon = 2025;     // 没有图的觉醒的退路：原版觉醒图标行（只借它显示）
     const int TemplateIcon = 3002;          // 原版英雄头像行（四个路径齐全），只借它的图集路径
 
     sealed class Entry
@@ -45,6 +47,15 @@ static class ModIcons
             var f = Abs(s.ModDir, s.Icon);
             for (var i = 0; i < 4; i++) e.Files[i] = f;
             entries[SkillIconId(s.Sid)] = e;
+        }
+
+        foreach (var a in AwakenState.Rows)
+        {
+            var f = Abs(a.ModDir, a.Icon);
+            if (f == null) continue;
+            var e = new Entry { What = "awaken " + a.Sid };
+            for (var i = 0; i < 4; i++) e.Files[i] = f;
+            entries[AwakenBase + a.Sid] = e;
         }
 
         foreach (var (_, h) in HeroScratch.All())
@@ -81,6 +92,14 @@ static class ModIcons
 
     /// <summary>从零英雄的图标号：mod 给了图就是自己的行，否则 fallback（原版占位）。k：0 头像、1 附加、2 祝福、3–5 觉醒。</summary>
     public static int HeroIconId(HeroRow h, int k, int fallback) => Entries().ContainsKey(HeroKey(h.Sid, k)) ? HeroKey(h.Sid, k) : fallback;
+
+    /// <summary>觉醒的图标号：自己的图 &gt; 所在树的图标（英雄模型的 talent 图）&gt; 原版觉醒 2025 的图。</summary>
+    public static int AwakenIconId(AwakenRow a, HeroRow h)
+    {
+        if (Entries().ContainsKey(AwakenBase + a.Sid)) return AwakenBase + a.Sid;
+        var tree = HeroKey(h.Sid, 2 + a.Tree);
+        return Entries().ContainsKey(tree) ? tree : GenericAwakenIcon;
+    }
 
     /// <summary>herodata.BigIconPath（直接存路径的字段）：mod 给了大头像就是带标记的路径。</summary>
     public static string HeroBigIconPath(HeroRow h, string fallback)

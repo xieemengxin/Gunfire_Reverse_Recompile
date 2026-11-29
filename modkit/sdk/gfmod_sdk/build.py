@@ -9,6 +9,7 @@ import tempfile
 from . import mesh
 from . import game_ids
 from . import modmeta
+from . import skillspec as S
 from .errors import BuildError
 from .extract import DeclarationError, read_declarations
 
@@ -21,6 +22,7 @@ BASE_WEAPON_SID = 1202        # 原版唯一的基础武器（初始武器位）
 ATTACK_SID_RANGE = (9000, 9999)
 # @skill（从零写的主动技能）：与 @attack 共用技能号，号段内 9001 起（见 skillspec.SKILL_SID_MIN）
 SKILL_SID_RANGE = (9001, 9999)
+AWAKEN_SID_RANGE = (S.AWAKEN_SID_MIN, S.AWAKEN_SID_MAX)   # @awaken / @grade：被动号段（不占玩家可施放技能的 9001–9999）
 # 逻辑层英雄 SID 在网络里是 2 字节；官方英雄 201–223，mod 英雄取 500–999（加载器 ModScanner、运行时 _hero 同值）
 HERO_SID_RANGE = (500, 999)
 # 游戏现有怪物实例 SID 最大 39992；mod 怪物 SID 取 40010–49999，沿用 base 的 DataSID（种类编号），所以只要求 SID 不冲突
@@ -100,10 +102,13 @@ def _module_name(rel):
 
 def _validate(decls):
     ranges = {"weapon": ("武器", WEAPON_SID_RANGE), "attack": ("攻击技能", ATTACK_SID_RANGE), "skill": ("主动技能", SKILL_SID_RANGE),
+              "awaken": ("觉醒", AWAKEN_SID_RANGE), "grade": ("英雄等级被动", AWAKEN_SID_RANGE),
               "patch_weapon": ("武器", WEAPON_SID_RANGE), "hero": ("英雄", HERO_SID_RANGE), "monster": ("怪物", MONSTER_SID_RANGE),
               "level": ("关卡", LEVEL_ID_RANGE), "game_map": ("地图", MAP_ID_RANGE)}
     seen = {"weapon": {}, "attack": {}, "hero": {}, "monster": {}, "level": {}, "game_map": {}}
     seen["skill"] = seen["attack"]        # @skill 与 @attack 共用技能号：两边不能重号
+    seen["awaken"] = seen["attack"]       # 觉醒 / 等级被动也是技能模块（同一个技能号命名空间；号段不同，见 AWAKEN_SID_RANGE）
+    seen["grade"] = seen["attack"]
     acts = {}
     modes = {}
     for d in decls:
@@ -132,13 +137,13 @@ def _validate(decls):
                                    "%s %d 超出%s区间 [%d, %d]" % (what, d["sid"], label, lo, hi))
         if d["kind"] == "patch_weapon":
             continue        # 同一 mod 内可对同一 sid 写多个 patch，按声明顺序叠加
-        if d["kind"] in ("skill", "attack"):
+        if d["kind"] in ("skill", "attack", "awaken", "grade"):
             occupied = game_ids.skill_sids()
             if occupied is None:
                 raise BuildError("缺少游戏已占用技能号清单 %s（python3 -m gfmod_sdk.game_ids --src <反编译目录>/clientlogic 生成）" % game_ids.DATA_PATH)
             if d["sid"] in occupied:
                 raise DeclarationError(d["path"], d["lineno"], "技能号 %d 已被游戏占用（游戏的 g_PerformPath / 技能模块里有它），请换一个空号" % d["sid"])
-        if d["kind"] not in ("level", "game_map", "skill") and not _is_int(d["base"]) and not (d["kind"] == "hero" and d["base"] is None):
+        if d["kind"] not in ("level", "game_map", "skill", "awaken", "grade") and not _is_int(d["base"]) and not (d["kind"] == "hero" and d["base"] is None):
             raise DeclarationError(d["path"], d["lineno"], "base 必须是整数")
         if d["sid"] in seen[d["kind"]]:
             raise DeclarationError(d["path"], d["lineno"],
@@ -185,6 +190,7 @@ def _validate(decls):
     _check_scratch_heroes(decls)
     _check_modes(decls)
     _check_resources(decls)
+    _check_awakens(decls)
     for d in decls:
         if d["kind"] == "patch_weapon" and d["sid"] in seen["weapon"]:
             raise DeclarationError(d["path"], d["lineno"],
@@ -271,8 +277,111 @@ def _hero_client(d):
             "defend": {"shield": 1, "armor": 2, "none": 0}[d["defend"]],
             "career_skills": list(d["career_skills"]),
             "model": d.get("hero_model"),
+            "trees": d.get("trees") or [],
+            "grades": [_grade_client(g) for g in sorted(d.get("grade_decls") or [], key=lambda g: g["level"])],
         })
     return out
+
+
+AWAKEN_TREE_MAX = 6          # 原版每棵树 6 个普通觉醒（树面板按格子摆）
+AWAKEN_HERO_MIN = 3          # 金杯一次给 3 个候选：少于 3 个抽不满
+
+
+def _num_text(v):
+    v = round(v, 2)
+    return ("%d" % v) if v == int(v) else ("%g" % v)
+
+
+def _render_desc(d):
+    """desc 里的占位符按每级的 mods / attrs 渲染：{mulN} = 第 N 条修正的百分比变化（带符号，如 +15）、{addN} = 加量（带符号），
+    {attr_addN} / {attr_pctN} = 第 N 条属性的加值 / 百分比，{level} = 等级。"""
+    out = {}
+    for lang, texts in d["desc"].items():
+        lst = []
+        for i, text in enumerate(texts):
+            vals = {"level": str(i + 1)}
+            for n, m in enumerate(d["mods"]):
+                vals["mul%d" % n] = "%+g" % round((m["mul"][i] - 1) * 100, 2)
+                vals["add%d" % n] = ("+" if m["add"][i] >= 0 else "") + _num_text(m["add"][i])
+            for n, a in enumerate(d["attrs"]):
+                vals["attr_add%d" % n] = ("+" if a["add"][i] >= 0 else "") + _num_text(a["add"][i])
+                vals["attr_pct%d" % n] = "%+g" % round(a["pct"][i], 2)
+            try:
+                lst.append(text.format(**vals))
+            except (KeyError, IndexError, ValueError) as e:
+                raise DeclarationError(d["path"], d["lineno"], "%s %d 的 desc 占位符不对（%s）：%r；可用 %s"
+                                       % (d["kind"], d["sid"], e, text, " ".join("{%s}" % k for k in sorted(vals))))
+        out[lang] = lst
+    return out
+
+
+def _check_attrs_decl(d):
+    attrs = d["attrs_raw"]
+    if attrs is None:
+        return []
+    where = "%s %d 的 attrs" % (d["kind"], d["sid"])
+    if not isinstance(attrs, (list, tuple)):
+        raise DeclarationError(d["path"], d["lineno"], '%s 必须是 [{"attr": 英雄属性, "add": …, "pct": …}]' % where)
+    out = []
+    for i, a in enumerate(attrs):
+        if not isinstance(a, dict) or a.get("attr") not in SCRATCH_BASE_ATTR or set(a) - {"attr", "add", "pct"} or ("add" not in a and "pct" not in a):
+            raise DeclarationError(d["path"], d["lineno"], '%s[%d] 必须是 {"attr": %s 之一, "add": 加值 和 / 或 "pct": 百分比}'
+                                   % (where, i, " / ".join(sorted(SCRATCH_BASE_ATTR))))
+        out.append({"attr": a["attr"], "add": _spec_call_decl(d, S._mod_series, where, "add", a.get("add"), d["max_level"], 0.0),
+                    "pct": _spec_call_decl(d, S._mod_series, where, "pct", a.get("pct"), d["max_level"], 0.0)})
+    return out
+
+
+def _check_awakens(decls):
+    """觉醒 / 等级被动：hero 必须是本 mod 里没有 base 的英雄（按它自己的 Career 归属）；修正表对照本 mod 的 @skill / @resource 规范化；
+    每个英雄至少 3 个觉醒（金杯抽不满）、每棵树最多 6 个（树面板的格子）、每个等级只有一条等级被动。desc 的占位符按每级数值渲染。"""
+    heroes = {d["sid"]: d for d in decls if d["kind"] == "hero"}
+    skills = {d["sid"]: d for d in decls if d["kind"] == "skill"}
+    res = {d["sid"] for d in decls if d["kind"] == "resource"}
+
+    def kinds_of(sid):
+        sk = skills.get(sid)
+        return None if sk is None else {n["name"]: n["kind"] for n in sk["nodes"]}
+
+    per_hero, per_tree, grade_lv = {}, {}, {}
+    for d in decls:
+        if d["kind"] not in ("awaken", "grade"):
+            continue
+        h = heroes.get(d["hero"])
+        if h is None or h["base"] is not None:
+            raise DeclarationError(d["path"], d["lineno"], "%s %d 的 hero %d 必须是本 mod 里没有 base 的 @hero（按英雄自己的 Career 归属）" % (d["kind"], d["sid"], d["hero"]))
+        d["mods"] = _spec_call_decl(d, S.check_mods, "%s %d" % (d["kind"], d["sid"]), d["mods_raw"], d["max_level"], kinds_of, res)
+        d["attrs"] = _check_attrs_decl(d)
+        d["desc"] = _render_desc(d)
+        if d["kind"] == "grade":
+            if (d["hero"], d["level"]) in grade_lv:
+                raise DeclarationError(d["path"], d["lineno"], "hero %d 的 %d 级已经有等级被动 %d" % (d["hero"], d["level"], grade_lv[(d["hero"], d["level"])]))
+            grade_lv[(d["hero"], d["level"])] = d["sid"]
+            continue
+        per_hero.setdefault(d["hero"], []).append(d)
+        per_tree.setdefault((d["hero"], d["tree"]), []).append(d)
+    for (hero, tree), lst in sorted(per_tree.items()):
+        if len(lst) > AWAKEN_TREE_MAX:
+            raise DeclarationError(lst[-1]["path"], lst[-1]["lineno"], "hero %d 的觉醒树 %d 有 %d 个觉醒，最多 %d 个（觉醒树面板的格子数）" % (hero, tree, len(lst), AWAKEN_TREE_MAX))
+    for hero, lst in sorted(per_hero.items()):
+        if len(lst) < AWAKEN_HERO_MIN:
+            raise DeclarationError(lst[0]["path"], lst[0]["lineno"], "hero %d 只有 %d 个觉醒，至少要 %d 个（金杯一次给 3 个候选）" % (hero, len(lst), AWAKEN_HERO_MIN))
+
+
+def _spec_call_decl(d, fn, *args):
+    try:
+        return fn(*args)
+    except S.SpecError as e:
+        raise DeclarationError(d["path"], d["lineno"], str(e))
+
+
+def _awaken_client(d):
+    return {"sid": d["sid"], "hero": d["hero"], "name": d["name"], "desc": d["desc"], "icon": d["icon"], "max_level": d["max_level"],
+            "weight": d["weight"], "tree": d["tree"], "mods": d["mods"]}
+
+
+def _grade_client(d):
+    return {"sid": d["sid"], "level": d["level"], "name": d["name"], "desc": d["desc"], "mods": d["mods"]}
 
 
 def _check_resources(decls):
@@ -317,10 +426,10 @@ def _check_modes(decls):
 
 
 def _collect_skill_icons(src_dir, decls):
-    """@skill 的图标（mod 目录里的 PNG）原样带进产物。"""
+    """@skill / @awaken 的图标（mod 目录里的 PNG）原样带进产物。"""
     out = set()
     for d in decls:
-        if d["kind"] != "skill" or d["icon"] is None:
+        if d["kind"] not in ("skill", "awaken") or d["icon"] is None:
             continue
         try:
             norm = _inside(src_dir, d["icon"], "技能图标", "mod 目录")
@@ -998,6 +1107,9 @@ def build(src_dir, out_dir, compile_file=None, hero_check=_default_hero_check):
             for d in sorted((d for d in decls if d["kind"] == "level"), key=lambda d: d["sid"])
         ],
     }
+    for h in decls:
+        if h["kind"] == "hero":
+            h["grade_decls"] = [g for g in decls if g["kind"] == "grade" and g["hero"] == h["sid"]]
     heroes = [_hero_client(d) for d in sorted((d for d in decls if d["kind"] == "hero"), key=lambda d: d["sid"])]
     skills = [
         # 客户端那一半：节点图（种类、固定参数、蓄力区间、表现）、按键、冷却、图标。逻辑层回调（Hit 等）不进 client.json
@@ -1021,6 +1133,9 @@ def build(src_dir, out_dir, compile_file=None, hero_check=_default_hero_check):
                  for d in sorted((d for d in decls if d["kind"] == "resource"), key=lambda d: d["sid"])]
     if resources:
         client["resources"] = resources
+    awakens = [_awaken_client(d) for d in sorted((d for d in decls if d["kind"] == "awaken"), key=lambda d: d["sid"])]
+    if awakens:
+        client["awakens"] = awakens
     if heroes:                             # 没有英雄的 mod 的 client.json 保持不变
         client["heroes"] = heroes
     if map_products:                       # 没有地图的 mod 的 client.json 保持不变

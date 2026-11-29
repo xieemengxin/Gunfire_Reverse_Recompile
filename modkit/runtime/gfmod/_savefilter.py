@@ -103,18 +103,35 @@ def _player_level_report(orig, self, dInfo, *args, **kwargs):
     return orig(self, dInfo, *args, **kwargs)
 
 
+def scrub_talents(dTalent):
+    """近期战绩里的觉醒表 {觉醒: …}：去掉 mod 觉醒（卸载 mod 后旧记录里不留没有表行的号）。"""
+    from . import _awaken
+    if not isinstance(dTalent, dict) or not _awaken.g_Specs:
+        return dTalent
+    return dict((k, v) for k, v in dTalent.items() if k not in _awaken.g_Specs)
+
+
+def _scrub_talent_keys(dInfo):
+    for sKey in ('Talent', 'TalentSubDesc'):
+        if sKey in dInfo:
+            dInfo[sKey] = scrub_talents(dInfo[sKey])
+
+
 def _recent_level_report(orig, self, dInfo, *args, **kwargs):
     if isinstance(dInfo, dict):
         dInfo = dict(dInfo)
+        _scrub_talent_keys(dInfo)
         if 'Weapon' in dInfo:
             dInfo['Weapon'] = scrub_weapon_desc(dInfo['Weapon'])
         if isinstance(dInfo.get('Team'), dict):
             dInfo['Team'] = _team_heroes_to_base(dInfo['Team'])
             dTeam = {}
             for k, dMember in dInfo['Team'].items():
-                if isinstance(dMember, dict) and 'Weapon' in dMember:
+                if isinstance(dMember, dict):
                     dMember = dict(dMember)
-                    dMember['Weapon'] = scrub_weapon_desc(dMember['Weapon'])
+                    _scrub_talent_keys(dMember)
+                    if 'Weapon' in dMember:
+                        dMember['Weapon'] = scrub_weapon_desc(dMember['Weapon'])
                 dTeam[k] = dMember
             dInfo['Team'] = dTeam
     return orig(self, dInfo, *args, **kwargs)

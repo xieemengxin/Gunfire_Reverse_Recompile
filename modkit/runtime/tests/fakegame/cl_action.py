@@ -37,3 +37,10 @@ def PerformThumpMonster(oSkill, iProp, iTime, iClient, *args):
 
 def AttackerAddState(oSkill, iState, iTime, iWithPF, dArgs):
     g_Calls.append(('AttackerAddState', iState, iTime, iWithPF))
+
+
+g_AttrChanges = []      # 测试读：[(英雄, 属性, 万分比, 加值, 生命周期键)]
+
+
+def CommonChangeAttr(oTarget, oLifeCycle, sAttr, iMul, iAdd, iPreExclude=0):
+    g_AttrChanges.append((oTarget, sAttr, iMul, iAdd, oLifeCycle.Key() if hasattr(oLifeCycle, 'Key') else oLifeCycle))

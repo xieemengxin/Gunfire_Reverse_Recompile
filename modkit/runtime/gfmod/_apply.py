@@ -18,6 +18,7 @@ from . import _skill
 from . import _mode
 from . import _resource
 from . import _movediag
+from . import _awaken
 
 # 客户端用写死的范围判断一个 ID 是不是武器（WeaponDefine.IsWeapon: 1001 <= id <= 1999），
 # 掉落物模型、武器信息面板都依赖它，所以 mod 武器只能用这个范围里游戏没占用的 ID。
@@ -377,6 +378,7 @@ def begin_round():
     _act.begin_round()
     _mode.begin_round()
     _resource.begin_round()
+    _awaken.begin_round()
     _movediag.begin_round()
     _skill.g_Active.clear()          # 新的一局：上一局正在放的技能都已不存在
     _level.begin_round()
@@ -441,7 +443,7 @@ def inspect_patch(sid):
 # 先应用的在前：武器引用技能，所以 attack 最前。
 # patch_weapon 在 weapon 之前：以被修改的原版武器为 base 的新武器，继承的是修改后的结果
 # （_build_weapon 在建类时就把 base 的 dict 合并进去，必须晚于补丁）。
-KIND_ORDER = ['attack', 'skill', 'mode', 'patch_weapon', 'weapon', 'hero', 'resource', 'monster', 'game_map', 'level']
+KIND_ORDER = ['attack', 'skill', 'mode', 'patch_weapon', 'weapon', 'resource', 'grade', 'hero', 'awaken', 'monster', 'game_map', 'level']
 # 允许同一 (kind, sid) 多次声明的 kind（多个 mod / 同一 mod 多次），按声明顺序依次应用
 REPEATABLE_KINDS = frozenset(['patch_weapon'])
 
@@ -453,6 +455,8 @@ HANDLERS = {
     'patch_weapon': apply_patch_weapon,
     'weapon': apply_weapon,
     'hero': _hero.apply_hero,
+    'awaken': _awaken.apply_awaken,
+    'grade': _awaken.apply_grade,
     'monster': _monster.apply_monster,
     'game_map': _map.apply_map,
     'level': _level.apply_level,
@@ -467,6 +471,7 @@ def prepare(decls):
         _mode.prepare(decls)      # 先于技能：形态决定哪些技能只能在形态内放（生成 CanUse）
         _skill.prepare(decls)     # 先于英雄：英雄的 extra_skills 只能引用 @skill
         _hero.prepare(decls)
+        _awaken.prepare(decls)    # 后于英雄：觉醒 / 等级被动要查英雄是不是没有 base
         _monster.prepare(decls)
         _map.prepare(decls)       # 先于关卡：关卡要查 mod 地图
         _level.prepare(decls)

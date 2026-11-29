@@ -246,6 +246,8 @@ def _gain(sKind, oOwner, dInfo):
             fAmount = _game('cl_formula').CalDealTotalDam(dInfo) / 100.0 * fRate
         else:
             fAmount = fRate
+        from . import _awaken
+        fAmount *= _awaken.resource_gain_mul(oOwner, sId)      # 觉醒对资源获取的修正（mods 的 {"resource": id, "param": "gain"}）
         if fAmount > 0:
             add(oOwner, sId, fAmount, sKind)
 

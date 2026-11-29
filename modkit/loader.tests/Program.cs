@@ -549,9 +549,69 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
     var fp2 = ModScanner.Scan(root).Fingerprint;
     Check("从零英雄：可选资源包不进指纹（有没有都能联机），必需的包进指纹", fp0 == fp1 && fp1 != fp2 && fp0 != "");
 
+    // 觉醒与等级被动
+    string Awk(int sid, int hero = 540, int max = 3, int tree = 1, string mods = "[]") =>
+        $"{{\"sid\":{sid},\"hero\":{hero},\"name\":{{\"SimpleCN\":\"远拳\"}},\"desc\":{{\"SimpleCN\":[{string.Join(",", Enumerable.Repeat("\"d\"", max))}]}},\"icon\":null," +
+        $"\"max_level\":{max},\"weight\":10,\"tree\":{tree},\"mods\":{mods}}}";
+    const string distMod = "[{\"target\":\"skill\",\"id\":9090,\"param\":\"Dash.distance\",\"add\":[0,0,0],\"mul\":[1.1,1.2,1.3],\"type\":\"float\",\"min\":0.5,\"max\":30}]";
+    const string grades = ",\"grades\":[{\"sid\":18521,\"level\":1,\"name\":{\"SimpleCN\":\"体魄\"},\"desc\":{\"SimpleCN\":[\"生命 +800\"]},\"mods\":[]}]";
+    void AwkMod(string root, string awakens, string heroExtra = "")
+    {
+        var d = Path.Combine(root, "a");
+        Directory.CreateDirectory(Path.Combine(d, "logic"));
+        File.WriteAllText(Path.Combine(d, "mod.json"), "{\"id\":\"a\",\"version\":\"1\",\"requires\":[],\"modules\":[\"h\"]}");
+        File.WriteAllText(Path.Combine(d, "client.json"), $"{{\"heroes\":[{S(540, mdl: model + heroExtra)}],\"skills\":[{scratchSkills}],\"awakens\":[{awakens}]}}");
+        File.WriteAllText(Path.Combine(d, "logic", "h.pyc"), "x");
+    }
+    root = NewRoot(); AwkMod(root, Awk(18501, mods: distMod) + "," + Awk(18502, max: 1, tree: 2), grades);
+    var aw = ModScanner.Scan(root);
+    var awr = aw.Ok ? aw.Mods[0].Awakens : null;
+    Check("觉醒：解析 sid / hero / 等级 / 树 / 每级说明 / 修正；英雄的等级被动", awr != null && awr.Count == 2 && awr[0].Sid == 18501 && awr[0].Hero == 540 &&
+          awr[0].MaxLevel == 3 && awr[0].Desc["SimpleCN"].Count == 3 && awr[0].Mods[0].Skill == 9090 && awr[0].Mods[0].Mul[2] == 1.3 && awr[1].Tree == 2 &&
+          aw.Mods[0].Heroes[0].Grades.Count == 1 && aw.Mods[0].Heroes[0].Grades[0].GradeLevel == 1 && aw.Mods[0].Heroes[0].Grades[0].Hero == 540, aw.Error);
+    foreach (var (json, want) in new (string, string)[]
+             {
+                 (Awk(9111), "SID 不在"),
+                 (Awk(18501, max: 2), "只能是 1 或 3"),
+                 (Awk(18501, tree: 4), "tree"),
+                 (Awk(18501, hero: 541), "不是没有 base"),
+                 (Awk(9090 + 0), "SID 不在"),
+                 (Awk(18501, mods: distMod.Replace("9090", "9999")), "不是 @skill"),
+                 (Awk(18501) + "," + Awk(18501), "冲突"),
+             })
+    {
+        root = NewRoot(); AwkMod(root, json);
+        var bad = ModScanner.Scan(root);
+        Check($"觉醒：非法声明（{want}）-> 整套不启用", !bad.Ok && bad.Error.Contains(want), bad.Error);
+    }
+
     root = NewRoot(); HeroMod(root, "a", "a", S(540)); HeroMod(root, "b", "b", S(541, career: 540), scratchSkills);
     var dupCareer = ModScanner.Scan(root);
     Check("从零英雄：跨 mod Career 重复", !dupCareer.Ok && dupCareer.Error.Contains("Career 540"), dupCareer.Error);
+}
+
+// ---- 觉醒（@awaken）的参数修正：与 _skillspec.mod_totals / mod_value 同一套规则（sdk/tests/test_awaken.py 用同样的数核对）----
+{
+    AwakenRow A(int sid, params AwakenMod[] mods) { var r = new AwakenRow { Sid = sid, Hero = 540, MaxLevel = 3 }; r.Mods.AddRange(mods); return r; }
+    AwakenMod M(string param, double[] add, double[] mul, bool isInt = false, double lo = 0.5, double hi = 30) =>
+        new AwakenMod { Target = "skill", Skill = 9081, Param = param, Add = add, Mul = mul, Int = isInt, Min = lo, Max = hi };
+    var rows = new[]
+    {
+        A(9500, M("Dash.distance", new[] { 0.0, 0, 0 }, new[] { 1.15, 1.3, 1.5 })),
+        A(9501, M("Dash.distance", new[] { 1.0, 2, 3 }, new[] { 1.0, 1, 1 }), M("Shot.pellets", new[] { 2.0, 4, 6 }, new[] { 1.0, 1, 1 }, true, 1, 30)),
+    };
+    var levels = new Dictionary<int, int> { [9500] = 2, [9501] = 1 };
+    var t = AwakenMath.Totals(rows, s => levels.TryGetValue(s, out var l) ? l : 0);
+    Check("觉醒修正：同一参数 mul 连乘、add 相加；值 = 基础 × mul + add（12 × 1.3 + 1 = 16.6）", Math.Abs(AwakenMath.Value(12, t[(9081, "Dash.distance")]) - 16.6) < 1e-9);
+    Check("觉醒修正：夹到范围（25 × 1.3 + 1 = 33.5 -> 30）", AwakenMath.Value(25, t[(9081, "Dash.distance")]) == 30);
+    Check("觉醒修正：整数参数四舍六入五成双（12 + 2 = 14；0.5 -> 0 由范围夹到 1）", AwakenMath.Value(12, t[(9081, "Shot.pellets")]) == 14);
+    levels[9500] = 0; levels[9501] = 5;
+    var t2 = AwakenMath.Totals(rows, s => levels.TryGetValue(s, out var l) ? l : 0);
+    Check("觉醒修正：等级 0 不算；等级超过表长取最后一级", !t2.ContainsKey((9081, "Dash.distance")) || Math.Abs(AwakenMath.Value(12, t2[(9081, "Dash.distance")]) - 15) < 1e-9);
+    Check("觉醒修正：没有修正时原值", AwakenMath.Value(7.5, null) == 7.5);
+    var g = A(9502, M("Dash.distance", new[] { 0.5 }, new[] { 1.0 }));
+    var t3 = AwakenMath.Totals(new[] { (rows[0], 1), (g, 1) });
+    Check("觉醒修正：觉醒与等级被动一起算（12 × 1.15 + 0.5 = 14.3）", Math.Abs(AwakenMath.Value(12, t3[(9081, "Dash.distance")]) - 14.3) < 1e-9);
 }
 
 // ---- 背包三武器版式（BagUiModel）与武器的 inscribable 声明 ----

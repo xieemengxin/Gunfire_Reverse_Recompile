@@ -485,3 +485,130 @@ def charge_from_wire(value):
 def node_id(index):
     """节点号：第 index 个声明的节点（从 0 起）的 m_SID = index，每个节点只建一次（序号 0），节点号 = index << 8。"""
     return index << 8
+
+
+# ---- 觉醒（@awaken）对技能 / 资源参数的修正：两层同一套规则与公式（客户端 AwakenMath） ----
+# 修正项：{"skill": 技能 SID, "param": "节点名.参数" 或技能级参数, "add": …, "mul": …} 或 {"resource": 资源 id, "param": "gain", …}
+# add / mul 可以是一个数（每级相同）或每级一个数的列表（长度 = max_level）。同一参数的多条修正：mul 连乘、add 相加；
+# 修正后的值 = 基础值 × mul + add，再夹到该参数的合法范围（整数参数四舍六入五成双取整）。基础值是声明值（节点参数先按蓄力插值）。
+AWAKEN_MAX_LEVEL = 3
+AWAKEN_LEVELS = (1, 3)       # 觉醒最多几级只能是 1 或 3：客户端选择面板每个选项只有 3 个等级槽，2 级时动画按 3 级播（原版 320 行只有这两种）
+# 觉醒（@awaken）与英雄等级被动（@grade）的号段：被动号段 18500–19999（原版 16794–20010 整段没有技能号；网络里技能号 2 字节、< 32768）。
+# 不与 @skill 共用 9001–9999：那一段留给玩家可施放的技能（客户端 SKillID2SkillType 只对它取禁止类型）。加载器 AwakenMath.SidMin/Max 同值
+AWAKEN_SID_MIN = 18500
+AWAKEN_SID_MAX = 19999
+SKILL_MOD_PARAMS = {          # 技能级参数 -> (类型, 范围)。cooldown / charges 落在逻辑层技能属性上（随属性包同步给客户端），其余只在客户端用。
+    # interval（UseInterval）不开放：它不在网络属性表里，改了以后游戏下发属性时 KeyError（cl_netattr.py:394）
+    'cooldown': ('float', (0.1, 600.0)),
+    'charges': ('int', (1, 20)),
+    'charge_time': ('float', (0.05, 10.0)),
+    'hold_move_scale': ('float', (0.05, 1.0)),
+}
+RESOURCE_MOD_PARAMS = {'gain': ('float', (0.0, 1000.0))}     # 资源获取速度（damage / kill 两种来源同乘），只在逻辑层
+
+
+def mod_param_spec(param, kinds_of):
+    """技能参数路径 -> (类型, (lo, hi))；不认识返回 None。kinds_of：{节点名: 原语种类}。"""
+    if param in SKILL_MOD_PARAMS:
+        return SKILL_MOD_PARAMS[param]
+    if param.startswith('aim.'):
+        o = AIM.get(param[4:])
+        return (o[0], o[2]) if o is not None and o[0] in ('float', 'int') else None
+    if param.count('.') != 1:
+        return None
+    sNode, sName = param.split('.')
+    sKind = (kinds_of or {}).get(sNode)
+    if sKind is None:
+        return None
+    o = dict(PRIMITIVES.get(sKind, {}), **NODE_COMMON).get(sName)
+    return (o[0], o[3]) if o is not None and o[0] in ('float', 'int') else None
+
+
+def _mod_series(where, name, v, n, default):
+    if v is None:
+        return [default] * n
+    if _is_num(v):
+        return [float(v)] * n
+    if isinstance(v, (list, tuple)) and len(v) == n and all(_is_num(x) for x in v):
+        return [float(x) for x in v]
+    raise SpecError('%s 的 %s 必须是一个数或 %d 个数（每级一个），实际为 %r' % (where, name, n, v))
+
+
+def check_mods(where, mods, max_level, kinds_of_skill, resources=None):
+    """校验并规范化觉醒的修正表。kinds_of_skill(技能 SID) -> {节点名: 原语种类}，不是 @skill 时返回 None；
+    resources：可用的资源 id 集合（None = 不核对）。返回 [{target, id, param, add[], mul[], type, min, max}]。"""
+    if mods is None:
+        return []
+    if not isinstance(mods, (list, tuple)):
+        raise SpecError('%s 的 mods 必须是修正项列表' % where)
+    out = []
+    for i, m in enumerate(mods):
+        w = '%s 的 mods[%d]' % (where, i)
+        if not isinstance(m, dict) or 'param' not in m or (('skill' in m) == ('resource' in m)):
+            raise SpecError('%s 必须是 {"skill": SID 或 "resource": id, "param": …, "add" / "mul": …}' % w)
+        extra = sorted(set(m) - set(['skill', 'resource', 'param', 'add', 'mul']))
+        if extra:
+            raise SpecError('%s 有不认识的键 %s' % (w, ', '.join(extra)))
+        if 'add' not in m and 'mul' not in m:
+            raise SpecError('%s 至少要写 add 或 mul' % w)
+        sParam = m['param']
+        if not isinstance(sParam, str):
+            raise SpecError('%s 的 param 必须是字符串' % w)
+        if 'skill' in m:
+            sid = m['skill']
+            if not isinstance(sid, int) or isinstance(sid, bool):
+                raise SpecError('%s 的 skill 必须是技能 SID' % w)
+            kinds = kinds_of_skill(sid)
+            if kinds is None:
+                raise SpecError('%s 的技能 %r 不是 @skill 声明的技能' % (w, sid))
+            spec = mod_param_spec(sParam, kinds)
+            if spec is None:
+                raise SpecError('%s：技能 %d 没有可修正的数值参数 %r（"节点名.参数"，或 %s，或 aim.<参数>；节点：%s）'
+                                % (w, sid, sParam, ' / '.join(sorted(SKILL_MOD_PARAMS)), ' / '.join(sorted(kinds))))
+            sTarget, oId = 'skill', sid
+        else:
+            oId = m['resource']
+            if not isinstance(oId, str) or (resources is not None and oId not in resources):
+                raise SpecError('%s 的资源 %r 没有声明' % (w, oId))
+            spec = RESOURCE_MOD_PARAMS.get(sParam)
+            if spec is None:
+                raise SpecError('%s：资源只能修正 %s' % (w, ' / '.join(sorted(RESOURCE_MOD_PARAMS))))
+            sTarget = 'resource'
+        lAdd = _mod_series(w, 'add', m.get('add'), max_level, 0.0)
+        lMul = _mod_series(w, 'mul', m.get('mul'), max_level, 1.0)
+        if any(x < 0 for x in lMul):
+            raise SpecError('%s 的 mul 不能是负数' % w)
+        out.append({'target': sTarget, 'id': oId, 'param': sParam, 'add': lAdd, 'mul': lMul,
+                    'type': spec[0], 'min': float(spec[1][0]), 'max': float(spec[1][1])})
+    return out
+
+
+def mod_totals(entries):
+    """entries：[(修正项, 等级 1..)]（等级 <= 0 的跳过）-> {(target, id, param): [add, mul, type, min, max]}。"""
+    out = {}
+    for m, lvl in entries:
+        if lvl <= 0:
+            continue
+        k = min(lvl, len(m['add'])) - 1
+        key = (m['target'], m['id'], m['param'])
+        t = out.get(key)
+        if t is None:
+            t = out[key] = [0.0, 1.0, m['type'], m['min'], m['max']]
+        t[0] += m['add'][k]
+        t[1] *= m['mul'][k]
+    return out
+
+
+def mod_value(value, total):
+    """total = mod_totals 的一项（None 表示没有修正）：基础值 × mul + add，夹到范围，整数参数取整。"""
+    if total is None:
+        return value
+    add, mul, typ, lo, hi = total
+    v = float(value) * mul + add
+    if v < lo:
+        v = lo
+    if v > hi:
+        v = hi
+    if typ == 'int':
+        return int(round(v))
+    return v

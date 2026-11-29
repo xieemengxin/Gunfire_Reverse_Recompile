@@ -329,7 +329,8 @@ def _arc_skip(cls, oSkill, iVid):
     """DirectPos 的 arc / cone 形状在逻辑层的筛选（客户端按外接的扇形 / 球检测）：不算命中时返回原因，否则 None。
     arc：离中心比 inner 近的不算；cone：离中心 near 以内都算，否则要在 radius（长度）以内且在朝向的半角以内。
     霰弹（RayCast pellets > 1）：游戏自己的中心射线命中不算，只算我们逐发打的。"""
-    if cls._gf_kind == 'RayCast' and cls._gf_fixed.get('pellets', 1) > 1 and not _cache(oSkill).get('pellet_on'):
+    dNow = _cache(oSkill)['nodes'].get(cls.m_SID) or cls._gf_fixed      # 这次施放的参数（含觉醒修正）
+    if cls._gf_kind == 'RayCast' and dNow.get('pellets', 1) > 1 and not _cache(oSkill).get('pellet_on'):
         return 'pellet-mode(center ray ignored)'
     sShape = cls._gf_fixed.get('shape')
     if cls._gf_kind != 'DirectPos' or sShape not in ('arc', 'cone'):
@@ -345,7 +346,7 @@ def _arc_skip(cls, oSkill, iVid):
     vC = oGeo[0]
     fD = ((vPos[0] - vC[0]) ** 2 + (vPos[2] - vC[2]) ** 2) ** 0.5
     if sShape == 'arc':
-        fInner = cls._gf_fixed.get('inner', 0.0)
+        fInner = dNow.get('inner', 0.0)
         return 'inside-inner(%.2f<%.2f)' % (fD, fInner) if fInner > 0 and fD < fInner else None
     dVals = _cache(oSkill)['nodes'].get(cls.m_SID) or cls._gf_fixed
     vFace = oGeo[1] or (0.0, 0.0, 1.0)
@@ -528,6 +529,18 @@ def direction_of(oSkill):
     return _cache(oSkill).get('dir')
 
 
+def node_values_of(cls, oSkill, fCharge):
+    """节点在这次施放下的全部参数：声明值按蓄力插值，再乘上施放者觉醒的修正（客户端 SkillMath.Value + AwakenMath 同一公式）。"""
+    dVals = S.node_values(cls._gf_fixed, cls._gf_charge, fCharge)
+    try:
+        from . import _awaken
+        oHero = oSkill.GetAttack() if hasattr(oSkill, 'GetAttack') else None
+        dVals = _awaken.adjust_node(oHero, cls._gf_sid, cls._gf_name, dVals)
+    except Exception:
+        _log.write('GFDIAG awaken node-adjust-error sid=%s node=%s\n%s' % (getattr(cls, '_gf_sid', '?'), cls._gf_name, traceback.format_exc()))
+    return dVals
+
+
 def _logic_args(sKind, dVals):
     D = _game('cl_commondefines')
     iTarget = D.OBJ_ENEMY if dVals.get('target') == 'enemy' else D.OBJ_ALL
@@ -577,7 +590,7 @@ def _make_node_class(iSID, iIndex, dNode, sModName):
     def InitSuccess(cls, oSkill, index, dCartoon):
         try:
             fCharge = _read_charge(oSkill, dCartoon)
-            dVals = S.node_values(cls._gf_fixed, cls._gf_charge, fCharge)
+            dVals = node_values_of(cls, oSkill, fCharge)
             if cls._gf_kind in ('WinkPos', 'JumpAttack') and _read_air(oSkill, dCartoon) and 'speed' in dVals:
                 dVals['speed'] *= dVals.get('air_speed_scale', 1.0)       # 客户端报"空中释放"：两层同一个速度
                 diag('air-%d-%d' % (iSID, cls.m_SID), 'logic air-dash sid=%d node=%d speed=%.1f' % (iSID, cls.m_SID, dVals['speed']))
@@ -630,7 +643,8 @@ def _make_node_class(iSID, iIndex, dNode, sModName):
         _call_author(iSID, sNode, 'Active', dCb.get('Active'), cls, oSkill)
 
     def End(cls, oSkill):
-        if cls._gf_kind == 'RayCast' and cls._gf_fixed.get('pellets', 1) > 1:
+        dNow = _cache(oSkill)['nodes'].get(cls.m_SID) or cls._gf_fixed
+        if cls._gf_kind == 'RayCast' and dNow.get('pellets', 1) > 1:
             _fire_pellets(cls, oSkill, iSID)
         iHits = _cache(oSkill)['hits'].get(cls.m_SID, 0)
         _log.write('GFDIAG skill logic node-end sid=%d node=%d kind=%s hits=%d' % (iSID, cls.m_SID, cls._gf_kind, iHits))
@@ -647,7 +661,7 @@ def _make_node_class(iSID, iIndex, dNode, sModName):
     def param(cls, oSkill, sName):
         dVals = _cache(oSkill)['nodes'].get(cls.m_SID)
         if dVals is None:
-            dVals = S.node_values(cls._gf_fixed, cls._gf_charge, charge_of(oSkill))
+            dVals = node_values_of(cls, oSkill, charge_of(oSkill))
         return dVals[sName]
 
     def charge(cls, oSkill):
@@ -671,6 +685,7 @@ def _make_node_class(iSID, iIndex, dNode, sModName):
         '__module__': sModName,
         'm_SID': iIndex,
         '_gf_kind': dNode['kind'],
+        '_gf_sid': iSID,
         '_gf_name': sNode,
         '_gf_fixed': dict(dNode['fixed']),
         '_gf_charge': dict(dNode['charge']),

@@ -34,6 +34,10 @@ public static class SkillMath
         return node.Num.TryGetValue(name, out var v) ? v : fallback;
     }
 
+    /// <summary>自己放的技能：节点参数再乘上本地英雄的觉醒修正（逻辑层 _skill.node_values_of 同一公式）。</summary>
+    public static double ValueMine(SkillNodeRow node, string name, double ratio, double fallback = 0) =>
+        AwakenMods.Adjust(node.SkillSid, node.Name + "." + name, Value(node, name, ratio, fallback));
+
     public static int ToWire(double ratio) => (int)Math.Round(Clamp01(ratio) * ChargeScale);   // 与 Python round 同为四舍六入五成双
 
     public static double ChargeRatio(double heldSeconds, double chargeTime) => chargeTime <= 0 ? 1 : Clamp01(heldSeconds / chargeTime);
