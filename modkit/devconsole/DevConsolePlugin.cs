@@ -20,6 +20,7 @@ public class DevConsolePlugin : BasePlugin
         var pluginDir = Path.GetDirectoryName(typeof(DevConsolePlugin).Assembly.Location);
         if (!DevHost.Init(GFMod.Loader.DevApi.StateDir, pluginDir, on)) return;
         if (Enum.TryParse<KeyCode>(keyName, true, out var key)) DevPanel.Hotkey = key;
+        GFMod.Loader.ModalInput.Install();
         var harmony = new Harmony("gfmod.devconsole");
         foreach (var type in typeof(DevConsolePlugin).Assembly.GetTypes())
         {

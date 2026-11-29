@@ -12,51 +12,6 @@ using UnityEngine.UI;
 
 namespace GFMod.Loader;
 
-/// <summary>
-///     模态界面期间屏蔽游戏的键盘 / 鼠标视角输入（与开发控制台同一做法：跳过 DYInputManager.KeyFunUpdate 与 MouseLook.Update；
-///     鼠标指针经 CursorManager 的原因表解锁并显示）。多个界面可各自 Push / Pop，计数为 0 才放开。
-/// </summary>
-public static class ModalInput
-{
-    static readonly HashSet<string> Owners = new(StringComparer.Ordinal);
-    static bool installed;
-
-    public static bool Active => Owners.Count > 0;
-
-    public static void Push(string reason)
-    {
-        Owners.Add(reason);
-        var cursor = CursorManager.Instance;
-        if (cursor != null) { cursor.AddShowReason(reason); cursor.AddNoLockReason(reason); }
-    }
-
-    public static void Pop(string reason)
-    {
-        Owners.Remove(reason);
-        var cursor = CursorManager.Instance;
-        if (cursor != null) { cursor.RemoveShowReason(reason); cursor.RemoveNoLockReason(reason); }
-    }
-
-    /// <summary>手动打补丁（不用 [HarmonyPatch] 属性：整套 mod 未启用时 Plugin 不会走逐类打补丁，但工坊仍要能屏蔽输入）。</summary>
-    public static void Install()
-    {
-        if (installed) return;
-        installed = true;
-        try
-        {
-            var harmony = new Harmony("gfmod.workshop.input");
-            harmony.Patch(AccessTools.Method(typeof(DYInput.DYInputManager), "KeyFunUpdate"), prefix: new HarmonyMethod(typeof(ModalInput), nameof(AllowGame)));
-            harmony.Patch(AccessTools.Method(typeof(MouseLook), "Update"), prefix: new HarmonyMethod(typeof(ModalInput), nameof(AllowGame)));
-        }
-        catch (Exception e)
-        {
-            Plugin.L.LogError($"GFDIAG workshop input-block-failed {e}");
-        }
-    }
-
-    static bool AllowGame() => !Active;
-}
-
 public static class Workshop
 {
     const string Reason = "gfmod_workshop";
@@ -74,6 +29,8 @@ public static class Workshop
 
     static float nextEnsure;
     static string lastEntryFailure;
+    static bool autoDone;
+    static float lobbySince = -1f;
 
     public static void Diag(string msg) => Plugin.L?.LogMessage("GFDIAG workshop " + msg);
 
@@ -183,6 +140,7 @@ public static class Workshop
             InWar = !IsLobby();
             DevConsoleOn = File.Exists(Path.Combine(Plugin.StateDir, "exec", "enabled"));
             Refresh();
+            WorkshopSprites.Dump();
             WorkshopView.Build();
             Open = true;
             ModalInput.Push(Reason);
@@ -223,8 +181,9 @@ public static class Workshop
 
             if (Time.unscaledTime >= nextEnsure)
             {
-                nextEnsure = Time.unscaledTime + 1f;
+                nextEnsure = Time.unscaledTime + 0.5f;
                 WorkshopEntryButton.Ensure();
+                AutoOpen();
             }
         }
         catch (Exception e)
@@ -234,93 +193,38 @@ public static class Workshop
         }
     }
 
+    /// <summary>
+    ///     诊断：标记文件 BepInEx/gfmod/workshop_open 存在时，进入大厅且入口按钮建成后 2 秒自动打开一次面板（照常 0.5 / 1.5 秒截图）。
+    ///     文件内容若是某个 mod 的 id 就选中它。入口按钮一直建不成时，在大厅里停 8 秒后也打开（面板本身不依赖入口按钮）。
+    /// </summary>
+    static void AutoOpen()
+    {
+        if (autoDone) return;
+        var marker = Path.Combine(Plugin.StateDir, "workshop_open");
+        if (!File.Exists(marker)) { autoDone = true; return; }
+        if (!IsLobby()) { lobbySince = -1f; return; }
+        if (lobbySince < 0) lobbySince = Time.unscaledTime;
+        var built = WorkshopEntryButton.BuiltAt;
+        var ready = built > 0 && Time.unscaledTime - built >= 2f;
+        var fallback = Time.unscaledTime - lobbySince >= 8f;
+        if (!ready && !fallback) return;
+        autoDone = true;
+        string id = null;
+        try { id = File.ReadAllText(marker).Trim(); } catch { }
+        Diag($"auto-open marker=workshop_open select='{id}' entryBuilt={built > 0}");
+        OpenPanel("marker");
+        if (Open && !string.IsNullOrEmpty(id) && Snapshot != null && Snapshot.Entries.Any(e => e.Id == id))
+        {
+            SelectedId = id;
+            WorkshopView.Redraw();
+        }
+    }
+
     public static void EntryFailure(string reason)
     {
         if (lastEntryFailure == reason) return;
         lastEntryFailure = reason;
         Diag($"entry-skip reason={reason}");
-    }
-}
-
-/// <summary>
-///     主界面入口：克隆大厅左侧竖排菜单里的"设置"按钮（预制体 res/uisteam/panel_prefabs/pc_panel_dialog_home，节点 right/Setting_button），
-///     紧挨在它后面插入——菜单是布局组管着位置的竖排，克隆体自动排进去，不遮挡原版元素。
-///     原版菜单项的文字是烘在精灵里的（Img_Inside），所以克隆后关掉这张图，换一个 TMP 文字（游戏自己的字体）。
-/// </summary>
-static class WorkshopEntryButton
-{
-    public const string CloneName = "gfmod_workshop_button";
-
-    public static void Ensure()
-    {
-        var source = FindSource();
-        if (source == null) { Workshop.EntryFailure("no-live-Setting_button"); return; }
-        var parent = source.transform.parent;
-        if (parent.Find(CloneName) != null) return;
-        GameObject clone = null;
-        try
-        {
-            clone = UnityEngine.Object.Instantiate(source.gameObject, parent);
-            clone.name = CloneName;
-            clone.transform.SetSiblingIndex(source.transform.GetSiblingIndex() + 1);
-            WorkshopView.Borrow(source.transform);
-            var comps = string.Join(",", Enumerable.Range(0, clone.GetComponents<Component>().Length).Select(i => clone.GetComponents<Component>()[i].GetIl2CppType().Name));
-            var button = clone.GetComponent<UnityEngine.UI.M1Button>();
-            if (button == null) throw new InvalidOperationException("clone has no M1Button");
-            button.onClick = new Button.ButtonClickedEvent();            // 清掉克隆来的持久回调（指向原按钮的目标）
-            button.onClick.AddListener((UnityEngine.Events.UnityAction)(() => Workshop.Toggle()));
-            button.onEnter = null; button.onExit = null; button.onDown = null; button.onUp = null;
-
-            var inside = clone.transform.Find("Img_Inside");
-            var size = new Vector2(200, 52);
-            string spriteName = "none";
-            if (inside != null)
-            {
-                var img = inside.GetComponent<Image>();
-                var rt = inside.GetComponent<RectTransform>();
-                if (rt != null && rt.sizeDelta.x > 1 && rt.sizeDelta.y > 1) size = rt.sizeDelta;
-                if (img != null) { spriteName = img.sprite != null ? img.sprite.name : "null"; img.enabled = false; }
-            }
-
-            foreach (var hide in new[] { "img_new", "img_tip", "desc", "index" })
-            {
-                var t = clone.transform.Find(hide);
-                if (t != null) t.gameObject.SetActive(false);
-            }
-
-            var host = inside != null ? (Transform)inside : clone.transform;
-            var label = UiKit.NewTmp(host, "gfmod_label", Workshop.IsZh ? "创意工坊" : "Workshop", 34f, new Color(1f, 1f, 1f, 1f), size, Vector2.zero);
-            label.alignment = TMPro.TextAlignmentOptions.Left;
-            label.outlineWidth = 0.2f;
-            label.outlineColor = new Color32(0, 0, 0, 255);
-            clone.SetActive(true);
-            Workshop.Diag($"entry-built path={PathOf(clone.transform)} clonedFrom={PathOf(source.transform)} labelSize={size.x:0}x{size.y:0} oldSprite={spriteName} font={(UiKit.FindTmpFont() != null ? UiKit.FindTmpFont().name : "null")} comps=[{comps}]");
-        }
-        catch (Exception e)
-        {
-            if (clone != null) UnityEngine.Object.Destroy(clone);
-            Workshop.EntryFailure("exception " + e.GetType().Name);
-            Plugin.L.LogError($"GFDIAG workshop entry-failed {e}");
-        }
-    }
-
-    static M1Button FindSource()
-    {
-        var all = Resources.FindObjectsOfTypeAll<M1Button>();
-        for (var i = 0; i < all.Length; i++)
-        {
-            var b = all[i];
-            if (b != null && b.gameObject.name == "Setting_button" && b.gameObject.activeInHierarchy && b.transform.parent != null) return b;
-        }
-
-        return null;
-    }
-
-    public static string PathOf(Transform t)
-    {
-        var s = t.name;
-        for (var p = t.parent; p != null; p = p.parent) s = p.name + "/" + s;
-        return s;
     }
 }
 

@@ -15,10 +15,10 @@ namespace GFMod.Loader;
 
 static class WorkshopView
 {
-    static readonly Color Ink = new(0.06f, 0.07f, 0.09f, 0.97f);
-    static readonly Color Panel2 = new(0.11f, 0.12f, 0.15f, 1f);
-    static readonly Color Gold = new(0.90f, 0.74f, 0.40f, 1f);
-    static readonly Color Text = new(0.92f, 0.92f, 0.90f, 1f);
+    static readonly Color Ink = new(0.035f, 0.045f, 0.075f, 0.90f);     // 半透明深蓝黑底（原版面板的深色调），拿到九宫格精灵清单前用它
+    static readonly Color Panel2 = new(0.07f, 0.08f, 0.12f, 0.80f);
+    static readonly Color Gold = new(0.93f, 0.79f, 0.46f, 1f);
+    static readonly Color Text = new(0.96f, 0.93f, 0.82f, 1f);
     static readonly Color Dim = new(0.62f, 0.64f, 0.68f, 1f);
     static readonly Color Good = new(0.45f, 0.85f, 0.55f, 1f);
     static readonly Color Bad = new(0.95f, 0.45f, 0.40f, 1f);
@@ -73,22 +73,30 @@ static class WorkshopView
         root = UiKit.NewRect(canvas.transform, "panel", new Vector2(1640, 900), Vector2.zero);
         var bg = UiKit.NewImage(root, "bg", null, Ink, new Vector2(1640, 900), Vector2.zero);
         bg.raycastTarget = true;
-        var rim = UiKit.NewImage(root, "rim_top", null, Gold, new Vector2(1640, 3), new Vector2(0, 449));
-        rim.raycastTarget = false;
+        var edge = new Color(Gold.r, Gold.g, Gold.b, 0.75f);
+        Line(root, "edge_t", new Vector2(1640, 2), new Vector2(0, 449), edge);
+        Line(root, "edge_b", new Vector2(1640, 2), new Vector2(0, -449), edge);
+        Line(root, "edge_l", new Vector2(2, 900), new Vector2(-819, 0), edge);
+        Line(root, "edge_r", new Vector2(2, 900), new Vector2(819, 0), edge);
 
-        // 标题与关闭
-        var title = UiKit.NewTmp(root, "title", Tr("创意工坊  ·  本地 MOD", "Workshop  -  Local MODs"), 40f, Gold, new Vector2(900, 60), new Vector2(-370, 405));
-        title.alignment = TextAlignmentOptions.Left;
-        MakeButton(root, "close", "×", new Vector2(64, 56), new Vector2(770, 405), () => Workshop.Close("button"), Panel2, 36f);
+        // 标题：金色书法字（游戏字体 + 黑描边），两侧细金线收在小菱形上，仿原版面板标题（如"游戏暂停"）
+        var title = UiKit.NewTmp(root, "title", Tr("创意工坊", "Workshop"), 54f, Gold, new Vector2(360, 70), new Vector2(0, 402));
+        title.outlineWidth = 0.2f;
+        title.outlineColor = new Color32(20, 12, 4, 255);
+        Line(root, "title_l", new Vector2(520, 2), new Vector2(-480, 402), edge);
+        Line(root, "title_r", new Vector2(520, 2), new Vector2(480, 402), edge);
+        Diamond(root, "dia_l", new Vector2(-212, 402));
+        Diamond(root, "dia_r", new Vector2(212, 402));
+        MakeButton(root, "close", "×", new Vector2(70, 50), new Vector2(775, 405), () => Workshop.Close("button"), Panel2, 40f);
 
         // 汇总行
         summary = UiKit.NewTmp(root, "summary", "", 26f, Text, new Vector2(360, 40), new Vector2(-620, 350));
         summary.alignment = TextAlignmentOptions.Left;
         fingerprint = UiKit.NewTmp(root, "fingerprint", "", 20f, Dim, new Vector2(640, 40), new Vector2(-70, 350));
         fingerprint.alignment = TextAlignmentOptions.Left;
-        MakeButton(root, "open_folder", Tr("打开 mods 文件夹", "Open mods folder"), new Vector2(230, 44), new Vector2(430, 350), OpenModsFolder, Panel2, 22f);
-        MakeButton(root, "all_on", Tr("全部启用", "Enable all"), new Vector2(130, 44), new Vector2(600, 350), () => { Workshop.SetAll(true); Redraw(); }, Panel2, 22f);
-        MakeButton(root, "all_off", Tr("全部禁用", "Disable all"), new Vector2(130, 44), new Vector2(745, 350), () => { Workshop.SetAll(false); Redraw(); }, Panel2, 22f);
+        MakeButton(root, "open_folder", Tr("打开 mods 文件夹", "Open mods folder"), new Vector2(250, 50), new Vector2(420, 350), OpenModsFolder, Panel2, 24f);
+        MakeButton(root, "all_on", Tr("全部启用", "Enable all"), new Vector2(150, 50), new Vector2(595, 350), () => { Workshop.SetAll(true); Redraw(); }, Panel2, 24f);
+        MakeButton(root, "all_off", Tr("全部禁用", "Disable all"), new Vector2(150, 50), new Vector2(750, 350), () => { Workshop.SetAll(false); Redraw(); }, Panel2, 24f);
 
         // 左：列表；右：详情
         var listBg = UiKit.NewImage(root, "list_bg", null, Panel2, new Vector2(560, 650), new Vector2(-530, -5));
@@ -164,6 +172,7 @@ static class WorkshopView
             var click = row.gameObject.AddComponent<Button>();
             click.onClick.AddListener((UnityEngine.Events.UnityAction)(() => { Workshop.SelectedId = entry.Id; Redraw(); }));
 
+            if (selected) Line(rt, "bar", new Vector2(4, RowH - 12), new Vector2(-272, 0), Gold);
             var order = UiKit.NewTmp(rt, "order", entry.Index > 0 ? entry.Index.ToString() : "-", 22f, Dim, new Vector2(40, 30), new Vector2(-250, 0));
             var name = UiKit.NewTmp(rt, "name", entry.Meta.DisplayName(Workshop.Lang()), 26f, Text, new Vector2(300, 32), new Vector2(-70, 14));
             name.alignment = TextAlignmentOptions.Left;
@@ -275,11 +284,11 @@ static class WorkshopView
             var label = e.UserEnabled ? Tr("禁用此 mod（重启后生效）", "Disable (after restart)") : Tr("启用此 mod（重启后生效）", "Enable (after restart)");
             var id = e.Id;
             var enable = !e.UserEnabled;
-            var btn = MakeButton(detailContent, "toggle", label, new Vector2(380, 54), Vector2.zero, () => { Workshop.SetEnabled(id, enable); Redraw(); }, enable ? new Color(0.18f, 0.34f, 0.22f, 1f) : new Color(0.38f, 0.2f, 0.18f, 1f), 24f);
+            var btn = MakeButton(detailContent, "toggle", label, new Vector2(400, 54), Vector2.zero, () => { Workshop.SetEnabled(id, enable); Redraw(); }, Panel2, 26f);
             var brt = btn.GetComponent<RectTransform>();
             brt.anchorMin = brt.anchorMax = new Vector2(0f, 1f);
-            brt.pivot = new Vector2(0f, 1f);
-            brt.anchoredPosition = new Vector2(20, -y);
+            brt.pivot = new Vector2(0.5f, 0.5f);
+            brt.anchoredPosition = new Vector2(20 + 200, -(y + 27));
             y += 54 + 20;
         }
 
@@ -309,9 +318,23 @@ static class WorkshopView
 
     // ------------------------------------------------------------ 小部件
 
+    /// <summary>面板里的按钮：优先克隆原版菜单按钮 Setting_button（M1Button + 水墨笔触底 + 游戏字体）；克隆不了（比如局内没有大厅菜单）退回自绘，笔触精灵取过就用。</summary>
     static GameObject MakeButton(Transform parent, string name, string label, Vector2 size, Vector2 pos, Action onClick, Color color, float fontSize)
     {
-        var img = UiKit.NewImage(parent, name, null, color, size, pos);
+        var src = WorkshopButtons.FindSource();
+        if (src != null)
+        {
+            try
+            {
+                return WorkshopButtons.Clone(src, parent, "gfmod_btn_" + name, label, size, pos, fontSize, onClick, false);
+            }
+            catch (Exception e)
+            {
+                Workshop.Diag($"button-clone-failed name={name} {e.GetType().Name}: {e.Message}");
+            }
+        }
+
+        var img = UiKit.NewImage(parent, name, borrowedHighlight, borrowedHighlight != null ? Color.white : color, size, pos);
         img.raycastTarget = true;
         var b = img.gameObject.AddComponent<Button>();
         b.onClick.AddListener((UnityEngine.Events.UnityAction)(() =>
@@ -321,8 +344,16 @@ static class WorkshopView
         }));
         var t = UiKit.NewTmp(img.transform, "label", label, fontSize, Text, size, Vector2.zero);
         t.raycastTarget = false;
+        t.outlineWidth = 0.22f;
+        t.outlineColor = new Color32(0, 0, 0, 255);
         return img.gameObject;
     }
+
+    static void Line(Transform parent, string name, Vector2 size, Vector2 pos, Color color) =>
+        UiKit.NewImage(parent, name, null, color, size, pos).raycastTarget = false;
+
+    static void Diamond(Transform parent, string name, Vector2 pos) =>
+        UiKit.NewImage(parent, name, null, Gold, new Vector2(10, 10), pos, 45f).raycastTarget = false;
 
     static ScrollRect MakeScroll(Transform parent, string name, Vector2 size, Vector2 pos, out RectTransform content)
     {

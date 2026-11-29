@@ -1,7 +1,7 @@
 // 游戏内开发控制台（热键缺省 F8）。
 //  * 输入用 Unity 的 InputField（支持光标、选择、粘贴）；单行：回车执行（交互式 single 模式，表达式的值自动回显）；
 //    F9 切到多行：回车换行，Ctrl+回车执行整段脚本；上下键（单行时）翻历史；PageUp / PageDown / 鼠标滚轮滚动输出；F10 把最近一次输出写进剪贴板；Esc 或热键关闭。
-//  * 打开时游戏输入被屏蔽（DevInputBlock 跳过按键分发与视角更新），鼠标指针经 CursorManager 的原因表解锁并显示。
+//  * 打开时游戏输入被屏蔽、鼠标显示：用加载器的公共类 GFMod.Loader.ModalInput（跳过按键分发与视角更新 + CursorManager 原因表）。
 using System;
 using System.Text;
 using GFMod.Loader;
@@ -91,19 +91,18 @@ static class DevPanel
     static void SetOpen(bool on)
     {
         Open = on;
-        var cursor = CursorManager.Instance;
         if (on)
         {
             Build();
             canvas.gameObject.SetActive(true);
-            if (cursor != null) { cursor.AddShowReason(Reason); cursor.AddNoLockReason(Reason); }
+            ModalInput.Push(Reason);
             if (EventSystem.current != null) EventSystem.current.SetSelectedGameObject(input.gameObject);
             input.ActivateInputField();
             Redraw();
         }
         else
         {
-            if (cursor != null) { cursor.RemoveShowReason(Reason); cursor.RemoveNoLockReason(Reason); }
+            ModalInput.Pop(Reason);
             if (canvas != null) canvas.gameObject.SetActive(false);
             if (EventSystem.current != null && input != null && EventSystem.current.currentSelectedGameObject == input.gameObject) EventSystem.current.SetSelectedGameObject(null);
         }
