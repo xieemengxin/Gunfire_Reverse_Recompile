@@ -486,5 +486,42 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
     Check("英雄：没有 heroes 的 mod 英雄列表为空", ModScanner.Scan(root).Mods[0].Heroes.Count == 0);
 }
 
+// ---- 背包三武器版式（BagUiModel）与武器的 inscribable 声明 ----
+{
+    Check("背包模式解析", BagUiPolicy.ParseMode("always") == BagUiMode.Always && BagUiPolicy.ParseMode(" OFF ") == BagUiMode.Off && BagUiPolicy.ParseMode("auto") == BagUiMode.Auto && BagUiPolicy.ParseMode(null) == BagUiMode.Auto && BagUiPolicy.ParseMode("zzz") == BagUiMode.Auto);
+    var sids = new HashSet<int> { 1960 };
+    Check("auto：第 3 位是可带铭刻的 mod 武器才启用", BagUiPolicy.ShouldUse(BagUiMode.Auto, 1960, sids) && !BagUiPolicy.ShouldUse(BagUiMode.Auto, 1202, sids) && !BagUiPolicy.ShouldUse(BagUiMode.Auto, 0, sids) && !BagUiPolicy.ShouldUse(BagUiMode.Auto, 1960, null));
+    Check("always / off 与武器无关", BagUiPolicy.ShouldUse(BagUiMode.Always, 1202, sids) && !BagUiPolicy.ShouldUse(BagUiMode.Off, 1960, sids));
+
+    var cards = new List<BagCardData>
+    {
+        new() { Pos = 3, ItemId = 9, Sid = 1960, Grade = 4, Element = 1, Att = 180, CurBullet = 3, MaxBullet = 9, Inscriptions = BagCards.RealInscriptions(new[] { 4801, 0, 4802, 0, 0, 0 }), EnhanceCount = 1 },
+        new() { Pos = 1, ItemId = 7, Sid = 1002, Grade = 5 },
+        new() { Pos = 2 },
+    };
+    var text = BagCards.Describe(cards);
+    Check("铭刻槽去掉 0 占位", string.Join(",", cards[0].Inscriptions) == "4801,4802");
+    Check("三张卡的内容日志（按位排序，空位写空）", text.IndexOf("位1:", StringComparison.Ordinal) < text.IndexOf("位2: 空", StringComparison.Ordinal) && text.Contains("位3: SID=1960 等级=4") && text.Contains("铭刻2条[4801,4802]") && text.Contains("强化1"), text);
+    Check("第 3 位有武器 -> 没有缺失", BagCards.Missing(cards).Count == 0);
+    cards[0].ItemId = 0;
+    Check("第 3 位没取到 -> 报缺失（1、2 位允许空）", string.Join(",", BagCards.Missing(cards)) == "3");
+    Check("没有第 3 位的条目也算缺失", BagCards.Missing(new[] { new BagCardData { Pos = 1, ItemId = 1, Sid = 1 } }).Contains(3));
+
+    var l = BagLayout.Compute(3);
+    Check("三张卡左右对称、间距不超过上限", l.CardX.Count == 3 && l.CardX[1] == 0f && Math.Abs(l.CardX[0] + l.CardX[2]) < 1e-3f && l.Pitch == BagLayout.MaxPitch, l.Describe());
+    Check("三张卡放得下：不越界、不重叠", l.Fits(), l.Describe());
+    Check("卡片间留有空隙（换枪按钮在两张卡之间）", l.Pitch - BagLayout.CardWidth >= 60f && l.ExchangeX == (l.CardX[0] + l.CardX[1]) / 2f);
+    Check("弹药区缩小，右缘与最右一张卡对齐，在卡片下方", l.AmmoScaleUsed < 1f && Math.Abs(l.AmmoX + BagLayout.AmmoRefW * l.AmmoScaleUsed - l.RightEdge) < 1e-3f && l.AmmoY + BagLayout.AmmoRefH * l.AmmoScaleUsed < 315f - 660f + 1f && l.AmmoY >= -BagLayout.RefHeight / 2f, l.Describe());
+    var two = BagLayout.Compute(2);
+    Check("两张卡也能算（原版两枪位）", two.Fits() && two.CardX.Count == 2 && Math.Abs(two.CardX[0] + two.CardX[1]) < 1e-3f);
+    var five = BagLayout.Compute(5);
+    Check("卡片太多时间距收紧到刚好放下（不越界）", five.Pitch < BagLayout.MaxPitch && Math.Abs(five.CardX[4]) + BagLayout.CardWidth / 2f <= BagLayout.RefWidth / 2f + 1e-3f);
+
+    var root = NewRoot();
+    Mod(root, "a", "a", "", W(20001).Replace("\"desc\":{}", "\"desc\":{},\"inscribable\":true") + "," + W(20002));
+    var scan = ModScanner.Scan(root);
+    Check("读取武器的 inscribable 标记（缺省为假）", scan.Ok && scan.Mods[0].Weapons[0].Inscribable && !scan.Mods[0].Weapons[1].Inscribable, scan.Error);
+}
+
 Console.WriteLine(failures == 0 ? "ALL PASSED" : $"{failures} FAILED");
 return failures == 0 ? 0 : 1;

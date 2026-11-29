@@ -24,6 +24,7 @@ public sealed class WeaponRow
     public SortedDictionary<int, SkillSlot> Skills = new();
     public int EffectsFrom;   // 命中特效沿用哪把武器的；0 表示沿用 Base
     public ModelSpec Model;                              // null 表示沿用 base 的外形号与外观
+    public bool Inscribable;  // 基础武器（初始武器位）声明了可带铭刻：背包界面据此启用三卡版式
 }
 
 /// <summary>对一把游戏原有武器的修改（客户端一侧：名称、描述、攻击槽、命中特效）。</summary>
@@ -296,7 +297,8 @@ public static class ModScanner
                         Base = w.GetProperty("base").GetInt32(),
                         Name = StrMap(w, "name"),
                         Desc = StrMap(w, "desc"),
-                        EffectsFrom = w.TryGetProperty("effects", out var fx) && fx.ValueKind == JsonValueKind.Number ? fx.GetInt32() : 0
+                        EffectsFrom = w.TryGetProperty("effects", out var fx) && fx.ValueKind == JsonValueKind.Number ? fx.GetInt32() : 0,
+                        Inscribable = w.TryGetProperty("inscribable", out var insc) && insc.ValueKind == JsonValueKind.True
                     };
                     if (w.TryGetProperty("model", out var look) && look.ValueKind == JsonValueKind.Object)
                     {

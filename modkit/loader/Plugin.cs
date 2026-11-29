@@ -16,6 +16,8 @@ public class Plugin : BasePlugin
     internal static string StateDir;
     /// <summary>自绘关卡进度条的启用方式（配置 LevelBar.Mode：auto 仅当本局有插入关序或自定义幕 / always / off）。</summary>
     internal static LevelBarPolicy.Mode BarMode = LevelBarPolicy.Mode.Auto;
+    /// <summary>背包界面的三武器版式（配置 BagUi.Mode：auto 仅当第 3 位是可带铭刻的 mod 基础武器 / always / off）。</summary>
+    internal static BagUiMode BagMode = BagUiMode.Auto;
 
     /// <summary>整套 mod 是否启用。扫描出错、或没有任何 mod 时为假，此时插件什么都不做。</summary>
     internal static bool Active => Scan != null && Scan.Ok && Scan.Mods.Count > 0;
@@ -29,6 +31,8 @@ public class Plugin : BasePlugin
         if (ShotService.Init(StateDir)) AddComponent<ShotUpdater>();
         BarMode = LevelBarPolicy.ParseMode(Config.Bind("LevelBar", "Mode", "auto",
             "加载界面的关卡进度条：auto = 仅当本局有插入关序或自定义幕时用自绘的（屏蔽原版）；always = 总是用自绘的（与原版对照）；off = 总是用原版。").Value);
+        BagMode = BagUiPolicy.ParseMode(Config.Bind("BagUi", "Mode", "auto",
+            "背包界面（Tab）的武器区：auto = 仅当初始武器位是 mod 声明了可带铭刻的基础武器时改成一号位 / 二号位 / 初始武器三张并排的卡（屏蔽原版的短卡）；always = 总是用（与原版对照）；off = 总是用原版。").Value);
 
         Scan = ModScanner.Scan(Path.Combine(Paths.BepInExRootPath, "mods"));
         if (!Scan.Ok)
