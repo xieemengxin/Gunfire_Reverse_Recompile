@@ -52,15 +52,15 @@ FIST = {
 }
 SHIFT = {"cooldown": 0.8}           # 变身 / 退出的切换技能
 CANNON = {                          # 手炮（形态内左键，霰弹）：4 发充能，逐发恢复
-    "charges": 4, "recover": 0.8, "interval": 0.33,   # 格数、每格恢复（秒）、最小间隔（秒，约每秒 3 发）
+    "charges": 4, "recover": 1.6, "interval": 0.33,   # 格数、每格恢复（秒）、最小间隔（秒，约每秒 3 发）
     "distance": 45.0,                                 # 射程（米）
     "pellets": 12, "spread": 4.5,                     # 弹丸数、散布半角（度）：准星周围圆形散布，近处几乎全中，远处散开
     "falloff": 0.3,                                   # 伤害随距离线性衰减到射程处的这个倍数
     # 伤害按主武器（变身时手持的那把，形态内不变）的输出算：一发（12 颗全中）= 主武器 dps_seconds 秒的输出（W("DPS")：一枪 × 每秒枪数，
-    # 吃武器的等级、铭刻 / 秘卷改的攻击 / 射速 / 弹道），每颗 = 一发 / 12 × 距离衰减。持续开火每 0.8 秒一发 -> 0.7 / 0.8 ≈ 主武器持续输出的 88%
-    # （贴脸全中、不算换弹；弹丸没有弱点暴击、远处散开衰减，实际更低）；4 格充能连发约 1 秒打出 4 × 0.7 = 2.8 秒的输出，是起手爆发。
-    "dps_seconds": 0.7,
-    "fallback_att": 3.0,                              # 没有可用的主武器（没拿 / 基础武器位 / 那把已不在）：一发 = 技能 Att x 这个倍数（12 万，与旧数值相同）
+    # 吃武器的等级、铭刻 / 秘卷改的攻击 / 射速 / 弹道），每颗 = 一发 / 12 × 距离衰减。持续开火每 1.6 秒一发 -> 1.4 / 1.6 ≈ 主武器持续输出的 88%
+    # （贴脸全中、不算换弹；弹丸没有弱点暴击、远处散开衰减，实际更低）；4 格充能连发约 1 秒打出 4 × 1.4 = 5.6 秒的输出，是起手爆发，打空后要等。
+    "dps_seconds": 1.4,
+    "fallback_att": 6.0,                              # 没有可用的主武器（没拿 / 基础武器位 / 那把已不在）：一发 = 技能 Att x 这个倍数（24 万；随恢复时间一起翻倍，持续输出不变）
     "recoil": 2.5,                                    # 开火的镜头后坐（震屏幅度）
 }
 CROSSHAIR = {                       # 拳法形态的准星（替换原版武器准星）：圆环按手炮的充能格数分段（觉醒"弹仓"加格数时跟着变），
@@ -130,7 +130,7 @@ AWK = {
 # 停用的号（不复用）：18503 升龙余韵（"挑中浮空敌人返还冷却"并进了连环劲）、18508 铁拳护体（"技能命中回护盾"与硬气功 / 铁布衫重复）
 AWK_VAL = {
     # 树 1 拳劲
-    "leverage": {"ratio": 50, "stun": 0.6, "radius": 1.6, "wall": 100},       # 被打飞的敌人撞到别的敌人：这一拳 ratio% 的伤害 + 晕 stun 秒（撞人判定半径）；撞墙伤害 +wall%
+    "leverage": {"ratio": 50, "stun": 0.6, "radius": 2.5, "wall": 100},       # 被打飞的敌人撞到别的敌人：这一拳 ratio% 的伤害 + 晕 stun 秒（撞人判定半径）；撞墙伤害 +wall%
     "rebound": {"icd": 3},                                                    # 崩拳击杀重置崩拳冷却：内置冷却（秒）
     "mountain_step": {"dash": [1.15, 1.3, 1.5], "knock": [10, 20, 35]},      # 冲刺距离倍数、击退距离 +%；满级贯穿
     "chain_force": {"cut": [0.4, 0.7, 1.0], "icd": 6},                        # 命中受控敌人：其余主要技能冷却 -秒（每次施放一次）；满级刷新冲天拳的内置冷却
@@ -392,9 +392,9 @@ class SkywardFist:
 @skill(sid=9091, icon="assets/icons/skills/9091.png", cooldown=CANNON["recover"], charges=CANNON["charges"], interval=CANNON["interval"], blocking=False,
        name={"SimpleCN": "手炮", "TraditionCN": "手炮", "English": "Hand Cannon"},
        desc={"SimpleCN": "拳法形态下的左键：一发霰弹，准星周围散开十几颗弹丸，贴脸全中、远了散开衰减。4 发充能，逐发恢复。"
-                         "伤害随变身时手持的主武器成长：一发全中约等于它 0.7 秒的输出，并享受它的铭刻与武器加成；没有主武器时按固定伤害。",
+                         "伤害随变身时手持的主武器成长：一发全中约等于它 1.4 秒的输出，并享受它的铭刻与武器加成；没有主武器时按固定伤害。",
              "English": "Fist Stance LMB: a shotgun blast of a dozen pellets around the crosshair: devastating up close, spreading and weakening with range. 4 charges, refilled one by one. "
-                        "Scales with the main weapon you held when entering the stance: a full blast is about 0.7 s of its output and benefits from its inscriptions and weapon bonuses; "
+                        "Scales with the main weapon you held when entering the stance: a full blast is about 1.4 s of its output and benefits from its inscriptions and weapon bonuses; "
                         "fixed damage without a main weapon."})
 class HandCannon:
     m_BaseAttrData = {"Att": 40000}                    # 没有可用主武器时的底数（× CANNON["fallback_att"]）

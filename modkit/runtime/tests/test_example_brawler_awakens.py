@@ -199,7 +199,7 @@ def test_leverage_collisions_and_wall(brawler, level):
     assert att == int(60000 * 2.0)                                          # 满蓄力拳击 = 技能 Att × 2.0
     kw = f.named('knockback')[0][2]
     if level:
-        assert kw['hit_others'] == {'att': att * 0.5, 'stun': 0.6, 'radius': 1.6} and kw['wall_att'] == 60000
+        assert kw['hit_others'] == {'att': att * 0.5, 'stun': 0.6, 'radius': 2.5} and kw['wall_att'] == 60000
     else:
         assert kw['hit_others'] is None and kw['wall_att'] == 30000
 

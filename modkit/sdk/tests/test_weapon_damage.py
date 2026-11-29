@@ -10,7 +10,7 @@ from helpers import fake_compile, make_mod
 
 SRC = '''from gfmod import W, node, skill
 
-CANNON = {"seconds": 0.7, "fallback": 3.0}
+CANNON = {"seconds": 1.4, "fallback": 6.0}
 
 
 @skill(sid=9091, key="Z", cooldown=0.8, charges=4, interval=0.33, name="手炮")
@@ -52,7 +52,7 @@ def err(tmp_path, src):
 def test_extract_damage_forms(tmp_path):
     ds = {d["sid"]: d for d in read_declarations(w(tmp_path, SRC)) if d["kind"] == "skill"}
     shot, blast = ds[9091]["nodes"]
-    assert shot["params"]["damage"] == {"kind": "weapon", "base": "dps", "scale": 0.7, "fallback": 3.0}
+    assert shot["params"]["damage"] == {"kind": "weapon", "base": "dps", "scale": 1.4, "fallback": 6.0}
     assert blast["params"]["damage"] == {"kind": "weapon", "base": "shot", "scale": 0.5, "fallback": 1.0}    # W 简写
     assert ds[9089]["nodes"][0]["params"]["damage"] == "weapon"                                              # 原有写法不变
 
