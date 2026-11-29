@@ -832,8 +832,15 @@ public static class ModScanner
         foreach (var mod in mods.OrderBy(m => m.Id, StringComparer.Ordinal))
         {
             sb.Append(mod.Id).Append('@').Append(mod.Version).Append('\n');
+            // 英雄模型里标了 optional 的资源包（例如使用者本地转换的第三方身体）只影响外观：有没有都不算内容不同，不进指纹（联机双方不必一致）
+            var optional = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var h in mod.Heroes)
+                if (h.Model != null)
+                    foreach (var b in h.Model.Bundles)
+                        if (b.Optional) optional.Add(b.File.Replace('\\', '/'));
             var files = Directory.GetFiles(mod.Dir, "*", SearchOption.AllDirectories)
                                  .Select(f => (Rel: Path.GetRelativePath(mod.Dir, f).Replace('\\', '/'), Full: f))
+                                 .Where(f => !optional.Contains(f.Rel))
                                  .OrderBy(f => f.Rel, StringComparer.Ordinal);
             foreach (var (rel, full) in files)
                 sb.Append(rel).Append(':').Append(Convert.ToHexString(sha.ComputeHash(File.ReadAllBytes(full)))).Append('\n');

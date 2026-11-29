@@ -18,7 +18,7 @@
         "SimpleCN": "按住蓄力（最多 1 秒），松开向准星方向冲出：撞到第一个敌人即停，一拳把面前的敌人沿出拳方向打飞；撞墙额外受伤。蓄力越久冲得越远、打得越重。",
         "English": "Hold to charge (up to 1 s), release to dash toward the crosshair: stop at the first enemy and punch everything in front flying along the punch; extra damage on wall impact. Longer charge, longer dash, harder hit."
       },
-      "icon": null,
+      "icon": "assets/icons/skills/9081.png",
       "cooldown": 6.0,
       "hold": true,
       "charge_time": 1.0,
@@ -29,12 +29,26 @@
       "hold_move_scale": 0.45,
       "forbid_rule": 1044,
       "show": {
+        "hold": [
+          {
+            "do": "hand_anim",
+            "fade": 0.05,
+            "state": "ChargeStart",
+            "delay": 0.0
+          }
+        ],
         "start": [
           {
             "do": "fov",
             "delta": 10.0,
             "time": 0.12,
             "back": 0.0,
+            "delay": 0.0
+          },
+          {
+            "do": "hand_anim",
+            "fade": 0.03,
+            "state": "Punch",
             "delay": 0.0
           }
         ]
@@ -159,7 +173,7 @@
         "SimpleCN": "按住瞄准落点，松开后跃起扑向落点、砸地：落点周围与前方扇形内的敌人受到伤害，被向前上方击退并击晕。轻点直接砸向前方。",
         "English": "Hold to aim, release to leap at the spot and slam: enemies around the landing point and in the wide cone ahead are hit, knocked up and forward, and stunned. Tap to slam straight ahead."
       },
-      "icon": null,
+      "icon": "assets/icons/skills/9082.png",
       "cooldown": 7.0,
       "hold": false,
       "charge_time": 1.0,
@@ -180,7 +194,16 @@
       "cancel_by": [],
       "hold_move_scale": 1.0,
       "forbid_rule": 0,
-      "show": {},
+      "show": {
+        "hold": [
+          {
+            "do": "hand_anim",
+            "fade": 0.06,
+            "state": "SlamRaise",
+            "delay": 0.0
+          }
+        ]
+      },
       "nodes": [
         {
           "index": 0,
@@ -275,6 +298,12 @@
                 "at": "end",
                 "path": "sound_slam",
                 "delay": 0.0
+              },
+              {
+                "do": "hand_anim",
+                "fade": 0.03,
+                "state": "SlamLand",
+                "delay": 0.0
               }
             ]
           }
@@ -313,7 +342,7 @@
         "SimpleCN": "向前上方挥出一拳并快速升空：面前的敌人受到伤害并被挑飞到与你同高；空中可立刻接崩拳、砸地或手炮。",
         "English": "A rising punch that rockets you upward: enemies in front are launched to your height. Chain into Collapsing Fist, Ground Slam or the Hand Cannon mid-air."
       },
-      "icon": null,
+      "icon": "assets/icons/skills/9083.png",
       "cooldown": 8.0,
       "hold": false,
       "charge_time": 1.0,
@@ -369,6 +398,12 @@
                 "do": "sound",
                 "at": "self",
                 "path": "sound_hit",
+                "delay": 0.0
+              },
+              {
+                "do": "hand_anim",
+                "fade": 0.03,
+                "state": "Uppercut",
                 "delay": 0.0
               }
             ]
@@ -428,7 +463,7 @@
         "SimpleCN": "拳意满时可用：腾空而起，悬停选定落点（地面圆圈，左键确认或超时），俯冲砸下，摧毁一大片敌人。空中免伤。",
         "English": "Needs full Fury: soar up, pick a landing spot (ground ring; LMB to confirm), then dive and smash a wide area. Immune to damage while airborne."
       },
-      "icon": null,
+      "icon": "assets/icons/skills/9084.png",
       "cooldown": 1.0,
       "hold": false,
       "charge_time": 1.0,
@@ -461,7 +496,16 @@
             "when": "after"
           },
           "charge": {},
-          "show": {}
+          "show": {
+            "start": [
+              {
+                "do": "hand_anim",
+                "fade": 0.05,
+                "state": "UltRise",
+                "delay": 0.0
+              }
+            ]
+          }
         },
         {
           "index": 1,
@@ -481,7 +525,16 @@
             "when": "after"
           },
           "charge": {},
-          "show": {}
+          "show": {
+            "start": [
+              {
+                "do": "hand_anim",
+                "fade": 0.1,
+                "state": "UltHover",
+                "delay": 0.0
+              }
+            ]
+          }
         },
         {
           "index": 2,
@@ -501,7 +554,16 @@
             "when": "after"
           },
           "charge": {},
-          "show": {}
+          "show": {
+            "start": [
+              {
+                "do": "hand_anim",
+                "fade": 0.05,
+                "state": "UltDive",
+                "delay": 0.0
+              }
+            ]
+          }
         },
         {
           "index": 3,
@@ -569,6 +631,12 @@
                 "delta": -8.0,
                 "time": 0.08,
                 "delay": 0.0
+              },
+              {
+                "do": "hand_anim",
+                "fade": 0.03,
+                "state": "UltLand",
+                "delay": 0.0
               }
             ]
           }
@@ -607,7 +675,7 @@
         "SimpleCN": "收起枪械，进入拳法形态：左键手炮、右键崩拳、Shift 冲天拳、E 砸地、Q 毁天灭地（拳意满时）。再按 F（面前没有可交互对象时）退出。",
         "English": "Holster your guns and enter Fist Stance: RMB Collapsing Fist, Shift Skyward Fist, E Ground Slam. Press F (with nothing to interact with) to leave."
       },
-      "icon": null,
+      "icon": "assets/icons/skills/9090.png",
       "cooldown": 0.8,
       "hold": false,
       "charge_time": 1.0,
@@ -653,7 +721,7 @@
         "SimpleCN": "拳法形态下的左键：一发霰弹，准星周围散开十几颗弹丸，贴脸全中、远了散开衰减。4 发充能，逐发恢复。",
         "English": "Fist Stance LMB: a shotgun blast of a dozen pellets around the crosshair: devastating up close, spreading and weakening with range. 4 charges, refilled one by one."
       },
-      "icon": null,
+      "icon": "assets/icons/skills/9091.png",
       "cooldown": 0.8,
       "hold": false,
       "charge_time": 1.0,
@@ -687,6 +755,12 @@
             "do": "sound",
             "at": "self",
             "path": "sound_shotgun",
+            "delay": 0.0
+          },
+          {
+            "do": "hand_anim",
+            "fade": 0.02,
+            "state": "CannonFire",
             "delay": 0.0
           }
         ]
@@ -789,12 +863,24 @@
             "delta": -4.0,
             "time": 0.15,
             "delay": 0.0
+          },
+          {
+            "do": "hand_anim",
+            "fade": 0.05,
+            "state": "Enter",
+            "delay": 0.0
           }
         ],
         "exit": [
           {
             "do": "weapon_up",
             "time": 0.25,
+            "delay": 0.0
+          },
+          {
+            "do": "hand_anim",
+            "fade": 0.05,
+            "state": "Exit",
             "delay": 0.0
           }
         ]
@@ -816,18 +902,18 @@
   "heroes": [
     {
       "sid": 540,
-      "base": 205,
+      "base": null,
       "name": {
         "SimpleCN": "拳师",
         "TraditionCN": "拳師",
         "English": "Pugilist"
       },
       "desc": {
-        "SimpleCN": "GFMod 示例英雄：平时持枪，E 进入拳法形态（右键崩拳、Shift 冲天拳、E 砸地），F 退出。",
-        "English": "GFMod sample hero: guns by default, E enters Fist Stance (RMB Collapsing Fist, Shift Skyward Fist, E Ground Slam), F leaves."
+        "SimpleCN": "GFMod 示例英雄：平时持枪，E 进入拳法形态（左键手炮、右键崩拳、Shift 冲天拳、E 砸地、Q 毁天灭地），F 退出。",
+        "English": "GFMod sample hero: guns by default, E enters Fist Stance (LMB Hand Cannon, RMB Collapsing Fist, Shift Skyward Fist, E Ground Slam, Q Cataclysm), F leaves."
       },
       "skills": {},
-      "start_weapon": null,
+      "start_weapon": 1202,
       "extra_skills": [],
       "modes": [
         "fist"
@@ -840,6 +926,88 @@
         "Q": {
           "skill": null,
           "fallback": "swallow"
+        }
+      },
+      "career": 540,
+      "shape": 10540,
+      "slots": {
+        "Career": 9090,
+        "Throw": 9084,
+        "": 1310
+      },
+      "base_attr": {
+        "Hp": 7500,
+        "Shield": 5000,
+        "ShieldRate": 10,
+        "ShieldInterval": 300,
+        "MoveSpeed": 520,
+        "Armor": 0
+      },
+      "defend": 1,
+      "career_skills": [],
+      "model": {
+        "bundles": [
+          {
+            "file": "assets/pugilist/pugilist_arms.bundle",
+            "prefabs": {
+              "hand": "pugilist_hand"
+            }
+          },
+          {
+            "file": "assets/pugilist/pugilist_body_basic.bundle",
+            "prefabs": {
+              "body": "pugilist_body",
+              "selecthome": "pugilist_selecthome",
+              "show": "pugilist_show",
+              "show_home": "pugilist_show_home",
+              "teammate": "pugilist_teammate"
+            }
+          },
+          {
+            "file": "assets/pugilist/body/pugilist_ybot.bundle",
+            "prefabs": {
+              "body": "pugilist_body",
+              "selecthome": "pugilist_selecthome",
+              "show": "pugilist_show",
+              "show_home": "pugilist_show_home",
+              "teammate": "pugilist_teammate"
+            },
+            "optional": true
+          }
+        ],
+        "hand": {
+          "states": [
+            "Hidden",
+            "Enter",
+            "FormIdle",
+            "CannonFire",
+            "ChargeStart",
+            "ChargeLoop",
+            "Punch",
+            "Uppercut",
+            "SlamRaise",
+            "SlamHold",
+            "SlamLand",
+            "UltRise",
+            "UltHover",
+            "UltDive",
+            "UltLand",
+            "Exit"
+          ],
+          "default": "Hidden",
+          "form_idle": "FormIdle"
+        },
+        "icons": {
+          "head": "assets/pugilist/icons/head.png",
+          "head_big": "assets/pugilist/icons/head_big.png",
+          "head_locked": "assets/pugilist/icons/head_locked.png",
+          "addition": "assets/pugilist/icons/addition.png",
+          "benediction": "assets/pugilist/icons/benediction.png",
+          "talent": [
+            "assets/pugilist/icons/talent1.png",
+            "assets/pugilist/icons/talent2.png",
+            "assets/pugilist/icons/talent3.png"
+          ]
         }
       }
     }

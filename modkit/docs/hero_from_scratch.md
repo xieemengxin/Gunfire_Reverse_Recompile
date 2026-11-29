@@ -124,6 +124,7 @@ class Pugilist:
 
 - 角色：`hand`（技能手，必需）、`teammate`（第三人称，必需）、`body`（组队大厅 / 赛季主页）、`show`（结算 Win / Lose）、`show_home`（主界面）、`selecthome`（选人）。
 - 包按顺序登记，后面的包覆盖前面的同名角色；`optional` 的包不存在就跳过（例如不入库、由使用者自己转换的 Y Bot 身体包）。
+  `optional` 的包只影响外观，不进 mod 指纹（`ModScanner.Fingerprint`）：联机双方一个有、一个没有也能进同一局。
 - `gfmod build` 把存在的包和图标复制进产物，`client.json` 的英雄项带上整理后的 `model`；并跑离线核对（`modkit/assets/gfassets/herocheck.py`，需要 UnityPy），有错整个构建失败：
   技能手的骨名都在武器骨架内、bindpose 自洽、`hero_fpp_<Career>_A_L/R` 是根的直接子节点、clip 路径是骨架路径的子集、状态齐全、层；第三人称的 Biped 挂点、`CapsuleCollider`、`GetChild(0)` 的 Animator、层 / tag 等（`herocheck_body.py`）。
 - 技能 / 形态里 `hand_anim` 用到的状态必须在 `hand.states` 里（`gfmod build` 核对）。
@@ -144,8 +145,13 @@ class Pugilist:
   所以 `hero_fpp_<C>_A_L/R` 只放普通手套与细臂（会上到所有武器），骨名必须是武器骨架里有的；大拳套另起一个 SMR，只在技能手里，用 clip 的渲染器开关控制（形态内拳套开、普通右手关）。
 - 层 8（Weapon，WeaponCam FOV 45、near 0.1 只渲染这一层）；手的大小只由 WeaponCam 决定。
 - Animator：状态机不靠参数，加载器 CrossFade 到状态名（`hand_anim` 步骤）；一次性状态在 controller 里按 exit time 回 `FormIdle`。
+- 按住蓄力 / 瞄准的阶段：`@skill` 的 `show` 可写 `hold` 时间线（按下开始蓄力 / 瞄准时执行，技能对象还没建，只能用 `hand_anim` / `fov`）；按住时被取消，技能手复位。
+- 再播同一个状态（手炮连发）从头播（`Animator.Play(状态, 0, 0)`），否则 `CrossFade(状态, 归一化时长, 0, 0)`。
 - 复位：技能正常结束时以作者的时间线为准；被打断 / 超时 / 离开战斗时回到形态待机（形态里）或缺省状态（形态外）；形态进出没写 `hand_anim` 时自动切到 `form_idle` / `default`；死亡 / 复活 / 换关回到缺省状态（不淡入）。
 - 诊断：`GFDIAG hand …`（每次换手 / 换武器，`leftSmr / rightSmr` 是否找到）、`GFDIAG hand-anim …`（bind / play / skip / inactive）。
+
+示例拳师的技能手（`examples/example_brawler/tools/README_arms.md`）：`hero_fpp_540_A_L/R` 是战术手套 + 细护臂（包围盒在原版 101 手臂以内），
+`pugilist_gauntlet_R` 是右手大机械拳套（前臂护甲筒、手背装甲板、指节块、拳面炮口）；16 个状态全部打满 68 根骨，拳套与普通右手用渲染器开关切换；预制体里拳套默认关（与 `Hidden` 一致）。
 
 ## 9. 第三人称与展示模型
 
@@ -157,6 +163,9 @@ class Pugilist:
 - `CreateTeamHero3DModel` 要 `ModelFile`（`_Body`）根上有 `CapsuleCollider`；赛季主页取 `AniHeroRandomStateCtrl`（可省）。原版 `_Body` 的 controller 写死了 `action == 205`，要用自己的。
 - 选人场景按 `CharaterHeroModel_3D/<sid>` 子节点放 `_Selecthome`，新 SID 没有这个槽位：选人界面不显示 3D 模型、镜头不移动、不报错。
 - 第三人称武器握持表 `ThirdPlayerWeaponConfig` 按 `"{武器}_{英雄}"` 查，查不到就不调整：武器挂在 `Prop1` 的默认局部变换上。
+- 示例的做法（`examples/example_brawler/tools/README_body.md`）：模板英雄 110 的 Biped 骨架与 controller 参数（31 个，`WeaponType` 缺省 1201、`IsAlive` 缺省 true）照抄；
+  `GunPose` 层按 `WeaponType` 切手枪 / 步枪 / 近战三组 `MoveDirX/MoveDirY` 混合树，`All Override_Die` 层做倒地 / 濒死 / 爬 / 起身 / 救人；clip 从 110 转换（保留旋转，`Bip001` 位置按骨盆高度比放大）。
+  已知：身体在根节点后方偏得比原版多（`Bip001` 水平位置也一起放大了），与胶囊 / 名字标记错开；没有开火后坐、换弹、跳跃与近战 / 弓 / 矛的攻击层；没有 `AimIK`、没有 `_Alpha` 第二渲染器。
 
 ## 10. 诊断关键字（ASCII，可 grep）
 

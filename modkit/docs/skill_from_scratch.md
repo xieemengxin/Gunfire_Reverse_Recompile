@@ -7,7 +7,7 @@
 - 技能类型是**非生涯类型** `PF_TYPE_COMMON`，客户端不会为它建任何原版输入对象。按键与技能栏由加载器负责。
 - 两层的节点图都由**同一份声明**生成：SDK 静态提取客户端那一半写进 `client.json` 的 `"skills"`，运行时用同一个类生成逻辑层模块。
 
-示例：`examples/example_brawler/`。它包含英雄"拳师"（SID 540，暂借太子 205 的壳）和三个技能：崩拳（Z，按住蓄力）、震击（G）、冲天拳（V，带击飞）。
+示例：`examples/example_brawler/`。它包含英雄"拳师"（SID 540，从零的英雄：自己的 Career / 模型号、自带技能手与身体，见 `hero_from_scratch.md`）、拳法形态与六个技能（手炮、崩拳、砸地、冲天拳、毁天灭地、形态切换），技能手动作由 `hand_anim` 驱动。
 
 调研全文（地址、反编译依据）在 `dev/build/research_skill/REPORT.md`，该目录不进版本库。
 
@@ -316,14 +316,14 @@ class Rage:
 class FistStance:
     pass
 
-@hero(sid=540, base=205, name="拳师", modes=["fist"], keys={"E": 9090, "Q": None})
+@hero(sid=540, name="拳师", model="assets/pugilist", slots={"Career": 9090, "Throw": 9084}, modes=["fist"], keys={"E": 9090, "Q": None})
 ```
 
 - `enter`：进入 / 退出的**切换技能**（一个普通的 `@skill`）。形态外按它绑定的键（这里是英雄 `keys` 里的 E）进入；形态内按 `exit_key` 放同一个技能，逻辑层按当前状态切换。
 - `keys`：形态内的按键 → 技能。键可以是原版已占用的 `Mouse0 / Mouse1 / E / Q / LeftShift / F / R`（按玩家当前键位设置，`SettingManager.GetMySettingVal`），也可以是普通额外键。
   值是 SID，或 `{"skill": SID, "fallback": "swallow" | "vanilla"}`：技能此刻不能放（冷却、被禁止、别的 mod 技能在放）时，`swallow` 仍吃掉这个键，`vanilla` 交还原版（冲天拳冷却时 Shift 照常冲刺）。
 - `forbid`：形态内禁止的原版操作：`fire / reload / switch_weapon / aim / weapon_skill / grenade / dash / jump / drop_weapon`。
-- 英雄 `keys`：形态外的按键覆盖；值为 `None` 表示只吃掉这个原版键（外壳英雄 205 的 Q 投掷 1410 在这个英雄身上不可用）。形态内只有形态的按键表与退出键生效，额外技能键（`extra_skills`）只在形态外生效。
+- 英雄 `keys`：形态外的按键覆盖；值为 `None` 表示只吃掉这个原版键（克隆英雄借外壳时，外壳的原版 Q 投掷在这个英雄身上不可用；从零的英雄本来就没有原版 E / Q）。形态内只有形态的按键表与退出键生效，额外技能键（`extra_skills`）只在形态外生效。
 - 形态的 enter 技能、按键里的技能、英雄 `keys` 里的技能自动加进英雄的技能列表。`@skill` 的 `key` 可以不写（只经形态 / 按键覆盖绑定）。
 - 退出键 F 与原版"交互"冲突：**面前有可交互对象（`TriggerManager.instance.CheckOP()` 为假，即会出现交互提示）时 F 照常交互，否则 F 退出形态**。退出键可在 `@mode(exit_key=...)` 改。
 
@@ -457,7 +457,7 @@ class FistStance:
 
 ## 外壳英雄的原版 E / Q（不可释放）
 
-mod 英雄借外壳（拳师借太子 205）时，外壳的原版 E / Q（`m_HeroPerform` 的 Career / Throw，太子是 1302 / 1410）在英雄声明 `keys` 占了这个键时任何时候都不能放；只挂了形态、没占键时在形态里不能放。三道：
+克隆英雄借外壳（例如以太子 205 为 base）时，外壳的原版 E / Q（`m_HeroPerform` 的 Career / Throw，太子是 1302 / 1410）在英雄声明 `keys` 占了这个键时任何时候都不能放；只挂了形态、没占键时在形态里不能放。三道：
 - 原版按键入口：`InputGate` 按这次按下的决定拦 `PCWarPanelManager.OnStartActiveSkills` / `OnButtonUpActiveSkills`（日志 `mode gate action=career down/up blocked by=…`；Q 是 `action=throw`）。
 - 客户端发起：`SkillManager.InitSkill` 的前缀——技能号是输入位 `PlayerSkillAttInfo` / `ThrowAttInfo` 上的技能时直接返回 null（与 `IsCanUseSkill` 拒绝同一个结果），兜住别的入口（手部状态机缓存的按键操作在 `FireHS.Exit` / `NormalHS.op` 里补发 `OnStartActiveSkills` + `OnButtonUpActiveSkills`，不经过本帧的按下决定）。日志 `mode gate action=career down blocked sid=1302 key=E via=InitSkill`。
 - 逻辑层：包 `cl_war.UsePerform`（`UseCachePerform` 经它），外壳的 Career / Throw 被占时返回 `SKILLRET_FAIL`（`_hero.shell_blocked`）。日志 `GFDIAG logic refuse shell-skill sid=1302 hero=540 key=E`。

@@ -8,7 +8,7 @@
 | `loader/` | BepInEx 插件：发现 mod、算指纹、往客户端表加行、把引导代码送进逻辑层 |
 | `runtime/` | 游戏解释器里运行的 Python 包 `gfmod`：模块查找器、注册表、写表、每局钩子、联机握手 |
 | `sdk/` | 打包工具 `gfmod new / build / install / export` |
-| `examples/` | 示例 mod（`example_gun` 武器、`example_patch` 改原版武器、`example_stage` 怪物与关卡、`example_hero` 英雄、`example_cannon` 可带铭刻的开局武器） |
+| `examples/` | 示例 mod（`example_gun` 武器、`example_patch` 改原版武器、`example_stage` 怪物与关卡、`example_hero` 英雄（克隆形态）、`example_brawler` 从零的英雄与 `@skill`、`example_cannon` 可带铭刻的开局武器） |
 | `probe/` | 一次性探针插件（确认游戏侧事实用） |
 | `dev/` | 远程部署/启动脚本 `win.sh`、demo 打包、BepInEx 补丁 |
 | `docs/` | 武器表清单、demo 测试说明 |
@@ -110,6 +110,20 @@ class Brawler:
 - 新英雄在逻辑层和客户端都是自己的编号（501）；技能 `skills=`（技能位）与 `replace={base 技能: 自己的技能}`（不占位的技能）都用自己派生的技能 SID，游戏里按 base 技能 / 英雄编号写死的地方走别名层（见 `modkit/docs/hero_tables.md` 的清单）。Left / Right / Space / Reload 位仍需先 E 变身（客户端要求状态 33604）。
 - 节点方法里要取同一技能的另一个节点类用 `gfmod.node(cls, 节点号)`。示例 `modkit/examples/example_hero`；登记点、Career 使用点、客户端限制、存档处理与依据见 `modkit/docs/hero_tables.md`。
 
+### 从零的英雄（不写 base）
+
+```python
+@hero(sid=540, name={"SimpleCN": "拳师"}, model="assets/pugilist",         # 英雄模型目录：model.json（kind: hero）+ 技能手 / 身体资源包 + 图标
+      slots={"Career": 9090, "Throw": 9084},                               # 选人 / 技能页展示的两个 @skill
+      attrs={"HPMax": 7500, "MoveSpeed": 520}, modes=["fist"], keys={"E": 9090, "Q": None})
+class Pugilist:
+    pass
+```
+
+- 自己的 Career（缺省 = sid）与模型号（缺省 = sid + 10000），不借任何原版英雄；没有原版 E / Q（技能全是 `@skill`），原版 E / Q / 单位技能的入口与 HUD 一律关掉。
+- 技能手动作用表现步骤 `{"do": "hand_anim", "state": "Punch"}`（状态名来自 `model.json` 的 `hand.states`）；`gfmod build` 会离线核对资源包（需要 UnityPy），不过就构建失败。
+- 资源管线：`gfmod export hand 101`（技能手骨架参考）、示例的 `tools/build_arms.sh` / `build_body.sh`。示例 `modkit/examples/example_brawler`；表、E/Q 输入位为空的处理、资源路径与依据见 `modkit/docs/hero_from_scratch.md`。
+
 ## 从零写主动技能（`@skill`）
 
 ```python
@@ -137,7 +151,7 @@ class CollapsingFist:
 - 资源条：`@resource(id, max, gain={"damage": …, "kill": …}, only_in_mode=…)`，技能用 `@skill(cost={"rage": "full"})` 花费；`fx.invulnerable(skill, 秒)` 给施放者免伤。
 - 节点原语：`WinkPos`（冲刺）、`DirectPos`（球 / 扇形 / 环扇 / `cone` 前铺扇形 + 近身圈检测）、`RayCast`（命中扫描；`pellets` / `spread` / `falloff` 霰弹）、`JumpCrash`（起跳下砸）、`JumpAttack`（三维冲刺）、`Timer`（计时；可悬停、落点圈、确认键）；`@skill(charges=, interval=)` 充能。
 - 突进类节点可声明空中倍率与结束后的动量保留（`air_speed_scale` / `air_distance_scale` / `carry_ground` / `carry_air`）；所有受控位移出发前沿路径检测场景与空气墙，夹到可达距离（逻辑层的拉回条件见文档）。
-- 挂到英雄上用 `@hero(extra_skills=[9081, ...])`（独立按键）或形态 / 按键覆盖。示例 `modkit/examples/example_brawler`（崩拳 / 震击 / 冲天拳）；原语参数、表现步骤、链路、击飞的做法与限制、实机日志判据见 `modkit/docs/skill_from_scratch.md`。
+- 挂到英雄上用 `@hero(extra_skills=[9081, ...])`（独立按键）或形态 / 按键覆盖。示例 `modkit/examples/example_brawler`（从零的英雄拳师：手炮 / 崩拳 / 砸地 / 冲天拳 / 毁天灭地）；原语参数、表现步骤、链路、击飞的做法与限制、实机日志判据见 `modkit/docs/skill_from_scratch.md`。
 
 ## 初始武器带铭刻（基础武器 `inscribable=True`）
 

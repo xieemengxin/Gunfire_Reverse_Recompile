@@ -6,8 +6,10 @@
 #   左键 = 手炮（霰弹：准星周围圆形散布 12 发，每发各自判定与结算伤害，远处衰减；每发曳光、命中火花与命中声；4 发充能、逐发恢复，最小间隔 0.33 秒；不阻塞其它技能）
 #   Q = 毁天灭地（拳意满时：升空约 14 米 -> 悬停选点 4 秒（俯视、倒计时条，左键砸落、右键切视角）-> 俯冲砸下；空中免伤）
 #   拳意：只在拳法形态内、按造成的伤害与击杀增长，死亡清零；技能栏上方显示，满时提示"就绪"
-# 形态外：E 只有"变身"，Q 被吃掉（外壳英雄 205 的原版 E / Q 不可用）。
-# 英雄借太子（205）的壳：模型、职业沿用 205（自有英雄壳与职业是后续步骤）。所有技能都是 @skill 从零写的，不以任何原版技能为底。
+# 形态外：E 只有"变身"，Q 被吃掉（这个英雄没有原版 E / Q）。
+# 从零的英雄（@hero 不写 base）：自己的 SID / Career（540）/ 模型号（10540），不借任何原版英雄的壳。
+# 模型目录 assets/pugilist：第一人称技能手（右手大机械拳套 + 左手护腕手套，原创粗模）、第三人称身体、展示模型与图标，见 tools/README_arms.md / README_body.md。
+# 所有技能都是 @skill 从零写的，不以任何原版技能为底；技能手的动作由各技能的 hand_anim 表现步骤驱动（状态名见 assets/pugilist/model.json 的 hand.states）。
 #
 # 写法：节点（内部类）按声明顺序编号（第 0 个、第 1 个……），依次运行：上一个结束时建下一个；when="after_hit" 的节点只在上一个命中过时才建。
 # 类属性是两层共用的参数；charge 给出"蓄力为 0 / 蓄满"时的取值，按蓄力比例插值；Hit 等回调在逻辑层执行，用 cl_action 自由写。
@@ -87,14 +89,16 @@ def _lerp(pair, k):
     return pair[0] + (pair[1] - pair[0]) * k
 
 
-@skill(sid=9081, cooldown=FIST["cooldown"], hold=True, charge_time=FIST["charge_time"], hold_move_scale=FIST["hold_move_scale"],
+@skill(sid=9081, icon="assets/icons/skills/9081.png", cooldown=FIST["cooldown"], hold=True, charge_time=FIST["charge_time"], hold_move_scale=FIST["hold_move_scale"],
        name={"SimpleCN": "崩拳", "TraditionCN": "崩拳", "English": "Collapsing Fist"},
        desc={"SimpleCN": "按住蓄力（最多 1 秒），松开向准星方向冲出：撞到第一个敌人即停，一拳把面前的敌人沿出拳方向打飞；撞墙额外受伤。蓄力越久冲得越远、打得越重。",
              "English": "Hold to charge (up to 1 s), release to dash toward the crosshair: stop at the first enemy and punch everything in front "
                         "flying along the punch; extra damage on wall impact. Longer charge, longer dash, harder hit."})
 class CollapsingFist:
     m_BaseAttrData = {"Att": 60000}
-    show = {"start": [{"do": "fov", "delta": 10.0, "time": 0.12}]}
+    show = {"hold": [{"do": "hand_anim", "state": "ChargeStart", "fade": 0.05}],          # 按住蓄力：拳套后拉（接 ChargeLoop 循环）
+            "start": [{"do": "fov", "delta": 10.0, "time": 0.12},
+                      {"do": "hand_anim", "state": "Punch", "fade": 0.03}]}                 # 松开：冲拳（一次性，结束回形态待机）
 
     class Dash(node.WinkPos):                          # 冲刺：命中第一个敌人即停；人在空中时沿准星方向（含俯仰）冲
         radius = FIST["dash_radius"]
@@ -131,7 +135,7 @@ class CollapsingFist:
         time = FIST["knock_time"] + 0.1
 
 
-@skill(sid=9082, cooldown=SLAM["cooldown"],
+@skill(sid=9082, icon="assets/icons/skills/9082.png", cooldown=SLAM["cooldown"],
        aim={"max_range": SLAM["max_range"], "shape": "cone", "near": SLAM["near"], "radius": SLAM["length"], "angle": SLAM["angle"],
             "tap": SLAM["tap"], "tap_time": SLAM["tap_time"], "move_scale": SLAM["move_scale"]},
        name={"SimpleCN": "砸地", "TraditionCN": "砸地", "English": "Ground Slam"},
@@ -140,6 +144,7 @@ class CollapsingFist:
 class GroundSlam:
     m_BaseAttrData = {"Att": 50000}
     m_ForbidRule = 0                                   # 突进期间不加禁止规则
+    show = {"hold": [{"do": "hand_anim", "state": "SlamRaise", "fade": 0.06}]}      # 按住瞄准：双拳举过头顶（接 SlamHold 循环，扑向落点时保持）
 
     class Hop(node.JumpAttack):                        # 短促的弧线起跳（受控突进，不靠重力）；人在空中时直接朝落点
         toward = "mark"
@@ -164,7 +169,8 @@ class GroundSlam:
         target = "enemy"
         show = {"start": [{"do": "camera_shake", "time": 0.35, "speed": 14.0, "amp": [0.0, 0.0, SLAM["shake_amp"]]},
                           {"do": "effect", "path": "explosion_small", "at": "end", "time": 1.5, "scale": 1.5},
-                          {"do": "sound", "path": "sound_slam", "at": "end"}],
+                          {"do": "sound", "path": "sound_slam", "at": "end"},
+                          {"do": "hand_anim", "state": "SlamLand", "fade": 0.03}],            # 落地：双拳砸到底
                 "hit": [{"do": "hitstop", "time": 0.06, "scale": 0.05}]}
 
         @classmethod
@@ -178,7 +184,7 @@ class GroundSlam:
         time = 0.25
 
 
-@skill(sid=9083, cooldown=SKYWARD["cooldown"], blocking=SKYWARD["blocking"],
+@skill(sid=9083, icon="assets/icons/skills/9083.png", cooldown=SKYWARD["cooldown"], blocking=SKYWARD["blocking"],
        name={"SimpleCN": "冲天拳", "TraditionCN": "沖天拳", "English": "Skyward Fist"},
        desc={"SimpleCN": "向前上方挥出一拳并快速升空：面前的敌人受到伤害并被挑飞到与你同高；空中可立刻接崩拳、砸地或手炮。",
              "English": "A rising punch that rockets you upward: enemies in front are launched to your height. Chain into Collapsing Fist, Ground Slam or the Hand Cannon mid-air."})
@@ -191,7 +197,8 @@ class SkywardFist:
         center = "front"
         offset = SKYWARD["offset"]
         target = "enemy"
-        show = {"start": [{"do": "sound", "path": "sound_hit", "at": "self"}],
+        show = {"start": [{"do": "sound", "path": "sound_hit", "at": "self"},
+                          {"do": "hand_anim", "state": "Uppercut", "fade": 0.03}],           # 自下而上的勾拳
                 "hit": [{"do": "camera_shake", "time": 0.12, "speed": 14.0, "amp": [0.0, 0.0, 2.5]},
                         {"do": "sound", "path": "sound_hit_rock", "at": "end"}]}
 
@@ -211,7 +218,7 @@ class SkywardFist:
         hover = True
 
 
-@skill(sid=9091, cooldown=CANNON["recover"], charges=CANNON["charges"], interval=CANNON["interval"], blocking=False,
+@skill(sid=9091, icon="assets/icons/skills/9091.png", cooldown=CANNON["recover"], charges=CANNON["charges"], interval=CANNON["interval"], blocking=False,
        name={"SimpleCN": "手炮", "TraditionCN": "手炮", "English": "Hand Cannon"},
        desc={"SimpleCN": "拳法形态下的左键：一发霰弹，准星周围散开十几颗弹丸，贴脸全中、远了散开衰减。4 发充能，逐发恢复。",
              "English": "Fist Stance LMB: a shotgun blast of a dozen pellets around the crosshair: devastating up close, spreading and weakening with range. 4 charges, refilled one by one."})
@@ -219,7 +226,8 @@ class HandCannon:
     m_BaseAttrData = {"Att": 40000}
     show = {"start": [{"do": "camera_shake", "time": 0.08, "speed": 22.0, "amp": [0.0, 0.0, CANNON["recoil"]]},
                       {"do": "fov", "delta": -2.0, "time": 0.03, "back": 0.08},
-                      {"do": "sound", "path": "sound_shotgun", "at": "self"}]}
+                      {"do": "sound", "path": "sound_shotgun", "at": "self"},
+                      {"do": "hand_anim", "state": "CannonFire", "fade": 0.02}]}       # 拳面炮口后坐（连发时从头再播）
 
     class Shot(node.RayCast):                          # 霰弹：逻辑层按客户端报的起点 / 准星方向逐发打射线，每发打中的敌人各调一次 Hit
         distance = CANNON["distance"]
@@ -243,7 +251,7 @@ class Rage:
     pass
 
 
-@skill(sid=9084, cooldown=1.0, cost={"rage": "full"},
+@skill(sid=9084, icon="assets/icons/skills/9084.png", cooldown=1.0, cost={"rage": "full"},
        name={"SimpleCN": "毁天灭地", "TraditionCN": "毀天滅地", "English": "Cataclysm"},
        desc={"SimpleCN": "拳意满时可用：腾空而起，悬停选定落点（地面圆圈，左键确认或超时），俯冲砸下，摧毁一大片敌人。空中免伤。",
              "English": "Needs full Fury: soar up, pick a landing spot (ground ring; LMB to confirm), then dive and smash a wide area. Immune to damage while airborne."})
@@ -260,6 +268,7 @@ class Cataclysm:
         speed = FINALE["rise_speed"]
         time = FINALE["rise_time"]
         stop_on_hit = False
+        show = {"start": [{"do": "hand_anim", "state": "UltRise", "fade": 0.05}]}       # 拳套收到右上蓄势
 
     class Aim(node.Timer):                             # 悬停选点：落点圈跟着准星，倒计时条；左键提前砸落，右键切换俯视 / 第一人称
         time = FINALE["hover_time"]
@@ -271,11 +280,13 @@ class Cataclysm:
         view = FINALE["view"]
         view_key = FINALE["view_key"]
         view_height = FINALE["view_height"]
+        show = {"start": [{"do": "hand_anim", "state": "UltHover", "fade": 0.1}]}       # 悬停：举拳待落
 
     class Dive(node.JumpAttack):                       # 朝落点俯冲，碰到地面即停
         toward = "mark"
         speed = FINALE["dive_speed"]
         time = FINALE["dive_time"]
+        show = {"start": [{"do": "hand_anim", "state": "UltDive", "fade": 0.05}]}       # 俯冲：双拳朝下
 
     class Impact(node.DirectPos):
         radius = FINALE["radius"]
@@ -285,7 +296,8 @@ class Cataclysm:
                           {"do": "effect", "path": "explosion", "at": "end", "time": 2.5, "scale": 2.5},
                           {"do": "sound", "path": "sound_explosion", "at": "end"},
                           {"do": "sound", "path": "sound_slam", "at": "end"},
-                          {"do": "fov", "delta": -8.0, "time": 0.08, "back": 0.25}],
+                          {"do": "fov", "delta": -8.0, "time": 0.08, "back": 0.25},
+                          {"do": "hand_anim", "state": "UltLand", "fade": 0.03}],
                 "hit": [{"do": "hitstop", "time": 0.08, "scale": 0.05}]}
 
         @classmethod
@@ -299,7 +311,7 @@ class Cataclysm:
         time = 0.3
 
 
-@skill(sid=9090, cooldown=SHIFT["cooldown"],
+@skill(sid=9090, icon="assets/icons/skills/9090.png", cooldown=SHIFT["cooldown"],
        name={"SimpleCN": "拳法形态", "TraditionCN": "拳法形態", "English": "Fist Stance"},
        desc={"SimpleCN": "收起枪械，进入拳法形态：左键手炮、右键崩拳、Shift 冲天拳、E 砸地、Q 毁天灭地（拳意满时）。再按 F（面前没有可交互对象时）退出。",
              "English": "Holster your guns and enter Fist Stance: RMB Collapsing Fist, Shift Skyward Fist, E Ground Slam. Press F (with nothing to interact with) to leave."})
@@ -311,17 +323,23 @@ class FistStanceToggle:                               # 形态的 enter 切换�
 @mode(id="fist", enter=9090, exit_key="F",
       forbid=["fire", "reload", "switch_weapon", "aim", "weapon_skill", "grenade", "drop_weapon"],
       keys={"Mouse0": 9091, "Mouse1": 9081, "LeftShift": {"skill": 9083, "fallback": "vanilla"}, "E": 9082, "Q": 9084},
-      show={"enter": [{"do": "weapon_down", "time": 0.15}, {"do": "fov", "delta": -4.0, "time": 0.15, "back": 0.2}],
-            "exit": [{"do": "weapon_up", "time": 0.25}]})
+      show={"enter": [{"do": "weapon_down", "time": 0.15}, {"do": "fov", "delta": -4.0, "time": 0.15, "back": 0.2},
+                      {"do": "hand_anim", "state": "Enter", "fade": 0.05}],            # 举起拳套（接 FormIdle）
+            "exit": [{"do": "weapon_up", "time": 0.25}, {"do": "hand_anim", "state": "Exit", "fade": 0.05}]})   # 收走（接 Hidden）
 class FistStance:
     pass
 
 
-@hero(sid=540, base=205,
+@hero(sid=540,                                       # 不写 base：从零的英雄（Career 540、模型号 10540，缺省值）
       name={"SimpleCN": "拳师", "TraditionCN": "拳師", "English": "Pugilist"},
-      desc={"SimpleCN": "GFMod 示例英雄：平时持枪，E 进入拳法形态（右键崩拳、Shift 冲天拳、E 砸地），F 退出。",
-            "English": "GFMod sample hero: guns by default, E enters Fist Stance (RMB Collapsing Fist, Shift Skyward Fist, E Ground Slam), F leaves."},
+      desc={"SimpleCN": "GFMod 示例英雄：平时持枪，E 进入拳法形态（左键手炮、右键崩拳、Shift 冲天拳、E 砸地、Q 毁天灭地），F 退出。",
+            "English": "GFMod sample hero: guns by default, E enters Fist Stance (LMB Hand Cannon, RMB Collapsing Fist, Shift Skyward Fist, E Ground Slam, Q Cataclysm), F leaves."},
+      model="assets/pugilist",                         # 技能手、第三人称身体、展示模型、图标
+      slots={"Career": 9090, "Throw": 9084},           # 选人 / 技能页展示的两个技能
+      attrs={"HPMax": 7500, "ShieldMax": 5000, "MoveSpeed": 520, "Toughness": 20},
+      defend="shield",
+      start_weapon=1202,
       modes=["fist"],
-      keys={"E": 9090, "Q": None})                    # 形态外：E 变身；Q 只吃掉（外壳英雄的原版投掷不可用）
+      keys={"E": 9090, "Q": None})                    # 形态外：E 变身；Q 只吃掉（这个英雄没有原版投掷）
 class Pugilist:
     pass

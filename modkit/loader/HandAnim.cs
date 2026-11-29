@@ -73,10 +73,14 @@ static class HandAnim
                 return false;
             }
 
-            var len = a.GetCurrentAnimatorStateInfo(0).length;
+            var info = a.GetCurrentAnimatorStateInfo(0);
+            var len = info.length;
             var normalized = fade <= 0 ? 0f : len > 0.01f ? Math.Min(fade / len, 1f) : 0f;
-            a.CrossFade(state, normalized, 0);
-            Diag("play-" + where + "-" + state, $"play state={state} fade={fade:0.###}s (normalized {normalized:0.###} of {len:0.###}s) at={where} from={Current ?? "-"}", 6);
+            // 同一个状态再来一次（手炮连发）：从头播；否则交叉淡入，目标状态从 0 开始
+            var again = info.IsName(state);
+            if (again || normalized <= 0f) a.Play(state, 0, 0f);
+            else a.CrossFade(state, normalized, 0, 0f);
+            Diag("play-" + where + "-" + state, $"play state={state} fade={fade:0.###}s (normalized {normalized:0.###} of {len:0.###}s) again={again} at={where} from={Current ?? "-"}", 6);
             Current = state;
             return true;
         }

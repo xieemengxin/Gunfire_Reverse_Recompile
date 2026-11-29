@@ -540,6 +540,15 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
         Check($"从零英雄：非法声明（{want}）-> 整套不启用", !bad.Ok && bad.Error.Contains(want), bad.Error);
     }
 
+    root = NewRoot(); HeroMod(root, "a", "a", S(540), scratchSkills);
+    var fp0 = ModScanner.Scan(root).Fingerprint;
+    Directory.CreateDirectory(Path.Combine(root, "a", "assets/p/body"));
+    File.WriteAllText(Path.Combine(root, "a", "assets/p/body/ybot.bundle"), "y");
+    var fp1 = ModScanner.Scan(root).Fingerprint;
+    File.WriteAllText(Path.Combine(root, "a", "assets/p/arms.bundle"), "a");
+    var fp2 = ModScanner.Scan(root).Fingerprint;
+    Check("从零英雄：可选资源包不进指纹（有没有都能联机），必需的包进指纹", fp0 == fp1 && fp1 != fp2 && fp0 != "");
+
     root = NewRoot(); HeroMod(root, "a", "a", S(540)); HeroMod(root, "b", "b", S(541, career: 540), scratchSkills);
     var dupCareer = ModScanner.Scan(root);
     Check("从零英雄：跨 mod Career 重复", !dupCareer.Ok && dupCareer.Error.Contains("Career 540"), dupCareer.Error);
@@ -676,7 +685,9 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
     Bad("不认识的节点种类", Skill(9081, "Z", Node(0, "Laser", "{}")), contains: "种类");
     Bad("冲刺缺 distance", Skill(9081, "Z", Node(0, "WinkPos", "{\"speed\":20.0}")), contains: "distance");
     Bad("不蓄力的技能有蓄力区间", Skill(9081, "Z", wink), contains: "蓄力");
-    Bad("不认识的表现步骤", Skill(9081, "Z", timer.Replace("\"index\":1", "\"index\":0"), false, "{\"start\":[{\"do\":\"hand_anim\",\"delay\":0.0}]}"), contains: "表现步骤");
+    Bad("不认识的表现步骤", Skill(9081, "Z", timer.Replace("\"index\":1", "\"index\":0"), false, "{\"start\":[{\"do\":\"explode\",\"delay\":0.0}]}"), contains: "表现步骤");
+    Bad("hold 时间线只对按住的技能", Skill(9081, "Z", timer.Replace("\"index\":1", "\"index\":0"), false, "{\"hold\":[{\"do\":\"hand_anim\",\"state\":\"A\",\"delay\":0.0}]}"), contains: "hold");
+    Bad("hold 时间线只能用 hand_anim / fov", Skill(9081, "Z", timer.Replace("\"index\":1", "\"index\":0"), true, "{\"hold\":[{\"do\":\"camera_shake\",\"delay\":0.0}]}"), contains: "show[hold]");
     Bad("同一 mod 内重号", Skill(9081, "Z", timer.Replace("\"index\":1", "\"index\":0")) + "," + Skill(9081, "X", timer.Replace("\"index\":1", "\"index\":0")), contains: "9081");
     Bad("英雄额外技能不是 @skill", Skill(9081, "Z", timer.Replace("\"index\":1", "\"index\":0")), HeroJ(540, "{\"key\":\"X\",\"skill\":9060}"), "9060");
     root = NewRoot();

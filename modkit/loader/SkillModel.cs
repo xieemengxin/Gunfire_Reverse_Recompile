@@ -14,7 +14,8 @@ public static class SkillMath
     public const int ChargeKey = 0x47460001;     // 节点数据 Dict 里的蓄力键（_skillspec.CHARGE_KEY）
     public const int ChargeScale = 1000;
     public static readonly string[] Kinds = { "WinkPos", "DirectPos", "Timer", "RayCast", "JumpCrash", "JumpAttack" };
-    public static readonly string[] Steps = { "weapon_down", "weapon_up", "camera_shake", "fov", "jump", "hitstop", "effect", "sound", "tracer" };
+    public static readonly string[] Steps = { "weapon_down", "weapon_up", "camera_shake", "fov", "jump", "hitstop", "effect", "sound", "tracer", "hand_anim" };
+    public static readonly string[] HoldSteps = { "hand_anim", "fov" };     // 技能的 hold 时间线（按住蓄力 / 瞄准开始时，没有技能对象）能用的步骤（_skillspec.HOLD_STEPS）
 
     /// <summary>节点要求上一个节点命中过才建（when = after_hit）。</summary>
     public static bool NeedsHit(SkillNodeRow node) => node.Str.TryGetValue("when", out var w) && w == "after_hit";
@@ -65,6 +66,12 @@ public static class SkillMath
         foreach (var list in row.Show.Values)
         foreach (var st in list)
             if (Array.IndexOf(Steps, st.Do) < 0) return $"表现步骤 '{st.Do}' 不认识";
+        if (row.Show.TryGetValue("hold", out var holdSteps))
+        {
+            if (!row.Hold && row.Aim == null) return "show 写了 hold，但技能既不是按住蓄力也没有落点指示器";
+            foreach (var st in holdSteps)
+                if (Array.IndexOf(HoldSteps, st.Do) < 0) return $"show[hold] 只能用 {string.Join(" / ", HoldSteps)}，实际有 '{st.Do}'";
+        }
         if (row.ChargeTime <= 0) return "charge_time 必须大于 0";
         if (row.Charges < 1 || row.Charges > 20) return $"charges {row.Charges} 不在 1-20 内";
         if (row.Aim != null && (row.Aim.MaxRange <= 0 || row.Aim.Radius <= 0 || Array.IndexOf(AimShapes, row.Aim.Shape) < 0))

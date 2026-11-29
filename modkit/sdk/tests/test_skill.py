@@ -219,7 +219,13 @@ def test_example_brawler_builds(tmp_path):
     assert c["skills"][0]["hold"] and not c["skills"][1]["hold"]
     assert [n["kind"] for n in c["skills"][0]["nodes"]] == ["WinkPos", "DirectPos", "Timer"]
     assert c["skills"][2]["forbid_rule"] == 0
-    assert c["heroes"][0]["sid"] == 540 and c["heroes"][0]["base"] == 205 and c["heroes"][0]["modes"] == ["fist"]
+    h = c["heroes"][0]
+    assert h["sid"] == 540 and h["base"] is None and h["modes"] == ["fist"]        # 从零的英雄（不借外壳）
+    assert (h["career"], h["shape"], h["slots"]) == (540, 10540, {"Career": 9090, "Throw": 9084, "": 1310})
+    assert [b["file"] for b in h["model"]["bundles"]][:2] == ["assets/pugilist/pugilist_arms.bundle", "assets/pugilist/pugilist_body_basic.bundle"]
+    assert "Punch" in h["model"]["hand"]["states"] and h["model"]["hand"]["default"] == "Hidden"
+    assert c["skills"][0]["show"]["hold"][0] == {"do": "hand_anim", "state": "ChargeStart", "fade": 0.05, "delay": 0.0}
+    assert all(s["icon"] == "assets/icons/skills/%d.png" % s["sid"] for s in c["skills"])
     assert c["heroes"][0]["keys"] == {"E": {"skill": 9090, "fallback": "swallow"}, "Q": {"skill": None, "fallback": "swallow"}}
     mode = c["modes"][0]
     assert mode["id"] == "fist" and mode["enter"] == 9090 and mode["exit_key"] == "F"

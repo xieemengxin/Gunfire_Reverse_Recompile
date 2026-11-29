@@ -5,3 +5,5 @@ dev/interop/
 **/obj/
 __pycache__/
 .pytest_cache/
+# 示例拳师的 Y Bot 身体包（第三方素材，使用者本地转换；构建时若存在会被复制进产物）
+examples/build/example_brawler/assets/pugilist/body/
