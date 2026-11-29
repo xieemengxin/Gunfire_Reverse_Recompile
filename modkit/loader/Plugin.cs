@@ -27,6 +27,7 @@ public class Plugin : BasePlugin
     public override void Load()
     {
         L = Log;
+        ResMissDiag.InstallEarly();   // 资源缺失提示的诊断补丁：先于一切其它初始化
         PluginDir = Path.GetDirectoryName(typeof(Plugin).Assembly.Location);
         StateDir = Path.Combine(Paths.BepInExRootPath, "gfmod");
         Directory.CreateDirectory(StateDir);

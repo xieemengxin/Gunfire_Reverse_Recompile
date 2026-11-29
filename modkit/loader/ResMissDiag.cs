@@ -108,9 +108,44 @@ static class ResMissDiag
         return $"loseResourceCount={Static("loseResourceCount")} maxloseResourceCount={Static("maxloseResourceCount")} needShowLoseResource={Static("needShowLoseResource")}{keys}";
     }
 
+    static string lastWarn = "";
+    static bool earlyInstalled;
+
+    /// <summary>
+    ///     Plugin.Load 的第一件事：先把 LoseResource / IsLoseResource / ShowLoseResTips 的诊断补丁装上（任何其它初始化之前）。
+    ///     这一刻不读游戏静态量（类可能还没初始化，读它有风险）；之后在 Timeline() 各阶段 dump。逐类补丁循环会再装一次，日志已去重。
+    /// </summary>
+    public static void InstallEarly()
+    {
+        if (earlyInstalled) return;
+        earlyInstalled = true;
+        try
+        {
+            var harmony = new Harmony("gfmod.resmiss");
+            harmony.CreateClassProcessor(typeof(LoseResourceDiagPatch)).Patch();
+            harmony.CreateClassProcessor(typeof(IsLoseResourceDiagPatch)).Patch();
+            harmony.CreateClassProcessor(typeof(ShowLoseResTipsDiagPatch)).Patch();
+            Plugin.L.LogMessage($"GFDIAG integrity-diag installed first thing in Plugin.Load (no other init has run yet) tick={Environment.TickCount}");
+        }
+        catch (Exception e)
+        {
+            Plugin.L.LogError($"GFDIAG integrity-diag install-failed {e}");
+        }
+    }
+
+    /// <summary>某个阶段（游戏已在运行）dump 一次三个静态量与字典，用来界定缺失发生在哪个阶段之前 / 之后。</summary>
+    public static void Timeline(string stage)
+    {
+        try { Plugin.L.LogMessage($"GFDIAG integrity-timeline stage={stage} tick={Environment.TickCount} fields: {Fields()}"); }
+        catch (Exception e) { Plugin.L.LogError($"GFDIAG integrity-timeline failed {e.Message}"); }
+    }
+
     public static void OnWarning(string via)
     {
-        Plugin.L.LogMessage($"GFDIAG integrity-warning via={via} ownCount={Order.Count} fields: {Fields()} first=[{string.Join(" ; ", Order.Take(12).Select(p => p + " (" + OwnerOf(p) + ")"))}]");
+        var msg = $"via={via} ownCount={Order.Count} fields: {Fields()}";
+        if (msg == lastWarn) return;
+        lastWarn = msg;
+        Plugin.L.LogMessage("GFDIAG integrity-warning " + msg + $" first=[{string.Join(" ; ", Order.Take(12).Select(p => p + " (" + OwnerOf(p) + ")"))}]");
     }
 
     static string lastCheck = "";

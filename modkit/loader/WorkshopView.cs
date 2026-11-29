@@ -90,6 +90,50 @@ static class WorkshopView
         return t;
     }
 
+    /// <summary>
+    ///     左对齐文字：矩形左缘固定在 left（相对父节点中心），宽度取文字实际宽度（超过 maxW 就按 maxW 换行、高度取 wrapH）——
+    ///     不依赖 TMP 的对齐设置（实机上 Left 对齐没有生效，文字被居中）。
+    /// </summary>
+    internal static TextMeshProUGUI L(Transform parent, string name, string text, float size, Color color, float left, float y, float maxW, float h, bool bold = false, float wrapH = 0f)
+    {
+        var t = UiKit.NewTmp(parent, name, text, size, color, new Vector2(maxW, h), new Vector2(left, y));
+        if (bold && Bold() != null) t.font = Bold();
+        t.alignment = TextAlignmentOptions.Left;
+        t.enableWordWrapping = false;
+        var rt = t.rectTransform;
+        rt.pivot = new Vector2(0f, 0.5f);
+        rt.anchoredPosition = new Vector2(left, y);
+        var w = t.preferredWidth + 4f;
+        if (wrapH > 0 && w > maxW) { t.enableWordWrapping = true; t.overflowMode = TextOverflowModes.Ellipsis; rt.sizeDelta = new Vector2(maxW, wrapH); }
+        else rt.sizeDelta = new Vector2(Math.Min(maxW, Math.Max(w, 8f)), h);
+        t.raycastTarget = false;
+        return t;
+    }
+
+    /// <summary>右对齐文字：矩形右缘固定在 right（相对父节点中心），宽度取文字实际宽度。</summary>
+    internal static TextMeshProUGUI R(Transform parent, string name, string text, float size, Color color, float right, float y, float maxW, float h, bool bold = false)
+    {
+        var t = UiKit.NewTmp(parent, name, text, size, color, new Vector2(maxW, h), new Vector2(right, y));
+        if (bold && Bold() != null) t.font = Bold();
+        t.alignment = TextAlignmentOptions.Right;
+        t.enableWordWrapping = false;
+        var rt = t.rectTransform;
+        rt.pivot = new Vector2(1f, 0.5f);
+        rt.anchoredPosition = new Vector2(right, y);
+        rt.sizeDelta = new Vector2(Math.Min(maxW, Math.Max(t.preferredWidth + 4f, 8f)), h);
+        t.raycastTarget = false;
+        return t;
+    }
+
+    /// <summary>改文字并把矩形宽度调成文字实际宽度（配合 L / R：对齐靠矩形边缘，不靠 TMP 的对齐设置）。</summary>
+    internal static void SetText(TextMeshProUGUI t, string text)
+    {
+        if (t == null) return;
+        t.text = text;
+        var rt = t.rectTransform;
+        rt.sizeDelta = new Vector2(Math.Min(1680f, Math.Max(t.preferredWidth + 6f, 8f)), rt.sizeDelta.y);
+    }
+
     internal static Image Slice(Image img, Sprite sprite)
     {
         if (sprite != null) { img.sprite = sprite; img.type = Image.Type.Sliced; }
@@ -119,7 +163,8 @@ static class WorkshopView
         var panelName = Workshop.PanelSpriteName;
         var panelSprite = string.IsNullOrEmpty(panelName) || panelName == "none" ? null : UiKit.FindSprite(panelName);
         Workshop.Diag($"panel-sprite want={panelName} got={(panelSprite != null ? panelSprite.name + " border=" + panelSprite.border + " rect=" + panelSprite.rect.width.ToString("0") + "x" + panelSprite.rect.height.ToString("0") : "null")}");
-        var bg = UiKit.NewImage(root, "bg", null, panelSprite != null ? Color.white : Ink, new Vector2(1740, 960), Vector2.zero);
+        // bg_popup 本身是灰褐色，乘一个深蓝灰的色调，与里面的深蓝列表区协调；边框随之变暗但仍可见
+        var bg = UiKit.NewImage(root, "bg", null, panelSprite != null ? new Color(0.30f, 0.34f, 0.50f, 1f) : Ink, new Vector2(1740, 960), Vector2.zero);
         Slice(bg, panelSprite ?? BaseSprite());
         bg.raycastTarget = true;
         var edge = new Color(Gold.r, Gold.g, Gold.b, 0.85f);
@@ -149,17 +194,17 @@ static class WorkshopView
         inst = UiKit.NewRect(root, "installed", new Vector2(1740, 960), Vector2.zero);
 
         // 汇总行 + 操作按钮（右对齐成一排，宽度与间距固定）
-        summary = T(inst, "summary", "", 30f, Text, new Vector2(420, 50), new Vector2(-240, 358), TextAlignmentOptions.Left, true);
-        MakeButton(inst, "open_folder", Tr("打开 mods 文件夹", "Open mods folder"), new Vector2(300, 56), new Vector2(278, 358), OpenModsFolder, 28f);
-        MakeButton(inst, "all_on", Tr("全部启用", "Enable all"), new Vector2(190, 56), new Vector2(580, 358), () => { Workshop.SetAll(true); Redraw(); }, 28f);
-        var offBtn = MakeButton(inst, "all_off", Tr("全部禁用", "Disable all"), new Vector2(190, 56), new Vector2(784, 358), OnDisableAll, 28f);
+        summary = L(inst, "summary", "", 30f, Text, -450f, 358f, 440f, 50f, true);
+        MakeButton(inst, "open_folder", Tr("打开 mods 文件夹", "Open mods folder"), new Vector2(300, 56), new Vector2(244, 358), OpenModsFolder, 28f);
+        MakeButton(inst, "all_on", Tr("全部启用", "Enable all"), new Vector2(190, 56), new Vector2(551, 358), () => { Workshop.SetAll(true); Redraw(); }, 28f);
+        var offBtn = MakeButton(inst, "all_off", Tr("全部禁用", "Disable all"), new Vector2(190, 56), new Vector2(755, 358), OnDisableAll, 28f);
         disableAllLabel = offBtn.transform.Find("label").GetComponent<TextMeshProUGUI>();
 
         // 指纹：单独一行小字（只显示前 16 位），点击复制完整值
         var fpHit = UiKit.NewImage(inst, "fingerprint_hit", null, new Color(1, 1, 1, 0.001f), new Vector2(1000, 36), new Vector2(-340, 303));
         fpHit.raycastTarget = true;
         fpHit.gameObject.AddComponent<Button>().onClick.AddListener((UnityEngine.Events.UnityAction)(() => CopyFingerprint()));
-        fingerprint = T(fpHit.transform, "fingerprint", "", 22f, Dim, new Vector2(990, 34), Vector2.zero, TextAlignmentOptions.Left);
+        fingerprint = L(fpHit.transform, "fingerprint", "", 22f, Dim, -495f, 0f, 990f, 34f);
         fingerprint.raycastTarget = false;
 
         // 左：列表；右：详情（各自垫一层不透明的暗底）
@@ -169,11 +214,11 @@ static class WorkshopView
         detailScroll = MakeScroll(inst, "detail", new Vector2(1040, 630), new Vector2(330, -55), out detailContent);
 
         // "重启后生效"醒目条 + 状态条
-        banner = T(root, "banner", "", 30f, Warn, new Vector2(1700, 44), new Vector2(0, -396), TextAlignmentOptions.Left, true);
-        footer = T(root, "footer", "", 24f, Text, new Vector2(1700, 36), new Vector2(0, -434), TextAlignmentOptions.Left);
+        banner = L(root, "banner", "", 30f, Warn, -840f, -392f, 1680f, 40f, true);
+        footer = L(root, "footer", "", 24f, Text, -840f, -424f, 1680f, 36f);
         footer.enableWordWrapping = false;
         footer.richText = true;
-        hint = T(root, "hint", "", 20f, Dim, new Vector2(1700, 30), new Vector2(0, -462), TextAlignmentOptions.Left);
+        hint = L(root, "hint", "", 20f, Dim, -840f, -456f, 1680f, 30f);
         builtFor = null;
         firstListDraw = true;
         MarketTab = false;
@@ -212,7 +257,7 @@ static class WorkshopView
         if (string.IsNullOrEmpty(fingerprintFull)) return;
         GUIUtility.systemCopyBuffer = fingerprintFull;
         Workshop.Diag("fingerprint-copied");
-        fingerprint.text = Tr("已复制完整指纹（", "Copied full fingerprint (") + fingerprintFull.Length + Tr(" 位）", " chars)");
+        SetText(fingerprint, Tr("已复制完整指纹（", "Copied full fingerprint (") + fingerprintFull.Length + Tr(" 位）", " chars)"));
     }
 
     public static void Destroy()
@@ -222,6 +267,7 @@ static class WorkshopView
         canvas = null; root = null; listContent = null; detailContent = null; listScroll = null; detailScroll = null;
         previewImage = null; inst = null; tabInstalledImg = null; tabMarketImg = null;
         WorkshopMarketView.Destroy();
+        Bars.Clear();
     }
 
     public static void Tick()
@@ -235,6 +281,7 @@ static class WorkshopView
             disableAllLabel.color = Text;
         }
 
+        UpdateBars();
         if (MarketTab) { WorkshopMarketView.Tick(); return; }
         Wheel();
         var err = Workshop.RuntimeError(out var reported);
@@ -275,9 +322,9 @@ static class WorkshopView
         if (canvas == null || Workshop.Snapshot == null) return;
         var snap = Workshop.Snapshot;
         builtFor = (File.Exists(Path.Combine(Plugin.StateDir, "report.json")) ? "r" : "-") + (Workshop.RuntimeError(out _) ?? "");
-        summary.text = Workshop.IsZh ? snap.SummaryLine() : $"{snap.Total} mods, {snap.EnabledCount} enabled";
+        SetText(summary, Workshop.IsZh ? snap.SummaryLine() : $"{snap.Total} mods, {snap.EnabledCount} enabled");
         fingerprintFull = snap.Fingerprint ?? "";
-        fingerprint.text = Tr("指纹（联机一致性）  ", "Fingerprint  ") + (fingerprintFull.Length == 0 ? Tr("（无）", "(none)") : fingerprintFull.Substring(0, Math.Min(16, fingerprintFull.Length)) + Tr("…（点击复制完整值）", "... (click to copy)"));
+        SetText(fingerprint, Tr("指纹（联机一致性）  ", "Fingerprint  ") + (fingerprintFull.Length == 0 ? Tr("（无）", "(none)") : fingerprintFull.Substring(0, Math.Min(16, fingerprintFull.Length)) + Tr("…（点击复制完整值）", "... (click to copy)")));
 
         DrawList(snap);
         DrawDetail(snap);
@@ -310,16 +357,13 @@ static class WorkshopView
                 Line(rt, "ln_b", new Vector2(628, 2), new Vector2(0, -(RowH - 6) / 2f + 1), new Color(Gold.r, Gold.g, Gold.b, 0.6f));
             }
 
-            T(rt, "order", entry.Index > 0 ? entry.Index.ToString() : "-", 24f, Dim, new Vector2(34, 36), new Vector2(-292, 0), TextAlignmentOptions.Center);
-            // 名称区域加宽到 410，允许两行；版本 / 作者一行小字在下；状态靠右留足边距
-            var name = T(rt, "name", entry.Meta.DisplayName(Workshop.Lang()), 28f, Text, new Vector2(410, 76), new Vector2(-62, 12), TextAlignmentOptions.Left, true);
-            name.enableWordWrapping = true;
-            name.overflowMode = TextOverflowModes.Ellipsis;
-            T(rt, "sub", $"v{entry.Meta.Version}   {entry.Meta.Author}".TrimEnd(), 22f, Dim, new Vector2(410, 28), new Vector2(-62, -34), TextAlignmentOptions.Left);
-            var st = T(rt, "status", StatusText.Label(entry.Status, Workshop.IsZh) + (entry.PendingChange ? "*" : ""), 22f, StatusColor(entry.Status), new Vector2(150, 34), new Vector2(222, 18), TextAlignmentOptions.Right, true);
-            st.enableWordWrapping = false;
+            // 行内布局（行宽 628，中心为 0）：序号 / 名称 / 版本作者靠左固定，状态靠右固定，互不依赖对齐设置
+            L(rt, "order", entry.Index > 0 ? entry.Index.ToString() : "-", 24f, Dim, -300f, 0f, 36f, 36f);
+            L(rt, "name", entry.Meta.DisplayName(Workshop.Lang()), 28f, Text, -258f, 14f, 392f, 40f, true, 76f);
+            L(rt, "sub", $"v{entry.Meta.Version}   {entry.Meta.Author}".TrimEnd(), 22f, Dim, -258f, -32f, 392f, 28f);
+            R(rt, "status", StatusText.Label(entry.Status, Workshop.IsZh) + (entry.PendingChange ? "*" : ""), 22f, StatusColor(entry.Status), 290f, 18f, 150f, 34f, true);
             if (entry.PendingChange)
-                T(rt, "pending", entry.PendingWillLoad ? Tr("重启后启用", "on after restart") : Tr("重启后停用", "off after restart"), 19f, Warn, new Vector2(150, 28), new Vector2(222, -22), TextAlignmentOptions.Right);
+                R(rt, "pending", entry.PendingWillLoad ? Tr("重启后启用", "on after restart") : Tr("重启后停用", "off after restart"), 19f, Warn, 290f, -20f, 150f, 28f);
         }
 
         listContent.anchoredPosition = new Vector2(0, firstListDraw ? 0f : Math.Min(keepY, Math.Max(0f, listContent.sizeDelta.y - 630f)));
@@ -435,10 +479,11 @@ static class WorkshopView
             sb.Append($"<color=#{ColorUtility.ToHtmlStringRGB(Bad)}>{Tr("本次启动：mod 未生效（任一 mod 出错整套不启用）", "This session: mods NOT active (any error disables all)")}  {Esc(first)}</color>");
         }
 
-        footer.text = sb.ToString();
-        banner.text = snap.Pending.Count > 0 ? $"{Tr("启用状态已修改（", "Changes saved (")}{snap.Pending.Count}{Tr(" 项）：重启游戏后生效", "): restart the game to apply")}" : "";
-        hint.text = Tr("Esc 关闭", "Esc to close")
-                    + (Workshop.DevConsoleOn ? Tr("    开发控制台已开启（F8）", "    dev console on (F8)") : "");
+        footer.richText = true;
+        SetText(footer, sb.ToString());
+        SetText(banner, snap.Pending.Count > 0 ? $"{Tr("启用状态已修改（", "Changes saved (")}{snap.Pending.Count}{Tr(" 项）：重启游戏后生效", "): restart the game to apply")}" : "");
+        SetText(hint, Tr("Esc 关闭", "Esc to close")
+                    + (Workshop.DevConsoleOn ? Tr("    开发控制台已开启（F8）", "    dev console on (F8)") : ""));
     }
 
     // ------------------------------------------------------------ 小部件
@@ -467,6 +512,43 @@ static class WorkshopView
     static void Diamond(Transform parent, string name, Vector2 pos) =>
         UiKit.NewImage(parent, name, null, Gold, new Vector2(12, 12), pos, 45f).raycastTarget = false;
 
+    sealed class Bar { public Image Handle; public RectTransform Content, Track; public float ViewH; }
+    static readonly List<Bar> Bars = new();
+
+    /// <summary>右缘一条细滚动条（轨道 + 滑块），只显示位置；每帧由 UpdateBars 跟随内容位置。</summary>
+    static void AddBar(Transform holder, RectTransform content, float viewH)
+    {
+        var track = UiKit.NewImage(holder, "bar_track", null, new Color(1f, 1f, 1f, 0.08f), new Vector2(6, viewH - 8), new Vector2(-4, 0));
+        var rt = track.rectTransform;
+        rt.anchorMin = rt.anchorMax = new Vector2(1f, 0.5f);
+        rt.pivot = new Vector2(1f, 0.5f);
+        rt.anchoredPosition = new Vector2(-4, 0);
+        var handle = UiKit.NewImage(track.transform, "bar_handle", null, new Color(Gold.r, Gold.g, Gold.b, 0.75f), new Vector2(6, 40), Vector2.zero);
+        var hrt = handle.rectTransform;
+        hrt.anchorMin = hrt.anchorMax = new Vector2(0.5f, 1f);
+        hrt.pivot = new Vector2(0.5f, 1f);
+        Bars.Add(new Bar { Handle = handle, Content = content, Track = rt, ViewH = viewH });
+    }
+
+    internal static void UpdateBars()
+    {
+        for (var i = Bars.Count - 1; i >= 0; i--)
+        {
+            var b = Bars[i];
+            if (b.Handle == null || b.Content == null) { Bars.RemoveAt(i); continue; }
+            if (!b.Content.gameObject.activeInHierarchy) continue;
+            var ch = b.Content.sizeDelta.y;
+            var show = ch > b.ViewH + 1f;
+            b.Track.gameObject.SetActive(show);
+            if (!show) continue;
+            var trackH = b.ViewH - 8f;
+            var hh = Math.Max(30f, trackH * b.ViewH / ch);
+            var t = Mathf.Clamp01(b.Content.anchoredPosition.y / Math.Max(1f, ch - b.ViewH));
+            b.Handle.rectTransform.sizeDelta = new Vector2(6, hh);
+            b.Handle.rectTransform.anchoredPosition = new Vector2(0, -(trackH - hh) * t);
+        }
+    }
+
     internal static ScrollRect MakeScroll(Transform parent, string name, Vector2 size, Vector2 pos, out RectTransform content)
     {
         var holder = UiKit.NewImage(parent, name, null, new Color(0, 0, 0, 0.01f), size, pos);
@@ -485,6 +567,7 @@ static class WorkshopView
         scroll.movementType = ScrollRect.MovementType.Clamped;
         scroll.scrollSensitivity = 40f;
         content = c;
+        AddBar(holder.transform, c, size.y);
         return scroll;
     }
 
@@ -496,7 +579,7 @@ static class WorkshopView
         _ => Bad,
     };
 
-    internal static void SetHint(string text) { if (hint != null) hint.text = text; }
+    internal static void SetHint(string text) { if (hint != null) SetText(hint, text); }
 
     internal static string Esc(string s) => (s ?? "").Replace("<", "‹");
 

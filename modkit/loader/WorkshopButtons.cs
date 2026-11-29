@@ -83,7 +83,7 @@ static class WorkshopButtons
                     var t = UiKit.NewTmp(go.transform, "gfmod_label" + suffix, label, fontSize, color, natural, off);
                     if (font != null) t.font = font;
                     t.alignment = TextAlignmentOptions.Center;
-                    t.raycastTarget = false;
+                    t.raycastTarget = suffix.Length == 0;      // 文字所在矩形（比 Img_Inside 的小图宽）也接收点击，事件冒泡到根上的 M1Button
                     var le = t.gameObject.AddComponent<LayoutElement>();
                     le.ignoreLayout = true;
                 }
@@ -127,6 +127,39 @@ static class WorkshopEntryButton
     /// <summary>入口按钮建成（或发现已在）的时间（unscaledTime），没建成为 0。</summary>
     public static float BuiltAt;
     static bool diagDone;
+    static M1Button srcCached;
+    static GameObject cloneCached;
+    static CanvasGroup srcGroup, cloneGroup;
+    static float lastSyncLog;
+
+    /// <summary>
+    ///     每帧让克隆体的显隐 / alpha / 可交互跟随原件 Setting_button（实机：克隆体根上的 CanvasGroup.alpha = 0，位置占了文字不显示——
+    ///     原版菜单项的入场动画把原件带到 1，克隆体建得晚、Animator 停在 alpha 0 的状态）。之后每次回到主界面 / 菜单整体淡入淡出，克隆体都与"设置"一致。
+    /// </summary>
+    public static void Sync()
+    {
+        if (cloneCached == null || srcCached == null) return;
+        try
+        {
+            srcGroup ??= srcCached.GetComponent<CanvasGroup>();
+            cloneGroup ??= cloneCached.GetComponent<CanvasGroup>();
+            var active = srcCached.gameObject.activeSelf;
+            if (cloneCached.activeSelf != active) cloneCached.SetActive(active);
+            if (srcGroup == null || cloneGroup == null) return;
+            if (!Mathf.Approximately(cloneGroup.alpha, srcGroup.alpha))
+            {
+                if (cloneGroup.alpha == 0f && srcGroup.alpha > 0f && Time.unscaledTime - lastSyncLog > 5f) { lastSyncLog = Time.unscaledTime; Workshop.Diag($"entry-alpha-sync clone=0 -> src={srcGroup.alpha:0.##}"); }
+                cloneGroup.alpha = srcGroup.alpha;
+            }
+
+            cloneGroup.blocksRaycasts = srcGroup.blocksRaycasts;
+        }
+        catch (Exception e)
+        {
+            Workshop.Diag($"entry-sync-failed {e.GetType().Name}: {e.Message}");
+            cloneCached = null;
+        }
+    }
 
     /// <summary>手柄 / 键盘菜单导航：原版菜单项的 DYSelect 用 upSel / downSel 串成一条链；把克隆体插到"设置"与它原来的下一项之间。</summary>
     static void WireSelect(M1Button source, GameObject clone)
@@ -156,7 +189,7 @@ static class WorkshopEntryButton
         {
             var groups = root.GetComponentsInParent<CanvasGroup>();
             for (var i = 0; i < groups.Length; i++)
-                Workshop.Diag($"entry-diag canvasgroup on={PathOf(groups[i].transform)} alpha={groups[i].alpha:0.##} interactable={groups[i].interactable}");
+                Workshop.Diag($"entry-diag canvasgroup on={PathOf(groups[i].transform)} alpha={groups[i].alpha:0.##}");
             Walk(root, root);
         }
         catch (Exception e)
@@ -183,12 +216,13 @@ static class WorkshopEntryButton
     public static void Ensure()
     {
         var source = WorkshopButtons.FindSource();
-        if (source == null) { BuiltAt = 0; Workshop.EntryFailure("no-live-Setting_button"); return; }
+        if (source == null) { BuiltAt = 0; cloneCached = null; srcCached = null; Workshop.EntryFailure("no-live-Setting_button"); return; }
         var parent = source.transform.parent;
         var existing = parent.Find(CloneName);
         if (existing != null)
         {
             if (BuiltAt <= 0) BuiltAt = Time.unscaledTime;
+            if (cloneCached != existing.gameObject) { cloneCached = existing.gameObject; srcCached = source; srcGroup = null; cloneGroup = null; }
             if (!diagDone && Time.unscaledTime - BuiltAt >= 1f) { diagDone = true; DumpDiag(existing); }
             return;
         }
@@ -203,6 +237,8 @@ static class WorkshopEntryButton
             var names = string.Join(",", Enumerable.Range(0, comps.Length).Select(i => comps[i].GetIl2CppType().Name));
             BuiltAt = Time.unscaledTime;
             diagDone = false;
+            cloneCached = go; srcCached = source; srcGroup = null; cloneGroup = null;
+            Sync();
             Workshop.Diag($"entry-built path={PathOf(go.transform)} clonedFrom={PathOf(source.transform)} font={(UiKit.FindTmpFont() != null ? UiKit.FindTmpFont().name : "null")} comps=[{names}]");
         }
         catch (Exception e)

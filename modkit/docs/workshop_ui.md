@@ -132,3 +132,18 @@
 * **缩略图 / 截图**：异步加载，`BepInEx/gfmod/cache/thumbs/` 磁盘缓存（≤ 300 个文件 / 60 MB，按最旧优先清理），内存里留 Sprite；> 512 KB 的丢弃。
 * **日志**：`GFDIAG workshop market-list / market-detail-failed / market-installed / market-install-failed / market-uninstalled / market-verify / market-thumb-failed …`，所有失败带原因（`network` / `timeout` / `bad_format` / 服务端 code）。
 * **没做**：评分 / 评论 / 上传 / 账号 / 自动更新；游戏已占用编号表（`MarketLogic.FindConflicts` 的 `occupied` 参数留了口，客户端目前只用 mod 区间与已装 mod 比对）；市场页的手柄导航。
+
+### 修订（第四轮实机后）
+
+* **入口不可见的根因**：诊断显示克隆体根上 `CanvasGroup.alpha = 0`（两个 TMP 都是 active、preferredW=176、字体正常）。原版菜单项由入场动画把原件带到 1，克隆体建得晚，它的 Animator 停在 alpha 0。
+  修法：`WorkshopEntryButton.Sync()` 每帧（`Update` 与 `LateUpdate` 各一次；Animator 在两者之间写属性，所以 `LateUpdate` 的那次才是最终值）让克隆体的 `activeSelf` / `alpha` / `blocksRaycasts` 跟随 `Setting_button`，
+  因此每次回到主界面、菜单整体淡入淡出，克隆体都与"设置"一致（`CanvasGroup.interactable` 在游戏里被裁剪，不能用）。文字所在矩形（176 宽，比 `Img_Inside` 的 110x44 宽）也接收点击，冒泡到根上的 `M1Button`。
+  文字居中对齐，与其它菜单项同一条竖线。日志 `entry-alpha-sync clone=0 -> src=…`（每 5 秒最多一条）。
+* **文字对齐**：实机上 `TextAlignmentOptions.Left` 没有生效（左对齐的文字被居中）。现在左 / 右对齐一律靠矩形边缘 + 矩形宽度取文字实际宽度（`WorkshopView.L / R / SetText`），不依赖 TMP 对齐。
+* **资源缺失提示的根因（很可能是我们的）**：`ClientTables.CurrentLanguageCode()` 会创建 `MultilanguageData` 单例并跑 `Init`，`Init` 里非 SimpleCN_AD 分支取 `TableData.specialtextdata_English.GetData()`（IDA：`MultilanguageData.Init` 与 `GetSpecialTextData` 是它的仅有调用者）；
+  这在 `DYResourceManager` 的 AB 清单就绪之前调用会走到 `LoseResource`，实机日志 `loseResources` 的键正是 `Res/Configs/EncryptedJson/specialtextdata_English`。该资源在 `data2116`，测试机上存在且大小一致，所以不是文件缺失而是调用太早。
+  我的工坊 `Workshop.Init`（在 `Plugin.Load` 里）曾经调用 `Build()` -> `Lang()` -> `CurrentLanguageCode()`，正是这个早调用。修法：`Workshop.GameReady` 门闩（`Tick` 里看到大厅界面后才置位），`Lang()` 在此之前返回空；`Init` 不再经 `Build()`。
+* **仍需下一轮日志确认**：`ClientTables` 里各表补丁（`GetData` 的 Postfix）里也会调 `CurrentLanguage()`，如果某张表在 AB 清单就绪前就被取到，同样会提前创建单例——那是别人的文件，这里只加了诊断：
+  `ResMissDiag.InstallEarly()` 现在是 `Plugin.Load` 的第一件事（日志 `integrity-diag installed first thing …`），大厅就绪时 `integrity-timeline stage=lobby-ready … fields:`，`res-miss` 的调用栈会直接指出触发者（栈里出现 `ClientTables` 就是它）。
+  安装那一刻**不**读游戏静态量（类可能还没初始化，读它有风险）。
+* 排版：面板底板 `bg_popup` 乘深蓝灰色调与列表区协调；三个按钮整体左移，右缘与详情区右缘（850）对齐，× 同右缘；列表名称左边固定在序号之后、可宽 392 允许两行，状态靠右固定留边；列表 / 详情右缘各加一条细滚动条（`bar_track` / `bar_handle`，随滚动位置）；底部三行（重启条 / 状态 / 提示）重新分了间距。

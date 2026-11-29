@@ -114,7 +114,7 @@ static class WorkshopMarketView
         WorkshopView.MakeButton(group, "refresh", Tr("刷新", "Refresh"), new Vector2(130, 56), new Vector2(490, 358), () => { started = true; Restart(); }, 26f);
 
         // 状态行（y=303）与翻页
-        status = WorkshopView.T(group, "status", "", 22f, WorkshopView.Dim, new Vector2(1040, 36), new Vector2(-340, 303), TextAlignmentOptions.Left);
+        status = WorkshopView.L(group, "status", "", 22f, WorkshopView.Dim, -840f, 303f, 1380f, 36f);
         WorkshopView.MakeButton(group, "prev", Tr("上一页", "Prev"), new Vector2(130, 44), new Vector2(560, 303), () => ChangePage(-1), 22f);
         pageLabel = WorkshopView.T(group, "page", "", 22f, WorkshopView.Text, new Vector2(110, 36), new Vector2(680, 303), TextAlignmentOptions.Center);
         WorkshopView.MakeButton(group, "next", Tr("下一页", "Next"), new Vector2(130, 44), new Vector2(800, 303), () => ChangePage(1), 22f);
@@ -491,7 +491,7 @@ static class WorkshopMarketView
             sortLabel.text = Tr("排序：", "Sort: ") + Sorts[sortIdx] switch { "updated" => Tr("最近更新", "Updated"), "downloads" => Tr("下载量", "Downloads"), "rating" => Tr("评分", "Rating"), _ => Tr("名称", "Name") };
             var pages = result == null ? 1 : Math.Max(1, (result.Total + PageSize - 1) / PageSize);
             pageLabel.text = $"{page}/{pages}";
-            status.text = installing ? progress : message;
+            WorkshopView.SetText(status, installing ? progress : message);
             status.color = installing ? WorkshopView.Warn : messageColor;
             DrawList(installed);
             DrawDetail(installed);
@@ -542,11 +542,10 @@ static class WorkshopMarketView
             // 缩略图 128x72（没有 / 还在加载时画占位底）
             var thumb = UiKit.NewImage(rt, "thumb", Thumb(item.Thumbnail), new Color(1, 1, 1, 1), new Vector2(128, 72), new Vector2(-226, 8));
             if (thumb.sprite == null) thumb.color = new Color(0.2f, 0.22f, 0.28f, 1f);
-            var name = WorkshopView.T(rt, "name", Pick(item.Name, item.Id), 27f, WorkshopView.Text, new Vector2(400, 40), new Vector2(60, 34), TextAlignmentOptions.Left, true);
-            name.overflowMode = TextOverflowModes.Ellipsis;
-            WorkshopView.T(rt, "meta", $"v{item.Latest?.Version}  {item.Author}  {(item.Latest != null && item.Latest.Size > 0 ? SizeText(item.Latest.Size) : "")}", 20f, WorkshopView.Dim, new Vector2(400, 28), new Vector2(60, 0), TextAlignmentOptions.Left);
-            var badge = WorkshopView.T(rt, "badge", MarketLogic.Label(ev.Status, Workshop.IsZh), 21f, StatusColor(ev.Status), new Vector2(400, 28), new Vector2(60, -28), TextAlignmentOptions.Left, true);
-            WorkshopView.T(rt, "sum", Pick(item.Summary, ""), 19f, WorkshopView.Dim, new Vector2(590, 24), new Vector2(0, -50), TextAlignmentOptions.Left).overflowMode = TextOverflowModes.Ellipsis;
+            WorkshopView.L(rt, "name", Pick(item.Name, item.Id), 27f, WorkshopView.Text, -150f, 34f, 450f, 40f, true);
+            WorkshopView.L(rt, "meta", $"v{item.Latest?.Version}  {item.Author}  {(item.Latest != null && item.Latest.Size > 0 ? SizeText(item.Latest.Size) : "")}", 20f, WorkshopView.Dim, -150f, 4f, 450f, 28f);
+            WorkshopView.L(rt, "badge", MarketLogic.Label(ev.Status, Workshop.IsZh), 21f, StatusColor(ev.Status), -150f, -24f, 450f, 28f, true);
+            WorkshopView.L(rt, "sum", Pick(item.Summary, ""), 19f, WorkshopView.Dim, -296f, -50f, 590f, 24f);
         }
 
         listContent.anchoredPosition = new Vector2(0, Math.Min(keepY, Math.Max(0f, listContent.sizeDelta.y - 630f)));

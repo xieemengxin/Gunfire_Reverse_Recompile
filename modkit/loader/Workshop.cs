@@ -73,7 +73,7 @@ public static class Workshop
             ModalInput.Install();
             var scan = Plugin.Scan;
             Diag($"init hotkey={Hotkey} entryFont={EntryFontName} panelSprite={PanelSpriteName} mods={scan.All.Count} loaded={scan.Mods.Count} broken={scan.Broken.Count} ok={scan.Ok} disabled=[{string.Join(",", StartupDisabled)}]");
-            foreach (var e in Build().Entries)
+            foreach (var e in WorkshopBuilder.Build(Plugin.Scan, NowDisabled, StartupDisabled, null, "").Entries)     // 不经 Build()：Build 会查语言（见 GameReady 的说明）
                 Diag($"mod id={e.Id} version={e.Meta.Version} status={e.Status} index={e.Index} msg={Flat(e.Message)}");
         }
         catch (Exception e)
@@ -92,8 +92,16 @@ public static class Workshop
         return null;
     }
 
+    /// <summary>
+    ///     游戏是否已初始化到能安全查语言：查语言会创建 MultilanguageData 单例并跑它的 Init（取 specialtextdata_English 等表），在 DYResourceManager 的 AB 清单就绪之前调用会让
+    ///     DYResourceManager.LoseResource 记一次缺失，大厅就出"检测到资源缺失"提示（实机日志：loseResources 键 = Res/Configs/EncryptedJson/specialtextdata_English）。
+    ///     所以 Plugin.Load 阶段（Init）绝不调用；Tick 里看到大厅界面存在后才置位。
+    /// </summary>
+    public static bool GameReady;
+
     public static string Lang()
     {
+        if (!GameReady) return "";
         try { return ClientTables.CurrentLanguageCode(); } catch { return ""; }
     }
 
@@ -214,6 +222,12 @@ public static class Workshop
             if (Time.unscaledTime >= nextEnsure)
             {
                 nextEnsure = Time.unscaledTime + 0.5f;
+                if (!GameReady && IsLobby())
+                {
+                    GameReady = true;
+                    ResMissDiag.Timeline("lobby-ready");
+                }
+
                 WorkshopEntryButton.Ensure();
                 AutoOpen();
             }
@@ -271,5 +285,12 @@ public class WorkshopTicker : MonoBehaviour
 {
     public WorkshopTicker(IntPtr ptr) : base(ptr) { }
 
-    void Update() => Workshop.Tick();
+    void Update()
+    {
+        Workshop.Tick();
+        WorkshopEntryButton.Sync();
+    }
+
+    // 克隆体根上的 CanvasGroup.alpha 被它自己的 Animator 压在 0：Animator 在 Update 之后、LateUpdate 之前写属性，所以跟随原件的 alpha 要放在 LateUpdate 里
+    void LateUpdate() => WorkshopEntryButton.Sync();
 }
