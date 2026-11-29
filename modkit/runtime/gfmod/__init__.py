@@ -50,7 +50,7 @@ def attack(sid, base, name=None):
 
 
 def monster(sid, base, name=None):
-    # 新增怪物。sid 取 40010–49999，DataSID = sid // 10（各 mod 怪物不能共用）；类体覆盖实例层，嵌套类 Config 覆盖模板层
+    # 新增怪物。sid 取 40010–49999；沿用 base 的 DataSID（种类编号）；类体覆盖实例层，嵌套类 Config 覆盖模板层（带一份私有模板）
     def deco(cls):
         _registry.declare('monster', _mod_id_of(cls), sid, base, cls, {'name': name})
         return cls

@@ -95,10 +95,11 @@ def test_monster_sid_boundaries_ok(tmp_path):
     assert [m["sid"] for m in c["monsters"]] == [40010, 49999]
 
 
-def test_monster_duplicates_and_shared_data_sid(tmp_path):
+def test_monster_duplicates_but_shared_sid_div_10_ok(tmp_path):
     body = MON.replace("from gfmod import monster\n", "")
     assert "重复" in build_err(tmp_path, {"logic/m.py": MON % (40011, 1) + body % (40011, 2)})
-    assert "共用 DataSID 4001" in build_err(tmp_path / "x", {"logic/m.py": MON % (40011, 1) + body % (40012, 2)})
+    _, c = build_files(tmp_path / "x", {"logic/m.py": MON % (40011, 1) + body % (40012, 2)})    # 沿用 base 的 DataSID，不要求 sid // 10 不同
+    assert [m["sid"] for m in c["monsters"]] == [40011, 40012]
 
 
 # ---- 关卡 ----

@@ -16,7 +16,7 @@ __all__ = ["BuildError", "WEAPON_SID_RANGE", "ATTACK_SID_RANGE", "MONSTER_SID_RA
 # 客户端按 1001 <= id <= 1999 判断是不是武器，所以只能用这个范围；是否与游戏现有武器冲突在加载时检查
 WEAPON_SID_RANGE = (1001, 1999)
 ATTACK_SID_RANGE = (9000, 9999)
-# 游戏现有怪物实例 SID 最大 39992、DataSID 最大 4000；mod 怪物 SID 取 40010–49999，DataSID = SID // 10（各 mod 怪物不能共用）
+# 游戏现有怪物实例 SID 最大 39992；mod 怪物 SID 取 40010–49999，沿用 base 的 DataSID（种类编号），所以只要求 SID 不冲突
 MONSTER_SID_RANGE = (40010, 49999)
 # 游戏现有关 id 首位只有 1、7、9；第 2 位是幕号，百位是游戏类型。mod 关用首位 8：8 幕 x x 类型 x x
 LEVEL_ID_RANGE = (8000000, 8999999)
@@ -76,7 +76,6 @@ def _validate(decls):
               "patch_weapon": ("武器", WEAPON_SID_RANGE), "monster": ("怪物", MONSTER_SID_RANGE),
               "level": ("关卡", LEVEL_ID_RANGE)}
     seen = {"weapon": {}, "attack": {}, "monster": {}, "level": {}}
-    data_sids = {}
     for d in decls:
         label, (lo, hi) = ranges[d["kind"]]
         where = "%s:%s" % (d["path"], d["lineno"])
@@ -94,13 +93,6 @@ def _validate(decls):
             raise DeclarationError(d["path"], d["lineno"],
                                    "%s %d 重复，另一处在 %s" % (what, d["sid"], seen[d["kind"]][d["sid"]]))
         seen[d["kind"]][d["sid"]] = where
-        if d["kind"] == "monster":
-            ds = d["sid"] // 10
-            if ds in data_sids:
-                raise DeclarationError(d["path"], d["lineno"],
-                                       "怪物 sid %d 与另一处的 sid 共用 DataSID %d（sid // 10），每个 mod 怪物需要各自的 sid // 10，另一处在 %s"
-                                       % (d["sid"], ds, data_sids[ds]))
-            data_sids[ds] = where
         if d["kind"] == "level":
             layer = d["layer"]
             if not 1 <= layer <= 9:

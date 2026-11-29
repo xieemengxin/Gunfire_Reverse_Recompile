@@ -349,8 +349,8 @@ def test_example_stage_declarations_apply(game):
         exec(compile(src, name + '.py', 'exec'), {'__name__': 'gfmods.example_stage.' + name})
     assert game.gfmod._registry.apply() == [40011, 8100101]
     cls = game.cl_wardata.CWarData.m_MonsterData[40011]
-    assert cls.m_BaseAttrInfo[1]['HPMax'] == 120000 and cls.m_BaseAttrInfo[1]['MoveSpeed'] == 150 and cls.m_RunSpeedUpMul == 8000
-    assert pool(game)['NormalStore'] == (8100101,)
+    assert cls.m_BaseAttrInfo[1]['HPMax'] == 120000 and cls.m_BaseAttrInfo[1]['MoveSpeed'] == 240 and cls.m_RunSpeedUpMul == 12000 and cls.m_DataSID == 2101
+    assert 8100101 in pool(game)['NormalStore'] and pool(game)['LevelChooseWeight'][8100101] == 1000
     assert game.load.g_LevelConfig[8100101]['topology'] == [[11, 9]]
     hooks(game)
     data = game.load.GetLevelConfData(8100101)

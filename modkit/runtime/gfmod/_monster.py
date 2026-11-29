@@ -1,30 +1,28 @@
-# 新增怪物：实例类（cl_wardata.w3001.CWarData.m_MonsterData[SID]）+ 模板类（monsterconfig 的 CMonsterData，按 DataSID 取）。
+# 新增怪物：实例类（cl_wardata.w3001.CWarData.m_MonsterData[SID]）。
 # 依据与各表的取舍见 modkit/docs/monster_tables.md。游戏模块都在函数里按需导入。
+#
+# 设计：新怪物永远沿用 base 的 DataSID（实例类的 m_DataSID 不变）——游戏里大量"按怪物种类"的规则都以 oMonster.m_DataSID 为键
+# （怪物遗物 / 词条限定与排除、属性分类、破绽、被动、事件条件……），沿用 base 的 DataSID 它们就自然与 base 一致，不需要逐表同步。
+# 作者写了嵌套类 Config（要改模板层）时，新怪物带一份自己的模板：实例类覆盖读模板的三个类方法
+# （InitBaseData / GetCreateDelayFrame / GetCreateEffect），不登记新的 DataSID，也不碰按 DataSID 的任何表。
 import copy
-import types
 
 from . import _tables
 
-# 游戏现有怪物实例 SID 最大 39992、DataSID 最大 4000（含其它战场）。mod 用 40010–49999，DataSID = SID // 10（4001–4999）：
-# SID 在网络里 4 字节，DataSID 只在预加载列表里按 2 字节发（上限 65535），模型号沿用 base 的（2 字节）。
 SID_MIN = 40010
 SID_MAX = 49999
 WAR_MODULE = 'cl_wardata.w3001'
 
-# 按 DataSID 建的"成员表"：base 的 DataSID 在里面，新怪物的 DataSID 就跟着加进去（行为沿用 base）
-LIST_TABLES = ('g_WeaknessFlawMonster', 'g_ShareFlawCountMonster', 'g_ImmuneExecuteMonster')
-GROUP_TABLES = ('g_MonsterFlawRange',)
-
-g_OwnDS = set()      # 本进程里 mod 登记过的 DataSID（游戏只重建了一部分表时，用它认出自己留下的痕迹）
+# resdata.CMonsterData.InitBaseData 从模板抄到实例类上的全部属性（CL/cl_resmgr/resdata.py:194-217）
+TEMPLATE_ATTRS = ('m_Shape', 'm_FightType', 'm_AttPerform', 'm_PerformList', 'm_Betree', 'm_BetreeMap', 'm_DefaultPhase',
+                  'm_PhasePF', 'm_PhaseHitPartToType', 'm_AttrPlusPF', 'm_DefendTrend', 'm_AIConfig', 'm_CombatForce',
+                  'm_BornActionInfo', 'm_AccuracyFactor', 'm_MissingDisType', 'm_CreateDelayFrame', 'm_CreateEffect',
+                  'm_DodgeCDTime', 'm_BanPF', 'm_SurvivorAttrPlus', 'm_SurvivorBanPF', 'm_ExtraAIArgs')
 
 
 def _a():
     from . import _apply
     return _apply
-
-
-def data_sid(sid):
-    return sid // 10
 
 
 def _war_class():
@@ -40,19 +38,10 @@ def _check_range(sid):
         raise ValueError('monster sid %r out of range %d-%d' % (sid, SID_MIN, SID_MAX))
 
 
-def _check_free(oWar, sid, ds):
-    A = _a()
+def _check_free(oWar, sid):
     oOld = oWar.m_MonsterData.get(sid)
-    if oOld is not None and not getattr(oOld, A.OURS, False):
+    if oOld is not None and not getattr(oOld, _a().OURS, False):
         raise ValueError('monster sid %d is already used by the game' % sid)
-    for oCls in oWar.m_MonsterData.values():
-        if getattr(oCls, 'm_DataSID', None) == ds and not getattr(oCls, A.OURS, False):
-            raise ValueError('monster sid %d: data sid %d is already used by the game' % (sid, ds))
-    if ds in g_OwnDS:
-        return
-    if (A._game('cl_platformdata').g_MonsterConfigModule.get(ds) is not None
-            or ds in A._platform().g_MonsterConfigModule):
-        raise ValueError('monster sid %d: data sid %d is already used by the game' % (sid, ds))
 
 
 def _body(oAuthor, oBase, skip):
@@ -86,103 +75,85 @@ def _check_performs(sid, oBaseTpl, dTpl):
             raise ValueError('monster %d: skill %r not found' % (sid, iSkill))
 
 
+def _template_methods(oTplCls):
+    # 实例类读"自己的模板"：与 resdata 里的同名类方法等价，只是模板换成这份
+    def InitBaseData(cls):
+        for sAttr in TEMPLATE_ATTRS:
+            if hasattr(oTplCls, sAttr):
+                setattr(cls, sAttr, getattr(oTplCls, sAttr))
+
+    def GetCreateDelayFrame(cls):
+        return oTplCls.m_CreateDelayFrame
+
+    def GetCreateEffect(cls):
+        return oTplCls.m_CreateEffect
+    return {'InitBaseData': classmethod(InitBaseData), 'GetCreateDelayFrame': classmethod(GetCreateDelayFrame),
+            'GetCreateEffect': classmethod(GetCreateEffect)}
+
+
 def build(decl):
-    # 校验并建出实例类与模板模块；缓存在声明里。base 的类对象变了（游戏重建过）要重建
+    # 校验并建出实例类（带 Config 时还有私有模板类）；缓存在声明里。base 的类对象变了（游戏重建过）要重建
     A = _a()
     sid = decl['sid']
     _check_range(sid)
-    ds = data_sid(sid)
     oWar = _war_class()
     oBaseInst = oWar.m_MonsterData.get(decl['base'])
     if oBaseInst is None:
         raise ValueError('monster %d: base monster %r not found' % (sid, decl['base']))
     if getattr(oBaseInst, A.OURS, False):
         raise ValueError('monster %d: base %r is itself a mod monster; use a game monster as base' % (sid, decl['base']))
-    oBaseTpl = A._game('cl_platformdata').GetMonsterConfig(oBaseInst.m_DataSID)
-    if oBaseTpl is None:
-        raise ValueError('monster %d: template of base %r (data sid %r) not found' % (sid, decl['base'], oBaseInst.m_DataSID))
-    tKey = (id(oBaseInst), id(oBaseTpl))
-    if decl.get('built') and decl.get('built_key') == tKey:
-        _check_free(oWar, sid, ds)
-        return decl['built']
-    _check_free(oWar, sid, ds)
     oAuthor = decl['cls']
     oConfig = oAuthor.__dict__.get('Config')
     if oConfig is not None and not isinstance(oConfig, type):
         raise ValueError('monster %d: Config must be a class' % sid)
-    dTpl = _body(oConfig, oBaseTpl, ()) if oConfig is not None else {}
-    _check_performs(sid, oBaseTpl, dTpl)
-    dTpl['m_DataSID'] = ds
-    dTpl[A.OURS] = True
-    oTplCls = type('CMonsterData', (oBaseTpl,), dTpl)
-    sModName = 'cl_platformdata.%s.monsterconfig.c%d' % (A._platform_name(), ds)
-    oMod = types.ModuleType(sModName)
-    oMod.CMonsterData = oTplCls
-    setattr(oMod, A.OURS, True)
+    oBaseTpl = None
+    if oConfig is not None:
+        oBaseTpl = A._game('cl_platformdata').GetMonsterConfig(oBaseInst.m_DataSID)
+        if oBaseTpl is None:
+            raise ValueError('monster %d: template of base %r (data sid %r) not found'
+                             % (sid, decl['base'], oBaseInst.m_DataSID))
+    tKey = (id(oBaseInst), id(oBaseTpl))
+    _check_free(oWar, sid)
+    if decl.get('built') and decl.get('built_key') == tKey:
+        return decl['built']
+    oTplCls = None
+    if oConfig is not None:
+        dTpl = _body(oConfig, oBaseTpl, ())
+        _check_performs(sid, oBaseTpl, dTpl)
+        dTpl[A.OURS] = True
+        oTplCls = type('CMonsterData', (oBaseTpl,), dTpl)
     dInst = _body(oAuthor, oBaseInst, ('Config',))
+    if 'm_DataSID' in dInst and dInst['m_DataSID'] != oBaseInst.m_DataSID:
+        raise ValueError('monster %d: m_DataSID cannot be changed (a mod monster always shares its base\'s kind id)' % sid)
     dInst['m_SID'] = sid
-    dInst['m_DataSID'] = ds
     dInst[A.OURS] = True
     sName = A._pick_name(decl['meta'].get('name'))
     if sName is not None:
         dInst['m_Name'] = sName
+    if oTplCls is not None:
+        dInst.update(_template_methods(oTplCls))
     oInstCls = type(oAuthor.__name__, (oBaseInst,), dInst)
-    decl['built'] = (oInstCls, oTplCls, oMod, oBaseInst.m_DataSID)
+    decl['built'] = (oInstCls, oTplCls)
     decl['built_key'] = tKey
     return decl['built']
 
 
 def prepare(decls):
-    lSeen = {}
     for dDecl in decls:
-        if dDecl['kind'] != 'monster':
-            continue
-        ds = data_sid(dDecl['sid']) if _is_int(dDecl['sid']) else None
-        if ds in lSeen:
-            raise ValueError('monster sids %d and %d share data sid %d; each mod monster needs its own sid // 10'
-                             % (lSeen[ds], dDecl['sid'], ds))
-        lSeen[ds] = dDecl['sid']
-        build(dDecl)
-
-
-def _clone_membership(P, base_ds, ds):
-    for sName in LIST_TABLES:
-        oCur = getattr(P, sName, None)
-        if oCur is not None and base_ds in oCur:
-            _tables.add_member(P, sName, ds)
-    for sName in GROUP_TABLES:
-        oCur = getattr(P, sName, None)
-        if not isinstance(oCur, dict) and not hasattr(oCur, 'items'):
-            continue
-        for k, oGroup in list(oCur.items()):
-            if base_ds in oGroup:
-                _tables.add_to_group(P, sName, k, ds)
+        if dDecl['kind'] == 'monster':
+            build(dDecl)
 
 
 def apply_monster(decl):
-    A = _a()
-    oInstCls, oTplCls, oMod, iBaseDS = build(decl)
+    oInstCls, _ = build(decl)
     sid = decl['sid']
-    ds = data_sid(sid)
     oWar = _war_class()
-    P = A._platform()
-    oTop = A._game('cl_platformdata')
-    g_OwnDS.add(ds)
     _tables.set_item(oWar, 'm_MonsterData', sid, oInstCls)
-    _tables.add_to_group(oWar, 'm_BaseMonsterMap', ds, sid)
+    # m_BaseMonsterMap[DataSID] 不加：线路没写 MonsterSID 时按 BaseSID 取它的第一项（linenewmonsterctrl.py:234），
+    # 加了会让新怪物顶替原版怪物出现在所有原版关卡里
     dExclude = getattr(oWar, 'm_MonsterExcludePassive', None)
     if dExclude is not None and decl['base'] in dExclude:
         _tables.set_item(oWar, 'm_MonsterExcludePassive', sid, copy.deepcopy(dExclude[decl['base']]))
-    _tables.add_member(P, 'g_MonsterConfigModule', ds)
-    _tables.set_item(oTop, 'g_MonsterConfigModule', ds, oMod)
-    dClassify = getattr(P, 'g_MonsterAttrClassify', None)
-    if dClassify is not None and iBaseDS in dClassify:
-        _tables.set_item(P, 'g_MonsterAttrClassify', ds, dClassify[iBaseDS])
-    if hasattr(P, 'GetMonsterFlaw'):
-        dFlaw = P.GetMonsterFlaw()      # 惰性建表：必须先建出来再加行，否则之后的建表会被"已非空"跳过
-        if iBaseDS in dFlaw:
-            _tables.set_item(P, 'g_MonsterFlaw', ds, copy.deepcopy(dFlaw[iBaseDS]))
-    _clone_membership(P, iBaseDS, ds)
 
 
 def inspect_monster(sid):
@@ -192,20 +163,12 @@ def inspect_monster(sid):
     dInfo = {'found': oCls is not None}
     if oCls is None:
         return dInfo
-    ds = oCls.m_DataSID
-    oTpl = A._game('cl_platformdata').GetMonsterConfig(ds)
-    P = A._platform()
+    oCls.InitBaseData()
     dInfo['class'] = '%s(%s)' % (oCls.__name__, oCls.__mro__[1].__name__)
     dInfo['name'] = oCls.m_Name
-    dInfo['data_sid'] = ds
-    dInfo['base_monster_map'] = list(oWar.m_BaseMonsterMap.get(ds, []))
-    dInfo['config_valid'] = ds in P.g_MonsterConfigModule
-    dInfo['template'] = None if oTpl is None else {
-        'class': '%s(%s)' % (oTpl.__name__, oTpl.__mro__[1].__module__),
-        'shape': getattr(oTpl, 'm_Shape', None),
-        'perform_list': list(getattr(oTpl, 'm_PerformList', ())),
-        'fight_type': getattr(oTpl, 'm_FightType', None),
-    }
-    dClassify = getattr(P, 'g_MonsterAttrClassify', {})
-    dInfo['attr_classify'] = dClassify.get(ds)
+    dInfo['data_sid'] = oCls.m_DataSID
+    dInfo['own_template'] = 'InitBaseData' in oCls.__dict__
+    dInfo['in_base_monster_map'] = sid in oWar.m_BaseMonsterMap.get(oCls.m_DataSID, [])
+    dInfo['shape'] = getattr(oCls, 'm_Shape', None)
+    dInfo['perform_list'] = list(getattr(oCls, 'm_PerformList', ()))
     return dInfo

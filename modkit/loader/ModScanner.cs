@@ -67,14 +67,13 @@ public sealed class AttackRow
     public Dictionary<string, string> Name = new();
 }
 
-/// <summary>新增怪物（客户端一侧）：按 SID 的 monsterdata 行，加上按 DataSID（= SID / 10）的 monsterconfig_16 与 monsterflawdata 行。</summary>
+/// <summary>新增怪物（客户端一侧）：按 SID 的 monsterdata 行。怪物沿用 base 的 DataSID，所以按 DataSID 的表不需要补行。</summary>
 public sealed class MonsterRow
 {
     public int Sid;
     public int Base;
     public Dictionary<string, string> Name = new();
     public int Shape;                      // 模型号；0 表示沿用 base 行的
-    public int DataSid => Sid / 10;
 }
 
 /// <summary>新增关卡（客户端一侧）：levelconfigdata 行，克隆自 Like（0 表示按幕号与游戏类型挑一个原版关）。</summary>
@@ -331,16 +330,12 @@ public static class ModScanner
         }
 
         var monsterOwner = new Dictionary<int, string>();
-        var dataSidOwner = new Dictionary<int, string>();
         foreach (var mod in mods)
         foreach (var row in mod.Monsters)
         {
             if (monsterOwner.TryGetValue(row.Sid, out var owner))
                 return $"怪物 SID {row.Sid} 冲突: '{owner}' 与 '{mod.Id}'";
             monsterOwner[row.Sid] = mod.Id;
-            if (dataSidOwner.TryGetValue(row.DataSid, out owner))
-                return $"怪物 DataSID {row.DataSid}（SID / 10）冲突: '{owner}' 与 '{mod.Id}'";
-            dataSidOwner[row.DataSid] = mod.Id;
         }
 
         var levelOwner = new Dictionary<int, string>();

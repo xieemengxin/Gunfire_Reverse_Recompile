@@ -37,50 +37,62 @@ def war(game):
     return game.cl_wardata.CWarData()
 
 
-def test_apply_monster(game):
-    declare_monster(game, attrs={'m_RunSpeedUpMul': 8000, 'm_BaseAttrInfo': {1: {'HPMax': 9999}}},
-                    config={'m_PerformList': (38011, 9002)})
+def only_mod_entries_differ(game, snap):
+    after = snapshot(game)
+    after['monster_data'].pop(40011, None)
+    after['excl'].pop(40011, None)
+    return after == snap
+
+
+def test_variant_shares_base_kind(game):
+    declare_monster(game, attrs={'m_RunSpeedUpMul': 8000, 'm_BaseAttrInfo': {1: {'HPMax': 9999}}})
+    snap = snapshot(game)
     assert apply(game) == [40011]
     cls = war(game).GetMonsterData(40011)
     base = war(game).GetMonsterData(21013)
     assert cls is not base and issubclass(cls, base)
-    assert cls.m_SID == 40011 and cls.m_DataSID == 4001 and cls.m_Name == 'Proto'
+    assert cls.m_SID == 40011 and cls.m_DataSID == 2101 == base.m_DataSID and cls.m_Name == 'Proto'
     assert cls.m_RunSpeedUpMul == 8000 and base.m_RunSpeedUpMul == 5000
     assert cls.m_BaseAttrInfo == {1: {'HPMax': 9999, 'MoveSpeed': 100}}
     assert base.m_BaseAttrInfo == {1: {'HPMax': 1000, 'MoveSpeed': 100}}
-    tpl = importlib.import_module('cl_platformdata').GetMonsterConfig(4001)
-    base_tpl = importlib.import_module('cl_platformdata').GetMonsterConfig(2101)
-    assert tpl is not base_tpl and issubclass(tpl, base_tpl)
-    assert tpl.m_DataSID == 4001 and tpl.m_PerformList == (38011, 9002) and base_tpl.m_PerformList == (38011, 38021)
-    assert cls.m_Shape == 2101 and cls.m_PerformList == (38011, 9002)      # InitBaseData 读的是新模板
-    assert base.m_PerformList == (38011, 38021)
+    assert cls.m_Shape == 2101 and cls.m_PerformList == (38011, 38021)
+    # 按种类的表一张都不动；也不进 m_BaseMonsterMap（否则会混进原版关卡的刷怪）
+    assert only_mod_entries_differ(game, snap)
+    assert 40011 not in game.cl_wardata.CWarData.m_BaseMonsterMap[2101]
+    assert game.cl_wardata.CWarData.m_MonsterExcludePassive[40011] == {(3, 10): (5323,)}
+    assert 'InitBaseData' not in cls.__dict__
 
 
-def test_tables_registered(game):
-    declare_monster(game)
+def test_config_gives_private_template_but_same_kind(game):
+    declare_monster(game, config={'m_PerformList': (38011, 9002), 'm_Shape': 3083})
+    top = importlib.import_module('cl_platformdata')
+    snap = snapshot(game)
     apply(game)
-    P, W = game.pc, game.cl_wardata.CWarData
-    assert 4001 in P.g_MonsterConfigModule and 2101 in P.g_MonsterConfigModule
-    assert P.g_MonsterAttrClassify[4001] == 3
-    assert W.m_BaseMonsterMap[4001] == [40011] and W.m_BaseMonsterMap[2101] == [21013]
-    assert W.m_MonsterExcludePassive[40011] == {(3, 10): (5323,)}
-    assert P.g_MonsterFlaw[4001]['KillLine'] == 5000
-    assert 4001 in P.g_MonsterFlawRange[45] and 4001 not in P.g_MonsterFlawRange[30]
-    assert 4001 in P.g_WeaknessFlawMonster and 4001 not in P.g_ImmuneExecuteMonster
-    assert P.ValidMonsterConfig(4001)
+    cls = war(game).GetMonsterData(40011)
+    base = war(game).GetMonsterData(21013)
+    assert cls.m_DataSID == 2101
+    assert cls.m_PerformList == (38011, 9002) and cls.m_Shape == 3083
+    assert base.m_PerformList == (38011, 38021) and base.m_Shape == 2101
+    assert top.GetMonsterConfig(2101).m_PerformList == (38011, 38021)       # base 的模板没动
+    assert cls.GetCreateDelayFrame() == 0 and cls.GetCreateEffect() == 0
+    assert only_mod_entries_differ(game, snap)
+    info = game.gfmod._monster.inspect_monster(40011)
+    assert info['own_template'] and info['perform_list'] == [38011, 9002] and info['shape'] == 3083
 
 
-def test_base_without_classify_or_flaw(game):
-    declare_monster(game, base=21021)
+def test_cannot_change_data_sid(game):
+    declare_monster(game, attrs={'m_DataSID': 4001})
+    with pytest.raises(ValueError, match='m_DataSID'):
+        apply(game)
+
+
+def test_same_data_sid_as_base_is_allowed_explicitly(game):
+    declare_monster(game, attrs={'m_DataSID': 2101})
     apply(game)
-    P = game.pc
-    assert 4001 not in P.g_MonsterAttrClassify and 4001 not in P.g_MonsterFlaw
-    assert 4001 in P.g_MonsterFlawRange[45] and 4001 in P.g_MonsterFlawRange[30] and 4001 in P.g_ImmuneExecuteMonster
-    assert 4001 not in P.g_WeaknessFlawMonster
 
 
 def test_apply_twice_is_stable(game):
-    declare_monster(game, attrs={'m_RunSpeedUpMul': 8000})
+    declare_monster(game, attrs={'m_RunSpeedUpMul': 8000}, config={'m_Shape': 3083})
     apply(game)
     first = war(game).GetMonsterData(40011)
     snap = snapshot(game)
@@ -92,15 +104,10 @@ def test_apply_twice_is_stable(game):
 def test_recovers_after_game_rebuilds_tables(game):
     declare_monster(game)
     apply(game)
-    top = importlib.import_module('cl_platformdata')
     W = game.cl_wardata.CWarData
     W.m_MonsterData = {k: v for k, v in W.m_MonsterData.items() if k < 40000}
-    W.m_BaseMonsterMap = {2101: [21013], 2102: [21021]}
-    top.g_MonsterConfigModule = {}
     apply(game)
-    assert war(game).GetMonsterData(40011).m_DataSID == 4001
-    assert top.GetMonsterConfig(4001).m_DataSID == 4001
-    assert W.m_BaseMonsterMap[4001] == [40011]
+    assert war(game).GetMonsterData(40011).m_DataSID == 2101
 
 
 def test_game_changes_base_class_rebuilds(game):
@@ -132,46 +139,26 @@ def test_invalid_declaration_leaves_nothing(game, kw, msg):
     assert snapshot(game) == snap
 
 
-def test_occupied_sid_and_data_sid(game):
+def test_occupied_sid(game):
     W = game.cl_wardata.CWarData
     snap = snapshot(game)
 
     class Taken(W.m_MonsterData[21013]):
         m_SID = 40011
-        m_DataSID = 4333
     W.m_MonsterData = {**W.m_MonsterData, 40011: Taken}
     declare_monster(game, sid=40011)
     with pytest.raises(ValueError, match='already used'):
         apply(game)
-    game.gfmod._registry.clear()
-    W.m_MonsterData = dict((k, v) for k, v in W.m_MonsterData.items() if k != 40011)
-
-    class OtherDS(W.m_MonsterData[21013]):
-        m_SID = 39999
-        m_DataSID = 4002
-    W.m_MonsterData = {**W.m_MonsterData, 39999: OtherDS}
-    declare_monster(game, sid=40021)
-    with pytest.raises(ValueError, match='data sid 4002 is already used'):
-        apply(game)
-    game.gfmod._registry.clear()
-    W.m_MonsterData = dict((k, v) for k, v in W.m_MonsterData.items() if k != 39999)
+    W.m_MonsterData = {k: v for k, v in W.m_MonsterData.items() if k != 40011}
     assert snapshot(game) == snap
 
 
-def test_data_sid_taken_by_game_template(game):
-    game.pc.g_MonsterConfigModule = game.pc.g_MonsterConfigModule + (4001,) if game.stable is False else game.pc.g_MonsterConfigModule + [4001]
-    declare_monster(game)
-    with pytest.raises(ValueError, match='data sid 4001 is already used'):
-        apply(game)
-
-
-def test_two_monsters_cannot_share_data_sid(game):
+def test_monsters_with_same_sid_div_10_coexist(game):
     declare_monster(game, sid=40011)
     declare_monster(game, sid=40012, mod='beta')
-    snap = snapshot(game)
-    with pytest.raises(ValueError, match='share data sid 4001'):
-        apply(game)
-    assert snapshot(game) == snap
+    apply(game)
+    W = game.cl_wardata.CWarData
+    assert W.m_MonsterData[40011].m_DataSID == W.m_MonsterData[40012].m_DataSID == 2101
 
 
 def test_second_bad_declaration_writes_nothing_for_first(game):
@@ -196,31 +183,39 @@ def test_duplicate_sid_across_mods_rejected(game):
         declare_monster(game, sid=40011, mod='beta')
 
 
-def test_write_failure_rolls_back(game, monkeypatch):
+def test_write_failure_rolls_back(game):
     declare_monster(game)
     snap = snapshot(game)
-    from importlib import import_module
-    mon = import_module('gfmod._monster')
-    orig = mon._clone_membership
 
-    def boom(*a):
+    def boom():
         raise RuntimeError('boom')
-    monkeypatch.setattr(mon, '_clone_membership', boom)
-    with pytest.raises(RuntimeError):
-        apply(game)
-    monkeypatch.setattr(mon, '_clone_membership', orig)
+    reg = game.gfmod._registry
+    orig = reg.apply
+
+    # 终结器在写表之后执行：它出错时，前面写进去的表要还原
+    import gfmod._apply as A
+    handler = A.HANDLERS['monster']
+
+    def failing(decl):
+        handler(decl)
+        raise RuntimeError('boom')
+    A.HANDLERS['monster'] = failing
+    try:
+        with pytest.raises(RuntimeError):
+            apply(game)
+    finally:
+        A.HANDLERS['monster'] = handler
     assert snapshot(game) == snap
     apply(game)
     assert 40011 in game.cl_wardata.CWarData.m_MonsterData
 
 
 def test_inspect_monster(game):
-    declare_monster(game, config={'m_PerformList': (9002,)})
+    declare_monster(game)
     apply(game)
     info = game.gfmod._monster.inspect_monster(40011)
-    assert info['found'] and info['data_sid'] == 4001 and info['name'] == 'Proto'
-    assert info['base_monster_map'] == [40011] and info['config_valid'] and info['attr_classify'] == 3
-    assert info['template']['shape'] == 2101 and info['template']['perform_list'] == [9002]
+    assert info['found'] and info['data_sid'] == 2101 and info['name'] == 'Proto'
+    assert info['own_template'] is False and info['in_base_monster_map'] is False and info['shape'] == 2101
     assert game.gfmod._monster.inspect_monster(40099) == {'found': False}
 
 
@@ -255,24 +250,17 @@ def install_filter(game):
     importlib.import_module('gfmod._hooks').install_game_hooks()
 
 
-def test_kill_stats_skip_mod_monsters(game):
+def test_boss_detail_skips_mod_sid_but_kind_stats_follow_base(game):
     declare_monster(game)
     install_filter(game)
+    # 按 DataSID 记的：变体的击杀就是 base 种类的击杀，不过滤
     illus = importlib.import_module('container.illustration').CMonsterIllustration()
-    report = {2101: 3, 4001: 2, 40011: 1}
-    before = copy.deepcopy(report)
-    illus.UpdateWarBackData(report)
-    assert illus.m_Killed == {2101: 3, 40011: 1} or illus.m_Killed == {2101: 3}
-    assert 4001 not in illus.m_Killed
-    assert report == before
-
-
-def test_unlock_progress_and_boss_detail_skip_mod_monsters(game):
-    declare_monster(game)
-    install_filter(game)
+    illus.UpdateWarBackData({2101: 3})
+    assert illus.m_Killed == {2101: 3}
     con = importlib.import_module('container.unlockprogresscon').CUnlockProgressContainer()
-    con.LevelReport2(None, {2101: {1: {0: 2}}, 4001: {1: {0: 9}}})
+    con.LevelReport2(None, {2101: {1: {0: 2}}})
     assert con.m_AllKillMonsterInfo == {2101: {1: {0: 2}}}
+    # 按 SID 记的：过滤
     info = importlib.import_module('container.warresultcon').CPlayerInfo()
     data = {}
     report = {'KillBossDetail': {3901: 1, 40011: 2}}
@@ -281,8 +269,8 @@ def test_unlock_progress_and_boss_detail_skip_mod_monsters(game):
     assert data == {3901: 1} and report == before
 
 
-def test_monster_filter_keeps_game_ids(game):
+def test_monster_filter_only_matches_sids(game):
     declare_monster(game)
     sf = importlib.import_module('gfmod._savefilter')
-    assert [sf.is_mod_monster(x) for x in (40011, 4001, 21013, 2101, True, '40011', 4000, 40010)] == \
-        [True, True, False, False, False, False, False, False]
+    assert [sf.is_mod_monster(x) for x in (40011, 4001, 2101, 21013, True, '40011', 40010)] == \
+        [True, False, False, False, False, False, False]

@@ -51,27 +51,31 @@ from gfmod import monster, level
 @monster(sid=40011, base=21013, name={"SimpleCN": "试作兵", "English": "Prototype Grunt"})
 class ProtoGrunt:
     m_BaseAttrInfo = {1: {'HPMax': 120000}}     # 类体覆盖"实例层"（cl_wardata.w3001 的 CMonsterData<SID>），dict 与 base 递归合并
-    class Config:                               # 可选：覆盖"模板层"（monsterconfig 的 CMonsterData：技能、行为树、AI）
+    class Config:                               # 可选：要改"模板层"（技能、行为树、AI、模型号）时才写，新怪物会带一份自己的模板
         m_PerformList = (38011,)
 
 level(id=8100101, map=1110103,
       rooms=[(11, "levels/11_0009001.json"), (9, {"levels/9_1100001.json": 100})],   # (区域号, 线路 JSON 或 {JSON: 权重})，按顺序
       layer=1, slot=1,              # 放进第 1 幕、第 1 个关序的关卡池
-      weight=100, exclusive=True,   # exclusive：让这个池只剩这一关（测试 / 剧情用）
+      weight=100, exclusive=False,  # exclusive=True 让这个池只剩这一关（测试 / 剧情用），见下
       like=1101177,                 # levelinfo 记录与客户端显示沿用哪个原版关；缺省取同地图里区域对得上的
       info="levels/levelinfo.json", # 可选：自己的 levelinfo 记录（否则沿用 like 关的）
       topology=[[11, 9]])           # 可选：房间顺序，缺省按 rooms 的顺序
 ```
 
-- 怪物 `sid`：**40010–49999**，`DataSID = sid // 10`（4001–4999），**每个 mod 怪物的 `sid // 10` 必须各不相同**。`base` 是一个原版怪物实例 SID（不能以 mod 怪物为底）。
-  外观沿用 base 的模型（`Config.m_Shape` 写了就用那个模型号）。新怪不进随机刷怪池，要在关卡线路里显式安排：线路 `monsterspawn` 的区域里
-  `CustomAI[<原版 BaseSID>].MonsterSID` 填新怪的 sid（`AssignSID` 仍写原版 BaseSID）。依据与登记的表见 `modkit/docs/monster_tables.md`。
+- 怪物 `sid`：**40010–49999**，只要求 SID 不冲突。`base` 是一个原版怪物实例 SID（不能以 mod 怪物为底）。**新怪物是 base 的"变体"：沿用 base 的 DataSID（种类编号）**，
+  游戏里按种类的规则（怪物遗物 / 词条的限定与排除、属性分类、破绽、被动与事件条件……）都以 DataSID 为键，所以它们自然与 base 一致；
+  击杀统计 / 图鉴 / 解锁进度按 DataSID 记，算在 base 那一种头上，按 SID 记的 Boss 击杀明细不记。写了嵌套类 `Config`（`Config.m_Shape` 是模型号）才带一份自己的模板，
+  种类编号仍沿用 base 的。新怪不进随机刷怪池，要在关卡线路里显式安排：线路 `monsterspawn` 的区域里 `CustomAI[<原版 BaseSID>].MonsterSID` 填新怪的 sid
+  （`AssignSID` 仍写原版 BaseSID）。依据与各表的取舍见 `modkit/docs/monster_tables.md`。
 - 关 `id`：**8 开头 7 位，第 2 位 = layer，百位 = 游戏类型（1 = 歼灭，必须在目标池的 NormalWeight 里）**，如 `8100101`。线路 JSON、levelinfo 是 mod 目录里的文件
   （相对 mod 根目录），原样带进产物，运行时直接读。依据与登记的表见 `modkit/docs/level_tables.md`。
 - 从原版关改起：`modkit/sdk/gfmod export level 1101177 -o mylevel`（读仓库里的 `extracted/`，`--extracted <目录>` 指定别处）导出这个关的记录、
   levelinfo 与它引用的全部线路 JSON，外加可直接改的 `level_example.py`。
-- 存档：mod 关 id 写进存档（存档点、战绩）之前会换成 `like` 关的 id，mod 移除后读档不会出错；mod 怪物的 SID / DataSID 不进击杀统计、图鉴、解锁进度。
-- 示例：`modkit/examples/example_stage`（一只血量更高、跑得更快的"试作兵"，和第 1 幕第 1 个关序里只剩它一关的试炼关）。
+- `exclusive=True` 用来测试 / 剧情：让关卡池里只剩这一个 mod 关，装着时该幕该关序**每一局都必进它**（原版关全被挤掉）；同一个池里不能混用 exclusive 与非 exclusive 的 mod 关。
+  日常玩法用 `exclusive=False` 加较大的 `weight`（池里原版关的权重是 10）。
+- 存档：mod 关 id 写进存档（存档点、战绩）之前会换成 `like` 关的 id，mod 移除后读档不会出错；mod 怪物的 SID 不进 Boss 击杀明细。
+- 示例：`modkit/examples/example_stage`（一只血量更高、跑得更快的"试作兵"，和加进第 1 幕第 1 个关序池、权重 1000 的试炼关）。
 
 ## 测试
 

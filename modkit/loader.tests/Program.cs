@@ -150,7 +150,7 @@ string W(int sid) => $"{{\"sid\":{sid},\"base\":1002,\"name\":{{\"English\":\"g\
         "\"levels\":[{\"id\":8100101,\"like\":1101177,\"layer\":1,\"name\":{\"English\":\"L\"}},{\"id\":8100102,\"like\":null,\"layer\":1,\"name\":{}}]}");
     var r = ModScanner.Scan(root);
     var m = r.Ok ? r.Mods[0] : null;
-    Check("读取怪物与关卡声明", r.Ok && m.Monsters.Count == 2 && m.Monsters[0].Sid == 40011 && m.Monsters[0].DataSid == 4001 &&
+    Check("读取怪物与关卡声明", r.Ok && m.Monsters.Count == 2 && m.Monsters[0].Sid == 40011 && 
           m.Monsters[0].Base == 21013 && m.Monsters[0].Shape == 0 && m.Monsters[0].Name["English"] == "Proto" && m.Monsters[1].Shape == 3083 &&
           m.Levels.Count == 2 && m.Levels[0].Id == 8100101 && m.Levels[0].Like == 1101177 && m.Levels[0].Layer == 1 &&
           m.Levels[1].Like == 0 && m.Levels[0].Name["English"] == "L", r.Error);
@@ -172,10 +172,8 @@ string W(int sid) => $"{{\"sid\":{sid},\"base\":1002,\"name\":{{\"English\":\"g\
 
     var r1 = Two(M("a", 40011), M("b", 40011));
     Check("跨 mod 怪物 SID 冲突", !r1.Ok && r1.Error.Contains("40011") && r1.Error.Contains("'a'") && r1.Error.Contains("'b'"), r1.Error);
-    var r2 = Two(M("a", 40011), M("b", 40012));
-    Check("跨 mod 怪物 DataSID 冲突", !r2.Ok && r2.Error.Contains("DataSID 4001"), r2.Error);
-    var r3 = Two(M("a", 40011), M("b", 40021));
-    Check("不同 DataSID 的怪物可以共存", r3.Ok, r3.Error);
+    var r3 = Two(M("a", 40011), M("b", 40012));
+    Check("同 SID / 10 的怪物可以共存（沿用各自 base 的 DataSID）", r3.Ok, r3.Error);
     var r4 = Two("{\"id\":\"a\",\"version\":\"1\"}|" + L(8100101), "{\"id\":\"b\",\"version\":\"1\"}|" + L(8100101));
     Check("跨 mod 关 id 冲突", !r4.Ok && r4.Error.Contains("8100101"), r4.Error);
 }
