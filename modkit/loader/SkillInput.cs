@@ -51,6 +51,8 @@ public class SkillTicker : MonoBehaviour
             FovTween.LateTick();
             AimIndicator.Tick();
             Tracer.Tick();
+            Momentum.Tick();
+            SoundWatch.Tick();
             TimerBar.Tick();
             LaunchFx.LateTick();
             SkillBar.Tick();

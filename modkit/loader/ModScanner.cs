@@ -149,7 +149,7 @@ public sealed class KeyBind
 /// <summary>技能的落点指示器（@skill(aim=...)）。</summary>
 public sealed class AimSpec
 {
-    public double MaxRange = 15, Radius = 4, Angle = 120, Tap = 0.5, TapTime = 0.2, Inner;
+    public double MaxRange = 15, Radius = 4, Angle = 120, Tap = 0.5, TapTime = 0.2, Inner, Near = 1.5;
     public string Shape = "circle";
 }
 
@@ -453,7 +453,7 @@ public static class ModScanner
             double D(string n, double def) => aim.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : def;
             row.Aim = new AimSpec
             {
-                MaxRange = D("max_range", 15), Radius = D("radius", 4), Angle = D("angle", 120), Tap = D("tap", 0.5), TapTime = D("tap_time", 0.2), Inner = D("inner", 0),
+                MaxRange = D("max_range", 15), Radius = D("radius", 4), Angle = D("angle", 120), Tap = D("tap", 0.5), TapTime = D("tap_time", 0.2), Inner = D("inner", 0), Near = D("near", 1.5),
                 Shape = Str(aim, "shape") ?? "circle"
             };
         }

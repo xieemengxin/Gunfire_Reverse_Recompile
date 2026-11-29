@@ -245,3 +245,279 @@ static class CameraRig
         }
     }
 }
+
+/// <summary>
+///     突进结束后的动量保留（WinkPos / JumpAttack 的 carry_ground / carry_air）：用游戏自己的"受力位移"（CharacterMotionManager.SetMoveByForce，
+///     跳板 / 受力弹开用的那套）。它在移动组件里单独算一份推力速度（方向 × 初速 × (1 - t/T)，T = 2 × 距离 / 初速，初速 = √(60 × 距离)），
+///     叠加在玩家输入的速度上（按着方向键也不会被吃掉），重力照常；状态走普通 JUMP（逻辑层不校验速度，只校验位置安全与起点偏差）。
+///     末速度 v × carry 换成距离 d = v² / 60。竖直分量（朝上冲时）另用 SetVelocity 给上升初速。
+///     每帧沿推力方向前探剩余滑行距离：前面有障碍（含空气墙层）时把推力改成"在可走距离内减速到 0"，平滑收住，不硬撞（逻辑层碰到走不到的位置会拉回）。
+/// </summary>
+static class Momentum
+{
+    static bool on;
+    static int sid;
+    static Vector3 startPos, dir;
+    static float t0;
+    static bool braked;
+
+    static float Now => Time.time;
+
+    public static void Start(SkillRun run, Vector3 velocity, bool air)
+    {
+        try
+        {
+            var motor = CharacterMotionManager.HMMJS;
+            var tr = CharacterMotionManager.HeroTran;
+            if (motor == null || tr == null) return;
+            var flat = new Vector3(velocity.x, 0, velocity.z);
+            var vh = flat.magnitude;
+            dir = vh > 1e-3f ? flat / vh : Vector3.zero;
+            var dist = (float)SkillMath.ThrustDistance(vh);
+            if (vh > 0.5f) CharacterMotionManager.SetMoveByForce(dir, dist, 1f);
+            if (velocity.y > 0.5f) motor.SetVelocity(new Vector3(0, velocity.y, 0));
+            on = true;
+            sid = run.Row.Sid;
+            startPos = tr.position;
+            t0 = Now;
+            braked = false;
+            SkillDiag.Log($"skill-momentum-{sid}", $"skill momentum start sid={sid} air={air} vh={vh:0.0} vy={velocity.y:0.0} thrust-dist={dist:0.0}", 20);
+        }
+        catch (Exception e)
+        {
+            SkillDiag.Error("momentum start", e);
+        }
+    }
+
+    /// <summary>新的受控位移开始时收掉还在的推力（推力是叠加的，不收会和突进叠在一起）。</summary>
+    public static void Cancel(string why)
+    {
+        if (!on) return;
+        try
+        {
+            var motor = CharacterMotionManager.HMMJS;
+            if (motor != null && motor.thrustSpeed > 0) motor.thrustStartTime = Now - 1000f;
+        }
+        catch { }
+
+        Finish($"cancel:{why}");
+    }
+
+    static void Finish(string why)
+    {
+        var tr = CharacterMotionManager.HeroTran;
+        var flew = tr != null ? new Vector3(tr.position.x - startPos.x, 0, tr.position.z - startPos.z).magnitude : 0;
+        SkillDiag.Log($"skill-momentum-end-{sid}", $"skill momentum end sid={sid} why={why} flew={flew:0.0} land={(tr != null ? tr.position.ToString() : "-")} time={Now - t0:0.00} braked={braked}", 20);
+        on = false;
+    }
+
+    public static void Tick()
+    {
+        if (!on) return;
+        try
+        {
+            var motor = CharacterMotionManager.HMMJS;
+            var tr = CharacterMotionManager.HeroTran;
+            var t = Now - t0;
+            if (motor == null || tr == null) { on = false; return; }
+            if (motor.IsGrounded() && t > 0.1f) { Finish("land"); return; }
+            if (t > 4f) { Finish("timeout"); return; }
+
+            // 推力还在：算剩余滑行距离，前面挡住就改成在可走距离内减速到 0
+            var s = motor.thrustSpeed;
+            var d = motor.thrustDis;
+            if (s <= 0.01f || d <= 0.01f || dir == Vector3.zero) return;
+            var (u, rest) = SkillMath.ThrustState(s, d, Now - motor.thrustStartTime);
+            if (u <= 0.05f) return;
+            var safe = PathSafety.Clamp(tr.position, dir, rest + 0.3f, out var by);
+            if (safe < rest - 0.05f)
+            {
+                var stop = Math.Max(0.05f, safe);
+                motor.thrustStartTime = Now;
+                motor.thrustSpeed = u;
+                motor.thrustDis = stop;
+                if (!braked) SkillDiag.Log($"skill-momentum-brake-{sid}", $"skill momentum brake sid={sid} by={by} rest={rest:0.0} stop-in={stop:0.0} speed={u:0.0}", 10);
+                braked = true;
+            }
+        }
+        catch (Exception e)
+        {
+            on = false;
+            SkillDiag.Error("momentum tick", e);
+        }
+    }
+}
+
+/// <summary>
+///     受控位移的路径安全：出发前沿路径用身体大小的球扫一遍（场景 + 名字像空气墙的层），把距离夹到可达范围内。
+///     依据：逻辑层移动校验（cl_movectrl/clientctrl.py）对每段位移 MoveTo 到客户端位置，走不到（偏差超容差）就 endfail；起点不安全（Scene_IsSafePos）就 startfail，
+///     都会 Stop 并把玩家拉回逻辑位置。逻辑层的场景里空气墙是 PhysX 层 PXLAYER_AIRWALL（3），客户端对应的层按名字找。
+/// </summary>
+static class PathSafety
+{
+    const float Radius = 0.4f, Margin = 0.5f;
+    static int mask;
+    static string maskNames = "";
+
+    static IntPtr maskRoot = IntPtr.Zero;
+
+    /// <summary>
+    ///     场景层 + 空气墙所在的层。空气墙层按实物找：地图根（WarSceneManager.MapRoot，游戏 LoadAirWall 从它下面的 "AirWall" 子节点加载空气墙）下所有碰撞体的层；
+    ///     再补上名字里有 airwall 的层。换地图（地图根换了）时重算。
+    /// </summary>
+    public static int Mask
+    {
+        get
+        {
+            GameObject root = null;
+            try { root = WarSceneManager.MapRoot; }
+            catch { }
+            var key = root != null ? root.Pointer : IntPtr.Zero;
+            if (mask != 0 && key == maskRoot) return mask;
+            maskRoot = key;
+            var m = unchecked((int)0xC1000001);                // 游戏的落地 / 场景掩码（层 0 / 24 / 30 / 31）
+            var names = new List<string>();
+            var air = new List<int>();
+            var count = 0;
+            try
+            {
+                var aw = root != null ? root.transform.Find("AirWall") : null;
+                if (aw != null)
+                {
+                    var cols = aw.GetComponentsInChildren<Collider>(true);
+                    count = cols.Length;
+                    for (var k = 0; k < cols.Length; k++)
+                    {
+                        var l = cols[k].gameObject.layer;
+                        if (!air.Contains(l)) air.Add(l);
+                    }
+                }
+            }
+            catch (Exception e)
+            {
+                SkillDiag.Error("path-safety airwall", e);
+            }
+
+            foreach (var l in air)
+            {
+                m |= 1 << l;
+                names.Add($"{l}:{LayerMask.LayerToName(l)}(airwall)");
+            }
+
+            for (var l = 0; l < 32; l++)
+            {
+                var nm = LayerMask.LayerToName(l);
+                if (string.IsNullOrEmpty(nm)) continue;
+                var low = nm.ToLowerInvariant().Replace(" ", "").Replace("_", "");
+                if (low.Contains("airwall"))                   // 只认空气墙；护盾 / 墨墙之类逻辑层不挡人（PXMASK_MOVEBLK 里没有），不算
+                {
+                    m |= 1 << l;
+                    names.Add($"{l}:{nm}");
+                }
+            }
+
+            mask = m;
+            maskNames = string.Join(",", names);
+            SkillDiag.Log($"skill-safety-mask-{(long)key}", $"skill path-safety mask=0x{(uint)m:X8} airwall-colliders={count} layers=[{maskNames}]", 4);
+            return mask;
+        }
+    }
+
+    /// <summary>从 origin（脚下，内部抬到胸口高度）沿 dir 走 dist 米，可走多远；挡住时 by 是挡住它的碰撞体（层）。</summary>
+    /// <summary>
+    ///     从 origin（脚下）沿 dir 走 dist 米，可走多远：用身体大小的胶囊（脚下 0.8 到 1.6 米，最低点离地 0.4 米，台阶不算）扫，头顶净空也就一起查了。
+    ///     可站立的面（法线朝上：地面、坡、落点）不算挡——角色控制器会走上去 / 落在上面；出发时已经贴着的碰撞体（distance 0）也不算。
+    ///     挡住时 by 是最近那个挡住它的碰撞体与层。
+    /// </summary>
+    public static float Clamp(Vector3 origin, Vector3 dir, float dist, out string by)
+    {
+        by = null;
+        if (dist <= 0 || dir.sqrMagnitude < 1e-6f) return dist;
+        var d = dir.normalized;
+        var p1 = origin + Vector3.up * (0.4f + Radius);
+        var p2 = origin + Vector3.up * 1.6f;
+        var hits = Physics.CapsuleCastAll(p1, p2, Radius, d, dist, Mask, QueryTriggerInteraction.Ignore);
+        double? best = null;
+        Collider bestCol = null;
+        for (var k = 0; k < hits.Length; k++)
+        {
+            var h = hits[k];
+            if (h.distance <= 0 || SkillMath.IsFloor(h.normal.y)) continue;
+            if (best == null || h.distance < best) { best = h.distance; bestCol = h.collider; }
+        }
+
+        if (best == null) return dist;
+        by = bestCol != null ? $"{bestCol.name}(layer {bestCol.gameObject.layer}:{LayerMask.LayerToName(bestCol.gameObject.layer)})" : "collider";
+        return (float)SkillMath.SafeDistance(dist, best, Margin);
+    }
+}
+
+/// <summary>
+///     音效步骤的保底与诊断。游戏的音效预制体是 AkGameObj + AkEvent，AkEvent 的触发表里有 "Start" 时由 Start() 把自己排进
+///     SoundEffectManager 的待触发表、在 LateUpdate 里 Post（ExecTrigger）。两种情况会不响：
+///     ① DYResourceManager.CreateObjectAsync 第一次加载某个资源走异步，先返回一个空的占位物体（没有 AkEvent），资源到了才补上；
+///     ② 从对象池克隆出来的物体 Start() 早已跑过，不会再触发。
+///     这里在之后几帧看 AkEvent：游戏已经 Post 过（playingId != 0）就不管；还没有就自己 ExecTrigger() 一次（与游戏同一个入口）。
+///     日志记下每个音效最后怎样了：game（游戏自己放了）/ posted（我们补放，playingId=…；0 = Wwise 没接受：事件不在已加载的音效包里）/ no-akevent / gone。
+/// </summary>
+static class SoundWatch
+{
+    sealed class Item
+    {
+        public int Sid;
+        public string Path;
+        public Transform Obj;
+        public float T0;
+        public int Frames;
+    }
+
+    static readonly List<Item> items = new();
+
+    public static void Add(int sid, string path, Transform obj)
+    {
+        if (obj == null)
+        {
+            SkillDiag.Log($"skill-sound-result-{sid}-{path}-null", $"skill sound result sid={sid} path={path} result=no-object", 10);
+            return;
+        }
+
+        if (items.Count > 24) items.RemoveAt(0);
+        items.Add(new Item { Sid = sid, Path = path, Obj = obj, T0 = Time.time });
+    }
+
+    public static void Tick()
+    {
+        for (var k = items.Count - 1; k >= 0; k--)
+        {
+            var it = items[k];
+            string result = null;
+            try
+            {
+                it.Frames++;
+                if (it.Obj == null) result = "gone";
+                else
+                {
+                    var ev = it.Obj.GetComponent<AkEvent>();
+                    if (ev == null)
+                    {
+                        if (Time.time - it.T0 > 1.5f) result = "no-akevent(placeholder never filled)";
+                    }
+                    else if (ev.playingId != 0) result = $"game playingId={ev.playingId}";
+                    else if (it.Frames >= 3)
+                    {
+                        ev.ExecTrigger();
+                        result = $"posted playingId={ev.playingId}{(ev.playingId == 0 ? " (wwise refused: event not in a loaded bank?)" : "")}";
+                    }
+                }
+            }
+            catch (Exception e)
+            {
+                result = "error " + e.Message;
+            }
+
+            if (result == null) continue;
+            items.RemoveAt(k);
+            SkillDiag.Log($"skill-sound-result-{it.Sid}-{it.Path}-{result.Split(' ')[0]}", $"skill sound result sid={it.Sid} path={it.Path} result={result} after={it.Frames}f", 10);
+        }
+    }
+}

@@ -1,9 +1,9 @@
 # 示例英雄"拳师"：平时是普通的第一人称持枪英雄，E 变身进入"拳法形态"（没有持续时间，F 退出；死亡 / 复活 / 换关自动退出）。
 # 形态内禁用武器（开火、换枪、开镜、装填、投掷都不交给原版），按键改为：
-#   右键 = 崩拳（按住蓄力、松开冲拳：冲刺命中第一个敌人即停 -> 拳击把面前的敌人沿出拳方向打飞）
+#   右键 = 崩拳（按住蓄力、松开冲拳：冲刺命中第一个敌人即停 -> 拳击把面前的敌人沿出拳方向打飞；空中出拳更快更远，没打中时带着动量继续飞）
 #   Shift = 冲天拳（挑飞面前的敌人、自己快速升空到同高并短暂滞空，0.15 秒后可接崩拳 / 砸地 / 手炮）；冷却中时 Shift 交还原版冲刺
-#   E = 砸地（按住瞄准：落点前方的宽口 U 形指示器跟准星、最远 25 米；松开后弧线突进扑向落点，落地冲击 + 击退 + 击晕；轻点砸向前方一半距离）
-#   左键 = 手炮（瞬发命中扫描 + 曳光 + 命中点爆炸特效与音效；4 发充能、逐发恢复，最小间隔 0.33 秒；不阻塞其它技能）
+#   E = 砸地（按住瞄准：落点处向前铺开的宽扇形指示器（含脚下近身圈）跟准星、最远 25 米；松开后弧线突进扑向落点，落地冲击 + 击退 + 击晕；轻点砸向前方一半距离）
+#   左键 = 手炮（霰弹：准星周围圆形散布 12 发，每发各自判定与结算伤害，远处衰减；每发曳光、命中火花与命中声；4 发充能、逐发恢复，最小间隔 0.33 秒；不阻塞其它技能）
 #   Q = 毁天灭地（拳意满时：升空约 14 米 -> 悬停选点 4 秒（俯视、倒计时条，左键砸落、右键切视角）-> 俯冲砸下；空中免伤）
 #   拳意：只在拳法形态内、按造成的伤害与击杀增长，死亡清零；技能栏上方显示，满时提示"就绪"
 # 形态外：E 只有"变身"，Q 被吃掉（外壳英雄 205 的原版 E / Q 不可用）。
@@ -19,8 +19,12 @@ from gfmod import fx, hero, mode, node, resource, skill
 FIST = {
     "cooldown": 6.0,                  # 冷却（秒）
     "charge_time": 1.0,               # 蓄满要按住多久（秒）
-    "dash_distance": [5.0, 12.0],     # 冲刺距离（米）
-    "dash_speed": [28.0, 38.0],       # 冲刺速度（米/秒）
+    "dash_distance": [6.0, 18.0],     # 冲刺距离（米）
+    "dash_speed": [32.0, 48.0],       # 冲刺速度（米/秒；18 米约 0.38 秒）
+    "air_speed_scale": 1.3,           # 人在空中出拳：速度再乘这个倍数（沿准星方向，含俯仰）
+    "air_distance_scale": 1.5,        # 人在空中出拳：距离再乘这个倍数
+    "carry_air": 0.6,                 # 空中出拳没撞到敌人：冲刺结束时末速度的这个比例留给自己继续飞（之后重力自然落下）
+    "carry_ground": 0.1,              # 地面出拳没撞到敌人：保留的比例（很少）
     "dash_radius": 1.2,               # 冲刺路径的命中半径（米）
     "punch_offset": 1.4,              # 拳击球心在角色前方多远（米）
     "punch_radius": 2.5,              # 拳击范围半径（米）
@@ -38,19 +42,20 @@ FIST = {
     "airborne_bonus": 1.25,           # 打浮空中（被冲天拳挑起）的敌人：伤害与击退距离再乘这个倍数
 }
 SHIFT = {"cooldown": 0.8}           # 变身 / 退出的切换技能
-CANNON = {                          # 手炮（形态内左键）：4 发充能，逐发恢复
+CANNON = {                          # 手炮（形态内左键，霰弹）：4 发充能，逐发恢复
     "charges": 4, "recover": 0.8, "interval": 0.33,   # 格数、每格恢复（秒）、最小间隔（秒，约每秒 3 发）
-    "distance": 60.0,                                 # 射程（米）：命中敌人或场景就在命中点爆炸，都没命中在最远处爆炸
+    "distance": 45.0,                                 # 射程（米）
+    "pellets": 12, "spread": 4.5,                     # 弹丸数、散布半角（度）：准星周围圆形散布，近处几乎全中，远处散开
+    "falloff": 0.3,                                   # 伤害随距离线性衰减到射程处的这个倍数
+    "pellet_att": 1.7 / 12,                           # 每发伤害 = 技能 Att x 这个倍数（12 发全中 ≈ 原来直击 + 爆炸的总和）
     "recoil": 2.5,                                    # 开火的镜头后坐（震屏幅度）
-    "direct_att": 1.0, "blast_att": 0.7,              # 直击 / 爆炸伤害 = 技能 Att x 倍数
-    "blast_radius": 3.0, "blast_knock": 3.0,          # 爆炸半径、把周围敌人向外推多远（米）
 }
-SLAM = {                            # 砸地（形态内 E）：按住瞄准（落点前方的宽口 U 形指示器），松开后弧线突进扑向落点，落地冲击
+SLAM = {                            # 砸地（形态内 E）：按住瞄准（落点处向前铺开的宽扇形指示器），松开后弧线突进扑向落点，落地冲击
     "cooldown": 7.0,
     "max_range": 25.0, "tap": 0.5, "tap_time": 0.15,             # 最远落点距离（米）；轻点（按住不到 tap_time 秒）时落点取最远距离的几成
     "hop_speed": 16.0, "hop_time": 0.15, "hop_lift": 1.3,         # 起跳：速度、时长（秒）、向上分量（只在地面上起冲时加；人在空中直接俯冲）
     "dive_speed": 45.0, "dive_time": 0.6,                         # 扑向落点：速度（米/秒）、最长时间（到点即停；25 米约 0.55 秒）
-    "inner": 1.5, "radius": 6.5, "angle": 180.0, "height": 3.0,   # 冲击范围：落点前方的环扇（内半径、外半径、全角、高度）
+    "length": 9.5, "angle": 150.0, "near": 1.8, "height": 3.0,    # 冲击范围（cone）：从落点向前铺开的扇形（长度、全角）+ 落点周围 near 米的近身圈（身后两侧也算）
     "att": 1.4,                                                   # 伤害倍数
     "knock_distance": 7.0, "knock_time": 0.35, "knock_lift": 1.1, # 命中的敌人被向前上方击退
     "stun": 0.9,                                                  # 落地后击晕（秒；原版通用限时禁锢，Boss / 免控不吃）
@@ -69,9 +74,9 @@ FINALE = {                          # 终结技"毁天灭地"（形态内 Q，�
 SKYWARD = {                         # 冲天拳（形态内 Shift）：挑飞面前的敌人，自己快速升空并短暂滞空，可接崩拳 / 砸地 / 手炮
     "cooldown": 8.0,
     "radius": 2.2, "offset": 1.8,                     # 挑飞范围（球心在前方多远）
-    "rise_height": 6.5, "rise_time": 0.22,            # 自己升空：高度（米）、用时（秒；受控快速上升）
+    "rise_height": 4.5, "rise_time": 0.18,            # 自己升空：高度（米）、用时（秒；受控快速上升；路径上有顶 / 空气墙时自动降低）
     "float_time": 0.2,                                # 到顶后滞空（秒），之后正常下落
-    "launch_height": 6.5, "launch_time": 1.8,         # 敌人被挑飞的高度与浮空时长（与自己大致同高，便于空中接崩拳）
+    "launch_height": 4.5, "launch_time": 1.6,         # 敌人被挑飞的高度与浮空时长（与自己同高，便于空中接崩拳）
     "blocking": 0.22,                                 # 起手后这么多秒（= 升空用时，起跳完成）内不能接别的技能，之后按别的技能会打断冲天拳直接衔接
 }
 
@@ -94,6 +99,10 @@ class CollapsingFist:
         target = "enemy"
         stop_on_hit = True
         pitch = True
+        air_speed_scale = FIST["air_speed_scale"]
+        air_distance_scale = FIST["air_distance_scale"]
+        carry_air = FIST["carry_air"]
+        carry_ground = FIST["carry_ground"]
         charge = {"distance": FIST["dash_distance"], "speed": FIST["dash_speed"]}
 
     class Punch(node.DirectPos):                       # 拳击：只在冲刺撞到敌人时出（没撞到就冲满距离结束）
@@ -103,6 +112,7 @@ class CollapsingFist:
         radius = FIST["punch_radius"]
         target = "enemy"
         show = {"hit": [{"do": "hitstop", "time": FIST["hitstop"], "scale": 0.05},
+                        {"do": "sound", "path": "sound_hit", "at": "end"},
                         {"do": "camera_shake", "time": 0.22, "speed": 18.0, "amp": [1.5, 0.0, FIST["shake_amp"]]},
                         {"do": "fov", "delta": FIST["fov_punch"], "time": 0.04, "back": 0.12}]}
 
@@ -120,11 +130,11 @@ class CollapsingFist:
 
 
 @skill(sid=9082, cooldown=SLAM["cooldown"],
-       aim={"max_range": SLAM["max_range"], "shape": "arc", "inner": SLAM["inner"], "radius": SLAM["radius"], "angle": SLAM["angle"],
+       aim={"max_range": SLAM["max_range"], "shape": "cone", "near": SLAM["near"], "radius": SLAM["length"], "angle": SLAM["angle"],
             "tap": SLAM["tap"], "tap_time": SLAM["tap_time"]},
        name={"SimpleCN": "砸地", "TraditionCN": "砸地", "English": "Ground Slam"},
-       desc={"SimpleCN": "按住瞄准落点，松开后跃起扑向落点、砸地：前方扇形内的敌人受到伤害，被向前上方击退并硬直。轻点直接砸向前方。",
-             "English": "Hold to aim, release to leap at the spot and slam: enemies in the cone ahead are hit, knocked up and forward, and staggered. Tap to slam straight ahead."})
+       desc={"SimpleCN": "按住瞄准落点，松开后跃起扑向落点、砸地：落点周围与前方扇形内的敌人受到伤害，被向前上方击退并击晕。轻点直接砸向前方。",
+             "English": "Hold to aim, release to leap at the spot and slam: enemies around the landing point and in the wide cone ahead are hit, knocked up and forward, and stunned. Tap to slam straight ahead."})
 class GroundSlam:
     m_BaseAttrData = {"Att": 50000}
     m_ForbidRule = 0                                   # 突进期间不加禁止规则
@@ -141,10 +151,10 @@ class GroundSlam:
         speed = SLAM["dive_speed"]
         time = SLAM["dive_time"]
 
-    class Impact(node.DirectPos):                      # 落地瞬间：落点前方的宽口 U 形（环扇：内半径以内不算），朝突进方向
-        shape = "arc"
-        inner = SLAM["inner"]
-        radius = SLAM["radius"]
+    class Impact(node.DirectPos):                      # 落地瞬间：从落点向前铺开的宽扇形 + 落点近身圈，朝突进方向
+        shape = "cone"
+        near = SLAM["near"]
+        radius = SLAM["length"]
         angle = SLAM["angle"]
         height = SLAM["height"]
         center = "self"
@@ -152,7 +162,7 @@ class GroundSlam:
         target = "enemy"
         show = {"start": [{"do": "camera_shake", "time": 0.35, "speed": 14.0, "amp": [0.0, 0.0, SLAM["shake_amp"]]},
                           {"do": "effect", "path": "explosion_small", "at": "end", "time": 1.5, "scale": 1.5},
-                          {"do": "sound", "path": "sound_explosion", "at": "end"}],
+                          {"do": "sound", "path": "sound_slam", "at": "end"}],
                 "hit": [{"do": "hitstop", "time": 0.06, "scale": 0.05}]}
 
         @classmethod
@@ -179,7 +189,9 @@ class SkywardFist:
         center = "front"
         offset = SKYWARD["offset"]
         target = "enemy"
-        show = {"hit": [{"do": "camera_shake", "time": 0.12, "speed": 14.0, "amp": [0.0, 0.0, 2.5]}]}
+        show = {"start": [{"do": "sound", "path": "sound_hit", "at": "self"}],
+                "hit": [{"do": "camera_shake", "time": 0.12, "speed": 14.0, "amp": [0.0, 0.0, 2.5]},
+                        {"do": "sound", "path": "sound_hit_rock", "at": "end"}]}
 
         @classmethod
         def Hit(cls, skill):
@@ -199,33 +211,28 @@ class SkywardFist:
 
 @skill(sid=9091, cooldown=CANNON["recover"], charges=CANNON["charges"], interval=CANNON["interval"], blocking=False,
        name={"SimpleCN": "手炮", "TraditionCN": "手炮", "English": "Hand Cannon"},
-       desc={"SimpleCN": "拳法形态下的左键：瞬发一炮，命中点爆炸，炸开周围的敌人。4 发充能，逐发恢复。",
-             "English": "Fist Stance LMB: an instant shot that explodes at the impact point and blows nearby enemies away. 4 charges, refilled one by one."})
+       desc={"SimpleCN": "拳法形态下的左键：一发霰弹，准星周围散开十几颗弹丸，贴脸全中、远了散开衰减。4 发充能，逐发恢复。",
+             "English": "Fist Stance LMB: a shotgun blast of a dozen pellets around the crosshair: devastating up close, spreading and weakening with range. 4 charges, refilled one by one."})
 class HandCannon:
     m_BaseAttrData = {"Att": 40000}
     show = {"start": [{"do": "camera_shake", "time": 0.08, "speed": 22.0, "amp": [0.0, 0.0, CANNON["recoil"]]},
-                      {"do": "fov", "delta": -2.0, "time": 0.03, "back": 0.08}]}
+                      {"do": "fov", "delta": -2.0, "time": 0.03, "back": 0.08},
+                      {"do": "sound", "path": "sound_shotgun", "at": "self"}]}
 
-    class Shot(node.RayCast):                          # 命中扫描：第一帧打完，打中敌人调 Hit；打到地形也有命中点
+    class Shot(node.RayCast):                          # 霰弹：逻辑层按客户端报的起点 / 准星方向逐发打射线，每发打中的敌人各调一次 Hit
         distance = CANNON["distance"]
+        pellets = CANNON["pellets"]
+        spread = CANNON["spread"]
+        falloff = CANNON["falloff"]
         target = "enemy"
-        show = {"start": [{"do": "tracer", "time": 0.07, "width": 0.09}]}          # 从手到终点的曳光
+        show = {"start": [{"do": "tracer", "time": 0.06, "width": 0.05},                       # 每发一条曳光
+                          {"do": "effect", "path": "hit_flesh", "at": "hits", "time": 1.0, "scale": 0.7},   # 每发打中敌人处的火花
+                          {"do": "sound", "path": "sound_hit", "at": "hits"}]}                   # 命中声（最多 3 个）
 
         @classmethod
         def Hit(cls, skill):
-            cl_action.PerformDamage(skill, {"Att": int(skill.m_Cache["Att"] * CANNON["direct_att"])})
-
-    class Blast(node.DirectPos):                       # 在射线终点（命中点，没打中就是最远处）爆炸
-        center = "prev_end"
-        radius = CANNON["blast_radius"]
-        target = "enemy"
-        show = {"start": [{"do": "effect", "path": "explosion", "at": "end", "time": 2.0, "scale": 0.8},
-                          {"do": "sound", "path": "sound_explosion", "at": "end"}]}
-
-        @classmethod
-        def Hit(cls, skill):
-            cl_action.PerformDamage(skill, {"Att": int(skill.m_Cache["Att"] * CANNON["blast_att"])})
-            fx.knockback(skill, away_from=cls.origin(skill), distance=CANNON["blast_knock"], time=0.25, stun=0.2, lift=0.4)
+            k = cls.pellet_scale(skill)                # 这一发的距离衰减倍数（1 -> falloff）
+            cl_action.PerformDamage(skill, {"Att": int(skill.m_Cache["Att"] * CANNON["pellet_att"] * k)})
 
 
 @resource(id="rage", max=FINALE["rage_max"], gain={"damage": FINALE["rage_per_damage"], "kill": FINALE["rage_per_kill"]},
@@ -275,6 +282,7 @@ class Cataclysm:
         show = {"start": [{"do": "camera_shake", "time": 0.6, "speed": 16.0, "amp": [0.0, 0.0, 12.0]},
                           {"do": "effect", "path": "explosion", "at": "end", "time": 2.5, "scale": 2.5},
                           {"do": "sound", "path": "sound_explosion", "at": "end"},
+                          {"do": "sound", "path": "sound_slam", "at": "end"},
                           {"do": "fov", "delta": -8.0, "time": 0.08, "back": 0.25}],
                 "hit": [{"do": "hitstop", "time": 0.08, "scale": 0.05}]}
 

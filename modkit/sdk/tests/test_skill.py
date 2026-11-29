@@ -67,7 +67,8 @@ def test_extract_skill(tmp_path):
     assert (n0["index"], n0["name"], n0["kind"], n1["index"], n1["kind"]) == (0, "Dash", "WinkPos", 1, "Timer")
     assert n0["charge"] == {"distance": [4.0, 12.0], "speed": [22.0, 32.0]}
     assert n0["params"] == {"radius": 1.4, "shape": "sphere", "target": "enemy", "stop_on_hit": False, "up_speed": 0.0,
-                            "acceleration": 1.0, "decrease": 2.0, "when": "after", "pitch": False}
+                            "acceleration": 1.0, "decrease": 2.0, "when": "after", "pitch": False,
+                            "air_speed_scale": 1.0, "air_distance_scale": 1.0, "carry_ground": 0.0, "carry_air": 0.0}
     assert n0["callbacks"] == ["Hit"]
     assert n0["show"] == {"hit": [{"do": "camera_shake", "amp": [0.0, 0.0, 2.0], "speed": 9.0, "time": 0.2, "delay": 0.0}]}
     assert n1["params"] == {"time": 0.3, "times": 1, "when": "after", "hover": False, "mark": 0.0, "mark_range": 30.0, "confirm": "none",
@@ -421,11 +422,11 @@ class Slam:
         facing = "dash"
 '''
     d = read_declarations(w(tmp_path, src))[0]
-    assert d["aim"] == {"max_range": 15.0, "shape": "sector", "radius": 5.0, "angle": 140.0, "tap": 0.5, "tap_time": 0.2, "inner": 0.0}
+    assert d["aim"] == {"max_range": 15.0, "shape": "sector", "radius": 5.0, "angle": 140.0, "tap": 0.5, "tap_time": 0.2, "inner": 0.0, "near": 1.5}
     assert d["nodes"][0]["params"]["lift"] == 1.3 and d["nodes"][1]["params"]["facing"] == "dash"
     c = build_mod(tmp_path / "b", {"logic/s.py": src})
     assert c["skills"][0]["aim"]["shape"] == "sector"
-    assert "之一" in err(tmp_path, src.replace('"shape": "sector", "radius"', '"shape": "cone", "radius"'))
+    assert "之一" in err(tmp_path, src.replace('"shape": "sector", "radius"', '"shape": "blob", "radius"'))
     assert "落点" in err(tmp_path, src.replace(', aim={"max_range": 15, "shape": "sector", "radius": 5, "angle": 140}', ''))
 
 

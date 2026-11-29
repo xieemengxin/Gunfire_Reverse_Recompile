@@ -266,6 +266,14 @@ def _read_charge(oSkill, dCartoon):
     return charge_of(oSkill)
 
 
+def _read_air(oSkill, dCartoon):
+    try:
+        dClient = getattr(oSkill, 'm_NetReceive', {}).get(dCartoon.get('ID'), {})
+        return bool((dClient.get('Dict') or {}).get(S.AIR_KEY))
+    except Exception:
+        return False
+
+
 def _norm_flat(v):
     import math
     x, z = float(v[0]), float(v[2])
@@ -299,12 +307,16 @@ def _remember_geo(oSkill, cls, dCartoon):
 
 
 def _arc_skip(cls, oSkill, iVid):
-    """环扇（shape="arc"）：受击者到中心的水平距离小于内半径时不算命中，返回原因；其它情形返回 None。"""
-    if cls._gf_kind != 'DirectPos' or cls._gf_fixed.get('shape') != 'arc':
+    """DirectPos 的 arc / cone 形状在逻辑层的筛选（客户端按外接的扇形 / 球检测）：不算命中时返回原因，否则 None。
+    arc：离中心比 inner 近的不算；cone：离中心 near 以内都算，否则要在 radius（长度）以内且在朝向的半角以内。
+    霰弹（RayCast pellets > 1）：游戏自己的中心射线命中不算，只算我们逐发打的。"""
+    if cls._gf_kind == 'RayCast' and cls._gf_fixed.get('pellets', 1) > 1 and not _cache(oSkill).get('pellet_on'):
+        return 'pellet-mode(center ray ignored)'
+    sShape = cls._gf_fixed.get('shape')
+    if cls._gf_kind != 'DirectPos' or sShape not in ('arc', 'cone'):
         return None
-    fInner = cls._gf_fixed.get('inner', 0.0)
     oGeo = _cache(oSkill)['geo'].get(cls.m_SID)
-    if fInner <= 0 or not oGeo or iVid is None:
+    if not oGeo or iVid is None:
         return None
     try:
         oVictim = oSkill.m_Game.GetObject(iVid)
@@ -313,7 +325,64 @@ def _arc_skip(cls, oSkill, iVid):
         return None
     vC = oGeo[0]
     fD = ((vPos[0] - vC[0]) ** 2 + (vPos[2] - vC[2]) ** 2) ** 0.5
-    return 'inside-inner(%.2f<%.2f)' % (fD, fInner) if fD < fInner else None
+    if sShape == 'arc':
+        fInner = cls._gf_fixed.get('inner', 0.0)
+        return 'inside-inner(%.2f<%.2f)' % (fD, fInner) if fInner > 0 and fD < fInner else None
+    dVals = _cache(oSkill)['nodes'].get(cls.m_SID) or cls._gf_fixed
+    vFace = oGeo[1] or (0.0, 0.0, 1.0)
+    if S.cone_contains(vC, vFace, vPos, dVals.get('radius', 3.0), dVals.get('angle', 90.0), dVals.get('near', 1.5)):
+        return None
+    return 'outside-cone(dist=%.2f)' % fD
+
+
+def pellet_scale(oSkill):
+    """当前这发弹丸的伤害倍数（距离衰减；不是霰弹时 1）。"""
+    return _cache(oSkill).get('pellet_scale', 1.0)
+
+
+def _fire_pellets(cls, oSkill, iSID):
+    """霰弹：按客户端报的起点 / 准星方向，逻辑层逐发打射线（场景挡 + 活物），命中的敌人各调一次作者的 Hit。"""
+    import math
+    dVals = _cache(oSkill)['nodes'].get(cls.m_SID) or cls._gf_fixed
+    iN = dVals.get('pellets', 1)
+    dClient = getattr(oSkill, 'm_NetReceive', {}).get(S.node_id(cls.m_SID), {})
+    vStart, vEnd = dClient.get('Start'), dClient.get('End')
+    if vStart is None or vEnd is None:
+        _log.write('GFDIAG skill logic pellets-skip sid=%d node=%d reason=no-client-start' % (iSID, cls.m_SID))
+        return
+    fDist = dVals.get('distance', 60.0)
+    oGame = oSkill.m_Game
+    P = _game('cl_pxlayer')
+    iMask = P.PXMASK_SKILLBLK | P.PXMASK_LIVEOBJ
+    D = _game('cl_commondefines')
+    iAttack = _hero_id(oSkill)
+    dState = _cache(oSkill)
+    lVictims = []
+    for vDir in S.pellet_dirs((vEnd[0] - vStart[0], vEnd[1] - vStart[1], vEnd[2] - vStart[2]), iN, dVals.get('spread', 4.5)):
+        vTo = (vStart[0] + vDir[0] * fDist, vStart[1] + vDir[1] * fDist, vStart[2] + vDir[2] * fDist)
+        try:
+            r = oGame.Scene_RaycastSingle(oSkill.m_Base['Scene'], vStart, vTo, iMask, {'Normal': 1, 'PassID': iAttack})
+        except Exception:
+            _log.write('GFDIAG skill logic pellets-error sid=%d\n%s' % (iSID, traceback.format_exc()))
+            return
+        if not r or r[0] == -1 or not r[0]:
+            continue
+        oVictim = oGame.GetObject(r[0])
+        if oVictim is None or not getattr(oVictim, 'm_FightType', 0) & D.WARRIOR_MONSTER or oVictim.IsDead():
+            continue
+        vHit = r[1]
+        fD = math.sqrt(sum((vHit[k] - vStart[k]) ** 2 for k in range(3)))
+        dState['pellet_scale'] = 1.0 - (1.0 - dVals.get('falloff', 1.0)) * min(1.0, fD / max(fDist, 1e-6))
+        oSkill.m_Update['CurVID'] = r[0]
+        oSkill.m_Update['CurHitPos'] = vHit
+        dState['pellet_on'] = True
+        try:
+            cls.Hit(oSkill)
+        finally:
+            dState['pellet_on'] = False
+        lVictims.append(r[0])
+    dState['pellet_scale'] = 1.0
+    _log.write('GFDIAG skill logic pellets sid=%d node=%d pellets=%d hits=%d victims=%s' % (iSID, cls.m_SID, iN, len(lVictims), sorted(set(lVictims))))
 
 
 # ---- 技能之间的阻塞与打断（@skill(blocking=, cancel_by=)），两层同一规则 ----
@@ -466,6 +535,9 @@ def _make_node_class(iSID, iIndex, dNode, sModName):
         try:
             fCharge = _read_charge(oSkill, dCartoon)
             dVals = S.node_values(cls._gf_fixed, cls._gf_charge, fCharge)
+            if cls._gf_kind in ('WinkPos', 'JumpAttack') and _read_air(oSkill, dCartoon) and 'speed' in dVals:
+                dVals['speed'] *= dVals.get('air_speed_scale', 1.0)       # 客户端报"空中释放"：两层同一个速度
+                diag('air-%d-%d' % (iSID, cls.m_SID), 'logic air-dash sid=%d node=%d speed=%.1f' % (iSID, cls.m_SID, dVals['speed']))
             _cache(oSkill)['nodes'][cls.m_SID] = dVals
             iCheck = getattr(oSkill, 'm_CheckType', 0)
             diag('init-%d-%d' % (iSID, cls.m_SID), 'logic InitSuccess sid=%d node=%d kind=%s check=%s charge=%.3f'
@@ -506,6 +578,8 @@ def _make_node_class(iSID, iIndex, dNode, sModName):
         _call_author(iSID, sNode, 'Active', dCb.get('Active'), cls, oSkill)
 
     def End(cls, oSkill):
+        if cls._gf_kind == 'RayCast' and cls._gf_fixed.get('pellets', 1) > 1:
+            _fire_pellets(cls, oSkill, iSID)
         iHits = _cache(oSkill)['hits'].get(cls.m_SID, 0)
         _log.write('GFDIAG skill logic node-end sid=%d node=%d kind=%s hits=%d' % (iSID, cls.m_SID, cls._gf_kind, iHits))
         _call_author(iSID, sNode, 'End', dCb.get('End'), cls, oSkill)
@@ -559,6 +633,7 @@ def _make_node_class(iSID, iIndex, dNode, sModName):
         'origin': classmethod(origin),
         'direction': classmethod(direction),
         'hits': classmethod(hits),
+        'pellet_scale': classmethod(lambda cls, oSkill: pellet_scale(oSkill)),   # 霰弹：当前这发的距离衰减倍数
     })
     return type('CCartoon%d' % iIndex, (oBase,), dBody)
 

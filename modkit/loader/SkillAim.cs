@@ -23,7 +23,8 @@ static class AimIndicator
     static float previewStart;
     public static SkillRun MarkOwner;
     static float radius, range, angle, inner;
-    static bool sector, arc;
+    static bool sector, arc, cone;
+    static float near;
     static GameObject fillGo;
     static Mesh fillMesh;
     public static Vector3 Point;
@@ -40,6 +41,8 @@ static class AimIndicator
     {
         previewRow = row;
         previewStart = Time.time;
+        cone = row.Aim.Shape == "cone";
+        near = (float)row.Aim.Near;
         Configure((float)row.Aim.Radius, (float)row.Aim.MaxRange, (float)row.Aim.Angle, row.Aim.Shape == "sector", row.Aim.Shape == "arc", (float)row.Aim.Inner);
         SkillDiag.Log("skill-aim-begin-" + row.Sid, $"skill aim preview sid={row.Sid} shape={row.Aim.Shape} radius={row.Aim.Radius:0.0} range={row.Aim.MaxRange:0.0} prefab={(prefab != null)}", 10);
     }
@@ -240,7 +243,7 @@ static class AimIndicator
         try
         {
             if (lineGo != null) lineGo.SetActive(on);
-            var filled = sector || arc;                     // 圆形用原版预制体；扇形 / 环扇用自己的网格（形状与命中区域一致）
+            var filled = sector || arc || cone;             // 圆形用原版预制体；扇形 / 环扇 / cone 用自己的网格（形状与命中区域一致）
             if (prefab != null) prefab.gameObject.SetActive(on && !filled);
             if (fillGo != null) fillGo.SetActive(on && filled);
         }
@@ -250,7 +253,19 @@ static class AimIndicator
     static void Draw(Vector3 self)
     {
         var y = 0.06f;
-        if (arc)
+        if (cone)
+        {
+            var facingC = Math.Atan2(Facing.x, Facing.z);
+            var pts = SkillMath.ConeOutline(radius, angle, near, facingC, ArcSegments);
+            edge.loop = true;
+            edge.positionCount = pts.Count;
+            for (var k = 0; k < pts.Count; k++) edge.SetPosition(k, Point + new Vector3((float)pts[k].X, y, (float)pts[k].Z));
+            var closed = new List<(double X, double Z)>(pts) { pts[0] };
+            var zeros = new List<(double X, double Z)>();
+            for (var k = 0; k < closed.Count; k++) zeros.Add((0, 0));
+            FillRing(closed, zeros, y);
+        }
+        else if (arc)
         {
             var facingA = Math.Atan2(Facing.x, Facing.z);
             var (outerPts, innerPts) = SkillMath.ArcRing(inner, radius, angle, facingA, ArcSegments);

@@ -321,7 +321,10 @@ sealed class SkillRun
     float? savedGravity;           // 悬停节点（Timer hover）改过本机重力：节点结束 / 技能结束时还原
     bool hovering;
     public Vector3? LastDashDir;   // 最近一次 JumpAttack 的方向（DirectPos facing="dash" 用）
-    public readonly Dictionary<int, Vector3> NodeEnds = new();   // 各节点的终点：射线命中点 / 范围检测中心 / 冲刺结束时的位置（prev_end 与表现步骤 at="end" 用）
+    public readonly Dictionary<int, Vector3> NodeEnds = new();
+    public readonly Dictionary<int, List<Vector3>> NodeHits = new();     // 霰弹：每发命中敌人的点（at="hits" 的表现）
+    public readonly Dictionary<int, List<Vector3>> NodeRays = new();     // 霰弹：每发的终点（曳光）
+    readonly Dictionary<int, (Vector3 Dir, float Speed, float Carry, bool Air)> dashes = new();   // 突进节点：结束时保留动量用   // 各节点的终点：射线命中点 / 范围检测中心 / 冲刺结束时的位置（prev_end 与表现步骤 at="end" 用）
     float startY = float.NaN, maxY = float.NaN;                  // 施放期间自己的最高点（日志 rise=）
     const float HoverOrbitPeriod = 0.5f;   // 悬停保活小圈的周期（秒）
     float hoverT0;
@@ -456,6 +459,19 @@ sealed class SkillRun
         return dir.sqrMagnitude < 1e-6f ? Vector3.forward : dir.normalized;
     }
 
+    static bool Airborne()
+    {
+        try { return !(CharacterMotionManager.HMMJS?.IsGrounded() ?? true); }
+        catch { return false; }
+    }
+
+    /// <summary>"释放时人在空中"随节点数据报给逻辑层（Dict[AirKey] = 1），逻辑层把 air_speed_scale 乘进同号节点的速度，两层速度一致。</summary>
+    static void MarkAir(CCartoonBase c)
+    {
+        var send = c.m_NetSend;
+        if (send != null) send.SetDictData(SkillMath.AirKey, 1);
+    }
+
     void MarkCharge(CCartoonBase c)
     {
         // 蓄力比例随节点数据报给逻辑层（Dict[ChargeKey] = 千分比），逻辑层的同号节点按它插值参数
@@ -475,17 +491,30 @@ sealed class SkillRun
             MarkCharge(w);
             var dist = V(n, "distance", 5);
             var wdir = AimFlat();
-            var airborne = false;
-            try { airborne = !(CharacterMotionManager.HMMJS?.IsGrounded() ?? true); }
-            catch { }
+            var airborne = Airborne();
             if (Flag(n, "pitch") && airborne)
             {
                 var cam = CArgBase.CalCameraDir(Skill, false);      // 空中：沿准星方向（含俯仰）冲刺
                 if (cam.sqrMagnitude > 1e-6f) wdir = cam.normalized;
             }
 
-            var end = CArgBase.CrtArgSelfPos(Skill) + wdir * dist;
+            if (airborne)
+            {
+                MarkAir(w);
+                speed *= V(n, "air_speed_scale", 1);
+                dist *= V(n, "air_distance_scale", 1);
+            }
+
+            Momentum.Cancel("dash");
+            var self0 = CArgBase.CrtArgSelfPos(Skill);
+            var safe = PathSafety.Clamp(self0, wdir, dist, out var blockedBy);
+            if (safe < dist) SkillDiag.Log($"skill-safe-{Row.Sid}-{i}", $"skill dash clamp sid={Row.Sid} node={i} want={dist:0.0} safe={safe:0.0} by={blockedBy}", 20);
+            dist = Math.Max(0.5f, safe);
+            var end = self0 + wdir * dist;
             NodeEnds[i] = end;
+            var carry = (float)(airborne ? V(n, "carry_air", 0) : V(n, "carry_ground", 0));
+            dashes[i] = (wdir, speed, carry, airborne);
+            SkillDiag.Log($"skill-dash-{Row.Sid}-{i}", $"skill dash sid={Row.Sid} node={i} airborne={airborne} speed={speed:0.0} dist={dist:0.0} carry={carry:0.00}", 20);
             w.EnableCtrl(Skill, end, 0f, speed, args, ignore, shape, V(n, "acceleration", 1), V(n, "decrease", 2), Target(n),
                          Flag(n, "stop_on_hit"), false, V(n, "up_speed"), false, 0f);
             SkillDiag.Log($"skill-init-{Row.Sid}-{i}", $"skill node InitSuccess sid={Row.Sid} node={i} kind=WinkPos ctrl=True dist={dist:0.00} speed={speed:0.00} airborne={airborne} dir={wdir} charge={Charge:0.000}", 10);
@@ -498,7 +527,7 @@ sealed class SkillRun
 
     void EnableDirect(int i, SkillNodeRow n, DirectPosCartoon d)
     {
-        var sector = n.Str.TryGetValue("shape", out var shp) && (shp == "sector" || shp == "arc");     // arc 按扇形检测（外半径），内半径以内由逻辑层筛掉
+        var sector = n.Str.TryGetValue("shape", out var shp) && (shp == "sector" || shp == "arc");     // arc 按扇形检测（外半径），内半径以内由逻辑层筛掉；cone 按球（半径 = 长度）检测，扇形 + 近身圈由逻辑层筛
         var args = sector ? Args(V(n, "radius", 3), V(n, "height", 2), V(n, "angle", 90)) : Args(V(n, "radius", 3));   // 扇形两层都是 [半径, 高度, 全角]
         var shape = sector ? GO_ENUM.ATT_SHAPE.ATT_SHAPE_SECTOR : GO_ENUM.ATT_SHAPE.ATT_SHAPE_SPHERE;
         if (Ctrl)
@@ -518,7 +547,7 @@ sealed class SkillRun
                 SkillDiag.Log($"skill-prevend-{Row.Sid}-{i}", $"skill node prev_end sid={Row.Sid} node={i} ours={(NodeEnds.ContainsKey(i - 1) ? mine.ToString() : "-")} game={game}", 20);
             }
             NodeEnds[i] = center;
-            SkillDiag.Log($"skill-init-{Row.Sid}-{i}", $"skill node InitSuccess sid={Row.Sid} node={i} kind=DirectPos ctrl=True shape={(sector ? "sector" : "sphere")} radius={args[0]:0.00} center={cen ?? "self"} charge={Charge:0.000}", 10);
+            SkillDiag.Log($"skill-init-{Row.Sid}-{i}", $"skill node InitSuccess sid={Row.Sid} node={i} kind=DirectPos ctrl=True shape={shp ?? "sphere"} near={V(n, "near", 1.5):0.0} radius={args[0]:0.00} center={cen ?? "self"} charge={Charge:0.000}", 10);
             Steps(n.Show, "start", $"node{i}");
             d.EnableCtrl(Skill, center, center + dir, args, shape, Target(n), Flag(n, "pierce_static"), false,
                          GO_ENUM.EXT_CHECK.CRT_EXTCHECK_NONE, false, 0);
@@ -554,6 +583,29 @@ sealed class SkillRun
             }
             else point = start + rdir * dist;
             NodeEnds[i] = point;
+            var pellets = (int)Math.Round(V(n, "pellets", 1));
+            if (pellets > 1)
+            {
+                // 霰弹的表现：与逻辑层同一个散布公式逐发打一条射线（只用于曳光与命中火花；伤害由逻辑层逐发结算）
+                var rays = new List<Vector3>();
+                var hitsAt = new List<Vector3>();
+                for (var k = 0; k < pellets; k++)
+                {
+                    var (px, py, pz) = SkillMath.PelletDir(rdir.x, rdir.y, rdir.z, k, pellets, V(n, "spread", 4.5));
+                    var pd = new Vector3((float)px, (float)py, (float)pz);
+                    if (Physics.Raycast(start, pd, out var ph, dist, RayMask))
+                    {
+                        rays.Add(ph.point);
+                        if (ph.collider != null && !SkillMath.IsSceneLayer(ph.collider.gameObject.layer)) hitsAt.Add(ph.point);     // 不是场景层（0/24/30/31）的就是打到了活物
+                    }
+                    else rays.Add(start + pd * dist);
+                }
+
+                NodeRays[i] = rays;
+                NodeHits[i] = hitsAt;
+                SkillDiag.Log($"skill-pellets-{Row.Sid}", $"skill pellets sid={Row.Sid} node={i} n={pellets} spread={V(n, "spread", 4.5):0.0} monster-hits={hitsAt.Count}", 20);
+            }
+
             Steps(n.Show, "start", $"node{i}");
             r.EnableCtrl(Skill, start, start, end, Math.Max(1, pierce), dist, RaySpeed, Target(n), null, 0f, null, 0f, radius, 0f, 0, GO_ENUM.EXT_CHECK.CRT_EXTCHECK_ONE_DISTANCE);
             SkillDiag.Log($"skill-init-{Row.Sid}-{i}", $"skill node InitSuccess sid={Row.Sid} node={i} kind=RayCast ctrl=True dist={dist:0.0} pierce={pierce} start={start} dir={rdir} hit={what} end={point}", 40);
@@ -586,6 +638,20 @@ sealed class SkillRun
                 why = $"aim dist={dist:0.0} g={g:0.0} t={t:0.00}";
             }
 
+            {
+                // 路径安全：水平飞行距离 ≈ h × 飞行时间，前面有障碍（含空气墙层）时把水平速度降到可达
+                var g0 = SkillMath.Gravity(CharacterMotionManager.ReturnCurrentGravity());
+                var tf = SkillMath.JumpFlightTime(up, down, g0, 0);
+                var want = h * (float)tf;
+                var safe = PathSafety.Clamp(CArgBase.CrtArgSelfPos(Skill), AimFlat(), want, out var by);
+                if (safe < want - 0.01f && tf > 1e-3)
+                {
+                    SkillDiag.Log($"skill-safe-{Row.Sid}-{i}", $"skill dash clamp sid={Row.Sid} node={i} kind=JumpCrash want={want:0.0} safe={safe:0.0} by={by}", 20);
+                    h = (float)(safe / tf);
+                }
+            }
+
+            Momentum.Cancel("jumpcrash");
             Steps(n.Show, "start", $"node{i}");
             j.EnableCtrl(Skill, h, up, down);
             SkillDiag.Log($"skill-init-{Row.Sid}-{i}", $"skill node InitSuccess sid={Row.Sid} node={i} kind=JumpCrash ctrl=True up={up:0.0} h={h:0.0} down={down:0.0} {why}", 10);
@@ -634,6 +700,26 @@ sealed class SkillRun
             else if (toward == "mark" && MarkPoint != null)
                 total = (float)Math.Round(SkillMath.DashTimeToPoint((target - self).magnitude, speed, total / 100.0) * 100);     // 到点即停
             if (dir.sqrMagnitude < 0.5f) dir = Vector3.down;
+            var air = !grounded;
+            if (air && (Math.Abs(V(n, "air_speed_scale", 1) - 1) > 1e-3 || Math.Abs(V(n, "air_distance_scale", 1) - 1) > 1e-3))
+            {
+                MarkAir(ja);
+                var ss = V(n, "air_speed_scale", 1);
+                speed *= ss;
+                total = (float)Math.Round(total * V(n, "air_distance_scale", 1) / ss);
+            }
+
+            // 路径安全：沿方向的障碍（含空气墙层、头顶净空）把距离夹到可达范围内（逻辑层对走不到的位置 endfail 拉回）
+            var wantDist = speed * total / 100f;
+            var safeDist = PathSafety.Clamp(self, dir, wantDist, out var blockedBy);
+            if (safeDist < wantDist - 0.01f)
+            {
+                SkillDiag.Log($"skill-safe-{Row.Sid}-{i}", $"skill dash clamp sid={Row.Sid} node={i} kind=JumpAttack want={wantDist:0.0} safe={safeDist:0.0} by={blockedBy}", 20);
+                total = Math.Max(5f, (float)Math.Round(safeDist / Math.Max(1f, speed) * 100));
+            }
+
+            dashes[i] = (dir, speed, (float)(air ? V(n, "carry_air", 0) : V(n, "carry_ground", 0)), air);
+            Momentum.Cancel("jumpattack");
             LastDashDir = dir;
             Steps(n.Show, "start", $"node{i}");
             var needJump = grounded && dir.y > 0.05f;      // 在地面上朝上冲：先起跳离开地面（needJump=false 时贴地的角色控制器不升空，实机出过）
@@ -735,6 +821,12 @@ sealed class SkillRun
         if (Ctrl)
         {
             if (n.Kind is "JumpAttack" or "JumpCrash" or "WinkPos" or "Timer") NodeEnds[i] = CArgBase.CrtArgSelfPos(Skill);   // 位移类节点的终点 = 结束时自己的位置
+            if (dashes.TryGetValue(i, out var dash) && dash.Carry > 0)
+            {
+                hits.TryGetValue(i, out var dashHits);
+                if (dashHits == 0) Momentum.Start(this, dash.Dir * dash.Speed * dash.Carry, dash.Air);     // 没撞到敌人：保留动量继续飞
+                else SkillDiag.Log($"skill-carry-skip-{Row.Sid}-{i}", $"skill momentum skip sid={Row.Sid} node={i} reason=hit", 10);
+            }
             TimerBar.Hide(this);
             CameraRig.End(this, "node-end");
             if (Flag(n, "hover")) Hover(false, i);
@@ -833,34 +925,50 @@ sealed class SkillRun
                 case "effect":
                 {
                     var path = SkillMath.FxPath(st.Str.TryGetValue("path", out var ep) ? ep : "explosion");
-                    var pos = StepPos(st, where);
                     var pool = ObjectPoolManager.Instance;
-                    var t = pool?.CreateGameObjectByPrefab_PR(path, pos, Quaternion.identity, true);
-                    if (t != null)
+                    Transform t = null;
+                    foreach (var pos in StepPositions(st, where))
                     {
+                        t = pool?.CreateGameObjectByPrefab_PR(path, pos, Quaternion.identity, true);
+                        if (t == null) continue;
                         var sc = (float)N(st, "scale", 1);
                         if (Math.Abs(sc - 1) > 1e-3) t.localScale = Vector3.one * sc;
                         pool.DeleteObject(t, (float)N(st, "time", 2), true);
                     }
 
-                    SkillDiag.Log($"skill-effect-{Row.Sid}-{path}", $"skill effect sid={Row.Sid} at={where} path={path} pos={pos} loaded={(t != null ? "yes" : "no")}", 10);
+                    SkillDiag.Log($"skill-effect-{Row.Sid}-{path}", $"skill effect sid={Row.Sid} at={where} path={path} loaded={(t != null ? "yes" : "no")}", 10);
                     break;
                 }
                 case "sound":
                 {
                     var spath = SkillMath.FxPath(st.Str.TryGetValue("path", out var sp) ? sp : "sound_explosion");
-                    var pos = StepPos(st, where);
                     var skillId = Skill.SkillID;
-                    CActionBase.SoundEffectNew(Skill, (Il2CppSystem.Func<UnityEngine.Object>)(Func<UnityEngine.Object>)(() => GameCoder.Engine.DYResourceManager.CreateObjectAsyncForSkill(skillId, spath)),
-                                               pos, null, 3f, "", "", 0f, GO_ENUM.SoundType.Normal, false, "", 10);
-                    SkillDiag.Log($"skill-sound-{Row.Sid}-{spath}", $"skill sound sid={Row.Sid} at={where} path={spath} pos={pos}", 10);
+                    var made = "?";
+                    var posList = StepPositions(st, where);
+                    if (posList.Count > 3) posList = posList.GetRange(0, 3);       // 霰弹命中声最多 3 个
+                    foreach (var pos in posList)
+                    {
+                        Transform obj = null;
+                        CActionBase.SoundEffectNew(Skill, (Il2CppSystem.Func<UnityEngine.Object>)(Func<UnityEngine.Object>)(() =>
+                        {
+                            obj = GameCoder.Engine.DYResourceManager.CreateObjectAsyncForSkill(skillId, spath);
+                            made = obj != null ? "yes" : "null";
+                            return obj;
+                        }), pos, null, 3f, "", "", 0f, GO_ENUM.SoundType.Normal, false, "", 10);
+                        SoundWatch.Add(Row.Sid, spath, obj);
+                    }
+
+                    SkillDiag.Log($"skill-sound-{Row.Sid}-{spath}", $"skill sound sid={Row.Sid} at={where} path={spath} object={made} count={posList.Count}", 10);
                     break;
                 }
                 case "tracer":
                 {
                     var to = StepPos(st, where);
                     var col = st.Vec is { Length: 3 } ? new Color((float)st.Vec[0], (float)st.Vec[1], (float)st.Vec[2], 1f) : new Color(1f, 0.8f, 0.35f, 1f);
-                    Tracer.Fire(Tracer.Muzzle(), to, (float)N(st, "time", 0.08), (float)N(st, "width", 0.08), col);
+                    var muzzle = Tracer.Muzzle();
+                    if (where.StartsWith("node", StringComparison.Ordinal) && int.TryParse(where.Substring(4), out var ti) && NodeRays.TryGetValue(ti, out var rays))
+                        foreach (var rp in rays) Tracer.Fire(muzzle, rp, (float)N(st, "time", 0.08), (float)N(st, "width", 0.08), col);     // 霰弹：每发一条
+                    else Tracer.Fire(muzzle, to, (float)N(st, "time", 0.08), (float)N(st, "width", 0.08), col);
                     break;
                 }
                 case "hitstop":
@@ -888,11 +996,20 @@ sealed class SkillRun
         }
     }
 
+    /// <summary>at="hits"：霰弹每发命中敌人的点（不是霰弹时同 end）；其它同 StepPos。</summary>
+    List<Vector3> StepPositions(SkillStep st, string where)
+    {
+        var at = st.Str.TryGetValue("at", out var a) ? a : "end";
+        if (at == "hits" && where.StartsWith("node", StringComparison.Ordinal) && int.TryParse(where.Substring(4), out var idx) && NodeHits.TryGetValue(idx, out var hs))
+            return new List<Vector3>(hs);
+        return new List<Vector3> { StepPos(st, where) };
+    }
+
     /// <summary>表现步骤的位置：at="self" 是自己；at="end" 是本节点的终点（射线命中点 / 范围检测中心 / 位移结束时的位置），技能级时间线是自己。</summary>
     Vector3 StepPos(SkillStep st, string where)
     {
         var at = st.Str.TryGetValue("at", out var a) ? a : "end";
-        if (at == "end" && where.StartsWith("node", StringComparison.Ordinal) && int.TryParse(where.Substring(4), out var idx) && NodeEnds.TryGetValue(idx, out var p))
+        if ((at == "end" || at == "hits") && where.StartsWith("node", StringComparison.Ordinal) && int.TryParse(where.Substring(4), out var idx) && NodeEnds.TryGetValue(idx, out var p))
             return p;
         return CArgBase.CrtArgSelfPos(Skill);
     }

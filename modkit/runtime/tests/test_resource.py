@@ -137,14 +137,14 @@ def test_skill_aim_allows_toward_mark_and_is_validated(game):
     game.gfmod._registry.g_Decls[-1]['meta']['aim'] = {'max_range': 15.0, 'shape': 'sector', 'radius': 5.0}
     apply(game)
     spec = game.gfmod._registry.g_Decls[-1]['spec']
-    assert spec['aim'] == {'max_range': 15.0, 'shape': 'sector', 'radius': 5.0, 'angle': 120.0, 'tap': 0.5, 'tap_time': 0.2, 'inner': 0.0}
+    assert spec['aim'] == {'max_range': 15.0, 'shape': 'sector', 'radius': 5.0, 'angle': 120.0, 'tap': 0.5, 'tap_time': 0.2, 'inner': 0.0, 'near': 1.5}
     oMod = module(game, 9081)
     skill = FakeSkill()
     oMod.Action(skill)
     assert skill.m_Shown[0][1] == (0, 0, 15, 15, 30.0, 1.0)       # 起跳：不停在命中上，最短时长 = 总时长
 
 
-@pytest.mark.parametrize('aim,msg', [({'max_range': 0}, '超出范围'), ({'shape': 'cone'}, '之一'), ({'range': 3}, '没有参数'), ('far', 'aim 必须是')])
+@pytest.mark.parametrize('aim,msg', [({'max_range': 0}, '超出范围'), ({'shape': 'blob'}, '之一'), ({'range': 3}, '没有参数'), ('far', 'aim 必须是')])
 def test_skill_aim_invalid(game, aim, msg):
     declare_skill(game)
     game.gfmod._registry.g_Decls[-1]['meta']['aim'] = aim

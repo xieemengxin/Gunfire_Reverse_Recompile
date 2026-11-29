@@ -67,8 +67,8 @@ public static class SkillMath
             if (Array.IndexOf(Steps, st.Do) < 0) return $"表现步骤 '{st.Do}' 不认识";
         if (row.ChargeTime <= 0) return "charge_time 必须大于 0";
         if (row.Charges < 1 || row.Charges > 20) return $"charges {row.Charges} 不在 1-20 内";
-        if (row.Aim != null && (row.Aim.MaxRange <= 0 || row.Aim.Radius <= 0 || (row.Aim.Shape != "circle" && row.Aim.Shape != "sector" && row.Aim.Shape != "arc")))
-            return "aim 的 max_range / radius 必须大于 0，shape 只能是 circle / sector / arc";
+        if (row.Aim != null && (row.Aim.MaxRange <= 0 || row.Aim.Radius <= 0 || Array.IndexOf(AimShapes, row.Aim.Shape) < 0))
+            return "aim 的 max_range / radius 必须大于 0，shape 只能是 " + string.Join(" / ", AimShapes);
         return null;
     }
 
@@ -163,6 +163,47 @@ public static class SkillMath
         return (o, i);
     }
 
+    /// <summary>
+    ///     cone（从中心向前铺开的扇形 + 中心近身圈）的轮廓（相对中心，水平面，闭合不重复首点）：前方半径 length、全角 angleDeg 的弧，
+    ///     接着绕到身后半径 near 的弧。形状对中心是星形的，填充用中心扇三角即可。与逻辑层 _skillspec.cone_contains 同一形状。
+    /// </summary>
+    public static List<(double X, double Z)> ConeOutline(double length, double angleDeg, double near, double facing, int segments)
+    {
+        var pts = new List<(double, double)>();
+        var full = Math.Min(360, Math.Max(0, angleDeg));
+        if (full >= 359.9 || near >= length)
+        {
+            var r = Math.Max(length, near);
+            for (var k = 0; k < segments * 2; k++)
+            {
+                var a = k * 2 * Math.PI / (segments * 2);
+                pts.Add((Math.Sin(a) * r, Math.Cos(a) * r));
+            }
+
+            return pts;
+        }
+
+        var half = full * Math.PI / 360.0;
+        for (var k = 0; k <= segments; k++)
+        {
+            var a = facing - half + 2 * half * k / segments;
+            pts.Add((Math.Sin(a) * length, Math.Cos(a) * length));
+        }
+
+        if (near > 0)
+        {
+            var back = 2 * Math.PI - 2 * half;
+            for (var k = 0; k <= segments; k++)
+            {
+                var a = facing + half + back * k / segments;
+                pts.Add((Math.Sin(a) * near, Math.Cos(a) * near));
+            }
+        }
+        else pts.Add((0, 0));
+
+        return pts;
+    }
+
     /// <summary>倒计时进度条的比例（1 -> 0）。</summary>
     public static double Remaining01(double start, double duration, double now) => duration <= 0 ? 0 : Math.Max(0, Math.Min(1, 1 - (now - start) / duration));
 
@@ -183,11 +224,64 @@ public static class SkillMath
         ["explosion"] = "Res/Effects/Prefabs/hero/1409/1409_explosion",
         ["explosion_small"] = "Res/Effects/Prefabs/weapon/9404/9404_hit_wall",
         ["hit_flesh"] = "Res/Effects/Prefabs/weapon/common/commonM_hit_monster",
-        ["sound_explosion"] = "Res/Sound/ExploseSound1",
+        ["sound_explosion"] = "Res/Sound/HeroSkill_1302_Explode_1p",
+        ["sound_slam"] = "Res/Sound/HeroSkill_1410_Explode",
         ["sound_hit"] = "Res/Sound/commoneffect/WeaponHit_Common_Body_1p",
+        ["sound_hit_rock"] = "Res/Sound/commoneffect/WeaponHit_Common_RockBody_1p",
+        ["sound_headshot"] = "Res/Sound/commoneffect/HitHeadSound1",
+        ["sound_shot"] = "Res/Sound/Weapon_1202_1p_Shot",
+        ["sound_shotgun"] = "Res/Sound/ShotgunCasterSound1",
     };
 
     public static string FxPath(string aliasOrPath) => aliasOrPath != null && FxAliases.TryGetValue(aliasOrPath, out var p) ? p : aliasOrPath;
+
+    public static readonly string[] AimShapes = { "circle", "sector", "arc", "cone" };     // 与 _skillspec.AIM['shape'] 同一组
+
+    public const int AirKey = 0x47460002;     // 与 _skillspec.AIR_KEY 同值：节点数据 Dict 里报"释放时人在空中"
+    public const double GoldenAngle = 2.399963229728653;
+
+    /// <summary>霰弹第 k 发的方向（与 _skillspec.pellet_dirs 同一公式：Vogel 螺旋，第 0 发在中心，最后一发在散布边缘）。</summary>
+    public static (double X, double Y, double Z) PelletDir(double fx, double fy, double fz, int k, int n, double halfDeg)
+    {
+        var l = Math.Sqrt(fx * fx + fy * fy + fz * fz);
+        if (l < 1e-9) l = 1;
+        fx /= l; fy /= l; fz /= l;
+        double rx = fz, ry = 0, rz = -fx;
+        var rl = Math.Sqrt(rx * rx + rz * rz);
+        if (rl < 1e-6) { rx = 1; ry = 0; rz = 0; rl = 1; }
+        rx /= rl; rz /= rl;
+        double ux = fy * rz - fz * ry, uy = fz * rx - fx * rz, uz = fx * ry - fy * rx;
+        var deg = n <= 1 ? 0 : halfDeg * Math.Sqrt(k / (double)(n - 1));
+        var theta = n <= 1 ? 0 : (k * GoldenAngle) % (2 * Math.PI);
+        var t = Math.Tan(deg * Math.PI / 180);
+        double cx = Math.Cos(theta) * t, cy = Math.Sin(theta) * t;
+        double dx = fx + cx * rx + cy * ux, dy = fy + cx * ry + cy * uy, dz = fz + cx * rz + cy * uz;
+        var dl = Math.Sqrt(dx * dx + dy * dy + dz * dz);
+        return (dx / dl, dy / dl, dz / dl);
+    }
+
+    /// <summary>游戏受力位移（SetMoveByForce）的初速 = √(60 × 距离)：要某个初速就给 v² / 60 的距离。</summary>
+    public static double ThrustDistance(double speed) => speed <= 0 ? 0 : speed * speed / 60.0;
+
+    /// <summary>受力位移进行到 t 秒时的速度与剩余滑行距离（速度 s·(1 - t/T)，T = 2d/s，线性减速）。</summary>
+    public static (float Speed, float Remain) ThrustState(double s, double d, double t)
+    {
+        if (s <= 0 || d <= 0) return (0, 0);
+        var T = 2 * d / s;
+        if (t >= T) return (0, 0);
+        var u = s * (1 - t / T);
+        return ((float)u, (float)(u * (T - t) / 2));
+    }
+
+    public const int SceneMask = unchecked((int)0xC1000001);     // 游戏的落地 / 场景掩码（层 0 / 24 / 30 / 31）
+
+    public static bool IsSceneLayer(int layer) => layer >= 0 && layer < 32 && (SceneMask & (1 << layer)) != 0;
+
+    /// <summary>可站立的面（法线 y &gt; 0.6：地面、不陡的坡）：路径安全里不算挡——角色控制器会走上去或落在上面。墙（≈0）与顶（&lt;0）算挡。</summary>
+    public static bool IsFloor(double normalY) => normalY > 0.6;
+
+    /// <summary>突进的路径安全：沿路径的障碍（含空气墙层）在 hitDist 处时，允许的距离 = hitDist - margin（不小于 0）；没挡到为原距离。</summary>
+    public static double SafeDistance(double want, double? hitDist, double margin) => hitDist is double h ? Math.Max(0, Math.Min(want, h - margin)) : want;
 
     /// <summary>资源满时的提示字。</summary>
     public static string ReadyText(string lang) => lang switch

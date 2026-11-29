@@ -6,6 +6,7 @@ SKILL_SID_MIN = 9001
 SKILL_SID_MAX = 9999
 MAX_NODES = 16
 CHARGE_KEY = 0x47460001     # 客户端把蓄力比例（千分比）写进节点数据 Dict 的这个键；逻辑层按它取值
+AIR_KEY = 0x47460002        # 客户端在节点数据 Dict 里报"释放时人在空中"（1）；逻辑层据此把 air_speed_scale 乘进速度
 CHARGE_SCALE = 1000
 DEFAULT_FORBID_RULE = 1044  # 技能运行期间的禁止规则（skillinfo.ForbidRule / CPerform.m_ForbidRule，同原版 1310 冲刺）
 DEFAULT_CHECK_FORBID = 1013  # 放之前查的禁止类型（FORBID_USECAREERPF：眩晕 / 沉默时不能放）；客户端表行 FobidType 同值
@@ -121,13 +122,18 @@ PRIMITIVES = {
         'stop_on_hit': ('bool', False, False, None),
         'pitch': ('bool', False, False, None),                # 人在空中时沿准星方向（含俯仰）冲刺；在地面上仍是水平         # True：撞到第一个敌人就停在它面前（冲刺命中即停）
         'up_speed': ('float', 0.0, False, (0.0, 30.0)),
+        'air_speed_scale': ('float', 1.0, False, (0.2, 3.0)),      # 人在空中释放时速度乘的倍率（两层同一个值：客户端在节点数据里报"在空中"）
+        'air_distance_scale': ('float', 1.0, False, (0.2, 3.0)),   # 人在空中释放时距离乘的倍率（只在客户端，逻辑层按客户端报的终点走）
+        'carry_ground': ('float', 0.0, False, (0.0, 1.0)),         # 突进结束（没撞到敌人）时把末速度的这个比例留给角色继续飞（地面释放）
+        'carry_air': ('float', 0.0, False, (0.0, 1.0)),            # 同上（空中释放）；之后由重力自然落下，撞到敌人时不保留
         'acceleration': ('float', 1.0, False, (0.0, 10.0)),
         'decrease': ('float', 2.0, False, (0.0, 10.0)),
     },
     'DirectPos': {                                 # 瞬时范围检测（球 / 扇形），命中的每个目标调一次 Hit
         'radius': ('float', 3.0, True, (0.1, 20.0)),
-        'shape': ('enum', 'sphere', False, ('sphere', 'sector', 'arc')),   # arc：环扇（宽口 U）= 半径 radius、张角 angle 的扇形去掉内半径 inner 以内
+        'shape': ('enum', 'sphere', False, ('sphere', 'sector', 'arc', 'cone')),   # arc：环扇（宽口 U）；cone：从中心向前铺开的扇形（半径 radius = 长度、全角 angle）加中心 near 半径的近身圈
         'inner': ('float', 0.0, False, (0.0, 19.0)),          # arc 的内半径（米）：离中心比它近的不算命中（逻辑层按受击者到中心的水平距离筛）
+        'near': ('float', 1.5, False, (0.0, 10.0)),           # cone 的近身圈半径（米）：脚下、后方与两侧这么近的都算
         'angle': ('float', 90.0, True, (1.0, 360.0)),         # 扇形全角（度）
         'height': ('float', 2.0, False, (0.1, 20.0)),         # 扇形高度（米）
         'center': ('enum', 'self', False, ('self', 'front', 'prev_end')),   # prev_end：上一个节点的终点（射线命中点 / 冲刺终点）
@@ -140,6 +146,9 @@ PRIMITIVES = {
         'distance': ('float', 60.0, True, (1.0, 200.0)),
         'radius': ('float', 0.0, False, (0.0, 3.0)),          # 射线粗细（0 = 细射线）
         'pierce': ('int', 1, False, (1, 10)),                 # 能命中几个目标（1 = 只打第一个；两层都在这个数用完时停，0 时两层都不处理命中）
+        'pellets': ('int', 1, False, (1, 30)),                # 弹丸数（>1 = 霰弹：准星周围圆形散布，每发由逻辑层各打一条射线、各自结算 Hit）
+        'spread': ('float', 4.5, False, (0.0, 30.0)),         # 散布半角（度）
+        'falloff': ('float', 1.0, False, (0.0, 1.0)),         # 伤害随距离线性衰减到射程处的这个倍数（1 = 不衰减；作者在 Hit 里用 cls.pellet_scale(skill)）
         'target': ('enum', 'enemy', False, ('enemy', 'all')),
     },
     'JumpCrash': {                                 # 起跳下砸：沿准星水平方向抛物线起跳，过最高点后加速下落，落地结束（后面接 DirectPos center="self" 做落地冲击）
@@ -150,6 +159,10 @@ PRIMITIVES = {
     },
     'JumpAttack': {                                # 三维冲刺（不受重力）：朝上 / 朝下 / 朝准星 / 朝落点圈选定的点；碰到地形或敌人（stop_on_hit）或到时间结束
         'toward': ('enum', 'aim', False, ('aim', 'up', 'down', 'mark')),   # mark：选定的落点（技能的 aim 指示器，或前面 Timer mark>0 的落点圈）；到点即停
+        'air_speed_scale': ('float', 1.0, False, (0.2, 3.0)),      # 人在空中释放时速度乘的倍率（两层同一个值：客户端在节点数据里报"在空中"）
+        'air_distance_scale': ('float', 1.0, False, (0.2, 3.0)),   # 人在空中释放时距离乘的倍率（只在客户端，逻辑层按客户端报的终点走）
+        'carry_ground': ('float', 0.0, False, (0.0, 1.0)),         # 突进结束（没撞到敌人）时把末速度的这个比例留给角色继续飞（地面释放）
+        'carry_air': ('float', 0.0, False, (0.0, 1.0)),            # 同上（空中释放）；之后由重力自然落下，撞到敌人时不保留
         'lift': ('float', 0.0, False, (0.0, 3.0)),            # 在地面上起冲时，方向 = 水平朝目标 + 向上 × lift（短促的起跳）；人在空中时不加
         'speed': ('float', 30.0, True, (5.0, 80.0)),          # 米/秒（原版上限约 50）
         'time': ('float', 0.5, True, (0.05, 3.0)),            # 最长时间（秒）
@@ -190,9 +203,9 @@ STEPS = {
     'hitstop': {'time': ('float', 0.06, (0.01, 0.5)), 'scale': ('float', 0.05, (0.0, 1.0))},   # 顿帧：本机时间放慢到 scale 倍，持续 time 秒（真实时间）
     'jump': {'height': ('float', 2.0, (0.2, 8.0))},
     # 特效 / 音效：path 是游戏资源路径或别名（见 FX_ALIASES）；at = self（自己）/ end（本节点的终点：射线命中点、范围检测中心、冲刺终点；技能级时间线是自己）
-    'effect': {'path': ('str', 'explosion', None), 'at': ('enum', 'end', ('self', 'end')), 'time': ('float', 2.0, (0.1, 10.0)),
+    'effect': {'path': ('str', 'explosion', None), 'at': ('enum', 'end', ('self', 'end', 'hits')), 'time': ('float', 2.0, (0.1, 10.0)),
                'scale': ('float', 1.0, (0.1, 10.0))},
-    'sound': {'path': ('str', 'sound_explosion', None), 'at': ('enum', 'end', ('self', 'end'))},
+    'sound': {'path': ('str', 'sound_explosion', None), 'at': ('enum', 'end', ('self', 'end', 'hits'))},   # hits：霰弹每发命中敌人的点（其它节点 = end）
     # 曳光：从屏幕右下（手的位置）到本节点终点的一道快速光线（纯表现，命中仍是瞬时的）
     'tracer': {'time': ('float', 0.08, (0.02, 1.0)), 'width': ('float', 0.08, (0.01, 1.0)), 'color': ('vec3', [1.0, 0.8, 0.35], (0.0, 1.0))},
 }
@@ -202,8 +215,9 @@ STEP_DELAY = ('float', 0.0, (0.0, 10.0))
 # 按住不到 tap_time 秒就松开 = 轻点：落点取准星水平方向 max_range × tap。落点交给 JumpAttack(toward="mark")。
 AIM = {
     'max_range': ('float', 15.0, (1.0, 60.0)),
-    'shape': ('enum', 'circle', ('circle', 'sector', 'arc')),
+    'shape': ('enum', 'circle', ('circle', 'sector', 'arc', 'cone')),
     'inner': ('float', 0.0, (0.0, 19.0)),
+    'near': ('float', 1.5, (0.0, 10.0)),
     'radius': ('float', 4.0, (0.5, 20.0)),
     'angle': ('float', 120.0, (10.0, 360.0)),
     'tap': ('float', 0.5, (0.0, 1.0)),
@@ -215,8 +229,15 @@ FX_ALIASES = {
     'explosion': 'Res/Effects/Prefabs/hero/1409/1409_explosion',        # 手雷爆炸（effectdata 1179，手雷 2001–2003 共用）
     'explosion_small': 'Res/Effects/Prefabs/weapon/9404/9404_hit_wall',
     'hit_flesh': 'Res/Effects/Prefabs/weapon/common/commonM_hit_monster',
-    'sound_explosion': 'Res/Sound/ExploseSound1',
+    # 音效：Wwise 事件要所在的音效包已加载才响。commoneffect 是全局通用的；爆炸 / 砸地用外壳英雄 205 自己技能的音效（职业技 1302、投掷 1410），
+    # 用 205 做外壳时它的音效包一定已加载。原来的 Res/Sound/ExploseSound1 是手雷表 BoomSound 的值，205 的投掷不是那种手雷，包没加载（实机无声）。
+    'sound_explosion': 'Res/Sound/HeroSkill_1302_Explode_1p',
+    'sound_slam': 'Res/Sound/HeroSkill_1410_Explode',
     'sound_hit': 'Res/Sound/commoneffect/WeaponHit_Common_Body_1p',
+    'sound_hit_rock': 'Res/Sound/commoneffect/WeaponHit_Common_RockBody_1p',
+    'sound_headshot': 'Res/Sound/commoneffect/HitHeadSound1',
+    'sound_shot': 'Res/Sound/Weapon_1202_1p_Shot',
+    'sound_shotgun': 'Res/Sound/ShotgunCasterSound1',
 }
 
 
@@ -359,6 +380,56 @@ def clamp01(r):
 
 def lerp(lo, hi, ratio):
     return lo + (hi - lo) * clamp01(ratio)
+
+
+GOLDEN_ANGLE = 2.399963229728653      # 弹丸散布：Vogel 螺旋（两层同一公式，客户端 SkillMath.PelletDir）
+
+
+def pellet_offsets(n, half_deg):
+    """第 k 发相对准星的偏移：(偏离角（度）, 绕准星的方位角（弧度）)。第 0 发在中心，最后一发在散布边缘。"""
+    import math
+    if n <= 1:
+        return [(0.0, 0.0)]
+    return [(half_deg * math.sqrt(k / float(n - 1)), (k * GOLDEN_ANGLE) % (2 * math.pi)) for k in range(n)]
+
+
+def pellet_dirs(fwd, n, half_deg):
+    """准星方向 fwd（三维，不必归一）周围 n 发弹丸的方向（单位向量列表）。"""
+    import math
+    fx, fy, fz = fwd
+    l = math.sqrt(fx * fx + fy * fy + fz * fz) or 1.0
+    fx, fy, fz = fx / l, fy / l, fz / l
+    # 右 = up × f（f 接近竖直时改用 x 轴），上' = f × 右
+    rx, ry, rz = fz, 0.0, -fx
+    rl = math.sqrt(rx * rx + rz * rz)
+    if rl < 1e-6:
+        rx, ry, rz, rl = 1.0, 0.0, 0.0, 1.0
+    rx, rz = rx / rl, rz / rl
+    ux, uy, uz = fy * rz - fz * ry, fz * rx - fx * rz, fx * ry - fy * rx
+    out = []
+    for fDeg, fTheta in pellet_offsets(n, half_deg):
+        t = math.tan(math.radians(fDeg))
+        cx, cy = math.cos(fTheta) * t, math.sin(fTheta) * t
+        dx, dy, dz = fx + cx * rx + cy * ux, fy + cx * ry + cy * uy, fz + cx * rz + cy * uz
+        dl = math.sqrt(dx * dx + dy * dy + dz * dz)
+        out.append((dx / dl, dy / dl, dz / dl))
+    return out
+
+
+def cone_contains(center, facing, pos, length, angle_deg, near):
+    """cone 形状（水平面）：离中心 near 以内都算；否则在 length 以内且与朝向的夹角不超过半角才算。"""
+    import math
+    dx, dz = pos[0] - center[0], pos[2] - center[2]
+    d = math.sqrt(dx * dx + dz * dz)
+    if d <= near:
+        return True
+    if d > length:
+        return False
+    fl = math.sqrt(facing[0] ** 2 + facing[2] ** 2)
+    if fl < 1e-6:
+        return True
+    cosv = (dx * facing[0] + dz * facing[2]) / (d * fl)
+    return cosv >= math.cos(math.radians(angle_deg / 2.0)) - 1e-9
 
 
 def node_values(fixed, charge, ratio):

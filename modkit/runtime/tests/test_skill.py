@@ -356,7 +356,7 @@ def test_example_brawler_hits(game, finder_mod, tmp_path):
     skill = FakeSkill(net=net, game=g)
     oMod = module(game, 9081)
     oMod.Action(skill)
-    assert skill.m_Shown[0][1][:2] == (0, 38.0) and skill.m_Shown[0][2]['hitOver'] is True      # 满蓄力冲刺速度；命中即停
+    assert skill.m_Shown[0][1][:2] == (0, 48.0) and skill.m_Shown[0][2]['hitOver'] is True      # 满蓄力冲刺速度；命中即停
     oMod.CCartoon0.End(skill)                          # 冲刺没撞到敌人：拳击不出，技能到此结束
     assert [d['ID'] for d in skill.m_Stack] == [0]
     skill = FakeSkill(net=net, game=g)
@@ -371,6 +371,13 @@ def test_example_brawler_hits(game, finder_mod, tmp_path):
     assert push[0] == (1.0, 0.0, 0.0)                  # 沿出拳方向
     assert abs(push[1] * push[2] - 14.0 * (1 + (0.6 - 1) * 0.4)) < 1e-6      # 满蓄力主目标 14 米，离球心 1 米（半径 2.5）按边缘系数衰减
     assert m.struck[0][0] == 'gfmod_knock'
+    S = importlib.import_module('gfmod._skillspec')
+    air = dict(net)
+    air[0] = {'Dict': dict(net[0]['Dict'])}
+    air[0]['Dict'][S.AIR_KEY] = 1
+    skill = FakeSkill(net=air, game=g)
+    oMod.Action(skill)
+    assert skill.m_Shown[0][1][1] == pytest.approx(48.0 * 1.3)   # 空中出拳：客户端报"在空中"，逻辑层速度同样乘 air_speed_scale
 
 
 # ---- 平台效果：击飞 ----
@@ -640,7 +647,7 @@ def test_charges_and_interval(game):
 @pytest.mark.parametrize('meta,nodes,msg', [
     ({'charges': 0}, None, 'charges'), ({'charges': 21}, None, 'charges'), ({'interval': -1}, None, 'interval'),
     ({}, [('B', 'DirectPos', {'center': 'prev_end'})], 'prev_end'),
-    ({}, [('B', 'DirectPos', {'shape': 'cone'})], '之一'),
+    ({}, [('B', 'DirectPos', {'shape': 'blob'})], '之一'),
     ({}, [('R', 'RayCast', {'pierce': 11})], '超出范围'),
 ])
 def test_batch2_invalid(game, meta, nodes, msg):

@@ -703,8 +703,12 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
         CopyDir(Path.Combine(built, "example_brawler"), Path.Combine(tmp, "example_brawler"));
         var ex = ModScanner.Scan(tmp);
         var slam = ex.Ok ? ex.Mods[0].Skills.Find(k => k.Sid == 9082) : null;
-        Check("示例 example_brawler：砸地按住瞄准（宽口 U 形指示器）+ 弧线突进 + 环扇冲击", slam != null && slam.Aim != null && slam.Aim.Shape == "arc" && slam.Aim.Inner > 0 &&
-              string.Join(",", slam.Nodes.ConvertAll(n => n.Kind)) == "JumpAttack,JumpAttack,DirectPos,Timer" && slam.Nodes[2].Str["facing"] == "dash", ex.Error);
+        Check("示例 example_brawler：砸地按住瞄准（宽扇形 + 近身圈指示器）+ 弧线突进 + cone 冲击", slam != null && slam.Aim != null && slam.Aim.Shape == "cone" && slam.Aim.Near > 1 &&
+              string.Join(",", slam.Nodes.ConvertAll(n => n.Kind)) == "JumpAttack,JumpAttack,DirectPos,Timer" && slam.Nodes[2].Str["facing"] == "dash" && slam.Nodes[2].Str["shape"] == "cone", ex.Error);
+        var cannon = ex.Ok ? ex.Mods[0].Skills.Find(k => k.Sid == 9091) : null;
+        var fist = ex.Ok ? ex.Mods[0].Skills.Find(k => k.Sid == 9081) : null;
+        Check("示例 example_brawler：手炮是 12 发霰弹（单个 RayCast 节点），崩拳带空中倍率与动量保留", cannon != null && cannon.Nodes.Count == 1 && cannon.Nodes[0].Kind == "RayCast" &&
+              Math.Abs(cannon.Nodes[0].Num["pellets"] - 12) < 1e-9 && fist != null && fist.Nodes[0].Num["carry_air"] > 0.3 && fist.Nodes[0].Num["air_distance_scale"] > 1, ex.Error);
         Check("示例 example_brawler：@skill、拳法形态与英雄按键覆盖", ex.Ok && ex.Mods[0].Skills.Count >= 4 && ex.Mods[0].ModeRows.Count == 1 &&
               ex.Mods[0].Heroes[0].Modes[0] == "fist" && ex.Mods[0].Heroes[0].Keys["E"].Skill == 9090 && ex.Mods[0].ModeRows[0].Keys["LeftShift"].Fallback == "vanilla", ex.Error);
     }
@@ -842,7 +846,7 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
           RoundStatus.TryParse("{\"seq\":4,\"ok\":true,\"error\":\"\"}", out _, out var ok2, out _) && ok2 && !RoundStatus.TryParse("not json", out _, out _, out _));
     var aimRow = new SkillRow { Sid = 9082, Aim = new AimSpec(), Nodes = { new SkillNodeRow { Index = 0, Kind = "JumpAttack", Str = { ["toward"] = "mark" } } } };
     Check("有落点指示器的技能可以朝落点冲刺", SkillMath.Check(aimRow) == null, SkillMath.Check(aimRow));
-    aimRow.Aim.Shape = "cone";
+    aimRow.Aim.Shape = "blob";
     Check("落点指示器的形状不认识", SkillMath.Check(aimRow) != null);
 }
 
@@ -875,7 +879,7 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
           Math.Abs(Math.Acos(p11.Z) * 180 / Math.PI - 5.0) < 1e-6);
     Check("路径安全：挡住时夹到 命中距离 - 余量，不小于 0；没挡到原样", SkillMath.SafeDistance(18, 7.2, 0.5) == 6.7 && SkillMath.SafeDistance(18, 0.2, 0.5) == 0 &&
           SkillMath.SafeDistance(18, null, 0.5) == 18 && SkillMath.SafeDistance(5, 9, 0.5) == 5);
-    Check("路径安全：往下走碰到可站立的面算落地；水平 / 往上不算", SkillMath.IsLanding(-0.9, 0.95) && !SkillMath.IsLanding(0, 0.95) && !SkillMath.IsLanding(-0.9, 0.1) && !SkillMath.IsLanding(0.9, -1));
+    Check("路径安全：可站立的面（地面 / 缓坡）不算挡，墙与顶算", SkillMath.IsFloor(0.95) && SkillMath.IsFloor(0.7) && !SkillMath.IsFloor(0.1) && !SkillMath.IsFloor(-1));
     var (tu, trest) = SkillMath.ThrustState(30, 15, 0);
     var (tu2, trest2) = SkillMath.ThrustState(30, 15, 0.5);
     Check("受力位移：初速 √(60d) 对应的距离；t 时刻速度与剩余距离（线性减速），到时为 0", Math.Abs(SkillMath.ThrustDistance(30) - 15) < 1e-9 &&

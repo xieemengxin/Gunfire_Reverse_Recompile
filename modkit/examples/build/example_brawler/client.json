@@ -44,6 +44,10 @@
           "name": "Dash",
           "kind": "WinkPos",
           "params": {
+            "air_distance_scale": 1.5,
+            "air_speed_scale": 1.3,
+            "carry_air": 0.6,
+            "carry_ground": 0.1,
             "pitch": true,
             "radius": 1.2,
             "stop_on_hit": true,
@@ -56,12 +60,12 @@
           },
           "charge": {
             "distance": [
-              5.0,
-              12.0
+              6.0,
+              18.0
             ],
             "speed": [
-              28.0,
-              38.0
+              32.0,
+              48.0
             ]
           },
           "show": {}
@@ -80,6 +84,7 @@
             "facing": "aim",
             "height": 2.0,
             "inner": 0.0,
+            "near": 1.5,
             "pierce_static": false,
             "shape": "sphere"
           },
@@ -90,6 +95,12 @@
                 "do": "hitstop",
                 "scale": 0.05,
                 "time": 0.07,
+                "delay": 0.0
+              },
+              {
+                "do": "sound",
+                "at": "end",
+                "path": "sound_hit",
                 "delay": 0.0
               },
               {
@@ -144,8 +155,8 @@
         "English": "Ground Slam"
       },
       "desc": {
-        "SimpleCN": "按住瞄准落点，松开后跃起扑向落点、砸地：前方扇形内的敌人受到伤害，被向前上方击退并硬直。轻点直接砸向前方。",
-        "English": "Hold to aim, release to leap at the spot and slam: enemies in the cone ahead are hit, knocked up and forward, and staggered. Tap to slam straight ahead."
+        "SimpleCN": "按住瞄准落点，松开后跃起扑向落点、砸地：落点周围与前方扇形内的敌人受到伤害，被向前上方击退并击晕。轻点直接砸向前方。",
+        "English": "Hold to aim, release to leap at the spot and slam: enemies around the landing point and in the wide cone ahead are hit, knocked up and forward, and stunned. Tap to slam straight ahead."
       },
       "icon": null,
       "cooldown": 7.0,
@@ -154,11 +165,12 @@
       "charges": 1,
       "interval": 0.0,
       "aim": {
-        "angle": 180.0,
-        "inner": 1.5,
+        "angle": 150.0,
+        "inner": 0.0,
         "max_range": 25.0,
-        "radius": 6.5,
-        "shape": "arc",
+        "near": 1.8,
+        "radius": 9.5,
+        "shape": "cone",
         "tap": 0.5,
         "tap_time": 0.15
       },
@@ -177,6 +189,10 @@
             "stop_on_hit": false,
             "time": 0.15,
             "toward": "mark",
+            "air_distance_scale": 1.0,
+            "air_speed_scale": 1.0,
+            "carry_air": 0.0,
+            "carry_ground": 0.0,
             "radius": 0.6,
             "when": "after"
           },
@@ -191,6 +207,10 @@
             "speed": 45.0,
             "time": 0.6,
             "toward": "mark",
+            "air_distance_scale": 1.0,
+            "air_speed_scale": 1.0,
+            "carry_air": 0.0,
+            "carry_ground": 0.0,
             "lift": 0.0,
             "radius": 0.6,
             "stop_on_hit": true,
@@ -204,14 +224,15 @@
           "name": "Impact",
           "kind": "DirectPos",
           "params": {
-            "angle": 180.0,
+            "angle": 150.0,
             "center": "self",
             "facing": "dash",
             "height": 3.0,
-            "inner": 1.5,
-            "radius": 6.5,
-            "shape": "arc",
+            "near": 1.8,
+            "radius": 9.5,
+            "shape": "cone",
             "target": "enemy",
+            "inner": 0.0,
             "offset": 0.0,
             "pierce_static": false,
             "when": "after"
@@ -249,7 +270,7 @@
               {
                 "do": "sound",
                 "at": "end",
-                "path": "sound_explosion",
+                "path": "sound_slam",
                 "delay": 0.0
               }
             ]
@@ -313,6 +334,7 @@
             "facing": "aim",
             "height": 2.0,
             "inner": 0.0,
+            "near": 1.5,
             "pierce_static": false,
             "shape": "sphere",
             "when": "after"
@@ -330,6 +352,20 @@
                 "speed": 14.0,
                 "time": 0.12,
                 "delay": 0.0
+              },
+              {
+                "do": "sound",
+                "at": "end",
+                "path": "sound_hit_rock",
+                "delay": 0.0
+              }
+            ],
+            "start": [
+              {
+                "do": "sound",
+                "at": "self",
+                "path": "sound_hit",
+                "delay": 0.0
               }
             ]
           }
@@ -339,10 +375,14 @@
           "name": "Rise",
           "kind": "JumpAttack",
           "params": {
-            "speed": 29.545454545454547,
+            "speed": 25.0,
             "stop_on_hit": false,
-            "time": 0.22,
+            "time": 0.18,
             "toward": "up",
+            "air_distance_scale": 1.0,
+            "air_speed_scale": 1.0,
+            "carry_air": 0.0,
+            "carry_ground": 0.0,
             "lift": 0.0,
             "radius": 0.6,
             "when": "after"
@@ -407,6 +447,10 @@
             "stop_on_hit": false,
             "time": 0.4,
             "toward": "up",
+            "air_distance_scale": 1.0,
+            "air_speed_scale": 1.0,
+            "carry_air": 0.0,
+            "carry_ground": 0.0,
             "lift": 0.0,
             "radius": 0.6,
             "when": "after"
@@ -442,6 +486,10 @@
             "speed": 55.0,
             "time": 1.2,
             "toward": "mark",
+            "air_distance_scale": 1.0,
+            "air_speed_scale": 1.0,
+            "carry_air": 0.0,
+            "carry_ground": 0.0,
             "lift": 0.0,
             "radius": 0.6,
             "stop_on_hit": true,
@@ -462,6 +510,7 @@
             "facing": "aim",
             "height": 2.0,
             "inner": 0.0,
+            "near": 1.5,
             "offset": 0.0,
             "pierce_static": false,
             "shape": "sphere",
@@ -501,6 +550,12 @@
                 "do": "sound",
                 "at": "end",
                 "path": "sound_explosion",
+                "delay": 0.0
+              },
+              {
+                "do": "sound",
+                "at": "end",
+                "path": "sound_slam",
                 "delay": 0.0
               },
               {
@@ -589,8 +644,8 @@
         "English": "Hand Cannon"
       },
       "desc": {
-        "SimpleCN": "拳法形态下的左键：瞬发一炮，命中点爆炸，炸开周围的敌人。4 发充能，逐发恢复。",
-        "English": "Fist Stance LMB: an instant shot that explodes at the impact point and blows nearby enemies away. 4 charges, refilled one by one."
+        "SimpleCN": "拳法形态下的左键：一发霰弹，准星周围散开十几颗弹丸，贴脸全中、远了散开衰减。4 发充能，逐发恢复。",
+        "English": "Fist Stance LMB: a shotgun blast of a dozen pellets around the crosshair: devastating up close, spreading and weakening with range. 4 charges, refilled one by one."
       },
       "icon": null,
       "cooldown": 0.8,
@@ -620,6 +675,12 @@
             "delta": -2.0,
             "time": 0.03,
             "delay": 0.0
+          },
+          {
+            "do": "sound",
+            "at": "self",
+            "path": "sound_shotgun",
+            "delay": 0.0
           }
         ]
       },
@@ -629,7 +690,10 @@
           "name": "Shot",
           "kind": "RayCast",
           "params": {
-            "distance": 60.0,
+            "distance": 45.0,
+            "falloff": 0.3,
+            "pellets": 12,
+            "spread": 4.5,
             "target": "enemy",
             "pierce": 1,
             "radius": 0.0,
@@ -640,50 +704,27 @@
             "start": [
               {
                 "do": "tracer",
-                "time": 0.07,
-                "width": 0.09,
+                "time": 0.06,
+                "width": 0.05,
                 "color": [
                   1.0,
                   0.8,
                   0.35
                 ],
                 "delay": 0.0
-              }
-            ]
-          }
-        },
-        {
-          "index": 1,
-          "name": "Blast",
-          "kind": "DirectPos",
-          "params": {
-            "center": "prev_end",
-            "radius": 3.0,
-            "target": "enemy",
-            "angle": 90.0,
-            "facing": "aim",
-            "height": 2.0,
-            "inner": 0.0,
-            "offset": 0.0,
-            "pierce_static": false,
-            "shape": "sphere",
-            "when": "after"
-          },
-          "charge": {},
-          "show": {
-            "start": [
+              },
               {
                 "do": "effect",
-                "at": "end",
-                "path": "explosion",
-                "scale": 0.8,
-                "time": 2.0,
+                "at": "hits",
+                "path": "hit_flesh",
+                "scale": 0.7,
+                "time": 1.0,
                 "delay": 0.0
               },
               {
                 "do": "sound",
-                "at": "end",
-                "path": "sound_explosion",
+                "at": "hits",
+                "path": "sound_hit",
                 "delay": 0.0
               }
             ]

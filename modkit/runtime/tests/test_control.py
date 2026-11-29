@@ -77,3 +77,122 @@ def test_arc_inner_filter_and_pierce_default(game):
     skill.m_Update['CurVID'] = 12
     oMod.CCartoon1.Hit(skill)
     assert hits.get(1, 0) == 1
+
+
+def test_pellet_dirs_pattern(game):
+    S = importlib.import_module('gfmod._skillspec')
+    d = S.pellet_dirs((0, 0, 2), 12, 5.0)
+    assert len(d) == 12 and d[0] == pytest.approx((0.0, 0.0, 1.0))
+    import math
+    ang = [math.degrees(math.acos(max(-1, min(1, v[2])))) for v in d]
+    assert max(ang) == pytest.approx(5.0, abs=1e-6) and all(a <= 5.0 + 1e-6 for a in ang)
+    assert d[5] == pytest.approx((0.04961, -0.03156, 0.99827), abs=1e-4)     # 与客户端 SkillMath.PelletDir 同一公式（loader.tests 用同一组数）
+    assert S.cone_contains((0, 0, 0), (0, 0, 1), (0.5, 0, -1.0), 9.0, 120.0, 1.5)      # 近身圈（身后）
+    assert S.cone_contains((0, 0, 0), (0, 0, 1), (2.0, 0, 8.0), 9.0, 120.0, 1.5)
+    assert not S.cone_contains((0, 0, 0), (0, 0, 1), (6.0, 0, 1.0), 9.0, 120.0, 1.5)    # 半角外
+    assert not S.cone_contains((0, 0, 0), (0, 0, 1), (0, 0, 9.5), 9.0, 120.0, 1.5)      # 太远
+
+
+class RayGame(FakeGame):
+    def __init__(self, hits):
+        super().__init__()
+        self.hits = hits
+        self.rays = []
+
+    def Scene_RaycastSingle(self, scene, a, b, mask, d):
+        self.rays.append((a, b))
+        return self.hits(len(self.rays) - 1, a, b)
+
+
+def test_shotgun_pellets_logic(game):
+    from test_skill import apply, declare_skill, module
+    declare_skill(game, nodes=[('Shot', 'RayCast', {'pellets': 12, 'spread': 5.0, 'falloff': 0.5, 'distance': 40.0})])
+    apply(game)
+    oMod = module(game, 9081)
+    near, far = FakeMonster(iID=11), FakeMonster(iID=12)
+    g = RayGame(lambda k, a, b: (11, (0, 0, 4.0), (0, 1, 0)) if k < 8 else ((12, (0, 0, 40.0), (0, 1, 0)) if k < 10 else (-1, None, None)))
+    g.objects.update({11: near, 12: far})
+    skill = FakeSkill(net={0: {'Start': (0, 0, 0), 'End': (0, 0, 40)}}, game=g)
+    skill.m_Base = {'AID': 7, 'Scene': 1}
+    oCls = oMod.CCartoon0
+
+    oMod.Action(skill)
+    S = importlib.import_module('gfmod._skill')
+    skill.m_Update['CurVID'] = 11
+    oCls.Hit(skill)                                        # 游戏自己的中心射线命中：霰弹模式下不算
+    assert S._cache(skill)['hits'].get(0, 0) == 0
+    oCls.End(skill)
+    assert len(g.rays) == 12
+    assert S._cache(skill)['hits'][0] == 10               # 逐发结算：8 发打中近处的、2 发打中远处的
+    assert S._cache(skill)['pellet_scale'] == 1.0
+
+
+def test_air_flag_scales_logic_speed(game):
+    from test_skill import apply, declare_skill, module
+    declare_skill(game, nodes=[('Dash', 'WinkPos', {'distance': 6.0, 'speed': 30.0, 'air_speed_scale': 1.3})])
+    apply(game)
+    oMod = module(game, 9081)
+    S = importlib.import_module('gfmod._skillspec')
+    skill = FakeSkill(net={0: {'End': (0, 0, 6), 'Dict': {S.AIR_KEY: 1}}})
+    oMod.Action(skill)
+    assert skill.m_Shown[0][1][1] == pytest.approx(39.0)  # 30 x 1.3：两层同一个速度
+
+
+def test_move_diag_logs_stop_and_reject(game, tmp_path):
+    hooks = importlib.import_module('gfmod._hooks')
+    md = importlib.import_module('gfmod._movediag')
+    log = importlib.import_module('gfmod._log')
+    assert md.install()
+    hooks.reinstall()
+    cc = importlib.import_module('cl_movectrl.clientctrl')
+    lines = []
+    orig = log.write
+    log.write = lambda s: lines.append(s)
+    try:
+        class Owner:
+            m_PlayerID = 3
+            m_Scene = 1
+            safe = False
+
+            class m_Game:
+                @staticmethod
+                def Scene_IsSafePos(scene, a, b):
+                    return False
+
+            def GetPos(self):
+                return (1.0, 2.0, 3.0)
+
+        mgr = cc.CClientCtrlMgr()
+        assert mgr.Stop(Owner(), 'startfail (1,2,3) (9,9,9)')
+        assert mgr.stops == ['startfail (1,2,3) (9,9,9)']
+        assert cc.CCtrlInterface().CheckMoveAttr(mgr, Owner(), {'Pos': (0, 0, 0), 'TotDisp': (0, 5, 0)}) is False
+    finally:
+        log.write = orig
+    assert any('GFDIAG move stop player=3 reason=startfail' in s for s in lines)
+    assert any('GFDIAG move reject player=3 status=CCtrlInterface safe=False' in s for s in lines)
+
+
+def test_cone_filter_near_ring_and_front_fan(game):
+    from test_skill import apply, declare_skill, module
+    declare_skill(game, nodes=[('Cone', 'DirectPos', {'shape': 'cone', 'near': 1.8, 'radius': 9.5, 'angle': 150.0})])
+    apply(game)
+    oMod = module(game, 9081)
+    skill = FakeSkill(net={0: {'Start': (0, 0, 0), 'End': (0, 0, 1)}})
+    behind_near = FakeMonster(iID=11, pos=(0.5, 0, -1.2))      # 落点身后 1.3 米：近身圈内
+    behind_far = FakeMonster(iID=12, pos=(0.0, 0, -3.0))       # 身后 3 米：不在
+    front_far = FakeMonster(iID=13, pos=(2.0, 0, 9.0))         # 前方 9.2 米、偏 12.5 度：在扇形内
+    side = FakeMonster(iID=14, pos=(6.0, 0, -0.5))             # 正侧面 6 米：超出 75 度半角
+    skill.m_Game.objects.update({11: behind_near, 12: behind_far, 13: front_far, 14: side})
+    oMod.Action(skill)
+    assert skill.m_Shown[0][1] == ([9.5],)                        # cone 两层按球（半径 = 长度）检测，形状由逻辑层筛
+    S = importlib.import_module('gfmod._skill')
+    S._cache(skill)['geo'][0] = ((0.0, 0.0, 0.0), (0.0, 0.0, 1.0))
+    hits = S._cache(skill)['hits']
+    got = []
+    for vid in (11, 12, 13, 14):
+        before = hits.get(0, 0)
+        skill.m_Update['CurVID'] = vid
+        oMod.CCartoon0.Hit(skill)
+        if hits.get(0, 0) > before:
+            got.append(vid)
+    assert got == [11, 13]

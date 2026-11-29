@@ -102,8 +102,20 @@ Timer 另有 `progress`（屏幕中下方倒计时条）、`view`（`normal` / `
 
 射线的终点客户端自己再算一遍（`Physics.Raycast`，掩码同游戏射线 `0xC0111811`：场景 + 怪物）：命中就是命中点，都没命中是最远射程处，记进 `NodeEnds`，`DirectPos(center="prev_end")` 与 `at="end"` 的表现用它（游戏的 `GetEndPositionInCrt` 在节点结束后读的 `m_final` 不可靠）。日志 `kind=RayCast … start= dir= hit=<碰撞体(层)> end=`、`skill node prev_end … ours= game=`。
 
-`DirectPos` 另有：`shape`（`sphere` / `sector` / `arc`，扇形两层的参数都是 `[半径, 高度, 全角]`，方向是准星水平方向；`arc` = 环扇（宽口 U）：按外半径的扇形检测，逻辑层把离中心比 `inner` 近的受击者筛掉，日志 `logic Hit-skip … reason=inside-inner`）、`inner`（0）、`angle`\*（90 度）、`height`（2 米）；
+`DirectPos` 另有：`shape`（`sphere` / `sector` / `arc` / `cone`，扇形两层的参数都是 `[半径, 高度, 全角]`，方向是准星水平方向；`arc` = 环扇（宽口 U）：按外半径的扇形检测，逻辑层把离中心比 `inner` 近的受击者筛掉，日志 `logic Hit-skip … reason=inside-inner`；`cone` = 从中心向前铺开的扇形（长度 `radius`、全角 `angle`）加中心 `near` 米的近身圈（脚下、身后、两侧这么近的都算）：两层按球（半径 = 长度）检测，逻辑层按 `_skillspec.cone_contains` 筛，日志 `reason=outside-cone`）、`inner`（0）、`near`（1.5）、`angle`\*（90 度）、`height`（2 米）；
 `center` 多一个 `prev_end`：上一个节点的终点（客户端 `CArgBase.GetEndPositionInCrt(skill, 上一个节点的 m_SID)`：射线是命中点、没打中是最远处；冲刺是终点），逻辑层按客户端报的 `Start` 走，不用自己算。
+
+**霰弹**（`RayCast` 的 `pellets` > 1）：`pellets`（1，弹丸数）、`spread`（4.5，散布半角，度）、`falloff`（1，伤害随距离线性衰减到射程处的这个倍数）。
+- 游戏的 `RayCast` 只有一条射线、没有原生的多弹丸参数（`lib_cartoon` 里的 `DiffuseRay` 是另一个原语，没接）；也不在一帧里建多个射线节点（节点号与包量都会翻倍）。做法是两层各自按同一个散布公式（Vogel 螺旋：第 0 发在准星，最后一发在散布边缘；`_skillspec.pellet_dirs` / `SkillMath.PelletDir`，两边测试断言同一组数）展开：
+- 逻辑层（权威）：游戏自己那条中心射线的命中不算（`reason=pellet-mode`）；节点结束时按客户端报的 `Start / End` 逐发 `Scene_RaycastSingle(场景, 起点, 终点, PXMASK_SKILLBLK | PXMASK_LIVEOBJ)`，打中的敌人各调一次作者的 `Hit`，`cls.pellet_scale(skill)` 是这一发的距离衰减倍数。日志 `logic pellets sid=… pellets=12 hits=… victims=[…]`。
+- 客户端（表现）：逐发 `Physics.Raycast` 得到每发终点（`tracer` 每发一条）与打中活物的点（`at="hits"` 的 `effect` / `sound` 在这些点上各放一次，音效最多 3 个）。日志 `skill pellets … monster-hits=…`。
+
+**突进的空中倍率与动量保留**（`WinkPos` / `JumpAttack`）：`air_speed_scale`、`air_distance_scale`（1）：人在空中释放时速度 / 距离再乘它；客户端在节点数据 `Dict[0x47460002]` 报"空中"，逻辑层同号节点的速度也乘 `air_speed_scale`（两层速度一致，冲刺时长校验 `dashtime` 不会误判）。`carry_ground`、`carry_air`（0）：突进结束且没撞到敌人时，把末速度的这个比例留给角色继续飞：
+- 用游戏自己的受力位移 `CharacterMotionManager.SetMoveByForce(方向, 距离, 1)`（跳板 / 受力弹开那套）：移动组件单独算一份推力速度 `方向 × 初速 × (1 - t/T)`（初速 = √(60 × 距离)、T = 2 × 距离 / 初速），叠加在输入速度上（按着方向键也不会被吃掉——普通的 `SetVelocity` 会在下一帧被输入速度覆盖），重力照常，状态是普通 JUMP。末速度 v 换成距离 v² / 60；朝上冲时竖直分量另用 `SetVelocity` 给上升初速。
+- 每帧沿推力方向前探剩余滑行距离（路径安全的胶囊扫），前面有障碍就把推力改成"在可走距离内减速到 0"（平滑收住）。新的受控位移开始时收掉残余推力。日志 `skill dash … airborne= speed= dist= carry=`、`skill momentum start … vh= vy= thrust-dist=`、`skill momentum brake … by=`、`skill momentum end … flew= land= time= braked=`。
+
+**位移的路径安全**（`WinkPos` / `JumpAttack` / `JumpCrash`、动量阶段）：出发前用身体大小的胶囊（脚下 0.8–1.6 米、半径 0.4，最低点离地 0.4 米，台阶不算）沿路径扫一遍，把距离夹到最近的挡住处 − 0.5 米（往上走就是头顶净空；可站立的面——地面、缓坡、落点——不算挡，出发时已贴着的也不算）。掩码 = 场景层 0/24/30/31 + 空气墙所在的层：空气墙按实物找（游戏 `WarSceneManager.LoadAirWall` 从地图根 `MapRoot` 下的 `AirWall` 子节点加载，取那下面所有碰撞体的层，换地图重算），再加名字里有 airwall 的层。日志 `skill path-safety mask=0x… airwall-colliders=N layers=[…]`、`skill dash clamp … want= safe= by=<碰撞体(层)>`。
+依据（逻辑层 `cl_movectrl/clientctrl.py`，`USE_MOVETO = 0`）：客户端每段位移先过 `CCtrlInterface.CheckMoveAttr`——`Scene_IsSafePos(场景, 起点, 位移)` 为假时这段被丢掉（逻辑位置不再跟着走）；起点与逻辑位置差超过 1.5 米 `Stop('startfail …')`；之后 `Scene_Walk` 到客户端位置（逻辑层自己的 PhysX 场景，挡人的掩码 `PXMASK_MOVEBLK` 含空气墙层 `PXLAYER_AIRWALL`）；人在空中约 15 帧 + 往返延迟没有可用的包 `Stop('noclient')`。`Stop` 进入服务器停止状态，客户端被拉回逻辑位置——所以客户端穿过了逻辑层挡住的地方（空气墙）就会在下一个包 `startfail` 被拉回。逻辑层没有速度校验（普通 MOVE / JUMP 只看位置），冲刺状态另有 `no dash data` / `dashtime`。运行时把这些都记进 `runtime.log`：`GFDIAG move stop player=… reason=<startfail / noclient / dashtime …> pos=…`、`GFDIAG move reject player=… status=… safe=<IsSafePos> start= disp= logic=`。
 
 **充能**：`@skill(cooldown=0.8, charges=4, interval=0.33)` → `MaxCover = 4`、`ColdTime = 80`、`UseInterval = 33`。原版的 cover 机制就是"一格冷却完接着下一格"（`performcon.AddColdTime` 把每次使用往冷却队列后面追加一格），`UseInterval` 是两次使用的最小间隔，不用另写。
 客户端：逻辑层下发的是全部格子的总剩余时间（`CoolDownManager.GetTotalRemainTime`），可用格数 = 格数 − ceil(总剩余 / 每格冷却)，技能栏右下角显示格数；本地按格数与最小间隔决定能不能按，充能技能不等上一发结束（可以连发）。
@@ -130,13 +142,16 @@ Timer 另有 `progress`（屏幕中下方倒计时条）、`view`（`normal` / `
 | `weapon_up` | `time`（0.2） | `CActionBase.AllWeaponUp(skill, time × 100, false)` |
 | `camera_shake` | `time`（0.2）、`speed`（9）、`amp`（`[0, 0, 3]`） | `CActionBase.CustomCameraShake(skill, speed, time, amp, Attack)`。缺省值照原版 9314 的 `(9, 0.2, (0, 0, 4))` |
 | `fov` | `delta`（8 度）、`time`（0.1）、`back`（0） | 加载器自己在 LateUpdate 里对主相机做补间；`back > 0` 时这么多秒后缓回（回弹），否则保持到技能结束、0.15 秒内缓回 |
-| `effect` | `path`（别名 `explosion` / `explosion_small` / `hit_flesh`，或 `Res/…` 路径）、`at`（`self` / `end`）、`time`（2 秒）、`scale`（1） | `ObjectPoolManager.CreateGameObjectByPrefab_PR` 生成、`DeleteObject(t, time)` 到点回收（不依赖技能对象的加载路径，同 `EffectManager.AddEffect`）；日志 `skill effect … loaded=yes/no` |
-| `sound` | `path`（`sound_explosion` / `sound_hit` 或 `Res/Sound/…`）、`at` | `CActionBase.SoundEffectNew(skill, () => DYResourceManager.CreateObjectAsyncForSkill(sid, path), pos, …)` |
+| `effect` | `path`（别名 `explosion` / `explosion_small` / `hit_flesh`，或 `Res/…` 路径）、`at`（`self` / `end` / `hits`：霰弹每发打中敌人的点）、`time`（2 秒）、`scale`（1） | `ObjectPoolManager.CreateGameObjectByPrefab_PR` 生成、`DeleteObject(t, time)` 到点回收（不依赖技能对象的加载路径，同 `EffectManager.AddEffect`）；日志 `skill effect … loaded=yes/no` |
+| `sound` | `path`（别名见下，或 `Res/Sound/…`）、`at`（同 `effect`） | `CActionBase.SoundEffectNew(skill, () => DYResourceManager.CreateObjectAsyncForSkill(sid, path), pos, …)`，之后几帧看预制体上的 `AkEvent`：游戏没 Post（`playingId == 0`）就自己 `ExecTrigger()` 一次。日志 `skill sound … object=yes` 与 `skill sound result … result=game / posted playingId=… / no-akevent / gone` |
 | `tracer` | `time`（0.08）、`width`（0.08）、`color`（[1, 0.8, 0.35]） | 从手的位置（主相机视口右下）到本节点终点的一道快速光线（头部 time 秒到达，尾部随后淡出）；纯表现 |
 | `hitstop` | `time`（0.06 秒）、`scale`（0.05） | 顿帧：`CActionBase.SetAnimatorSpeedRecover(skill, scale, time × 100, 1, AttackHand)` 与 `Vit`（受击方）各一次，把施放者手部与受击者的动画放慢到 `scale`，到点还原。不动全局时间（不再写 `Time.timeScale`，那会拖慢整个客户端的计时与特效）；形态进出的时间线没有技能对象，跳过 |
 | `jump` | `height`（2 米） | `HMMJS.SetJumperHeight(h)` + `CharacterMotionManager.OnStartJump(true, 0, …)`，按普通跳跃上报（JUMP 状态），逻辑层不校验速度。1.2 秒后 `ReSetJumperHeight` |
 
-`hand_anim` / `effect` / `sound` 是预留的，声明了会报错。节点的 `hit` 时间线每个节点只执行一次（第一次命中时），一拳打中五只怪也只震一次屏。
+`hand_anim` 是预留的，声明了会报错。
+
+音效别名（事件所在的音效包按 `StreamingAssets/wwise/*.pck` 解析核对过）：`sound_hit` = `commoneffect/WeaponHit_Common_Body_1p`、`sound_hit_rock` = `…RockBody_1p`、`sound_headshot` = `commoneffect/HitHeadSound1`、`sound_shotgun` = `ShotgunCasterSound1`（war 包）、`sound_explosion` = `HeroSkill_1302_Explode_1p`（外壳英雄 205 的职业技，hero 包）、`sound_slam` = `HeroSkill_1410_Explode`（205 的投掷）、`sound_shot` = `Weapon_1202_1p_Shot`（205 的初始枪；它的 AkEvent 只有 `Restart` 触发，不会自己响，靠上面的保底 Post）。
+原来的 `ExploseSound1` 是手雷表 `grenadeeffectsdata` 1–4 号（旧手雷）的 `BoomSound`，事件在 war 包里也存在；实机无声的原因静态没能完全定下来，最可能的两条：① `CreateObjectAsync` 第一次加载某个资源走异步，先返回一个没有 `AkEvent` 的空占位物体；② 从对象池克隆出来的物体 `Start()` 早已跑过，"Start" 触发不会再来（`AkTriggerHandler.Start` → `SoundEffectManager.AddTrigger` → LateUpdate 里 `ExecTrigger`）。保底 Post 两种都覆盖，`sound result` 那行会说明是哪一种。节点的 `hit` 时间线每个节点只执行一次（第一次命中时），一拳打中五只怪也只震一次屏。
 
 技能结束、被打断或超时（20 秒）时，加载器会恢复现场：
 
@@ -459,7 +474,7 @@ class FistStance:
 ## 没做的部分
 
 - 自有英雄壳和自有 Career：示例英雄借的是 205 的模型和职业。
-- 第一人称手臂动画（`hand_anim`）、特效（`effect`）、音效（`sound`）三种表现步骤。
+- 第一人称手臂动画（`hand_anim`）。
 - 原语 `PowerJump`、`EventTrigger`，以及 `DirectPos` 的圆柱等形状。
 - 落点指示器的原版预制体按 2 × 半径缩放是推测（预制体原始尺寸没核对）；精确边界以 LineRenderer 为准。
 - 俯视镜头只改渲染（onPreCull / onPostRender），没有接游戏的第三人称镜头模式；准星与落点仍按第一人称算。

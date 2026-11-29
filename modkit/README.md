@@ -135,7 +135,8 @@ class CollapsingFist:
 - 形态：`@mode(id, enter, exit_key, forbid, keys, show)` 声明一个形态（形态内的按键可以占用原版键 Mouse0 / Mouse1 / E / Q / LeftShift / F / R，可声明技能不可用时交还原版），`@hero(modes=["fist"], keys={"E": 9090, "Q": None})` 挂上并覆盖形态外的原版键。
 - 落点指示器：`@skill(aim={"max_range": 15, "shape": "sector", "radius": 5, "angle": 140})` 按住瞄准、松开释放，落点交给 `JumpAttack(toward="mark")`；`gfmod build` 会拦住游戏已占用的技能号（清单 `gfmod_sdk/data/game_skill_sids.json`，`gfmod game-ids --src <clientlogic>` 重新生成）。
 - 资源条：`@resource(id, max, gain={"damage": …, "kill": …}, only_in_mode=…)`，技能用 `@skill(cost={"rage": "full"})` 花费；`fx.invulnerable(skill, 秒)` 给施放者免伤。
-- 节点原语：`WinkPos`（冲刺）、`DirectPos`（球 / 扇形检测）、`RayCast`（命中扫描）、`JumpCrash`（起跳下砸）、`JumpAttack`（三维冲刺）、`Timer`（计时；可悬停、落点圈、确认键）；`@skill(charges=, interval=)` 充能。
+- 节点原语：`WinkPos`（冲刺）、`DirectPos`（球 / 扇形 / 环扇 / `cone` 前铺扇形 + 近身圈检测）、`RayCast`（命中扫描；`pellets` / `spread` / `falloff` 霰弹）、`JumpCrash`（起跳下砸）、`JumpAttack`（三维冲刺）、`Timer`（计时；可悬停、落点圈、确认键）；`@skill(charges=, interval=)` 充能。
+- 突进类节点可声明空中倍率与结束后的动量保留（`air_speed_scale` / `air_distance_scale` / `carry_ground` / `carry_air`）；所有受控位移出发前沿路径检测场景与空气墙，夹到可达距离（逻辑层的拉回条件见文档）。
 - 挂到英雄上用 `@hero(extra_skills=[9081, ...])`（独立按键）或形态 / 按键覆盖。示例 `modkit/examples/example_brawler`（崩拳 / 震击 / 冲天拳）；原语参数、表现步骤、链路、击飞的做法与限制、实机日志判据见 `modkit/docs/skill_from_scratch.md`。
 
 ## 初始武器带铭刻（基础武器 `inscribable=True`）
