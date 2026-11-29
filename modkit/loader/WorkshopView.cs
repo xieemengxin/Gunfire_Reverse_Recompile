@@ -432,6 +432,13 @@ static class WorkshopView
             }
         }
 
+        var missing = ResMissDiag.PathsOf(e.Id);
+        if (missing.Count > 0)
+        {
+            sb.Append($"\n<color={Hex(Warn)}>{Tr("本次运行中未找到的资源", "Resources not found this run")} ×{missing.Count}</color>\n");
+            foreach (var m in missing.Take(20)) sb.Append($"  {Esc(m)}\n");
+        }
+
         if (e.Status == ModStatus.LoadError || e.Status == ModStatus.Conflict || e.Status == ModStatus.DependencyMissing || e.Status == ModStatus.DependencyDisabled)
         {
             sb.Append($"\n<color={Hex(Bad)}>{Tr("原因", "Reason")}</color>\n");
@@ -480,6 +487,8 @@ static class WorkshopView
         }
 
         footer.richText = true;
+        if (ResMissDiag.Entries.Count > 0)
+            sb.Append($"      <color=#{ColorUtility.ToHtmlStringRGB(Warn)}>{Tr($"本次运行有 {ResMissDiag.Entries.Count} 个资源未找到（详见日志", $"{ResMissDiag.Entries.Count} resource(s) not found this run (see log")}{(ResMissDiag.UnrelatedCount > 0 ? Tr($"；{ResMissDiag.UnrelatedCount} 个与 mod 无关", $"; {ResMissDiag.UnrelatedCount} unrelated to mods") : "")}{Tr("）", ")")}</color>");
         SetText(footer, sb.ToString());
         SetText(banner, snap.Pending.Count > 0 ? $"{Tr("启用状态已修改（", "Changes saved (")}{snap.Pending.Count}{Tr(" 项）：重启游戏后生效", "): restart the game to apply")}" : "");
         SetText(hint, Tr("Esc 关闭", "Esc to close")

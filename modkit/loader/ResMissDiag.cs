@@ -15,6 +15,11 @@ namespace GFMod.Loader;
 
 static class ResMissDiag
 {
+    /// <summary>配置 Diag.HideResMissTip（缺省 true）：不显示大厅的"检测到资源缺失"提示。是不是真缺失由日志判断（res-miss / integrity-warning suppressed）。</summary>
+    public static bool HideTip = true;
+    /// <summary>本次运行经 LoseResource 记下的缺失路径与归属（创意工坊状态条 / mod 详情用）。</summary>
+    public static readonly List<(string Path, string Owner)> Entries = new();
+    static string lastSuppressed = "";
     static readonly HashSet<string> Seen = new(StringComparer.Ordinal);
     static readonly List<string> Order = new();
     static Dictionary<string, string> idOwners;
@@ -63,6 +68,7 @@ static class ResMissDiag
         {
             if (string.IsNullOrEmpty(path) || !Seen.Add(path)) return;
             Order.Add(path);
+            Entries.Add((path, OwnerOf(path)));
             var frames = (Environment.StackTrace ?? "").Split('\n').Select(l => l.Trim()).Where(l => l.StartsWith("at ", StringComparison.Ordinal) && !l.Contains("ResMissDiag") && !l.Contains("DMD<") && !l.Contains("Harmony"))
                 .Take(6).Select(l => l.Length > 90 ? l.Substring(0, 90) : l);
             Plugin.L.LogMessage($"GFDIAG res-miss path={path} owner={OwnerOf(path)} via=[{string.Join(" < ", frames)}]");
@@ -109,6 +115,32 @@ static class ResMissDiag
     }
 
     static string lastWarn = "";
+
+    /// <summary>属于某个 mod 的缺失（owner 形如 "<mod>:<表>:<编号>"）。</summary>
+    public static List<string> PathsOf(string modId) => Entries.Where(e => e.Owner.StartsWith(modId + ":", StringComparison.Ordinal)).Select(e => $"{e.Path}  ({e.Owner})").ToList();
+
+    public static int UnrelatedCount => Entries.Count(e => e.Owner == "none");
+
+    /// <summary>原本会显示提示的那一刻：记一条 suppressed（状态变化才记），并让已显示的收起（游戏自己的 HideLoseResTips，只影响这条 UI）。</summary>
+    public static void OnSuppressed(string via)
+    {
+        try
+        {
+            var f = Fields();
+            var key = via + f;
+            if (key != lastSuppressed)
+            {
+                lastSuppressed = key;
+                Plugin.L.LogMessage($"GFDIAG integrity-warning suppressed via={via} count={Entries.Count} {f} paths=[{string.Join(" ; ", Entries.Take(12).Select(e => e.Path + " (" + e.Owner + ")"))}]");
+            }
+
+            UIScript.UIScriptManager.HideLoseResTips();
+        }
+        catch (Exception e)
+        {
+            Plugin.L.LogError($"GFDIAG integrity-warning suppress-failed {e.Message}");
+        }
+    }
     static bool earlyInstalled;
 
     /// <summary>
@@ -125,6 +157,7 @@ static class ResMissDiag
             harmony.CreateClassProcessor(typeof(LoseResourceDiagPatch)).Patch();
             harmony.CreateClassProcessor(typeof(IsLoseResourceDiagPatch)).Patch();
             harmony.CreateClassProcessor(typeof(ShowLoseResTipsDiagPatch)).Patch();
+            harmony.CreateClassProcessor(typeof(SceneRuleShowLoseResTipsDiagPatch)).Patch();
             Plugin.L.LogMessage($"GFDIAG integrity-diag installed first thing in Plugin.Load (no other init has run yet) tick={Environment.TickCount}");
         }
         catch (Exception e)
@@ -169,7 +202,24 @@ static class LoseResourceDiagPatch
 [HarmonyPatch(typeof(UIScript.UIScriptManager), nameof(UIScript.UIScriptManager.ShowLoseResTips))]
 static class ShowLoseResTipsDiagPatch
 {
-    static void Prefix() => ResMissDiag.OnWarning("UIScriptManager.ShowLoseResTips");
+    // 提示的两个入口（IDA：IsLoseResource 只有这两个调用者，都只是 ShowUIForm("check_tips")，没有别的副作用）：返回 false = 不显示；LoseResource 的计数不动
+    static bool Prefix()
+    {
+        if (!ResMissDiag.HideTip) { ResMissDiag.OnWarning("UIScriptManager.ShowLoseResTips"); return true; }
+        ResMissDiag.OnSuppressed("UIScriptManager.ShowLoseResTips");
+        return false;
+    }
+}
+
+[HarmonyPatch(typeof(UIScript.UISceneRule), nameof(UIScript.UISceneRule.ShowLoseResTips))]
+static class SceneRuleShowLoseResTipsDiagPatch
+{
+    static bool Prefix()
+    {
+        if (!ResMissDiag.HideTip) { ResMissDiag.OnWarning("UISceneRule.ShowLoseResTips"); return true; }
+        ResMissDiag.OnSuppressed("UISceneRule.ShowLoseResTips");
+        return false;
+    }
 }
 
 [HarmonyPatch(typeof(GameCoder.Engine.DYResourceManager), nameof(GameCoder.Engine.DYResourceManager.IsLoseResource))]

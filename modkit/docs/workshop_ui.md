@@ -147,3 +147,11 @@
   `ResMissDiag.InstallEarly()` 现在是 `Plugin.Load` 的第一件事（日志 `integrity-diag installed first thing …`），大厅就绪时 `integrity-timeline stage=lobby-ready … fields:`，`res-miss` 的调用栈会直接指出触发者（栈里出现 `ClientTables` 就是它）。
   安装那一刻**不**读游戏静态量（类可能还没初始化，读它有风险）。
 * 排版：面板底板 `bg_popup` 乘深蓝灰色调与列表区协调；三个按钮整体左移，右缘与详情区右缘（850）对齐，× 同右缘；列表名称左边固定在序号之后、可宽 392 允许两行，状态靠右固定留边；列表 / 详情右缘各加一条细滚动条（`bar_track` / `bar_handle`，随滚动位置）；底部三行（重启条 / 状态 / 提示）重新分了间距。
+
+### 屏蔽"检测到资源缺失"提示（用户决定：不让它提示，是不是真缺失看日志）
+
+* 配置 `Diag.HideResMissTip`（`gfmod.loader.cfg`，缺省 `true`）：`true` 时 `UIScriptManager.ShowLoseResTips` 与 `UISceneRule.ShowLoseResTips` 的 Prefix 返回 false（不显示），并调游戏自己的 `HideLoseResTips` 收起已显示的；`false` 恢复原版提示。
+* **只影响这条 UI 提示**：`LoseResource` 的计数不动，`IsLoseResource` 不改。IDA 查全部调用者：`IsLoseResource` 只有这两个（`UIScriptManager.ShowLoseResTips`，由 `PC_Home_Panel_logic.OnEnable` 与 `EngineLogicLink.L2CLog` 调；`UISceneRule.ShowLoseResTips`，只出现在虚表 / 数据引用里），
+  它们都只做 `ShowUIForm("check_tips")`，没有禁用功能、上报之类的别的副作用，所以不需要另外处理。
+* 日志：每条 `GFDIAG res-miss path= owner= via=[调用栈]`（每个路径一次）照记；每次原本会显示提示时 `GFDIAG integrity-warning suppressed via= count= loseResourceCount= maxloseResourceCount= needShowLoseResource= keys=[…] paths=[…]`（状态变化才记）。
+* 创意工坊：本次运行有缺失记录时，状态条追加一行"本次运行有 N 个资源未找到（详见日志；K 个与 mod 无关）"；owner 属于某个 mod 的条目（`<mod>:<表>:<编号>`）在该 mod 的详情里列出路径，owner=none 的算"与 mod 无关"。

@@ -27,6 +27,7 @@ public class Plugin : BasePlugin
     public override void Load()
     {
         L = Log;
+        ResMissDiag.HideTip = Config.Bind("Diag", "HideResMissTip", true, "true（缺省）= 不显示大厅顶部\"检测到资源缺失\"提示（是不是真的缺失看日志 GFDIAG res-miss / integrity-warning suppressed，创意工坊状态条也会提示）；false = 恢复原版提示。").Value;
         ResMissDiag.InstallEarly();   // 资源缺失提示的诊断补丁：先于一切其它初始化
         PluginDir = Path.GetDirectoryName(typeof(Plugin).Assembly.Location);
         StateDir = Path.Combine(Paths.BepInExRootPath, "gfmod");
