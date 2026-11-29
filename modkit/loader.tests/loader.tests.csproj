@@ -4,4 +4,5 @@
   <ItemGroup><Compile Include="../loader/WorkshopModel.cs" /><Compile Include="../loader/MarketModel.cs" /><Compile Include="../loader/MarketInstaller.cs" /></ItemGroup>
   <ItemGroup><Compile Include="../loader/StateModel.cs" /></ItemGroup>
   <ItemGroup><Compile Include="../loader/CrosshairModel.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../loader/HitEffectsModel.cs" /></ItemGroup>
 </Project>

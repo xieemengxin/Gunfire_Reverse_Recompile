@@ -126,6 +126,28 @@ string W(int sid) => $"{{\"sid\":{sid},\"base\":1002,\"name\":{{\"English\":\"g\
           p[0].Skills[0].Skill == 9050 && p[0].EffectsFrom == 1404 && p[1].Name == null && p[1].Skills.Count == 0 && p[1].EffectsFrom == 0, r.Error);
 }
 
+// ---- 命中特效表：mod 武器有自己号的一行（照抄借用武器的行、AttID 写成自己的号），不在查表入口换号 ----
+{
+    var mods = new List<ModInfo>
+    {
+        new ModInfo { Id = "a", Weapons = { new WeaponRow { Sid = 1901, Base = 1002 }, new WeaponRow { Sid = 1902, Base = 1002, EffectsFrom = 1404 },
+                                            new WeaponRow { Sid = 1903, Base = 1777 } },
+                      Patches = { new PatchRow { Sid = 1205, EffectsFrom = 1404 }, new PatchRow { Sid = 1206 }, new PatchRow { Sid = 1207, EffectsFrom = 1888 } } },
+    };
+    var plan = HitEffectsModel.Plan(mods);
+    Check("命中特效借用清单：mod 武器照抄 effects= 或 base，原版武器只有写了 effects= 的才换",
+          string.Join(";", plan.Select(b => $"{b.Target}<{b.Source}{(b.Replace ? "!" : "")}")) == "1901<1002;1902<1404;1903<1777;1205<1404!;1207<1888!");
+    var table = new Dictionary<int, (int AttID, string Fx)> { [1002] = (1002, "rifle"), [1404] = (1404, "boom"), [1205] = (1205, "own"), [1207] = (1207, "own7") };
+    var changed = HitEffectsModel.Apply(plan, table.ContainsKey, k => table[k], (k, v) => table[k] = v, k => table.Remove(k), (row, id) => (id, row.Fx));
+    Check("命中特效表：mod 武器补自己号的行（AttID 是自己的号，内容照抄），借用的武器没有行就不补",
+          table[1901] == (1901, "rifle") && table[1902] == (1902, "boom") && !table.ContainsKey(1903) && table[1002] == (1002, "rifle"));
+    Check("命中特效表：原版武器写了 effects= 整行换成照抄的那把，照抄的没有行就删掉原版自己的（与照它查同一结果）",
+          table[1205] == (1205, "boom") && !table.ContainsKey(1207) && changed == 4, $"changed={changed}");
+    var again = HitEffectsModel.Apply(plan.Where(b => !b.Replace), table.ContainsKey, k => table[k], (k, v) => table[k] = v, k => table.Remove(k),
+                                      (row, id) => (id, row.Fx + "?"));
+    Check("命中特效表：mod 武器的行补过就不再动（同一张表重复调用幂等）", again == 0 && table[1901] == (1901, "rifle"));
+}
+
 {
     var root = NewRoot(); var d = Path.Combine(root, "m"); Directory.CreateDirectory(d);
     File.WriteAllText(Path.Combine(d, "mod.json"), "{\"id\":\"m\",\"version\":\"1\"}");
