@@ -5,8 +5,8 @@
 
 ## 入口
 
-* **热键**：配置 `Workshop.OpenKey`（`BepInEx/config/gfmod.loader.cfg`，缺省 `F6`——F7 常被别的插件占用；旧键 `Hotkey` 已弃用不再读取，UnityEngine.KeyCode 名）。大厅与局内都能开；再按一次或 Esc 关闭。
-* **主界面按钮**：大厅左侧竖排菜单（预制体 `res/uisteam/panel_prefabs/pc_panel_dialog_home`，包 `data1318`，节点 `right/…`：继续 / 开始 / 每日挑战 / 生存 / 图 / 角色 / 玩家信息 / 怪物信息 / `Setting_button` / 结束）。
+* **热键**：缺省不绑定。配置 `Workshop.OpenKey`（`BepInEx/config/gfmod.loader.cfg`）写 UnityEngine.KeyCode 名（如 `F6`）才启用；打开后再按一次或 Esc 关闭。入口只在大厅主界面（局内没有入口；暂停菜单没有做，见下）。
+* **主界面按钮**（用户要求：在菜单里设置的下方）：大厅左侧竖排菜单（预制体 `res/uisteam/panel_prefabs/pc_panel_dialog_home`，包 `data1318`，节点 `right/…`：继续 / 开始 / 每日挑战 / 生存 / 图 / 角色 / 玩家信息 / 怪物信息 / `Setting_button` / 结束）。
   菜单项由布局组排位，所以**克隆 `Setting_button`、紧挨在它后面插入**，自动排进去，不遮挡原版元素。克隆后：
   * 克隆逻辑在 `WorkshopButtons.Clone`：`M1Button.onClick` 换成新的 `ButtonClickedEvent`（清掉克隆来的持久回调），回调 = 开关面板；`onEnter/onExit/onDown/onUp` 置空；
     原版菜单项的文字是**烘在精灵里的**（`Img_Inside` 的"设置"字样），所以把这张图的 alpha 置 0（保留射线接收），换游戏字体的 TMP 文字（米白 + 黑描边，与暂停菜单项观感一致）；`img_new / img_tip / desc` 隐藏。
@@ -35,7 +35,7 @@
   * 没有选 `bg_popup`（25,15,25,15，507x253）等带花纹的框：不知道长什么样，下一轮看截图再定。
   * 面板外加全屏 80% 黑遮罩；金色细边与标题两侧金线 / 菱形是我们画的。
 * **字体**：游戏的 TMP 中文字体：正文 `NotoSerifSC-Medium SDF`，标题 / 名称 / 按钮 `NotoSerifSC-Black SDF`（粗体）。**不加描边**（实机上描边把标题字形吃成碎片）。
-* **入口按钮**：仍克隆 `Setting_button`（`M1Button`、`Animator`、`CanvasGroup`），保持原版菜单的位置、悬停动画与间距；文字米白粗体。面板内的按钮不再克隆菜单按钮（缩放后文字发虚）。
+* **入口按钮**：仍克隆 `Setting_button`（`M1Button`、`Animator`、`CanvasGroup`），保持原版菜单的位置、悬停动画与间距；文字金色、字体取配置 `Workshop.EntryFont`（缺省 `Art_font SDF`，原版标题 / 按钮用的字体；可换 `FZSSKS SDF` 等），下面垫一层偏移的黑字当阴影，**文字是根节点下独立的 TMP 子节点（忽略布局组、居中）**，不再塞进 `Img_Inside`（实机上放在里面没显示出来）。建成 1 秒后输出 `entry-diag` 各子节点状态（激活、尺寸、CanvasGroup.alpha、TMP 文字 / 字号 / 颜色 / 宽度）。手柄 / 键盘导航：`DYControl.DYSelect` 用 `upSel/downSel` 串成链，克隆体被插到 `Setting_button` 与它原来的下一项之间（日志 `dyselect wired`）。面板内的按钮不再克隆菜单按钮（缩放后文字发虚）。
 * `borrow bg= highlight=` 日志仍会记 `Setting_button` 上的精灵名（`bg_graphunit` / `img_entranceindex`），仅供参考。
 
 ## 启用 / 禁用的生效规则
@@ -109,3 +109,12 @@
 * 所以**任何经原版加载入口、最终找不到的路径**都会触发；mod 往各表补的行里指向不存在资源的路径、或逻辑层读不到的数据文件，都是嫌疑。被我们拦截并"matched"的路径（HeroAssets / MapAssets / Looks）不进原版，不会计数。
 * 常驻诊断（`loader/ResMissDiag.cs`）：`GFDIAG res-miss path=… owner=<mod:表:编号 | mod-icon-marker | none> via=[调用栈前几帧]`（每个路径一次）与 `GFDIAG integrity-warning via=… count=… first=[…]`（提示被显示时）。
   `owner` 按路径里的数字段匹配 mod 声明的编号（武器 / 技能 / 英雄 / 英雄模型号 / Career / 怪物 / 关卡 / 地图）。装机后看日志即可定位；`owner=none` 说明与 mod 编号无关（原版自身或其它插件，如测试机上同装的 GuGuMod）。
+
+### 修订（第三轮实机后）
+
+* **面板本体精灵可配**：`Workshop.PanelSprite`（缺省 `bg_popup`，九宫格 25,15,25,15；`none` = 纯色 + 金边）。标记文件 `workshop_open` 第 2 行写精灵名、第 3 行写入口字体名，不重新构建就能换着试；列表区与详情区仍垫不透明暗底保证可读。日志 `panel-sprite want= got= border=`。
+* **暂停菜单**没有加入口：暂停菜单（ESC）的预制体没有离线定位到（`pc_commonwindows_escgame` 只是通用对话框），结构未确认，不稳就不做。
+* 列表初始滚动位置在顶部；名称区加宽到 410 允许两行；状态靠右留边距；指纹只显示前 16 位，点击复制完整值；顶栏间距重排；滚轮 / PageUp / PageDown 自己处理（鼠标在哪个区域滚哪个）；"全部禁用"二次确认（3 秒内再点）；启用状态修改后在底部上方有醒目的"重启游戏后生效"条。
+* **资源缺失提示的修订结论**：`IsLoseResource` 的真实条件是 `loseResourceCount >= maxloseResourceCount || needShowLoseResource`；`maxloseResourceCount` 与 `needShowLoseResource` 在 `DYResourceManager` / `UIScriptManager` / `UISceneRule` 的全部 106 个函数里都**没有写入点**（只有 `LoseResource` 写 count、`ClearLoseResource` 清零），所以上一版只挂 `LoseResource` 抓不到（日志 count=0 与此相符）。
+  现在 `ShowLoseResTips` 与 `IsLoseResource` 的补丁直接 dump 三个静态量与 `loseResources` 字典的键：`GFDIAG integrity-warning … fields: loseResourceCount= maxloseResourceCount= needShowLoseResource= dictCount= keys=[…]`、`GFDIAG integrity-check IsLoseResource=…`（状态变化才记）。
+  判读：`maxloseResourceCount=0`（未初始化）则 `count>=max` 恒真；`needShowLoseResource=True` 说明别处（其它插件或原版其它类）设了它。下一轮日志即可定论。

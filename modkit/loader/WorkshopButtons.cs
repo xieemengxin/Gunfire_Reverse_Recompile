@@ -72,11 +72,31 @@ static class WorkshopButtons
             }
             else if (inside != null) host = inside;
 
-            var area = menu ? natural : new Vector2(size.x / scale, size.y / scale);
-            var tmp = UiKit.NewTmp(host, "gfmod_label", label, fontSize / scale, Cream, area, labelPos);
-            tmp.alignment = menu ? TextAlignmentOptions.Left : TextAlignmentOptions.Center;
-            var black = Resources.FindObjectsOfTypeAll<TMP_FontAsset>().FirstOrDefault(f => f != null && f.name == "NotoSerifSC-Black SDF");
-            if (black != null) tmp.font = black;      // 粗体、不加描边（描边会吃字形）
+            if (menu)
+            {
+                // 菜单项：文字做成根节点下的独立子节点（不放进 Img_Inside：它在布局组里，尺寸 / 动画都由原版管），忽略布局，居中；
+                // 字体取配置 Workshop.EntryFont（缺省 Art_font SDF，原版标题 / 按钮用的），金色，下面垫一层偏移的黑字当阴影（TMP 描边会吃字形，不用）。
+                var font = Workshop.FindFont(Workshop.EntryFontName) ?? Workshop.FindFont("NotoSerifSC-Black SDF") ?? UiKit.FindTmpFont();
+                var gold = new Color(0.92f, 0.83f, 0.58f, 1f);
+                foreach (var (suffix, color, off) in new[] { ("_shadow", new Color(0f, 0f, 0f, 0.85f), new Vector2(2.5f, -2.5f)), ("", gold, Vector2.zero) })
+                {
+                    var t = UiKit.NewTmp(go.transform, "gfmod_label" + suffix, label, fontSize, color, natural, off);
+                    if (font != null) t.font = font;
+                    t.alignment = TextAlignmentOptions.Center;
+                    t.raycastTarget = false;
+                    var le = t.gameObject.AddComponent<LayoutElement>();
+                    le.ignoreLayout = true;
+                }
+            }
+            else
+            {
+                var area = new Vector2(size.x / scale, size.y / scale);
+                var tmp = UiKit.NewTmp(host, "gfmod_label", label, fontSize / scale, Cream, area, labelPos);
+                tmp.alignment = TextAlignmentOptions.Center;
+                var black = Workshop.FindFont("NotoSerifSC-Black SDF");
+                if (black != null) tmp.font = black;
+            }
+
             go.SetActive(true);
             return go;
         }
@@ -106,21 +126,83 @@ static class WorkshopEntryButton
     public const string CloneName = "gfmod_workshop_button";
     /// <summary>入口按钮建成（或发现已在）的时间（unscaledTime），没建成为 0。</summary>
     public static float BuiltAt;
+    static bool diagDone;
+
+    /// <summary>手柄 / 键盘菜单导航：原版菜单项的 DYSelect 用 upSel / downSel 串成一条链；把克隆体插到"设置"与它原来的下一项之间。</summary>
+    static void WireSelect(M1Button source, GameObject clone)
+    {
+        try
+        {
+            var src = source.GetComponent<DYControl.DYSelect>();
+            var sel = clone.GetComponent<DYControl.DYSelect>();
+            if (src == null || sel == null) { Workshop.Diag($"dyselect skip src={(src != null)} clone={(sel != null)}"); return; }
+            var down = src.downSel;
+            sel.upSel = src;
+            sel.downSel = down;
+            src.downSel = sel;
+            if (down != null) down.upSel = sel;
+            Workshop.Diag($"dyselect wired up={source.gameObject.name} down={(down != null ? down.gameObject.name : "null")}");
+        }
+        catch (Exception e)
+        {
+            Workshop.Diag($"dyselect-failed {e.GetType().Name}: {e.Message}");
+        }
+    }
+
+    /// <summary>建成 1 秒后输出入口各子节点的状态（是否激活、尺寸、CanvasGroup.alpha、TMP 文字 / 字号 / 颜色 / 宽度），定位"位置占了文字没显示"。</summary>
+    static void DumpDiag(Transform root)
+    {
+        try
+        {
+            var groups = root.GetComponentsInParent<CanvasGroup>();
+            for (var i = 0; i < groups.Length; i++)
+                Workshop.Diag($"entry-diag canvasgroup on={PathOf(groups[i].transform)} alpha={groups[i].alpha:0.##} interactable={groups[i].interactable}");
+            Walk(root, root);
+        }
+        catch (Exception e)
+        {
+            Workshop.Diag($"entry-diag-failed {e.Message}");
+        }
+    }
+
+    static void Walk(Transform t, Transform root)
+    {
+        var rt = t.GetComponent<RectTransform>();
+        var line = $"entry-diag node={(t == root ? "(root)" : PathOf(t).Substring(PathOf(root).Length))} active={t.gameObject.activeInHierarchy} self={t.gameObject.activeSelf}";
+        if (rt != null) line += $" rect={rt.rect.width:0}x{rt.rect.height:0} pos=({rt.anchoredPosition.x:0},{rt.anchoredPosition.y:0}) scale={t.lossyScale.x:0.##}";
+        var cg = t.GetComponent<CanvasGroup>();
+        if (cg != null) line += $" cgAlpha={cg.alpha:0.##}";
+        var img = t.GetComponent<Image>();
+        if (img != null) line += $" image(enabled={img.enabled} sprite={(img.sprite != null ? img.sprite.name : "null")} a={img.color.a:0.##})";
+        var tmp = t.GetComponent<TextMeshProUGUI>();
+        if (tmp != null) line += $" tmp(text='{tmp.text}' size={tmp.fontSize:0} color=({tmp.color.r:0.##},{tmp.color.g:0.##},{tmp.color.b:0.##},{tmp.color.a:0.##}) preferredW={tmp.preferredWidth:0} font={(tmp.font != null ? tmp.font.name : "null")} enabled={tmp.enabled})";
+        Workshop.Diag(line);
+        for (var i = 0; i < t.childCount; i++) Walk(t.GetChild(i), root);
+    }
 
     public static void Ensure()
     {
         var source = WorkshopButtons.FindSource();
         if (source == null) { BuiltAt = 0; Workshop.EntryFailure("no-live-Setting_button"); return; }
         var parent = source.transform.parent;
-        if (parent.Find(CloneName) != null) { if (BuiltAt <= 0) BuiltAt = Time.unscaledTime; return; }
+        var existing = parent.Find(CloneName);
+        if (existing != null)
+        {
+            if (BuiltAt <= 0) BuiltAt = Time.unscaledTime;
+            if (!diagDone && Time.unscaledTime - BuiltAt >= 1f) { diagDone = true; DumpDiag(existing); }
+            return;
+        }
+
         try
         {
             WorkshopView.Borrow(source.transform);
-            var go = WorkshopButtons.Clone(source, parent, CloneName, Workshop.IsZh ? "创意工坊" : "Workshop", new Vector2(224, 51), Vector2.zero, 34f, () => Workshop.Toggle(), true);
+            var go = WorkshopButtons.Clone(source, parent, CloneName, Workshop.IsZh ? "创意工坊" : "Workshop", new Vector2(224, 51), Vector2.zero, 44f, () => Workshop.Toggle(), true);
             go.transform.SetSiblingIndex(source.transform.GetSiblingIndex() + 1);
+            WireSelect(source, go);
             var comps = go.GetComponents<Component>();
             var names = string.Join(",", Enumerable.Range(0, comps.Length).Select(i => comps[i].GetIl2CppType().Name));
             BuiltAt = Time.unscaledTime;
+            diagDone = false;
             Workshop.Diag($"entry-built path={PathOf(go.transform)} clonedFrom={PathOf(source.transform)} font={(UiKit.FindTmpFont() != null ? UiKit.FindTmpFont().name : "null")} comps=[{names}]");
         }
         catch (Exception e)

@@ -73,9 +73,55 @@ static class ResMissDiag
         }
     }
 
+    static object Static(string name)
+    {
+        var t = typeof(GameCoder.Engine.DYResourceManager);
+        const System.Reflection.BindingFlags F = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+        try
+        {
+            var p = t.GetProperty(name, F);
+            if (p != null) return p.GetValue(null);
+            var f = t.GetField(name, F);
+            return f != null ? f.GetValue(null) : "(no member)";
+        }
+        catch (Exception e) { return "(err " + e.GetType().Name + ")"; }
+    }
+
+    /// <summary>IsLoseResource 的判定读这三个静态量：loseResourceCount >= maxloseResourceCount，或 needShowLoseResource；再加 loseResources 字典里的路径。</summary>
+    public static string Fields()
+    {
+        var keys = "";
+        try
+        {
+            var dict = Static("loseResources") as Il2CppSystem.Collections.Generic.Dictionary<string, int>;
+            if (dict != null)
+            {
+                var arr = new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStringArray(dict.Count);
+                dict.Keys.CopyTo(arr, 0);
+                var list = new List<string>();
+                for (var i = 0; i < arr.Length && i < 20; i++) list.Add(arr[i]);
+                keys = $" dictCount={dict.Count} keys=[{string.Join(" ; ", list)}]";
+            }
+            else keys = " loseResources=" + (Static("loseResources") ?? "null");
+        }
+        catch (Exception e) { keys = " keys-failed=" + e.GetType().Name; }
+        return $"loseResourceCount={Static("loseResourceCount")} maxloseResourceCount={Static("maxloseResourceCount")} needShowLoseResource={Static("needShowLoseResource")}{keys}";
+    }
+
     public static void OnWarning(string via)
     {
-        Plugin.L.LogMessage($"GFDIAG integrity-warning via={via} count={Order.Count} first=[{string.Join(" ; ", Order.Take(12).Select(p => p + " (" + OwnerOf(p) + ")"))}]");
+        Plugin.L.LogMessage($"GFDIAG integrity-warning via={via} ownCount={Order.Count} fields: {Fields()} first=[{string.Join(" ; ", Order.Take(12).Select(p => p + " (" + OwnerOf(p) + ")"))}]");
+    }
+
+    static string lastCheck = "";
+
+    public static void OnCheck(bool result)
+    {
+        var f = Fields();
+        var key = result + f;
+        if (key == lastCheck) return;
+        lastCheck = key;
+        Plugin.L.LogMessage($"GFDIAG integrity-check IsLoseResource={result} {f}");
     }
 }
 
@@ -89,4 +135,10 @@ static class LoseResourceDiagPatch
 static class ShowLoseResTipsDiagPatch
 {
     static void Prefix() => ResMissDiag.OnWarning("UIScriptManager.ShowLoseResTips");
+}
+
+[HarmonyPatch(typeof(GameCoder.Engine.DYResourceManager), nameof(GameCoder.Engine.DYResourceManager.IsLoseResource))]
+static class IsLoseResourceDiagPatch
+{
+    static void Postfix(bool __result) => ResMissDiag.OnCheck(__result);
 }

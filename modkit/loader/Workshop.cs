@@ -16,7 +16,10 @@ public static class Workshop
 {
     const string Reason = "gfmod_workshop";
 
-    public static KeyCode Hotkey = KeyCode.F6;
+    /// <summary>打开面板的热键；缺省不绑定（None）。配置 Workshop.OpenKey 写 KeyCode 名（如 F6）才启用。</summary>
+    public static KeyCode Hotkey = KeyCode.None;
+    public static string EntryFontName = "Art_font SDF";
+    public static string PanelSpriteName = "bg_popup";
     /// <summary>本次启动时生效的禁用集（扫描用的就是它）；与 NowDisabled 的差别就是"重启后生效"的变更。</summary>
     public static HashSet<string> StartupDisabled = new(StringComparer.Ordinal);
     public static HashSet<string> NowDisabled = new(StringComparer.Ordinal);
@@ -49,12 +52,18 @@ public static class Workshop
     {
         try
         {
-            var keyName = config.Bind("Workshop", "OpenKey", "F6", "创意工坊（mod 列表）的热键（UnityEngine.KeyCode 名）。缺省 F6（F7 常被别的插件占用；旧键名 Hotkey 已弃用，不再读取）。").Value;
-            if (Enum.TryParse<KeyCode>(keyName, true, out var key)) Hotkey = key;
-            else Plugin.L.LogWarning($"GFDIAG workshop bad-hotkey '{keyName}' -> F6");
+            var keyName = config.Bind("Workshop", "OpenKey", "", "打开创意工坊的热键（UnityEngine.KeyCode 名，如 F6）。缺省为空 = 不绑定热键，只用主界面菜单里的入口。").Value;
+            if (!string.IsNullOrWhiteSpace(keyName))
+            {
+                if (Enum.TryParse<KeyCode>(keyName.Trim(), true, out var key)) Hotkey = key;
+                else Plugin.L.LogWarning($"GFDIAG workshop bad-hotkey '{keyName}' -> none");
+            }
+
+            EntryFontName = config.Bind("Workshop", "EntryFont", "Art_font SDF", "主界面入口文字用的 TMP 字体资源名（可选：Art_font SDF / FZSSKS SDF / NotoSerifSC-Black SDF / NotoSerifSC-Medium SDF，见 workshop_sprites 清单文件头）。").Value;
+            PanelSpriteName = config.Bind("Workshop", "PanelSprite", "bg_popup", "面板本体用的原版精灵名（九宫格，见 workshop_sprites 清单）；none = 纯色底 + 金边。").Value;
             ModalInput.Install();
             var scan = Plugin.Scan;
-            Diag($"init hotkey={Hotkey} mods={scan.All.Count} loaded={scan.Mods.Count} broken={scan.Broken.Count} ok={scan.Ok} disabled=[{string.Join(",", StartupDisabled)}]");
+            Diag($"init hotkey={Hotkey} entryFont={EntryFontName} panelSprite={PanelSpriteName} mods={scan.All.Count} loaded={scan.Mods.Count} broken={scan.Broken.Count} ok={scan.Ok} disabled=[{string.Join(",", StartupDisabled)}]");
             foreach (var e in Build().Entries)
                 Diag($"mod id={e.Id} version={e.Meta.Version} status={e.Status} index={e.Index} msg={Flat(e.Message)}");
         }
@@ -65,6 +74,14 @@ public static class Workshop
     }
 
     static string Flat(string s) => (s ?? "").Replace("\r", "").Replace("\n", " | ");
+
+    public static TMPro.TMP_FontAsset FindFont(string name)
+    {
+        var all = Resources.FindObjectsOfTypeAll<TMPro.TMP_FontAsset>();
+        for (var i = 0; i < all.Length; i++)
+            if (all[i] != null && all[i].name == name) return all[i];
+        return null;
+    }
 
     public static string Lang()
     {
@@ -171,7 +188,7 @@ public static class Workshop
     {
         try
         {
-            if (Input.GetKeyDown(Hotkey)) { Toggle(); return; }
+            if (Hotkey != KeyCode.None && Input.GetKeyDown(Hotkey)) { Toggle(); return; }
             if (Open)
             {
                 if (Input.GetKeyDown(KeyCode.Escape)) { Close("esc"); return; }
@@ -210,7 +227,14 @@ public static class Workshop
         if (!ready && !fallback) return;
         autoDone = true;
         string id = null;
-        try { id = File.ReadAllText(marker).Trim(); } catch { }
+        try
+        {
+            var lines = File.ReadAllLines(marker);
+            if (lines.Length > 0) id = lines[0].Trim();
+            if (lines.Length > 1 && lines[1].Trim().Length > 0) PanelSpriteName = lines[1].Trim();     // 第二行：面板精灵名（不重新构建就能换着试）
+            if (lines.Length > 2 && lines[2].Trim().Length > 0) EntryFontName = lines[2].Trim();       // 第三行：入口字体
+        }
+        catch { }
         Diag($"auto-open marker=workshop_open select='{id}' entryBuilt={built > 0}");
         OpenPanel("marker");
         if (Open && !string.IsNullOrEmpty(id) && Snapshot != null && Snapshot.Entries.Any(e => e.Id == id))

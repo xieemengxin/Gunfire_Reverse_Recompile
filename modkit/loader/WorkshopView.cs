@@ -25,7 +25,7 @@ static class WorkshopView
     static readonly Color Bad = new(1f, 0.55f, 0.50f, 1f);
     static readonly Color Warn = new(1f, 0.82f, 0.40f, 1f);
 
-    const float RowH = 98f;
+    const float RowH = 108f;
 
     static Sprite borrowedBg, borrowedHighlight;
     static string borrowLog = "";
@@ -34,6 +34,9 @@ static class WorkshopView
     static RectTransform root, listContent, detailContent;
     static TextMeshProUGUI summary, fingerprint, footer, hint;
     static string fingerprintFull = "";
+    static TextMeshProUGUI banner, disableAllLabel;
+    static float confirmDisableUntil;
+    static bool firstListDraw = true;
     static ScrollRect listScroll, detailScroll;
     static Image previewImage;
     static readonly Dictionary<string, Sprite> Previews = new(StringComparer.Ordinal);
@@ -108,47 +111,74 @@ static class WorkshopView
         dim.raycastTarget = true;
 
         root = UiKit.NewRect(canvas.transform, "panel", new Vector2(1740, 960), Vector2.zero);
-        var bg = Slice(UiKit.NewImage(root, "bg", null, Ink, new Vector2(1740, 960), Vector2.zero), BaseSprite());
+        // 面板本体：配置 Workshop.PanelSprite（缺省 bg_popup）指定的原版精灵（九宫格），取不到 / 配成 none 时用 UIbase 纯底 + 自画金边
+        var panelName = Workshop.PanelSpriteName;
+        var panelSprite = string.IsNullOrEmpty(panelName) || panelName == "none" ? null : UiKit.FindSprite(panelName);
+        Workshop.Diag($"panel-sprite want={panelName} got={(panelSprite != null ? panelSprite.name + " border=" + panelSprite.border + " rect=" + panelSprite.rect.width.ToString("0") + "x" + panelSprite.rect.height.ToString("0") : "null")}");
+        var bg = UiKit.NewImage(root, "bg", null, panelSprite != null ? Color.white : Ink, new Vector2(1740, 960), Vector2.zero);
+        Slice(bg, panelSprite ?? BaseSprite());
         bg.raycastTarget = true;
         var edge = new Color(Gold.r, Gold.g, Gold.b, 0.85f);
-        Line(root, "edge_t", new Vector2(1740, 3), new Vector2(0, 479), edge);
-        Line(root, "edge_b", new Vector2(1740, 3), new Vector2(0, -479), edge);
-        Line(root, "edge_l", new Vector2(3, 960), new Vector2(-869, 0), edge);
-        Line(root, "edge_r", new Vector2(3, 960), new Vector2(869, 0), edge);
+        if (panelSprite == null)
+        {
+            Line(root, "edge_t", new Vector2(1740, 3), new Vector2(0, 479), edge);
+            Line(root, "edge_b", new Vector2(1740, 3), new Vector2(0, -479), edge);
+            Line(root, "edge_l", new Vector2(3, 960), new Vector2(-869, 0), edge);
+            Line(root, "edge_r", new Vector2(3, 960), new Vector2(869, 0), edge);
+        }
 
         // 标题：金色粗体大字，两侧细金线收在小菱形上（仿原版面板标题，如暂停菜单的"游戏暂停"）
-        T(root, "title", Tr("创意工坊", "Workshop"), 64f, Gold, new Vector2(420, 84), new Vector2(0, 420), TextAlignmentOptions.Center, true);
-        Line(root, "title_l", new Vector2(560, 3), new Vector2(-540, 420), edge);
-        Line(root, "title_r", new Vector2(480, 3), new Vector2(480, 420), edge);
-        Diamond(root, "dia_l", new Vector2(-240, 420));
-        Diamond(root, "dia_r", new Vector2(240, 420));
+        T(root, "title", Tr("创意工坊", "Workshop"), 64f, Gold, new Vector2(420, 84), new Vector2(0, 424), TextAlignmentOptions.Center, true);
+        Line(root, "title_l", new Vector2(560, 3), new Vector2(-540, 424), edge);
+        Line(root, "title_r", new Vector2(480, 3), new Vector2(480, 424), edge);
+        Diamond(root, "dia_l", new Vector2(-240, 424));
+        Diamond(root, "dia_r", new Vector2(240, 424));
         MakeButton(root, "close", "×", new Vector2(76, 60), new Vector2(812, 424), () => Workshop.Close("button"), 40f);
 
         // 汇总行 + 操作按钮（右对齐成一排，宽度与间距固定）
-        summary = T(root, "summary", "", 32f, Text, new Vector2(520, 50), new Vector2(-590, 345), TextAlignmentOptions.Left, true);
-        MakeButton(root, "open_folder", Tr("打开 mods 文件夹", "Open mods folder"), new Vector2(300, 56), new Vector2(278, 345), OpenModsFolder, 28f);
-        MakeButton(root, "all_on", Tr("全部启用", "Enable all"), new Vector2(190, 56), new Vector2(580, 345), () => { Workshop.SetAll(true); Redraw(); }, 28f);
-        MakeButton(root, "all_off", Tr("全部禁用", "Disable all"), new Vector2(190, 56), new Vector2(784, 345), () => { Workshop.SetAll(false); Redraw(); }, 28f);
+        summary = T(root, "summary", "", 32f, Text, new Vector2(520, 50), new Vector2(-590, 358), TextAlignmentOptions.Left, true);
+        MakeButton(root, "open_folder", Tr("打开 mods 文件夹", "Open mods folder"), new Vector2(300, 56), new Vector2(278, 358), OpenModsFolder, 28f);
+        MakeButton(root, "all_on", Tr("全部启用", "Enable all"), new Vector2(190, 56), new Vector2(580, 358), () => { Workshop.SetAll(true); Redraw(); }, 28f);
+        var offBtn = MakeButton(root, "all_off", Tr("全部禁用", "Disable all"), new Vector2(190, 56), new Vector2(784, 358), OnDisableAll, 28f);
+        disableAllLabel = offBtn.transform.Find("label").GetComponent<TextMeshProUGUI>();
 
-        // 指纹：单独一行小字；点击复制完整指纹
-        var fpHit = UiKit.NewImage(root, "fingerprint_hit", null, new Color(1, 1, 1, 0.001f), new Vector2(1700, 40), new Vector2(0, 292));
+        // 指纹：单独一行小字（只显示前 16 位），点击复制完整值
+        var fpHit = UiKit.NewImage(root, "fingerprint_hit", null, new Color(1, 1, 1, 0.001f), new Vector2(1000, 36), new Vector2(-340, 303));
         fpHit.raycastTarget = true;
         fpHit.gameObject.AddComponent<Button>().onClick.AddListener((UnityEngine.Events.UnityAction)(() => CopyFingerprint()));
-        fingerprint = T(fpHit.transform, "fingerprint", "", 22f, Dim, new Vector2(1680, 36), Vector2.zero, TextAlignmentOptions.Left);
+        fingerprint = T(fpHit.transform, "fingerprint", "", 22f, Dim, new Vector2(990, 34), Vector2.zero, TextAlignmentOptions.Left);
         fingerprint.raycastTarget = false;
 
-        // 左：列表；右：详情（各自垫一层稍亮的底）
-        Box(root, "list_bg", Panel2, new Vector2(640, 640), new Vector2(-530, -45));
-        listScroll = MakeScroll(root, "list", new Vector2(640, 640), new Vector2(-530, -45), out listContent);
-        Box(root, "detail_bg", Panel2, new Vector2(1040, 640), new Vector2(330, -45));
-        detailScroll = MakeScroll(root, "detail", new Vector2(1040, 640), new Vector2(330, -45), out detailContent);
+        // 左：列表；右：详情（各自垫一层不透明的暗底）
+        Box(root, "list_bg", Panel2, new Vector2(640, 630), new Vector2(-530, -55));
+        listScroll = MakeScroll(root, "list", new Vector2(640, 630), new Vector2(-530, -55), out listContent);
+        Box(root, "detail_bg", Panel2, new Vector2(1040, 630), new Vector2(330, -55));
+        detailScroll = MakeScroll(root, "detail", new Vector2(1040, 630), new Vector2(330, -55), out detailContent);
 
-        // 状态条
-        footer = T(root, "footer", "", 26f, Text, new Vector2(1700, 40), new Vector2(0, -400), TextAlignmentOptions.Left);
+        // "重启后生效"醒目条 + 状态条
+        banner = T(root, "banner", "", 30f, Warn, new Vector2(1700, 44), new Vector2(0, -396), TextAlignmentOptions.Left, true);
+        footer = T(root, "footer", "", 24f, Text, new Vector2(1700, 36), new Vector2(0, -434), TextAlignmentOptions.Left);
         footer.enableWordWrapping = false;
         footer.richText = true;
-        hint = T(root, "hint", "", 22f, Dim, new Vector2(1700, 32), new Vector2(0, -443), TextAlignmentOptions.Left);
+        hint = T(root, "hint", "", 20f, Dim, new Vector2(1700, 30), new Vector2(0, -462), TextAlignmentOptions.Left);
         builtFor = null;
+        firstListDraw = true;
+    }
+
+    /// <summary>"全部禁用"要二次确认：第一次点击把按钮改成"再点一次确认"，3 秒内再点才执行。</summary>
+    static void OnDisableAll()
+    {
+        if (Time.unscaledTime < confirmDisableUntil)
+        {
+            confirmDisableUntil = 0;
+            Workshop.SetAll(false);
+            Redraw();
+            return;
+        }
+
+        confirmDisableUntil = Time.unscaledTime + 3f;
+        disableAllLabel.text = Tr("再点一次确认", "Click again");
+        disableAllLabel.color = Bad;
     }
 
     static void CopyFingerprint()
@@ -156,7 +186,7 @@ static class WorkshopView
         if (string.IsNullOrEmpty(fingerprintFull)) return;
         GUIUtility.systemCopyBuffer = fingerprintFull;
         Workshop.Diag("fingerprint-copied");
-        fingerprint.text = Tr("已复制指纹", "Fingerprint copied") + "  " + fingerprintFull;
+        fingerprint.text = Tr("已复制完整指纹（", "Copied full fingerprint (") + fingerprintFull.Length + Tr(" 位）", " chars)");
     }
 
     public static void Destroy()
@@ -171,6 +201,14 @@ static class WorkshopView
     {
         // 面板打开期间"逻辑层回报"出现 / 变化时刷新一次状态条
         if (canvas == null) return;
+        if (disableAllLabel != null && confirmDisableUntil > 0 && Time.unscaledTime >= confirmDisableUntil)
+        {
+            confirmDisableUntil = 0;
+            disableAllLabel.text = Tr("全部禁用", "Disable all");
+            disableAllLabel.color = Text;
+        }
+
+        Wheel();
         var err = Workshop.RuntimeError(out var reported);
         var key = (reported ? "r" : "-") + (err ?? "");
         if (builtFor != null && key != builtFor)
@@ -178,6 +216,28 @@ static class WorkshopView
             Workshop.Refresh();
             Redraw();
         }
+    }
+
+    /// <summary>滚轮 / PageUp / PageDown：自己处理（不依赖 ScrollRect 收到事件），鼠标在哪个区域就滚哪个。</summary>
+    static void Wheel()
+    {
+        var wheel = Input.mouseScrollDelta.y;
+        var page = (Input.GetKeyDown(KeyCode.PageUp) ? 1 : 0) - (Input.GetKeyDown(KeyCode.PageDown) ? 1 : 0);
+        if (Math.Abs(wheel) < 0.01f && page == 0) return;
+        var pos = (Vector2)Input.mousePosition;
+        ScrollBy(detailScroll, detailContent, pos, wheel, page);
+        ScrollBy(listScroll, listContent, pos, wheel, page);
+    }
+
+    static void ScrollBy(ScrollRect scroll, RectTransform content, Vector2 mouse, float wheel, int page)
+    {
+        if (scroll == null || content == null) return;
+        var holder = scroll.GetComponent<RectTransform>();
+        if (!RectTransformUtility.RectangleContainsScreenPoint(holder, mouse, null)) return;
+        var max = Math.Max(0f, content.sizeDelta.y - holder.rect.height);
+        var p = content.anchoredPosition;
+        p.y = Mathf.Clamp(p.y - wheel * 80f + page * 500f * -1f, 0f, max);
+        content.anchoredPosition = p;
     }
 
     // ------------------------------------------------------------ 绘制
@@ -189,7 +249,7 @@ static class WorkshopView
         builtFor = (File.Exists(Path.Combine(Plugin.StateDir, "report.json")) ? "r" : "-") + (Workshop.RuntimeError(out _) ?? "");
         summary.text = Workshop.IsZh ? snap.SummaryLine() : $"{snap.Total} mods, {snap.EnabledCount} enabled";
         fingerprintFull = snap.Fingerprint ?? "";
-        fingerprint.text = Tr("指纹（联机一致性，点击复制）  ", "Fingerprint (click to copy)  ") + (fingerprintFull.Length == 0 ? Tr("（无）", "(none)") : fingerprintFull);
+        fingerprint.text = Tr("指纹（联机一致性）  ", "Fingerprint  ") + (fingerprintFull.Length == 0 ? Tr("（无）", "(none)") : fingerprintFull.Substring(0, Math.Min(16, fingerprintFull.Length)) + Tr("…（点击复制完整值）", "... (click to copy)"));
 
         DrawList(snap);
         DrawDetail(snap);
@@ -199,7 +259,7 @@ static class WorkshopView
 
     static void DrawList(WorkshopSnapshot snap)
     {
-        var keep = listScroll.verticalNormalizedPosition;
+        var keepY = listContent.anchoredPosition.y;
         UiKit.Clear(listContent);
         listContent.sizeDelta = new Vector2(0, Math.Max(RowH * snap.Entries.Count, 10));
         var y = 0f;
@@ -222,18 +282,20 @@ static class WorkshopView
                 Line(rt, "ln_b", new Vector2(628, 2), new Vector2(0, -(RowH - 6) / 2f + 1), new Color(Gold.r, Gold.g, Gold.b, 0.6f));
             }
 
-            T(rt, "order", entry.Index > 0 ? entry.Index.ToString() : "-", 26f, Dim, new Vector2(48, 36), new Vector2(-280, 0), TextAlignmentOptions.Center);
-            // 名称两行内放得下（宽 400，可换行），版本 / 作者一行小字在下
-            var name = T(rt, "name", entry.Meta.DisplayName(Workshop.Lang()), 30f, Text, new Vector2(390, 62), new Vector2(-45, 12), TextAlignmentOptions.Left, true);
+            T(rt, "order", entry.Index > 0 ? entry.Index.ToString() : "-", 24f, Dim, new Vector2(34, 36), new Vector2(-292, 0), TextAlignmentOptions.Center);
+            // 名称区域加宽到 410，允许两行；版本 / 作者一行小字在下；状态靠右留足边距
+            var name = T(rt, "name", entry.Meta.DisplayName(Workshop.Lang()), 28f, Text, new Vector2(410, 76), new Vector2(-62, 12), TextAlignmentOptions.Left, true);
             name.enableWordWrapping = true;
             name.overflowMode = TextOverflowModes.Ellipsis;
-            T(rt, "sub", $"v{entry.Meta.Version}   {entry.Meta.Author}".TrimEnd(), 22f, Dim, new Vector2(390, 28), new Vector2(-45, -30), TextAlignmentOptions.Left);
-            T(rt, "status", StatusText.Label(entry.Status, Workshop.IsZh) + (entry.PendingChange ? "*" : ""), 25f, StatusColor(entry.Status), new Vector2(170, 36), new Vector2(222, 16), TextAlignmentOptions.Right, true);
+            T(rt, "sub", $"v{entry.Meta.Version}   {entry.Meta.Author}".TrimEnd(), 22f, Dim, new Vector2(410, 28), new Vector2(-62, -34), TextAlignmentOptions.Left);
+            var st = T(rt, "status", StatusText.Label(entry.Status, Workshop.IsZh) + (entry.PendingChange ? "*" : ""), 22f, StatusColor(entry.Status), new Vector2(150, 34), new Vector2(222, 18), TextAlignmentOptions.Right, true);
+            st.enableWordWrapping = false;
             if (entry.PendingChange)
-                T(rt, "pending", entry.PendingWillLoad ? Tr("重启后启用", "on after restart") : Tr("重启后停用", "off after restart"), 20f, Warn, new Vector2(170, 28), new Vector2(222, -22), TextAlignmentOptions.Right);
+                T(rt, "pending", entry.PendingWillLoad ? Tr("重启后启用", "on after restart") : Tr("重启后停用", "off after restart"), 19f, Warn, new Vector2(150, 28), new Vector2(222, -22), TextAlignmentOptions.Right);
         }
 
-        listScroll.verticalNormalizedPosition = keep;
+        listContent.anchoredPosition = new Vector2(0, firstListDraw ? 0f : Math.Min(keepY, Math.Max(0f, listContent.sizeDelta.y - 630f)));
+        firstListDraw = false;
     }
 
     static void DrawDetail(WorkshopSnapshot snap)
@@ -304,7 +366,7 @@ static class WorkshopView
             sb.Append($"{Esc(e.Message)}\n");
         }
 
-        var width = previewImage != null ? 560f : 980f;
+        var width = previewImage != null ? 560f : 980f;   // 内容超出时由 Wheel() 滚动
         var tmp = T(detailContent, "text", sb.ToString(), 28f, Text, new Vector2(width, 100), Vector2.zero, TextAlignmentOptions.TopLeft);
         tmp.enableWordWrapping = true;
         tmp.richText = true;
@@ -314,7 +376,7 @@ static class WorkshopView
         trt.anchoredPosition = new Vector2(20, -20);
         var textH = Math.Max(tmp.GetPreferredValues(tmp.text, width, 0f).y, 40f);
         trt.sizeDelta = new Vector2(width, textH);
-        var y = 20 + textH + 24;
+        var y = 20 + textH + 60;
         if (previewImage != null) y = Math.Max(y, 20 + 230 + 24);
 
         if (e.Info != null)
@@ -331,7 +393,7 @@ static class WorkshopView
         }
 
         detailContent.sizeDelta = new Vector2(0, y);
-        detailScroll.verticalNormalizedPosition = 1f;
+        detailContent.anchoredPosition = Vector2.zero;
     }
 
     static void DrawFooter(WorkshopSnapshot snap)
@@ -345,11 +407,9 @@ static class WorkshopView
             sb.Append($"<color=#{ColorUtility.ToHtmlStringRGB(Bad)}>{Tr("本次启动：mod 未生效（任一 mod 出错整套不启用）", "This session: mods NOT active (any error disables all)")}  {Esc(first)}</color>");
         }
 
-        if (snap.Pending.Count > 0)
-            sb.Append($"      <color=#{ColorUtility.ToHtmlStringRGB(Warn)}>{snap.Pending.Count} {Tr("项变更将在重启游戏后生效", "change(s) apply after restarting the game")}</color>");
         footer.text = sb.ToString();
-        hint.text = Tr("Esc / 热键 关闭", "Esc / hotkey to close") + $" ({Workshop.Hotkey})"
-                    + (Workshop.InWar ? Tr("    局内打开：启用 / 禁用同样只写配置，重启后生效", "    opened in a run: toggles are saved, applied after restart") : "")
+        banner.text = snap.Pending.Count > 0 ? $"{Tr("启用状态已修改（", "Changes saved (")}{snap.Pending.Count}{Tr(" 项）：重启游戏后生效", "): restart the game to apply")}" : "";
+        hint.text = Tr("Esc 关闭", "Esc to close")
                     + (Workshop.DevConsoleOn ? Tr("    开发控制台已开启（F8）", "    dev console on (F8)") : "");
     }
 
