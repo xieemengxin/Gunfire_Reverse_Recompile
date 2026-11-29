@@ -471,6 +471,17 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
     Check("英雄：跨 mod SID 冲突", !dup.Ok && dup.Error.Contains("501") && dup.Error.Contains("'a'") && dup.Error.Contains("'b'"), dup.Error);
     root = NewRoot(); HeroMod(root, "a", "a", H(501) + "," + H(501));
     Check("英雄：同一 mod 内 SID 冲突", !ModScanner.Scan(root).Ok);
+    root = NewRoot(); HeroMod(root, "a", "a", H(501, ",\"extra_skills\":[{\"key\":\"Z\",\"skill\":9061},{\"key\":\"F5\",\"skill\":9062}]"));
+    var ex = ModScanner.Scan(root);
+    Check("英雄：额外技能键解析", ex.Ok && ex.Mods[0].Heroes[0].ExtraSkills.Count == 2 && ex.Mods[0].Heroes[0].ExtraSkills[0] == ("Z", 9061) && ex.Mods[0].Heroes[0].ExtraSkills[1] == ("F5", 9062), ex.Error);
+    foreach (var key in new[] { "E", "W", "z", "Space", "F13", "" })
+    {
+        root = NewRoot(); HeroMod(root, "a", "a", H(501, $",\"extra_skills\":[{{\"key\":\"{key}\",\"skill\":9061}}]"));
+        Check($"英雄：额外技能键 '{key}' 不可用", !ModScanner.Scan(root).Ok);
+    }
+    root = NewRoot(); HeroMod(root, "a", "a", H(501, ",\"extra_skills\":[{\"key\":\"Z\",\"skill\":1},{\"key\":\"Z\",\"skill\":2}]"));
+    Check("英雄：额外技能键重复", !ModScanner.Scan(root).Ok);
+    Check("英雄：额外技能键判定", ModScanner.ExtraKeyOk("Z") && ModScanner.ExtraKeyOk("Mouse4") && ModScanner.ExtraKeyOk("Alpha5") && !ModScanner.ExtraKeyOk("Alpha1") && !ModScanner.ExtraKeyOk("R") && !ModScanner.ExtraKeyOk(null));
     root = NewRoot(); Mod(root, "a", "a");
     Check("英雄：没有 heroes 的 mod 英雄列表为空", ModScanner.Scan(root).Mods[0].Heroes.Count == 0);
 }

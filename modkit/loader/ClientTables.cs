@@ -162,12 +162,16 @@ static class ClientTables
         }
     }
 
-    /// <summary>技能槽字典换成副本再改（克隆行与 base 行共享原字典）。槽不存在就报错并跳过那一槽。</summary>
+    static readonly string[] HeroSlots = { "Career", "Throw", "Left", "Right", "Space", "Reload", "" };
+
+    /// <summary>技能槽字典换成副本再改（克隆行与 base 行共享原字典）。不用 foreach 遍历游戏字典（interop 下会闪退），按已知槽名探测；槽不存在就报错并跳过那一槽。</summary>
     static Il2CppSystem.Collections.Generic.Dictionary<string, int> ApplyHeroSkills(Il2CppSystem.Collections.Generic.Dictionary<string, int> skill, HeroRow h)
     {
         if (h.Skills.Count == 0 || skill == null) return skill;
         var copy = new Il2CppSystem.Collections.Generic.Dictionary<string, int>();
-        foreach (var entry in skill) copy[entry.Key] = entry.Value;
+        foreach (var slot in HeroSlots)
+            if (skill.ContainsKey(slot))
+                copy[slot] = skill[slot];
         foreach (var (slot, sid) in h.Skills)
         {
             if (!copy.ContainsKey(slot))

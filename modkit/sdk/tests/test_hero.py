@@ -31,7 +31,7 @@ def err(tmp_path, src):
 def test_extract_hero(tmp_path):
     r = read_declarations(w(tmp_path, HERO % (501, 1950)))
     assert r == [{"kind": "hero", "sid": 501, "base": 220, "name": {"SimpleCN": "拳师", "English": "Brawler"},
-                  "desc": {"SimpleCN": "近战"}, "skills": {"Reload": 9051, "Space": 9052}, "start_weapon": 1950,
+                  "desc": {"SimpleCN": "近战"}, "skills": {"Reload": 9051, "Space": 9052}, "start_weapon": 1950, "extra_skills": [],
                   "class_name": "Brawler", "lineno": 3}]
 
 
@@ -76,7 +76,7 @@ def build_hero(tmp_path, text, mod_id="example_hero"):
 def test_build_client_json(tmp_path):
     c = build_hero(tmp_path, HERO % (501, 1950))
     assert c["heroes"] == [{"sid": 501, "base": 220, "name": {"SimpleCN": "拳师", "English": "Brawler"}, "desc": {"SimpleCN": "近战"},
-                            "skills": {"Reload": 9051, "Space": 9052}, "start_weapon": 1950}]
+                            "skills": {"Reload": 9051, "Space": 9052}, "start_weapon": 1950, "extra_skills": []}]
 
 
 def test_build_without_heroes_has_no_key(tmp_path):
@@ -121,3 +121,19 @@ def test_example_hero_builds(tmp_path):
     assert c["heroes"][0]["skills"] == {"Left": 9062, "Reload": 9060, "Space": 9061}
     assert [a["sid"] for a in c["attacks"]] == [9060, 9061, 9062, 9063] and [a["base"] for a in c["attacks"]] == [1331, 1332, 1330, 9404]
     assert c["weapons"][0]["base"] == 1202 and c["weapons"][0]["skills"] == {"0": {"skill": 9063, "trigger": "TRIGGER_SINGLE"}}
+
+
+def test_extra_skills_extracted_and_built(tmp_path):
+    text = (HERO % (501, 1950)).replace('start_weapon=1950)', 'start_weapon=1950,\n      extra_skills=[{"key": "Z", "skill": 9061}, {"key": "F5", "skill": 9062}])')
+    r = read_declarations(w(tmp_path, text))
+    assert r[0]["extra_skills"] == [{"key": "Z", "skill": 9061}, {"key": "F5", "skill": 9062}]
+    assert build_hero(tmp_path / "b", text)["heroes"][0]["extra_skills"] == r[0]["extra_skills"]
+
+
+@pytest.mark.parametrize("extra,msg", [
+    ('[{"key": "E", "skill": 1}]', "不可用"), ('[{"key": "z", "skill": 1}]', "不可用"), ('[{"key": "Space", "skill": 1}]', "不可用"),
+    ('[{"key": 1, "skill": 1}]', "不可用"), ('[{"key": "Z", "skill": 1}, {"key": "Z", "skill": 2}]', "重复"),
+    ('[{"key": "Z"}]', "每一项"), ('[{"key": "Z", "skill": "1"}]', "必须是技能 SID"), ('{"Z": 1}', "必须是"),
+])
+def test_extra_skills_bad(tmp_path, extra, msg):
+    assert msg in err(tmp_path, '@hero(sid=501, base=220, name="x", extra_skills=%s)\nclass A:\n    pass\n' % extra).message

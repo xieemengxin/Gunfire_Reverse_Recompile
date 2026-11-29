@@ -6,10 +6,12 @@
 #     Shape / Career 沿用 base（模型、觉醒 / 祝福 / 升华都按 Career 归属，自动继承）。DLC 映射里没有它，所以不受 DLC 锁限制。
 #   * 战斗层：局内的英雄对象 m_SID 仍是 base 的 SID（InitHero 里换进 mod 英雄的数据类读取）。游戏里按英雄 SID 写死的专属机制
 #     （g_CustomCon 专属容器、m_SID == LION_HERO 之类的判断、按英雄 SID 的天赋 / 遗物表）因此自然与 base 一致，不需要逐处同步；
-#     对象上另记 m_ModHero = mod 英雄的 SID。发给客户端的属性包里的 SID 换回 mod 的（客户端按它查 herodata：技能、开局武器、名字）；
-#     写进长期存档的地方（战报、战绩、局内存档点、图鉴）见 _savefilter / 本模块的 install()。
+#     对象上另记 m_ModHero = mod 英雄的 SID。发给客户端的属性包里的 SID 也是 base 的——客户端对英雄 SID 有大量专属初始化
+#     （第三人称相机、变身形态、音效组……实机验证：发 mod SID 会让相机初始化缺失、E 无变身）；局内客户端按 mod 英雄的行取技能位 / 开局武器 / 名字
+#     由加载器处理（loader/HeroWar.cs）。写进长期存档的地方（战报、战绩、局内存档点、图鉴）见 _savefilter / 本模块的 install()。
 import copy
 import importlib
+import re
 import sys
 import types
 
@@ -20,6 +22,8 @@ SID_MIN = 500
 SID_MAX = 999            # 逻辑层的英雄 SID 在网络里是 2 字节（DN_GS2CSetCurHero 等），官方英雄用 201–223，mod 用 500–999
 HERO_MODULE = 'cl_hero.%s.h%3d'
 FORBIDDEN_ATTRS = ('m_SID', 'm_Shape', 'm_Career')   # Shape / Career 沿用 base（自己的 Career 与专属觉醒是后续任务）
+EXTRA_KEY_RESERVED = ('W', 'A', 'S', 'D', 'E', 'Q', 'R', 'F')   # 额外技能键不能占用的原版常用键（移动 / 主副技能 / 换弹 / 交互）
+EXTRA_KEY_RE = r'^([A-Z]|F([1-9]|1[0-2])|Mouse[3-6]|Keypad[0-9]|Alpha[5-9])$'   # Unity KeyCode 名
 LIST_SLOTS = ('Career', 'Throw')                     # 这两个槽的技能也登记在 g_Hero2HeroCareer / g_Hero2HeroThrow 里
 
 g_Own = set()        # 本模块登记过的英雄 SID（重复 apply 时认得出是自己的）
@@ -181,6 +185,27 @@ def build(decl):
     if dSkills:
         dBody['m_HeroPerform'] = dPerform
         dBody['m_PerformList'] = lList
+    lExtra = dMeta.get('extra_skills') or []
+    if lExtra:
+        if not isinstance(lExtra, (list, tuple)):
+            raise ValueError('hero %d: extra_skills must be a list of {"key": ..., "skill": ...}' % sid)
+        lKeys = []
+        for dOne in lExtra:
+            if not isinstance(dOne, dict) or set(dOne) != set(['key', 'skill']):
+                raise ValueError('hero %d: each extra skill must be {"key": <KeyCode name>, "skill": <skill sid>}, got %r' % (sid, dOne))
+            sKey, iSkill = dOne['key'], dOne['skill']
+            if not isinstance(sKey, str) or not re.match(EXTRA_KEY_RE, sKey) or sKey in EXTRA_KEY_RESERVED:
+                raise ValueError('hero %d: extra skill key %r is not allowed (a letter other than %s, F1-F12, Mouse3-6, Keypad0-9, Alpha5-9)'
+                                 % (sid, sKey, '/'.join(EXTRA_KEY_RESERVED)))
+            if sKey in lKeys:
+                raise ValueError('hero %d: extra skill key %r used twice' % (sid, sKey))
+            lKeys.append(sKey)
+            if not _is_int(iSkill) or not _skill_known(iSkill):
+                raise ValueError('hero %d: extra skill %r (key %s) not found' % (sid, iSkill, sKey))
+            # 逻辑层不按"位"校验谁能放什么技能：客户端发的是技能实例号，逻辑层只看英雄有没有这个技能（m_PerformList 里加进去即可）
+            if iSkill not in lList:
+                lList = tuple(lList) + (iSkill,) if isinstance(lList, tuple) else list(lList) + [iSkill]
+        dBody['m_PerformList'] = lList
     iWeapon = dMeta.get('start_weapon')
     if iWeapon is not None:
         _check_start_weapon(sid, iWeapon)
@@ -332,15 +357,6 @@ def _init_weapon_sid(orig, self):
     return orig(self)
 
 
-def _prop_value(orig, obj, sAttr, *args, **kwargs):
-    # 发给客户端的英雄属性包里的 SID：客户端按它查 herodata（技能、开局武器、名字），所以换回 mod 英雄的
-    if sAttr == 'SID':
-        iMod = getattr(obj, 'm_ModHero', 0)
-        if iMod:
-            return iMod
-    return orig(obj, sAttr, *args, **kwargs)
-
-
 def _fix_report(orig, self, pid, *args, **kwargs):
     # 战报里的英雄记成 mod 英雄的 SID：这样长期统计（按 SID 记）能认出并丢掉它，不会算到 base 英雄头上
     dInfo = orig(self, pid, *args, **kwargs)
@@ -405,7 +421,6 @@ def install():
     from . import _hooks
     _hooks.wrap('cl_hero', 'CBaseHero.InitHero')(_init_hero)
     _hooks.wrap('cl_hero', 'CBaseHero.GetInitWeaponSID')(_init_weapon_sid)
-    _hooks.wrap('cl_netattr', 'GetPropValue')(_prop_value)
     for sName in ('CreateWarEndReport', 'CreatePhaseEndReport', 'CreateLevelEndReport'):
         _hooks.wrap('cl_warmgr.mobject', 'CWarManager.' + sName)(_fix_report)
     _hooks.wrap('cl_warmgr.mobject', 'CWarManager.HandleRecordReport')(_record_report)

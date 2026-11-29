@@ -641,7 +641,8 @@ def build(src_dir, out_dir, compile_file=None):
     }
     heroes = [
         {"sid": d["sid"], "base": d["base"], "name": d["name"], "desc": d["desc"],
-         "skills": {k: d["skills"][k] for k in sorted(d["skills"])}, "start_weapon": d["start_weapon"]}
+         "skills": {k: d["skills"][k] for k in sorted(d["skills"])}, "start_weapon": d["start_weapon"],
+         "extra_skills": d["extra_skills"]}
         for d in sorted((d for d in decls if d["kind"] == "hero"), key=lambda d: d["sid"])
     ]
     if heroes:                             # 没有英雄的 mod 的 client.json 保持不变

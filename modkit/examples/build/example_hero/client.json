@@ -78,7 +78,8 @@
         "Reload": 9060,
         "Space": 9061
       },
-      "start_weapon": 1950
+      "start_weapon": 1950,
+      "extra_skills": []
     }
   ]
 }

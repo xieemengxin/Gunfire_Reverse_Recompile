@@ -76,6 +76,7 @@ public sealed class HeroRow
     public Dictionary<string, string> Desc = new();
     public SortedDictionary<string, int> Skills = new(StringComparer.Ordinal);   // 技能槽（Career / Throw / Left / Right / Space / Reload / ""）-> 技能 SID
     public int StartWeapon;                                                       // 0 表示沿用 base 的
+    public List<(string Key, int Skill)> ExtraSkills = new();                     // 额外的主动技能：按键（Unity KeyCode 名）-> 技能 SID
 }
 
 /// <summary>新增怪物（客户端一侧）：按 SID 的 monsterdata 行。怪物沿用 base 的 DataSID，所以按 DataSID 的表不需要补行。</summary>
@@ -242,6 +243,9 @@ public static class ModScanner
                     };
                     if (h.TryGetProperty("skills", out var hs) && hs.ValueKind == JsonValueKind.Object)
                         foreach (var slot in hs.EnumerateObject()) row.Skills[slot.Name] = slot.Value.GetInt32();
+                    if (h.TryGetProperty("extra_skills", out var es) && es.ValueKind == JsonValueKind.Array)
+                        foreach (var e in es.EnumerateArray())
+                            row.ExtraSkills.Add((e.GetProperty("key").GetString(), e.GetProperty("skill").GetInt32()));
                     mod.Heroes.Add(row);
                 }
 
@@ -359,6 +363,13 @@ public static class ModScanner
             };
     }
 
+    static readonly string[] ReservedKeys = { "W", "A", "S", "D", "E", "Q", "R", "F" };   // 与 SDK / 运行时同值
+
+    /// <summary>额外技能键：Unity KeyCode 名，除 WASDEQRF 外的字母、F1-F12、Mouse3-6、Keypad0-9、Alpha5-9。</summary>
+    public static bool ExtraKeyOk(string key) =>
+        !string.IsNullOrEmpty(key) && !Array.Exists(ReservedKeys, k => k == key) &&
+        System.Text.RegularExpressions.Regex.IsMatch(key, "^([A-Z]|F([1-9]|1[0-2])|Mouse[3-6]|Keypad[0-9]|Alpha[5-9])$");
+
     static string Validate(List<ModInfo> mods)
     {
         var byId = new Dictionary<string, ModInfo>(StringComparer.Ordinal);
@@ -401,6 +412,12 @@ public static class ModScanner
             heroOwner[row.Sid] = mod.Id;
             if (row.Sid < HeroSidMin || row.Sid > HeroSidMax)
                 return $"mod '{mod.Id}' 的英雄 SID {row.Sid} 不在 {HeroSidMin}-{HeroSidMax} 内";
+            var keys = new HashSet<string>();
+            foreach (var (key, _) in row.ExtraSkills)
+            {
+                if (!ExtraKeyOk(key)) return $"mod '{mod.Id}' 英雄 {row.Sid} 的额外技能键 '{key}' 不可用";
+                if (!keys.Add(key)) return $"mod '{mod.Id}' 英雄 {row.Sid} 的额外技能键 '{key}' 重复";
+            }
         }
 
         var monsterOwner = new Dictionary<int, string>();

@@ -7,12 +7,12 @@ from test_attack import declare_attack
 from test_registry import declare_weapon
 
 
-def declare_hero(game, sid=501, mod='alpha', base=220, attrs=None, name='Brawler', skills=None, start_weapon=None, desc=None):
+def declare_hero(game, sid=501, mod='alpha', base=220, attrs=None, name='Brawler', skills=None, start_weapon=None, desc=None, extra=None):
     body = {'__module__': 'gfmods.%s.x' % mod}
     body.update(attrs or {})
     cls = type('Hero%s' % sid, (object,), body)
     game.gfmod._registry.declare('hero', mod, sid, base, cls,
-                                 {'name': name, 'desc': desc, 'skills': skills, 'start_weapon': start_weapon})
+                                 {'name': name, 'desc': desc, 'skills': skills, 'start_weapon': start_weapon, 'extra_skills': extra})
     return cls
 
 
@@ -323,16 +323,14 @@ def test_init_hero_restores_cache_on_error(game, monkeypatch):
     assert game.cl_hero.g_HeroMoudleObj[220] is base_data
 
 
-def test_client_sid_is_mod_sid(game):
+def test_client_sid_stays_base(game):
+    # 局内发给客户端的英雄 SID 是 base 的（客户端对英雄 SID 的专属初始化：第三人称相机、变身形态……都按 base 走）
     declare_hero(game)
     apply(game)
     install(game)
     netattr = importlib.import_module('cl_netattr')
     oMod = new_hero_obj(game)
-    oVan = game.cl_hero.CBaseHero()
-    oVan.InitHero(5, 10, 220)
-    assert netattr.GetPropValue(oMod, 'SID', 1) == 501
-    assert netattr.GetPropValue(oVan, 'SID', 1) == 220
+    assert netattr.GetPropValue(oMod, 'SID', 1) == 220 and oMod.m_ModHero == 501
     assert netattr.GetPropValue(oMod, 'Shape', 1) == 1018
 
 
@@ -487,3 +485,27 @@ def test_start_weapon_whose_skill_is_a_mod_attack(game):
     apply(game)
     assert game.cl_hero.GetHeroData(501).m_InitWeapon == 1950
     assert game.cl_item.GetItemCls(1950).m_ComponentAttr['Perform']['AttPerform'][0][0] == 9063
+
+
+# ---- 额外技能 ----
+
+def test_extra_skills_added_to_perform_list(game):
+    declare_attack(game, sid=9058, base=1332)
+    declare_attack(game, sid=9059, base=1331)
+    declare_hero(game, extra=[{'key': 'Z', 'skill': 9058}, {'key': 'X', 'skill': 9059}, {'key': 'C', 'skill': 1331}])
+    apply(game)
+    new, base = game.cl_hero.GetHeroData(501), game.cl_hero.GetHeroData(220)
+    assert new.m_PerformList == base.m_PerformList + (9058, 9059)       # 已有的 1331 不重复；技能位（m_HeroPerform）不变
+    assert new.m_HeroPerform == base.m_HeroPerform
+
+
+@pytest.mark.parametrize('extra,msg', [
+    ([{'key': 'E', 'skill': 1331}], 'not allowed'), ([{'key': 'z', 'skill': 1331}], 'not allowed'), ([{'key': 'Z', 'skill': 7}], 'not found'),
+    ([{'key': 'Z', 'skill': 1331}, {'key': 'Z', 'skill': 1332}], 'twice'), ([{'key': 'Z'}], 'each extra skill'), ({'Z': 1}, 'list'),
+    ([{'key': 'Z', 'skill': '1331'}], 'not found'),
+])
+def test_extra_skills_invalid(game, extra, msg):
+    declare_hero(game, extra=extra)
+    with pytest.raises(ValueError, match=msg):
+        apply(game)
+    assert game.cl_hero.GetHeroData(501) is None

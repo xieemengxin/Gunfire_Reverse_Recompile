@@ -15,9 +15,11 @@ _WEAPON_PARAMS = ("sid", "base", "name", "desc", "skills", "effects", "model")
 _ATTACK_PARAMS = ("sid", "base", "name")
 _PATCH_PARAMS = ("sid", "name", "desc", "skills", "effects")
 _MONSTER_PARAMS = ("sid", "base", "name", "model")
-_HERO_PARAMS = ("sid", "base", "name", "desc", "skills", "start_weapon")
+_HERO_PARAMS = ("sid", "base", "name", "desc", "skills", "start_weapon", "extra_skills")
 _LEVEL_PARAMS = ("id", "map", "rooms", "layer", "slot", "weight", "exclusive", "like", "info", "topology", "name", "insert_before")
 _GAME_MAP_PARAMS = ("id", "dir")
+_EXTRA_KEY_RESERVED = ("W", "A", "S", "D", "E", "Q", "R", "F")      # 与运行时 _hero.EXTRA_KEY_RESERVED / 加载器同值
+_EXTRA_KEY_RE = re.compile(r"^([A-Z]|F([1-9]|1[0-2])|Mouse[3-6]|Keypad[0-9]|Alpha[5-9])$")
 _NODE_RE = re.compile(r"^Node([0-9]+)$")
 
 
@@ -190,6 +192,23 @@ def _hero(call, cls, path, lineno):
     weapon = args.get("start_weapon")
     if weapon is not None and not _is_int(weapon):
         raise DeclarationError(path, lineno, "hero 的 start_weapon 必须是武器 SID（整数）")
+    extra = args.get("extra_skills")
+    if extra is not None:
+        if not isinstance(extra, (list, tuple)):
+            raise DeclarationError(path, lineno, 'hero 的 extra_skills 必须是 [{"key": 键名, "skill": 技能 SID}] 列表')
+        keys = []
+        for one in extra:
+            if not isinstance(one, dict) or set(one) != {"key", "skill"}:
+                raise DeclarationError(path, lineno, 'extra_skills 的每一项必须是 {"key": 键名, "skill": 技能 SID}，实际为 %r' % (one,))
+            key = one["key"]
+            if not isinstance(key, str) or not _EXTRA_KEY_RE.match(key) or key in _EXTRA_KEY_RESERVED:
+                raise DeclarationError(path, lineno, "extra_skills 的键 %r 不可用（除 %s 外的字母、F1-F12、Mouse3-6、Keypad0-9、Alpha5-9）"
+                                       % (key, "/".join(_EXTRA_KEY_RESERVED)))
+            if key in keys:
+                raise DeclarationError(path, lineno, "extra_skills 的键 %r 重复" % key)
+            keys.append(key)
+            if not _is_int(one["skill"]):
+                raise DeclarationError(path, lineno, "extra_skills 键 %s 的 skill 必须是技能 SID（整数）" % key)
     for item in cls.body:
         if (isinstance(item, ast.Assign) and len(item.targets) == 1 and isinstance(item.targets[0], ast.Name)
                 and item.targets[0].id in ("m_SID", "m_Shape", "m_Career")):
@@ -202,6 +221,7 @@ def _hero(call, cls, path, lineno):
         "desc": {} if desc is None else _text_map(desc, path, lineno, "desc"),
         "skills": {} if skills is None else dict(skills),
         "start_weapon": weapon,
+        "extra_skills": [] if extra is None else [{"key": o["key"], "skill": o["skill"]} for o in extra],
         "class_name": cls.name,
         "lineno": lineno,
     }
