@@ -62,7 +62,7 @@ def test_extract_defaults_none_not_empty(tmp_path):
 
 
 def test_extract_does_not_confuse_with_weapon(tmp_path):
-    r = read_declarations(w(tmp_path, '@weapon(1901, 1002, "n")\nclass A: pass\n@patch_weapon(1002)\nclass B: pass\n'))
+    r = read_declarations(w(tmp_path, '@weapon(1901, None, "n", template=1002, fire={0: {"skill": 9002, "trigger": "TRIGGER_AUTO"}}, stats={"Att": 1, "AttSpeed": 1})\nclass A: pass\n@patch_weapon(1002)\nclass B: pass\n'))
     assert [d["kind"] for d in r] == ["weapon", "patch_weapon"]
 
 
@@ -149,8 +149,8 @@ def test_patch_conflicts_with_weapon_same_mod(tmp_path):
 
 def test_patch_conflicts_with_weapon_same_file_either_order(tmp_path):
     for i, src in enumerate([
-        '@patch_weapon(1901)\nclass P: pass\n@weapon(1901, 1002, "n")\nclass W: pass\n',
-        '@weapon(1901, 1002, "n")\nclass W: pass\n@patch_weapon(1901)\nclass P: pass\n',
+        '@patch_weapon(1901)\nclass P: pass\n@weapon(1901, None, "n", template=1002, fire={0: {"skill": 9002, "trigger": "TRIGGER_AUTO"}}, stats={"Att": 1, "AttSpeed": 1})\nclass W: pass\n',
+        '@weapon(1901, None, "n", template=1002, fire={0: {"skill": 9002, "trigger": "TRIGGER_AUTO"}}, stats={"Att": 1, "AttSpeed": 1})\nclass W: pass\n@patch_weapon(1901)\nclass P: pass\n',
     ]):
         s = make_mod(tmp_path / ("s%d" % i), files={"logic/a.py": src})
         with pytest.raises(DeclarationError) as e:
@@ -168,7 +168,7 @@ def test_patch_may_use_other_sid_than_weapons(tmp_path):
 def test_client_json_full_content_and_key_order(tmp_path):
     src = '''from gfmod import weapon, patch_weapon
 
-@weapon(sid=1903, base=1002, name="三")
+@weapon(sid=1903, template=1002, name="三", fire={0: {"skill": 9002, "trigger": "TRIGGER_AUTO"}}, stats={"Att": 1, "AttSpeed": 1})
 class W3:
     pass
 

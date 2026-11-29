@@ -14,8 +14,11 @@ class DeclarationError(Exception):
         Exception.__init__(self, "%s:%s: %s" % (self.path, lineno, message))
 
 
-_WEAPON_PARAMS = ("sid", "base", "name", "desc", "skills", "effects", "model", "inscribable", "start_inscriptions", "tags",
+_WEAPON_PARAMS = ("sid", "base", "name", "desc", "effects", "model", "inscribable", "start_inscriptions", "tags",
                   "template", "fire", "stats", "ammo", "drop", "fundamental")      # 与运行时 gfmod.weapon 的参数次序相同
+WEAPON_BASE_REMOVED = ("weapon 的 base=（复制一把原版武器换号的写法）已删除：新武器从零写——@weapon(sid, template=<原版武器，只当外形 / 动作 / 准星 / 开镜的模板>, "
+                       "name=…, fire={槽: {\"skill\": @skill(kind=\"shoot\" …), \"trigger\": …}}, stats={\"Att\": …, \"AttSpeed\": …})，"
+                       "初始武器位再写 fundamental=True，见 modkit/docs/weapon_fire.md")
 ATTACK_REMOVED = ("@attack（以原版技能为底、换号克隆的派生技能）已删除：技能用 @skill 从零写——英雄技能 kind=\"active\"（缺省）、"
                   "武器开火技能 kind=\"shoot\" / \"charge\" / \"continuous\"、怪物技能 host=\"monster\"，"
                   "见 modkit/docs/skill_from_scratch.md 与 modkit/docs/weapon_fire.md")
@@ -187,10 +190,6 @@ def _inscribe_fields(args, path, lineno):
 def _template_fields(args, path, lineno):
     """@weapon(template=...)：从零的武器数据（模板只给外形 / 动作）。fire 里技能 kind 与 trigger 的配合在 build 时查（要看到全部 @skill）。"""
     where = "weapon %s" % args.get("sid")
-    if "base" in args:
-        raise DeclarationError(path, lineno, "weapon 的 base 与 template 只能写一个（base = 改一把原版武器的副本，template = 从零生成）")
-    if "skills" in args:
-        raise DeclarationError(path, lineno, "template 武器的开火槽写在 fire= 里，不用 skills=")
     fund = args.get("fundamental")
     if fund is not None and not isinstance(fund, bool):
         raise DeclarationError(path, lineno, "weapon 的 fundamental 必须是 True 或 False（做成基础武器：初始武器位，类型 / 组件照原版 1202）")
@@ -203,39 +202,33 @@ def _template_fields(args, path, lineno):
     stats = _spec_call(path, lineno, S.check_stats, where, args["stats"])
     fire = _spec_call(path, lineno, S.check_fire, where, args["fire"], lambda sid: None)
     ammo = _spec_call(path, lineno, S.check_ammo, where, args["ammo"]) if args.get("ammo") is not None else None
-    return {"base": template, "template": template, "fire": fire, "stats": stats, "ammo": ammo, "fundamental": bool(fund)}
+    return {"template": template, "fire": fire, "stats": stats, "ammo": ammo, "fundamental": bool(fund)}
 
 
 def _weapon(call, cls, path, lineno):
     args = _parse_args("weapon", _WEAPON_PARAMS, ("sid", "name"), call, path, lineno)
-    tpl = None
-    if "template" in args:
-        tpl = _template_fields(args, path, lineno)
-    elif "base" not in args:
-        raise DeclarationError(path, lineno, "weapon 缺少参数 base（改一把原版武器的副本）或 template（从零生成，原版武器只当外形模板）")
-    else:
-        for k in ("fire", "stats", "ammo", "fundamental"):
-            if k in args:
-                raise DeclarationError(path, lineno, "weapon 的 %s= 只用于 template 武器（base 武器在类体里改 m_ItemAttr / m_ComponentAttr，槽用 skills=）" % k)
+    if args.get("base") is not None:
+        raise DeclarationError(path, lineno, WEAPON_BASE_REMOVED)
+    if "template" not in args:
+        raise DeclarationError(path, lineno, "weapon 缺少参数 template（原版武器只当外形 / 动作模板，武器本身从零生成；见 modkit/docs/weapon_fire.md）")
+    tpl = _template_fields(args, path, lineno)
     drop = args.get("drop")
     if drop is not None and not isinstance(drop, bool):
-        raise DeclarationError(path, lineno, "weapon 的 drop 必须是 True 或 False（进不进掉落池；缺省 base 武器进、template 武器不进）")
+        raise DeclarationError(path, lineno, "weapon 的 drop 必须是 True 或 False（进不进掉落池；缺省不进）")
     desc = args.get("desc")
     out = dict({
         "kind": "weapon",
-        "drop": drop if drop is not None else tpl is None,
+        "drop": bool(drop),
         "sid": args["sid"],
-        "base": args.get("base"),
+        "base": None,
         "name": _text_map(args["name"], path, lineno, "name"),
         "desc": {} if desc is None else _text_map(desc, path, lineno, "desc"),
-        "skills": _skills(args["skills"], path, lineno) if "skills" in args else {},
         "effects": _effects(args.get("effects"), path, lineno),
         "model": _model(args.get("model"), path, lineno, "weapon"),
         "class_name": cls.name,
         "lineno": lineno,
     }, **_inscribe_fields(args, path, lineno))
-    if tpl is not None:
-        out.update(tpl)
+    out.update(tpl)
     return out
 
 

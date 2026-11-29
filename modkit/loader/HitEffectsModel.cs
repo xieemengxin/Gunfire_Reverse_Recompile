@@ -12,7 +12,7 @@ public readonly record struct HitEffectBorrow(int Target, int Source, bool Repla
 public static class HitEffectsModel
 {
     /// <summary>
-    ///     按 mod 顺序、声明顺序：mod 武器照抄 effects= 指定的那把（没写就照抄 base）；原版武器写了 effects= 的整行换成照抄的那把。
+    ///     按 mod 顺序、声明顺序：mod 武器照抄 effects= 指定的那把（没写就照抄模板）；原版武器写了 effects= 的整行换成照抄的那把。
     /// </summary>
     public static List<HitEffectBorrow> Plan(IEnumerable<ModInfo> mods)
     {
@@ -20,7 +20,7 @@ public static class HitEffectsModel
         foreach (var mod in mods)
         {
             foreach (var w in mod.Weapons)
-                plan.Add(new HitEffectBorrow(w.Sid, w.EffectsFrom != 0 ? w.EffectsFrom : w.Base, false));
+                plan.Add(new HitEffectBorrow(w.Sid, w.EffectsFrom != 0 ? w.EffectsFrom : w.Template, false));
             foreach (var p in mod.Patches)
                 if (p.EffectsFrom != 0)
                     plan.Add(new HitEffectBorrow(p.Sid, p.EffectsFrom, true));

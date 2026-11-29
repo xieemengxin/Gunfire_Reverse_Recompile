@@ -34,7 +34,7 @@ def declare_hero(game, sid=540, mod='alpha', attrs=None, name='Brawler', start_w
 
 
 def declare_fund_weapon(game, sid=1950):
-    return declare_weapon(game, sid=sid, base=1202, attrs={'m_ItemAttr': {'Att': 20000}})
+    return declare_weapon(game, sid=sid, fundamental=True)
 
 
 def apply(game):
@@ -242,7 +242,7 @@ def test_start_weapon_must_be_int(game):
 
 
 def test_start_weapon_mod_non_fundamental_rejected(game):
-    declare_weapon(game, sid=1951, base=1002)
+    declare_weapon(game, sid=1951)
     declare_hero(game, start_weapon=1951)
     with pytest.raises(ValueError, match='fundamental'):
         apply(game)
@@ -405,7 +405,8 @@ def test_start_weapon_whose_skill_is_a_mod_skill(game):
     reg = game.gfmod._registry
     declare_fire(game, sid=9063)
     cls = type('Cannon', (), {'__module__': 'gfmods.alpha.x'})
-    reg.declare('weapon', 'alpha', 1950, 1202, cls, {'name': 'c', 'skills': {0: {'skill': 9063, 'trigger': 'TRIGGER_SINGLE'}}})
+    reg.declare('weapon', 'alpha', 1950, None, cls, {'name': 'c', 'template': 1002, 'fundamental': True, 'stats': {'Att': 1, 'AttSpeed': 1},
+                                                     'fire': {0: {'skill': 9063, 'trigger': 'TRIGGER_SINGLE'}}})
     declare_hero(game, start_weapon=1950)
     apply(game)
     assert game.cl_hero.GetHeroData(540).m_InitWeapon == 1950

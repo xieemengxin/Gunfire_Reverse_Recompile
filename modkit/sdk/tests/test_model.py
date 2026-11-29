@@ -28,7 +28,7 @@ def doc(**kw):
 
 def model_mod(tmp_path, model_json, files=None, decl='model="assets/m"', model_json_raw=None):
     src = make_mod(tmp_path / "s", files={
-        "logic/a.py": '@weapon(sid=1903, base=1002, name="n", %s)\nclass P: pass\n' % decl})
+        "logic/a.py": '@weapon(sid=1903, template=1002, name="n", fire={0: {"skill": 9002, "trigger": "TRIGGER_AUTO"}}, stats={"Att": 1, "AttSpeed": 1}, %s)\nclass P: pass\n' % decl})
     m = src / "assets" / "m"
     m.mkdir(parents=True, exist_ok=True)
     if model_json_raw is not None:
@@ -59,16 +59,16 @@ def fails(tmp_path, src, msg):
 
 def test_model_declaration_parsed(tmp_path):
     p = tmp_path / "a.py"
-    p.write_text('@weapon(1903, 1002, "n", None, {}, None, "assets/m")\nclass P: pass\n', encoding="utf-8")
+    p.write_text('@weapon(1903, None, "n", None, None, "assets/m", template=1002, fire={0: {"skill": 9002, "trigger": "TRIGGER_AUTO"}}, stats={"Att": 1, "AttSpeed": 1})\nclass P: pass\n', encoding="utf-8")
     assert read_declarations(str(p))[0]["model"] == "assets/m"
-    p.write_text('@weapon(sid=1903, base=1002, name="n")\nclass P: pass\n', encoding="utf-8")
+    p.write_text('@weapon(sid=1903, template=1002, name="n", fire={0: {"skill": 9002, "trigger": "TRIGGER_AUTO"}}, stats={"Att": 1, "AttSpeed": 1})\nclass P: pass\n', encoding="utf-8")
     assert read_declarations(str(p))[0]["model"] is None
 
 
 @pytest.mark.parametrize("val", ['5', '""', '["a"]'])
 def test_model_must_be_nonempty_string(tmp_path, val):
     p = tmp_path / "a.py"
-    p.write_text('@weapon(sid=1903, base=1002, name="n", model=%s)\nclass P: pass\n' % val, encoding="utf-8")
+    p.write_text('@weapon(sid=1903, template=1002, name="n", fire={0: {"skill": 9002, "trigger": "TRIGGER_AUTO"}}, stats={"Att": 1, "AttSpeed": 1}, model=%s)\nclass P: pass\n' % val, encoding="utf-8")
     with pytest.raises(DeclarationError) as e:
         read_declarations(str(p))
     assert "model" in str(e.value) and e.value.lineno == 1
@@ -76,7 +76,7 @@ def test_model_must_be_nonempty_string(tmp_path, val):
 
 def test_look_param_is_rejected_with_hint(tmp_path):
     p = tmp_path / "a.py"
-    p.write_text('@weapon(sid=1903, base=1002, name="n", look={"icon": "x.png"})\nclass P: pass\n', encoding="utf-8")
+    p.write_text('@weapon(sid=1903, template=1002, name="n", fire={0: {"skill": 9002, "trigger": "TRIGGER_AUTO"}}, stats={"Att": 1, "AttSpeed": 1}, look={"icon": "x.png"})\nclass P: pass\n', encoding="utf-8")
     with pytest.raises(DeclarationError) as e:
         read_declarations(str(p))
     assert "已改为 model=" in str(e.value) and e.value.lineno == 1
@@ -154,7 +154,7 @@ def test_materials_may_be_omitted_or_empty(tmp_path):
 
 def test_two_weapons_share_model_dir_copy_once(tmp_path):
     src = model_mod(tmp_path, doc())
-    (src / "logic/b.py").write_text('@weapon(sid=1904, base=1002, name="m", model="assets/m/")\nclass Q: pass\n',
+    (src / "logic/b.py").write_text('@weapon(sid=1904, template=1002, name="m", fire={0: {"skill": 9002, "trigger": "TRIGGER_AUTO"}}, stats={"Att": 1, "AttSpeed": 1}, model="assets/m/")\nclass Q: pass\n',
                                     encoding="utf-8")
     out, c = built(tmp_path, src)
     assert [w["model"]["motion"] for w in c["weapons"]] == [1002, 1002]
@@ -203,7 +203,7 @@ def test_mesh_only_model_without_textures(tmp_path):
 
 def test_two_weapons_share_mesh_output(tmp_path):
     src = model_mod(tmp_path, doc(meshes={"k": "m.glb"}), {"textures/c.png": PNG, "m.glb": GLB})
-    (src / "logic/b.py").write_text('@weapon(sid=1904, base=1002, name="m", model="assets/m/")\nclass Q: pass\n', encoding="utf-8")
+    (src / "logic/b.py").write_text('@weapon(sid=1904, template=1002, name="m", fire={0: {"skill": 9002, "trigger": "TRIGGER_AUTO"}}, stats={"Att": 1, "AttSpeed": 1}, model="assets/m/")\nclass Q: pass\n', encoding="utf-8")
     out, c = built(tmp_path, src)
     assert [w["model"]["meshes"] for w in c["weapons"]] == [{"k": "assets/m/m.gfmesh"}] * 2
 

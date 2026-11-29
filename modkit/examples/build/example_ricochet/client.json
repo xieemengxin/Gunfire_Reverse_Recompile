@@ -3,7 +3,6 @@
   "weapons": [
     {
       "sid": 1951,
-      "base": 1205,
       "name": {
         "SimpleCN": "回弹炮",
         "English": "Ricochet Cannon"
@@ -12,7 +11,6 @@
         "SimpleCN": "GFMod 示例武器：弹体会在墙面和地面反弹两次，碰到敌人或第三次落地时爆炸。",
         "English": "GFMod sample weapon: the shell bounces twice off walls and floors, then explodes on an enemy or on the third landing."
       },
-      "skills": {},
       "effects": null,
       "model": null,
       "template": 1205,
@@ -40,7 +38,6 @@
     },
     {
       "sid": 1952,
-      "base": 1002,
       "name": {
         "SimpleCN": "三连发射线枪",
         "English": "Triple Ray Gun"
@@ -49,7 +46,6 @@
         "SimpleCN": "GFMod 示例武器：每枪三道射线。全自动 / 单发三连点射（光球）两种模式。",
         "English": "GFMod sample weapon: three rays per shot. Full-auto, or a three-round burst of orbs."
       },
-      "skills": {},
       "effects": null,
       "model": null,
       "template": 1002,

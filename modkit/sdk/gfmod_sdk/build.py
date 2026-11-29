@@ -151,7 +151,7 @@ def _validate(decls):
                 raise BuildError("缺少游戏已占用技能号清单 %s（python3 -m gfmod_sdk.game_ids --src <反编译目录>/clientlogic 生成）" % game_ids.DATA_PATH)
             if d["sid"] in occupied:
                 raise DeclarationError(d["path"], d["lineno"], "技能号 %d 已被游戏占用（游戏的 g_PerformPath / 技能模块里有它），请换一个空号" % d["sid"])
-        if (d["kind"] not in ("level", "game_map", "skill", "awaken", "grade") and not _is_int(d["base"]) and not (d["kind"] == "hero" and d["base"] is None)
+        if (d["kind"] not in ("level", "game_map", "skill", "awaken", "grade", "weapon") and not _is_int(d["base"]) and not (d["kind"] == "hero" and d["base"] is None)
                 and not (d["kind"] == "monster" and d["base"] is None and d.get("skeleton") is not None)):
             raise DeclarationError(d["path"], d["lineno"], "base 必须是整数")
         if d["sid"] in seen[d["kind"]]:
@@ -185,19 +185,10 @@ def _validate(decls):
                 for a in d["topology"][0]:
                     if a not in areas:
                         raise DeclarationError(d["path"], d["lineno"], "topology 里的区域 %r 不在 rooms 里" % (a,))
-    by_sid = {d["sid"]: d for d in decls if d["kind"] == "weapon"}
     for d in decls:
-        if d["kind"] == "weapon" and d.get("template") == BASE_WEAPON_SID and not d.get("fundamental"):
+        if d["kind"] == "weapon" and d["template"] == BASE_WEAPON_SID and not d["fundamental"]:
             raise DeclarationError(d["path"], d["lineno"], "weapon %d 的模板 %d 是基础武器（初始武器位）：要做基础武器写 fundamental=True，"
                                    "否则换一把主武器当模板" % (d["sid"], BASE_WEAPON_SID))
-        if d["kind"] == "weapon" and d.get("inscribable") and d.get("template") is None:
-            # 基础武器（初始武器位）带铭刻：base 链必须通到 1202（原版唯一的基础武器），中途的 mod 武器也要是基础武器
-            cur, hops = d, 0
-            while cur is not None and cur["base"] in by_sid and hops < 64:
-                cur, hops = by_sid[cur["base"]], hops + 1
-            if cur is None or cur["base"] != BASE_WEAPON_SID:
-                raise DeclarationError(d["path"], d["lineno"],
-                                       "weapon %d 声明了 inscribable，但它的 base 链没有通到 %d（只有基础武器能这样用）" % (d["sid"], BASE_WEAPON_SID))
     _check_start_weapons(decls)
     _check_monster_skills(decls)
     _check_extra_skills(decls)
@@ -222,7 +213,7 @@ def _check_start_weapons(decls):
         if d["kind"] != "hero" or d.get("start_weapon") not in weapons:
             continue
         w = weapons[d["start_weapon"]]
-        if w.get("template") is not None and not w.get("fundamental"):
+        if not w["fundamental"]:
             raise DeclarationError(d["path"], d["lineno"], "hero %d 的 start_weapon %d 不是基础武器（初始武器位）：在它的 @weapon 上写 fundamental=True（%s:%s）"
                                    % (d["sid"], w["sid"], w["path"], w["lineno"]))
 
@@ -277,7 +268,8 @@ def _check_extra_skills(decls):
 
 def _check_weapon_skills(decls):
     """武器技能（@skill(kind=shoot / charge / continuous)）与武器槽的配合：
-    * 武器槽（skills= / fire=）里放本 mod 的 @skill 时它必须是武器技能，trigger 要与它的 kind 相配（base 武器没写 trigger 时沿用 base 槽的，无法静态核对）；
+    * 武器槽（@weapon 的 fire= / @patch_weapon 的 skills=）里放本 mod 的 @skill 时它必须是武器技能，trigger 要与它的 kind 相配
+      （@patch_weapon 没写 trigger 时沿用原版槽的，无法静态核对）；
     * 英雄的按键 / 额外技能 / 展示位、形态的按键与 enter 不能引用武器技能（它没有按键与冷却，由武器的射击方式类驱动）。"""
     kinds = {d["sid"]: d.get("skill_kind", "active") for d in decls if d["kind"] == "skill"}
 
@@ -285,9 +277,9 @@ def _check_weapon_skills(decls):
         return kinds.get(sid)
 
     for d in decls:
-        if d["kind"] == "weapon" and d.get("template") is not None:
+        if d["kind"] == "weapon":
             d["fire"] = _spec_call_decl(d, S.check_fire, "weapon %d" % d["sid"], d["fire"], kind_of)
-        elif d["kind"] in ("weapon", "patch_weapon"):
+        elif d["kind"] == "patch_weapon":
             for slot, entry in sorted(d["skills"].items()):
                 k = kind_of(entry["skill"])
                 if k == "active":
@@ -344,20 +336,18 @@ def _collect_skill_bundles(src_dir, decls):
 
 
 def _weapon_client(d):
-    """client.json 的武器行。template 武器多三项：fire（ItemSkillInfo 每槽的 HitSkill / HitSkillType / ContMaxCnt / ContCD / TriggerName）、
-    ammo（BulletInfo 的弹种 / 弹匣 / 换弹时长）与 fly（BulletFlyInfo 的 BulletSpeed / AttDis）；base 填模板号（加载器按它克隆行、沿用命中特效）。"""
-    row = {"sid": d["sid"], "base": d["base"], "name": d["name"], "desc": d["desc"],
-           "skills": {str(k): d["skills"][k] for k in sorted(d["skills"])},
+    """client.json 的武器行：template（加载器按它克隆外形行、缺省照抄它的命中特效行，行号是武器自己的）、
+    fire（ItemSkillInfo 每槽的 HitSkill / HitSkillType / ContMaxCnt / ContCD / TriggerName）、ammo（BulletInfo 的弹种 / 弹匣 / 换弹时长）与 fly（BulletFlyInfo 的 BulletSpeed / AttDis）。"""
+    row = {"sid": d["sid"], "name": d["name"], "desc": d["desc"],
            "effects": d["effects"], "model": d.get("model_data"),
            **({"inscribable": True} if d.get("inscribable") else {}), **({"fundamental": True} if d.get("fundamental") else {})}
-    if d.get("template") is not None:
-        row["template"] = d["template"]
-        row["fire"] = {str(k): dict(v, cont_cd=S.burst_cd(v["burst_interval"])[0]) for k, v in sorted(d["fire"].items())}
-        if d.get("ammo") is not None:
-            a = d["ammo"]
-            row["ammo"] = {"type": a["type"], "clip": a["clip"], "fill_time": int(round(a["reload_time"] * 100)),
-                           "reload_skill": S.RELOAD_SKILL, "dual_reload_skill": S.DUAL_RELOAD_SKILL}
-        row["fly"] = {"bullet_speed": d["stats"]["BulletSpeed"], "att_dis": d["stats"]["AttDis"]}
+    row["template"] = d["template"]
+    row["fire"] = {str(k): dict(v, cont_cd=S.burst_cd(v["burst_interval"])[0]) for k, v in sorted(d["fire"].items())}
+    if d.get("ammo") is not None:
+        a = d["ammo"]
+        row["ammo"] = {"type": a["type"], "clip": a["clip"], "fill_time": int(round(a["reload_time"] * 100)),
+                       "reload_skill": S.RELOAD_SKILL, "dual_reload_skill": S.DUAL_RELOAD_SKILL}
+    row["fly"] = {"bullet_speed": d["stats"]["BulletSpeed"], "att_dis": d["stats"]["AttDis"]}
     return row
 
 

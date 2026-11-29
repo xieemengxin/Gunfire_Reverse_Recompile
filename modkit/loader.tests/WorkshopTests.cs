@@ -25,7 +25,7 @@ static class WorkshopTests
         File.WriteAllText(Path.Combine(d, "logic", "guns.pyc"), "x");
     }
 
-    static string W(int sid) => $"{{\"sid\":{sid},\"base\":1002,\"name\":{{\"English\":\"g\"}},\"desc\":{{}}}}";
+    static string W(int sid) => $"{{\"sid\":{sid},\"template\":1002,\"name\":{{\"English\":\"g\"}},\"desc\":{{}}}}";
 
     static ISet<string> Set(params string[] ids) => new HashSet<string>(ids, StringComparer.Ordinal);
 

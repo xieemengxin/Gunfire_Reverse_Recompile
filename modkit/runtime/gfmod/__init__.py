@@ -36,21 +36,24 @@ def _mod_id_of(cls):
     return lParts[1]
 
 
-def weapon(sid, base=None, name=None, desc=None, skills=None, effects=None, model=None, inscribable=None, start_inscriptions=None, tags=None,
+def weapon(sid, base=None, name=None, desc=None, effects=None, model=None, inscribable=None, start_inscriptions=None, tags=None,
            template=None, fire=None, stats=None, ammo=None, drop=None, fundamental=None):
-    # effects：命中特效沿用哪把武器的，只有客户端用，逻辑层忽略
+    # 新武器只有从零的一种：template= 必填（原版武器只当外形 / 动作 / 准星 / 开镜的模板）。base=（复制一把原版武器换号）已删除，写了就报错；参数留在原位只为报这个错
+    # effects：命中特效照抄哪把武器的行（缺省照抄模板的），只有客户端用，逻辑层忽略
     # model：模型目录（外观），声明了就使用自己的外形号（= sid）；目录内容只有客户端用
     # inscribable：基础武器（fundamental=True，初始武器位）可带铭刻、被工匠升级 / 蚀刻（缺省不放开，与熔炉一样）
     # start_inscriptions：开局铭刻条数（0-6）；缺省沿用游戏对"此刻新造的武器"的规则。只在 inscribable=True 时有意义
-    # tags：铭刻 / 强化适用的分类标签（缺省沿用 base 的 m_ClassifyTag；也可直接在类体里写 m_ClassifyTag）
-    # template（与 base 二选一）：从零生成的武器，原版武器（号或类型名 rifle / hand_cannon / …）只当外形、动作、准星、开镜的模板；
+    # tags：铭刻 / 强化适用的分类标签（缺省沿用模板的 m_ClassifyTag；也可直接在类体里写 m_ClassifyTag）
+    # template：原版武器（号或类型名 rifle / hand_cannon / …）只当外形、动作、准星、开镜的模板；
     #   fire={槽: {"skill", "trigger", "burst", "burst_interval", "name"}}（必填）、stats={m_ItemAttr}（必填 Att / AttSpeed，其余取平台缺省、不取模板）、
     #   ammo={"type", "clip", "reload_time"}（缺省沿用模板的弹匣与换弹）。见 docs/weapon_fire.md
-    # drop：进不进掉落池（武器箱 / 商店 / 按类型掉落）；缺省 base 武器进、template 武器不进（写 drop=True 才进）
+    # drop：进不进掉落池（武器箱 / 商店 / 按类型掉落）；缺省不进（写 drop=True 才进）
     # fundamental：template 武器做成基础武器（初始武器位，可当 @hero(start_weapon=)）：类型、组件结构与类别字段照原版 1202，外形 / 动作仍取模板
+    _apply.check_no_weapon_base(sid, base)
+
     def deco(cls):
-        _registry.declare('weapon', _mod_id_of(cls), sid, base, cls,
-                          {'name': name, 'desc': desc, 'skills': skills, 'model': model,
+        _registry.declare('weapon', _mod_id_of(cls), sid, None, cls,
+                          {'name': name, 'desc': desc, 'model': model,
                            'inscribable': inscribable, 'start_inscriptions': start_inscriptions, 'tags': tags,
                            'template': template, 'fire': fire, 'stats': stats, 'ammo': ammo, 'drop': drop, 'fundamental': fundamental})
         return cls

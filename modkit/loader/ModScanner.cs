@@ -12,21 +12,20 @@ namespace GFMod.Loader;
 public sealed class SkillSlot
 {
     public int Skill;
-    public string Trigger;   // 为 null 表示沿用 base 武器该槽的触发方式
+    public string Trigger;   // 为 null 表示沿用原版武器该槽的触发方式（@patch_weapon）
 }
 
+/// <summary>mod 新增的武器（@weapon(template=…)，从零生成；模板只给外形行）。</summary>
 public sealed class WeaponRow
 {
     public int Sid;
-    public int Base;
     public Dictionary<string, string> Name = new();
     public Dictionary<string, string> Desc = new();
-    public SortedDictionary<int, SkillSlot> Skills = new();
-    public int EffectsFrom;   // 命中特效沿用哪把武器的；0 表示沿用 Base
-    public ModelSpec Model;                              // null 表示沿用 base 的外形号与外观
+    public int EffectsFrom;   // 命中特效照抄哪把武器的行；0 表示照抄模板的
+    public ModelSpec Model;                              // null 表示沿用模板的外形号与外观
     public bool Inscribable;  // 基础武器（初始武器位）声明了可带铭刻：背包界面据此启用三卡版式
     public bool Fundamental;  // template 武器做成基础武器（fundamental=True）：逻辑层类型 / 组件照 1202，客户端行的 CanDoubleHold 跟着置 0
-    public int Template;      // @weapon(template=...)：从零生成的武器（Base 同为模板号）；0 = base 武器
+    public int Template;      // 外形模板（原版武器号）：客户端行从它的行克隆，行号是武器自己的
     public SortedDictionary<int, FireSlot> Fire = new();   // template 武器的开火槽（ItemSkillInfo 整个重写）
     public AmmoSpec Ammo;                                  // template 武器的弹匣与换弹；null = 沿用模板的
     public double FlySpeed, FlyDis;                        // template 武器的 BulletFlyInfo（BulletSpeed / AttDis，与逻辑层 stats 同值）
@@ -502,10 +501,14 @@ public static class ModScanner
             if (client.TryGetProperty("weapons", out var weapons))
                 foreach (var w in weapons.EnumerateArray())
                 {
+                    var wsid = w.GetProperty("sid").GetInt32();
+                    // 旧版本 SDK 打出的 @weapon(base=…)（复制一把原版武器换号）：这种写法已删除，整个 mod 不启用
+                    if (!w.TryGetProperty("template", out var wt) || wt.ValueKind != JsonValueKind.Number)
+                        throw new InvalidDataException(WeaponBaseRemoved(mod.Id, wsid,
+                            w.TryGetProperty("base", out var wb) && wb.ValueKind == JsonValueKind.Number ? wb.GetInt32() : 0));
                     var row = new WeaponRow
                     {
-                        Sid = w.GetProperty("sid").GetInt32(),
-                        Base = w.GetProperty("base").GetInt32(),
+                        Sid = wsid,
                         Name = StrMap(w, "name"),
                         Desc = StrMap(w, "desc"),
                         EffectsFrom = w.TryGetProperty("effects", out var fx) && fx.ValueKind == JsonValueKind.Number ? fx.GetInt32() : 0,
@@ -517,7 +520,6 @@ public static class ModScanner
                         row.Model = ReadModel(look);
                     }
 
-                    ReadSkills(w, row.Skills);
                     ReadTemplate(w, row);
                     mod.Weapons.Add(row);
                 }
@@ -526,17 +528,19 @@ public static class ModScanner
         return mod;
     }
 
+    public static string WeaponBaseRemoved(string mod, int sid, int baseSid) =>
+        $"mod '{mod}' 武器 {sid}: client.json 里是 @weapon(base={baseSid}) 克隆武器（复制一把原版武器换号），这种写法已删除；请用 @weapon(template=…) 从零写（docs/weapon_fire.md）后重新构建";
+
     public static string AttackRemoved(string mod, int sid) =>
         $"mod '{mod}' 技能 {sid}: client.json 里是 @attack 派生技能（以原版技能为底换号克隆），这种写法已删除；请用 @skill 从零写（docs/skill_from_scratch.md）后重新构建";
 
     public static string HeroBaseRemoved(string mod, int sid, int baseSid) =>
         $"mod '{mod}' 英雄 {sid}: client.json 里是克隆形态（base={baseSid}），这种写法已删除；请用从零的 @hero（不写 base，见 docs/hero_from_scratch.md）重新构建";
 
-    /// <summary>template 武器的 fire / ammo / fly（SDK _weapon_client）。</summary>
+    /// <summary>武器的 template / fire / ammo / fly（SDK _weapon_client）。</summary>
     static void ReadTemplate(JsonElement w, WeaponRow row)
     {
-        if (!w.TryGetProperty("template", out var t) || t.ValueKind != JsonValueKind.Number) return;
-        row.Template = t.GetInt32();
+        row.Template = w.GetProperty("template").GetInt32();
         if (w.TryGetProperty("fire", out var fire) && fire.ValueKind == JsonValueKind.Object)
             foreach (var slot in fire.EnumerateObject())
                 row.Fire[int.Parse(slot.Name)] = new FireSlot
@@ -837,7 +841,7 @@ public static class ModScanner
             if (weaponOwner.TryGetValue(row.Sid, out var owner))
                 return $"武器 SID {row.Sid} 冲突: '{owner}' 与 '{mod.Id}'";
             weaponOwner[row.Sid] = mod.Id;
-            if (row.Template != 0 && row.Inscribable && !row.Fundamental)
+            if (row.Inscribable && !row.Fundamental)
                 return $"mod '{mod.Id}' 武器 {row.Sid}: inscribable 只用于基础武器（初始武器位），这把 template 武器没有 fundamental";
         }
 

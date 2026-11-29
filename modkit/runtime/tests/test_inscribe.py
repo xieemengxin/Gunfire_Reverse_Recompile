@@ -111,14 +111,6 @@ def test_bad_meta_rejected(game, meta, msg):
     assert 1950 not in game.pc.g_ItemPath         # 整轮不写表
 
 
-def test_inscribable_needs_fundamental_base(game):
-    declare_weapon(game, sid=1950, base=1002)
-    game.gfmod._registry.declarations('weapon')[0]['meta']['inscribable'] = True
-    with pytest.raises(ValueError) as e:
-        apply(game)
-    assert 'fundamental' in str(e.value)
-
-
 @pytest.mark.parametrize('meta,msg', [
     ({'fundamental': 'yes'}, 'fundamental must be'),
     ({'fundamental': None, 'inscribable': True}, 'fundamental=True'),       # 带铭刻只对基础武器

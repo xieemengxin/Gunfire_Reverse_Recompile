@@ -97,6 +97,16 @@ def _set_att_skills(iSID, dComp, dSkills):
         dAtt[iSlot] = (iSkill,) + tuple(dAtt[iSlot][1:])
 
 
+WEAPON_BASE_REMOVED = ('weapon %r: base= (a copy of a game weapon under a new sid) has been removed; build the weapon from scratch with '
+                       '@weapon(sid, template=<game weapon used only for its look>, name=..., fire={...}, stats={...}) '
+                       '(fundamental=True for an initial-slot weapon) - see modkit/docs/weapon_fire.md')
+
+
+def check_no_weapon_base(sid, iBase):
+    if iBase is not None:
+        raise ValueError(WEAPON_BASE_REMOVED % (sid,))
+
+
 # @weapon(template=...) 从模板取的字段：外形 / 类别 / 商店与 AI 相关（不涉及伤害与弹道的数值）
 TEMPLATE_FIELDS = ('m_Shape', 'm_Type', 'm_CanDoubleHold', 'm_Quality', 'm_ShopCash', 'm_bCanSell', 'm_AIAccuracyRate', 'm_AIWeaponDam', 'm_ClassifyTag')
 # 武器组件：物品 _InitComponent 按 m_ComponentAttr 的字典次序逐个建（cl_item/baseitem.py:196），组件之间有构造期依赖：
@@ -144,10 +154,6 @@ def _template_weapon(decl):
     iSID = decl['sid']
     dMeta = decl['meta']
     sWhere = 'weapon %d' % iSID
-    if decl.get('base') is not None:
-        raise ValueError('%s: base and template cannot be used together (base = modify a copy of a weapon, template = build from scratch)' % sWhere)
-    if dMeta.get('skills'):
-        raise ValueError('%s: a template weapon declares its slots with fire=, not skills=' % sWhere)
     bFund = dMeta.get('fundamental')
     if bFund is not None and not isinstance(bFund, bool):
         raise ValueError('%s: fundamental must be True or False, got %r' % (sWhere, bFund))
@@ -237,52 +243,18 @@ def _template_weapon(decl):
 
 def _build_weapon(decl):
     # 校验并建出新配置类与平台模块；结果缓存在声明里，重复 apply 复用同一对象。
-    # 缓存按 g_Epoch 失效：被修改的原版武器变了（begin_round 里递增），以它为 base 的新类要重建
+    # 缓存按 g_Epoch 失效：被修改的原版武器变了（begin_round 里递增），以它为模板的新类要重建（模板的字段与组件是建类时复制的）
     if 'built' in decl and decl.get('built_epoch') == g_Epoch:
         return decl['built']
     iSID = decl['sid']
     if not isinstance(iSID, int) or not (SID_MIN <= iSID <= SID_MAX):
         raise ValueError('weapon sid %r out of range %d-%d' % (iSID, SID_MIN, SID_MAX))
+    check_no_weapon_base(iSID, decl.get('base'))
     _check_free(iSID)
-    if decl['meta'].get('template') is not None:
-        decl['built'] = _template_weapon(decl)
-        decl['built_epoch'] = g_Epoch
-        return decl['built']
-    if decl.get('base') is None:
-        raise ValueError('weapon %d: needs base= (a copy of a game weapon) or template= (built from scratch)' % iSID)
-    oBase = _game('cl_item').GetItemCls(decl['base'])
-    if oBase is None:
-        raise ValueError('weapon %d: base item %r not found' % (iSID, decl['base']))
-    oAuthor = decl['cls']
-    dBody = {}
-    for k, v in oAuthor.__dict__.items():
-        if k in SKIP_ATTRS:
-            continue
-        if isinstance(v, dict) and isinstance(getattr(oBase, k, None), dict):
-            v = _merge(getattr(oBase, k), v)
-        dBody[k] = v
-    dSkills = decl['meta'].get('skills')
-    if dSkills:
-        # 合并结果可能仍是 base 的同一个对象，先深拷贝再改
-        dComp = copy.deepcopy(dBody.get('m_ComponentAttr', getattr(oBase, 'm_ComponentAttr', None)))
-        _set_att_skills(iSID, dComp, dSkills)
-        dBody['m_ComponentAttr'] = dComp
-    dBody['m_SID'] = iSID
-    if decl['meta'].get('model') is not None:
-        # 声明了模型目录的武器用自己的外形号（= sid）；客户端按外形号加载模型
-        dBody['m_Shape'] = iSID
-    sName = _pick_name(decl['meta'].get('name'))
-    if sName is not None:
-        dBody['m_Name'] = sName
-    _inscribe.prepare_body(iSID, decl['meta'], dBody, oBase)
-    _check_bullet(dBody.get('m_ComponentAttr', getattr(oBase, 'm_ComponentAttr', None)), iSID)
-    check_components(iSID, dBody.get('m_ComponentAttr', getattr(oBase, 'm_ComponentAttr', {})))
-    oCls = type(oAuthor.__name__, (oBase,), dBody)
-    sModName = 'cl_platformdata.%s.weapon.i%d' % (_platform_name(), iSID)
-    oMod = types.ModuleType(sModName)
-    oMod.CItem = oCls
-    setattr(oMod, OURS, True)
-    decl['built'] = (oCls, oMod)
+    if decl['meta'].get('template') is None:
+        raise ValueError('weapon %d: template= is required (a game weapon used only for its look; the weapon itself is built from scratch) '
+                         '- see modkit/docs/weapon_fire.md' % iSID)
+    decl['built'] = _template_weapon(decl)
     decl['built_epoch'] = g_Epoch
     return decl['built']
 
@@ -293,13 +265,11 @@ def _init_putdata():
 
 def drops(decl):
     """进不进掉落池（g_WeaponPut / g_WeaponInternalPut；武器箱、商店、按类型掉落都从它取，图鉴 Illus 也与它取交集）：
-    写了 drop= 按它；没写时 base 武器进（原有行为），template 武器不进（声明 drop=True 才进）。"""
+    写了 drop=True 才进，缺省不进。"""
     oDrop = decl['meta'].get('drop')
     if oDrop is not None and not isinstance(oDrop, bool):
         raise ValueError('weapon %d: drop must be True or False, got %r' % (decl['sid'], oDrop))
-    if oDrop is not None:
-        return bool(oDrop)
-    return decl['meta'].get('template') is None
+    return bool(oDrop)
 
 
 def apply_weapon(decl):
@@ -312,7 +282,7 @@ def apply_weapon(decl):
         _tables.set_item(P, 'g_WeaponPut', iSID, 1)
         _tables.add_member(P, 'g_WeaponInternalPut', iSID)
     else:
-        _log.write('GFDIAG fire logic weapon-no-drop sid=%d (template weapon without drop=True: not in the drop / chest pools)' % iSID)
+        _log.write('GFDIAG fire logic weapon-no-drop sid=%d (weapon without drop=True: not in the drop / chest pools)' % iSID)
     _tables.set_item(P, 'g_WeaponTypeBySID', iSID, oCls.m_Type)
     _tables.add_to_group(P, 'g_WeaponSIDByType', oCls.m_Type, iSID)
     for iTag in getattr(oCls, 'm_ClassifyTag', ()):

@@ -63,7 +63,7 @@ static class MarketTests
     static byte[] GoodZip(string id, string version, string client = null, string requires = "") => MakeZip(z =>
     {
         Add(z, id + "/mod.json", ModJson(id, version, requires));
-        Add(z, id + "/client.json", client ?? "{\"weapons\":[{\"sid\":1901,\"base\":1002,\"name\":{\"English\":\"g\"},\"desc\":{}}]}");
+        Add(z, id + "/client.json", client ?? "{\"weapons\":[{\"sid\":1901,\"template\":1002,\"name\":{\"English\":\"g\"},\"desc\":{}}]}");
         Add(z, id + "/logic/m.pyc", "x");
         Add(z, id + "/assets/a.png", "png");
     });
@@ -219,7 +219,7 @@ static class MarketTests
             var stateDir = Path.Combine(work, "gfmod");
             using var server = new Server();
             var zip1 = GoodZip("demo", "1.0");
-            var zip2 = GoodZip("demo", "1.1", "{\"weapons\":[{\"sid\":1902,\"base\":1002,\"name\":{\"English\":\"g\"},\"desc\":{}}]}");
+            var zip2 = GoodZip("demo", "1.1", "{\"weapons\":[{\"sid\":1902,\"template\":1002,\"name\":{\"English\":\"g\"},\"desc\":{}}]}");
             string Sha(byte[] b) => MarketRules.Sha256Hex(new MemoryStream(b));
             MarketVersion Ver(string version, byte[] zip) => new() { Version = version, Download = "/files/demo-" + version + ".zip", Size = zip.Length, Sha256 = Sha(zip), Fingerprint = FingerprintOf(zip, "demo", work) };
             var v1 = Ver("1.0", zip1);

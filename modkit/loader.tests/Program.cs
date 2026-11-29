@@ -29,7 +29,7 @@ void Mod(string root, string folder, string id, string requires = "", string wea
     File.WriteAllText(Path.Combine(d, "logic", "guns.pyc"), extra);
 }
 
-string W(int sid) => $"{{\"sid\":{sid},\"base\":1002,\"name\":{{\"English\":\"g\"}},\"desc\":{{}}}}";
+string W(int sid) => $"{{\"sid\":{sid},\"template\":1002,\"name\":{{\"English\":\"g\"}},\"desc\":{{}}}}";
 
 {
     var r = ModScanner.Scan(Path.Combine(NewRoot(), "missing"));
@@ -91,14 +91,19 @@ string W(int sid) => $"{{\"sid\":{sid},\"base\":1002,\"name\":{{\"English\":\"g\
 {
     var root = NewRoot(); var d = Path.Combine(root, "m"); Directory.CreateDirectory(d);
     File.WriteAllText(Path.Combine(d, "mod.json"), "{\"id\":\"m\",\"version\":\"1\",\"modules\":[]}");
-    File.WriteAllText(Path.Combine(d, "client.json"),
-        "{\"attacks\":[]," +
-        "\"weapons\":[{\"sid\":1902,\"base\":1002,\"name\":{},\"desc\":{}," +
-        "\"skills\":{\"1\":{\"skill\":9050,\"trigger\":null},\"0\":{\"skill\":9050,\"trigger\":\"TRIGGER_SINGLE\"}}}]}");
+    File.WriteAllText(Path.Combine(d, "client.json"), "{\"attacks\":[],\"weapons\":[" + W(1902) + "]}");
     var r = ModScanner.Scan(root);
-    var w = r.Ok ? r.Mods[0].Weapons[0] : null;
-    Check("读取武器攻击槽（空的 attacks 数组照常读）", r.Ok && w.Skills.Count == 2 && w.Skills[0].Trigger == "TRIGGER_SINGLE" && w.Skills[1].Trigger == null &&
-          w.Skills[1].Skill == 9050, r.Error);
+    Check("空的 attacks 数组照常读", r.Ok && r.Mods[0].Weapons[0].Template == 1002, r.Error);
+}
+{
+    // 旧版本 SDK 打出的 @weapon(base=…) 克隆武器（行里没有 template）：这种写法已删除，整套不启用，指向 template=
+    var root = NewRoot(); var d = Path.Combine(root, "m"); Directory.CreateDirectory(d);
+    File.WriteAllText(Path.Combine(d, "mod.json"), "{\"id\":\"m\",\"version\":\"1\",\"modules\":[]}");
+    File.WriteAllText(Path.Combine(d, "client.json"),
+        "{\"weapons\":[{\"sid\":1902,\"base\":1002,\"name\":{},\"desc\":{},\"skills\":{\"0\":{\"skill\":9050,\"trigger\":null}}}]}");
+    var r = ModScanner.Scan(root);
+    Check("旧产物里的 @weapon(base=) 克隆武器 -> 整套不启用，指向 template=", !r.Ok && r.Mods.Count == 0 && r.Error.Contains("1902") &&
+          r.Error.Contains("base=1002") && r.Error.Contains("template=") && r.Error.Contains("weapon_fire.md"), r.Error);
 }
 {
     // 旧版本 SDK 打出的 @attack 派生技能：@attack 已删除，整套不启用，指向 @skill
@@ -127,12 +132,12 @@ string W(int sid) => $"{{\"sid\":{sid},\"base\":1002,\"name\":{{\"English\":\"g\
 {
     var mods = new List<ModInfo>
     {
-        new ModInfo { Id = "a", Weapons = { new WeaponRow { Sid = 1901, Base = 1002 }, new WeaponRow { Sid = 1902, Base = 1002, EffectsFrom = 1404 },
-                                            new WeaponRow { Sid = 1903, Base = 1777 } },
+        new ModInfo { Id = "a", Weapons = { new WeaponRow { Sid = 1901, Template = 1002 }, new WeaponRow { Sid = 1902, Template = 1002, EffectsFrom = 1404 },
+                                            new WeaponRow { Sid = 1903, Template = 1777 } },
                       Patches = { new PatchRow { Sid = 1205, EffectsFrom = 1404 }, new PatchRow { Sid = 1206 }, new PatchRow { Sid = 1207, EffectsFrom = 1888 } } },
     };
     var plan = HitEffectsModel.Plan(mods);
-    Check("命中特效借用清单：mod 武器照抄 effects= 或 base，原版武器只有写了 effects= 的才换",
+    Check("命中特效借用清单：mod 武器照抄 effects= 或模板，原版武器只有写了 effects= 的才换",
           string.Join(";", plan.Select(b => $"{b.Target}<{b.Source}{(b.Replace ? "!" : "")}")) == "1901<1002;1902<1404;1903<1777;1205<1404!;1207<1888!");
     var table = new Dictionary<int, (int AttID, string Fx)> { [1002] = (1002, "rifle"), [1404] = (1404, "boom"), [1205] = (1205, "own"), [1207] = (1207, "own7") };
     var changed = HitEffectsModel.Apply(plan, table.ContainsKey, k => table[k], (k, v) => table[k] = v, k => table.Remove(k), (row, id) => (id, row.Fx));
@@ -150,9 +155,9 @@ string W(int sid) => $"{{\"sid\":{sid},\"base\":1002,\"name\":{{\"English\":\"g\
     File.WriteAllText(Path.Combine(d, "mod.json"), "{\"id\":\"m\",\"version\":\"1\"}");
     File.WriteAllText(Path.Combine(d, "client.json"),
         "{\"attacks\":[],\"patches\":[],\"weapons\":[" +
-        "{\"sid\":1903,\"base\":1002,\"name\":{},\"desc\":{},\"skills\":{},\"effects\":null,\"model\":{\"motion\":1002,\"icon\":\"a/icon.png\"," +
+        "{\"sid\":1903,\"template\":1002,\"name\":{},\"desc\":{},\"effects\":null,\"model\":{\"motion\":1002,\"icon\":\"a/icon.png\"," +
         "\"materials\":{\"1002\":{\"_MainTex\":{\"file\":\"a/c.png\",\"srgb\":true},\"_MetallicGlossMap\":{\"file\":\"a/s.png\",\"srgb\":false}}}}}," +
-        "{\"sid\":1904,\"base\":1002,\"name\":{},\"desc\":{},\"skills\":{},\"effects\":null,\"model\":null}]}");
+        "{\"sid\":1904,\"template\":1002,\"name\":{},\"desc\":{},\"effects\":null,\"model\":null}]}");
     var r = ModScanner.Scan(root);
     var w = r.Ok ? r.Mods[0].Weapons : null;
     Check("读取武器的模型声明", r.Ok && w[0].Model.Motion == 1002 && w[0].Model.Icon == "a/icon.png" &&
@@ -782,11 +787,11 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
     Check("刷新判据：内容变了签名才变", s1 != data.Signature() && data.Signature() == data.Signature());
 
     var root = NewRoot();
-    Mod(root, "a", "a", "", W(20001).Replace("\"desc\":{}", "\"desc\":{},\"inscribable\":true") + "," + W(20002));
+    Mod(root, "a", "a", "", W(20001).Replace("\"desc\":{}", "\"desc\":{},\"fundamental\":true,\"inscribable\":true") + "," + W(20002));
     var scan = ModScanner.Scan(root);
     Check("读取武器的 inscribable 标记（缺省为假）", scan.Ok && scan.Mods[0].Weapons[0].Inscribable && !scan.Mods[0].Weapons[1].Inscribable, scan.Error);
 
-    string T(int sid, string extra) => $"{{\"sid\":{sid},\"base\":1002,\"template\":1002,\"name\":{{}},\"desc\":{{}},\"fire\":{{\"0\":{{\"skill\":9861,\"trigger\":\"TRIGGER_SINGLE\"}}}}{extra}}}";
+    string T(int sid, string extra) => $"{{\"sid\":{sid},\"template\":1002,\"name\":{{}},\"desc\":{{}},\"fire\":{{\"0\":{{\"skill\":9861,\"trigger\":\"TRIGGER_SINGLE\"}}}}{extra}}}";
     root = NewRoot();
     Mod(root, "a", "a", "", T(1960, ",\"fundamental\":true,\"inscribable\":true") + "," + T(1961, ""));
     scan = ModScanner.Scan(root);

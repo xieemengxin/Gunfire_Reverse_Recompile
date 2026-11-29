@@ -44,7 +44,6 @@ static class ClientTables
     /// </summary>
     static void ApplyTemplate(DataHelper.itemdataclass row, WeaponRow w)
     {
-        if (w.Template == 0) return;
         DataHelper.SItemSkillInfoSub proto = null;
         for (var k = 0; k < 8 && proto == null && row.ItemSkillInfo != null; k++)
             if (row.ItemSkillInfo.ContainsKey(k)) proto = row.ItemSkillInfo[k];
@@ -323,19 +322,18 @@ static class ClientTables
             foreach (var w in mod.Weapons)
             {
                 if (table.ContainsKey(w.Sid)) continue;
-                if (!table.ContainsKey(w.Base))
+                if (!table.ContainsKey(w.Template))
                 {
-                    Plugin.L.LogError($"mod '{mod.Id}' 武器 {w.Sid}: 客户端表里没有 base {w.Base}");
+                    Plugin.L.LogError($"mod '{mod.Id}' 武器 {w.Sid}: 客户端表里没有模板 {w.Template}");
                     continue;
                 }
 
-                var row = table[w.Base].MemberwiseClone().Cast<DataHelper.itemdataclass>();
+                var row = table[w.Template].MemberwiseClone().Cast<DataHelper.itemdataclass>();
                 row.ID = w.Sid;
                 var name = Pick(w.Name, lang);
                 var desc = Pick(w.Desc, lang);
                 if (name != null) row.Name = name;
                 if (desc != null) row.Desc = desc;
-                ApplySkills(row, w.Sid, w.Skills);
                 ApplyTemplate(row, w);
                 if (w.Fundamental) row.CanDoubleHold = 0;      // 与逻辑层 m_CanDoubleHold = 0（照 1202，cl_platformdata/pc/weapon/i1202.py:90）同值
                 Looks.Register(mod, w, row);

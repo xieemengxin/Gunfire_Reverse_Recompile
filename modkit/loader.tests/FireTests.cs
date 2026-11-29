@@ -23,7 +23,7 @@ static class FireTests
                {""index"": 1, ""name"": ""Blast"", ""kind"": ""DirectPos"", ""charge"": {}, ""show"": {},
                  ""params"": {""radius"": {""w"": ""Radius"", ""scale"": 1.0, ""add"": 0.0, ""default"": 3.0, ""min"": 0.1, ""max"": 20.0, ""int"": false},
                               ""explosion"": true, ""center"": ""prev_end""}}]}],
-  ""weapons"": [{""sid"": 1951, ""base"": 1205, ""name"": {""SimpleCN"": ""回弹炮""}, ""desc"": {}, ""skills"": {}, ""effects"": null, ""model"": null,
+  ""weapons"": [{""sid"": 1951, ""name"": {""SimpleCN"": ""回弹炮""}, ""desc"": {}, ""effects"": null, ""model"": null,
     ""template"": 1205, ""fire"": {""0"": {""skill"": 9861, ""trigger"": ""TRIGGER_SINGLE"", ""burst"": 3, ""burst_interval"": 0.08, ""name"": ""单发"", ""cont_cd"": 8}},
     ""ammo"": {""type"": 4504, ""clip"": 6, ""fill_time"": 220, ""reload_skill"": 1003, ""dual_reload_skill"": 1004},
     ""fly"": {""bullet_speed"": 60, ""att_dis"": 100}}]
@@ -52,7 +52,7 @@ static class FireTests
         var ib = new WBinding { Attr = "Pierce", Scale = 1, Add = 0.5, Default = 1, Min = 1, Max = 10, IsInt = true };
         Check("整数参数四舍六入五成双（与 Python round 同）", SkillMath.WValue(ib, 2) == 2 && SkillMath.WValue(ib, 3) == 4 && SkillMath.WValue(ib, null) == 1);
         var wp = r.Ok ? r.Mods[0].Weapons[0] : null;
-        Check("template 武器：模板号 / 开火槽 / 弹匣 / 飞行", wp != null && wp.Template == 1205 && wp.Base == 1205 && wp.Fire[0].Skill == 9861 && wp.Fire[0].Trigger == "TRIGGER_SINGLE" &&
+        Check("template 武器：模板号 / 开火槽 / 弹匣 / 飞行", wp != null && wp.Template == 1205 && wp.Fire[0].Skill == 9861 && wp.Fire[0].Trigger == "TRIGGER_SINGLE" &&
               wp.Fire[0].Burst == 3 && wp.Fire[0].ContCD == 8 && wp.Fire[0].Name == "单发" && wp.Ammo.Type == 4504 && wp.Ammo.Clip == 6 && wp.Ammo.FillTime == 220 &&
               wp.FlySpeed == 60 && wp.FlyDis == 100, r.Error);
         Check("技能行校验接受武器技能", sk != null && SkillMath.Check(sk) == null, sk != null ? SkillMath.Check(sk) : "");

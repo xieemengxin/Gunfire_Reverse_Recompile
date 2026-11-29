@@ -209,25 +209,17 @@ def _extra_entry(sid, oOne):
 def _weapon_type(iSID):
     # 开局武器的类型：mod 武器按声明，游戏武器按它自己的类
     # 注意不能在这里把 mod 武器的类建出来：校验阶段它引用的 mod 技能还没登记，建类会因"技能不存在"失败。
-    # template 武器：fundamental=True 是基础武器，否则是模板的类型（类体里不能写 m_Type）；base 武器看类体里有没有写 m_Type，没写就沿 base 往上找。
-    for _ in range(64):
-        for dDecl in _registry.declarations('weapon'):
-            if dDecl['sid'] == iSID:
-                dMeta = dDecl['meta'] or {}
-                if dMeta.get('fundamental') is True:
-                    return _a()._game('cl_commondefines').EQUIP_TYPE_FUNDAMENTALWEAPON
-                if dMeta.get('template') is not None:
-                    from . import _skillspec
-                    try:
-                        iSID = _skillspec.check_template('weapon %d' % iSID, dMeta['template'])
-                    except _skillspec.SpecError:
-                        return None
-                    break
-                if 'm_Type' in dDecl['cls'].__dict__:
-                    return dDecl['cls'].__dict__['m_Type']
-                iSID = dDecl['base']
-                break
-        else:
+    # mod 武器（都是 template 武器）：fundamental=True 是基础武器，否则是模板的类型（类体里不能写 m_Type）。
+    for dDecl in _registry.declarations('weapon'):
+        if dDecl['sid'] == iSID:
+            dMeta = dDecl['meta'] or {}
+            if dMeta.get('fundamental') is True:
+                return _a()._game('cl_commondefines').EQUIP_TYPE_FUNDAMENTALWEAPON
+            from . import _skillspec
+            try:
+                iSID = _skillspec.check_template('weapon %d' % iSID, dMeta.get('template'))
+            except _skillspec.SpecError:
+                return None
             break
     oCls = _a()._game('cl_item').GetItemCls(iSID)
     return None if oCls is None else oCls.m_Type

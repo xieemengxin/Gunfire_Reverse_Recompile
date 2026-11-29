@@ -27,7 +27,7 @@ def declare_template_weapon(game, sid=1951, template=1002, fire=None, stats=None
     dMeta = {'name': {'SimpleCN': '新枪'}, 'template': template, 'fire': fire if fire is not None else {0: {'skill': 9701, 'trigger': 'TRIGGER_AUTO'}},
              'stats': stats if stats is not None else {'Att': 20000, 'AttSpeed': 300}, 'ammo': ammo}
     dMeta.update(meta)
-    game.gfmod._registry.declare('weapon', mod, sid, meta.pop('base', None), cls, dMeta)
+    game.gfmod._registry.declare('weapon', mod, sid, None, cls, dMeta)
     return cls
 
 
@@ -361,7 +361,6 @@ def test_template_by_type_name_and_ammo_from_template(game):
 
 
 @pytest.mark.parametrize('kw,needle', [
-    ({'base': 1002}, 'base and template'),
     ({'fire': {0: {'skill': 9701, 'trigger': 'TRIGGER_CONTINUE'}}}, 'kind="shoot"'),
     ({'fire': {0: {'skill': 9701, 'trigger': 'TRIGGER_AUTOMATIC'}}}, '客户端认得'),
     ({'stats': {'AttSpeed': 100}}, 'Att'),
@@ -473,19 +472,6 @@ def test_check_components(game, comp, needle):
         game.gfmod._apply.check_components(1951, comp, ('Bullet', 'Perform') if needle == 'missing' else ())
 
 
-def test_bad_component_order_fails_whole_mod(game):
-    # base 武器的类体把 Inscription 写在了没有 Hold 的组件表里：整轮回滚，武器不进任何表（不会出现在武器箱里）
-    import types
-    weapondata = importlib.import_module('cl_platformdata.pc.weapon.weapondata')
-    base = types.ModuleType('cl_platformdata.pc.weapon.i1205')
-    base.CItem = type('CItem', (weapondata.CWeaponData,), {'m_SID': 1205, 'm_Type': 2, 'm_ComponentAttr': {'Bullet': {'BulletType': 4503}}})
-    game.cl_item.g_ItemModule[1205] = base
-    cls = type('Bad', (object,), {'__module__': 'gfmods.alpha.x', 'm_ComponentAttr': {'Inscription': {}}})
-    game.gfmod._registry.declare('weapon', 'alpha', 1953, 1205, cls, {'name': 'bad'})
-    errs = apply_err(game)
-    assert any('created before' in e for e in errs), errs
-    assert 1953 not in game.pc.g_WeaponPut and game.cl_item.GetItemCls(1953) is None
-
 
 @pytest.mark.parametrize('drop,expect', [(None, False), (True, True), (False, False)])
 def test_template_weapon_drop_pool_only_when_declared(game, drop, expect):
@@ -495,9 +481,3 @@ def test_template_weapon_drop_pool_only_when_declared(game, drop, expect):
     assert (1951 in game.pc.g_WeaponPut) is expect and (1951 in game.pc.g_WeaponInternalPut) is expect
     assert 1951 in game.pc.g_WeaponUnlock and game.pc.g_ItemPath[1951] == 'weapon'
 
-
-def test_base_weapon_still_drops_by_default(game):
-    from test_registry import declare_weapon
-    declare_weapon(game, sid=1901)
-    apply(game)
-    assert 1901 in game.pc.g_WeaponPut

@@ -124,24 +124,30 @@ class RicochetCannon:
 - `effect` 的 `path` 可以是 `mod:<相对路径>.bundle#<资源名>`（mod 自带的资源包，Unity 2018.4 / Windows，材质着色器换成游戏里同名的）；`gfmod build` 检查包在 mod 目录里并带进产物。
 - `for`（`effect` / `sound` / `weapon_anim`）：`self` / `all` / `others`。不写时武器技能按 `all`（队友客户端也播枪口火光、爆炸、声音），英雄技能按 `self`（与以前相同）；其它步骤始终只在施放者自己的客户端。
 - 开火声：射击方式类开枪时按武器行的 `WeaponMusic.WeaponFireSound` 播，template 武器沿用模板的。
-- 命中特效：`@weapon(effects=原版武器号)`，缺省沿用模板 / base 的。加载器给 mod 武器在 `commoneffectdata`（按 AttID 查）与投掷物命中表 `ThrowHitData`（按 AttID → 元素查）里补**自己号的行**，内容照抄借用的那把、`AttID` 写成自己的号（`HitEffectTables.cs`），不在查表时把自己的号换成别人的。
+- 命中特效：`@weapon(effects=原版武器号)`，缺省照抄模板的。加载器给 mod 武器在 `commoneffectdata`（按 AttID 查）与投掷物命中表 `ThrowHitData`（按 AttID → 元素查）里补**自己号的行**，内容照抄借用的那把、`AttID` 写成自己的号（`HitEffectTables.cs`），不在查表时把自己的号换成别人的。
 
-## `@weapon(template=...)` 与 `base=`
+## `@weapon(template=...)`
 
-| | `base=` | `template=` |
-|---|---|---|
-| 是什么 | 改一把原版武器的副本 | 从零生成的武器，原版武器只当外形 / 动作 / 准星 / 开镜 / 开火声的模板 |
-| 逻辑层类 | 继承 base 的 CItem，类体的 dict 与 base 递归合并 | 直接继承 `weapondata.CWeaponData`（模板类的特殊机制不带过来）；`m_ItemAttr` = 平台缺省 + `stats`（必填 Att / AttSpeed，**不取模板的数值**）；`Bullet` 由 `ammo` 生成（不写沿用模板的弹匣与换弹）；`Perform.AttPerform` 由 `fire` 生成 `(技能, 连发数, ContCD × 25, 0)`；`Hold` / `Snipe` 组件、外形、类别、`m_ClassifyTag` 取模板；`m_CBFuncAction = {}`、`m_ElementType = DAM_TYPE_NORMAL`（类体可覆盖） |
-| 客户端行 | 克隆 base 行，`skills` 覆盖槽的 HitSkill / HitSkillType | 克隆模板行，`ItemSkillInfo` 整个按 `fire` 重写（只留声明的槽，每槽 HitSkill / HitSkillType / ContMaxCnt / ContCD / TriggerName），`BulletInfo[0]`、`BulletFlyInfo[0]` 换成声明的值 |
-| 槽 | `skills={槽: {"skill", "trigger"}}` | `fire={槽: {"skill", "trigger", "burst", "burst_interval", "name"}}`（trigger 必填） |
+新武器只有这一种写法：从零生成，原版武器只当外形 / 动作 / 准星 / 开镜 / 开火声的模板，武器自己的号进各表（不借模板的号）。
+
+| | `template=` |
+|---|---|
+| 逻辑层类 | 直接继承 `weapondata.CWeaponData`（模板类的特殊机制不带过来）；`m_ItemAttr` = 平台缺省 + `stats`（必填 Att / AttSpeed，**不取模板的数值**）；`Bullet` 由 `ammo` 生成（不写沿用模板的弹匣与换弹）；`Perform.AttPerform` 由 `fire` 生成 `(技能, 连发数, ContCD × 25, 0)`；`Hold` / `Snipe` 组件、外形、类别、`m_ClassifyTag` 取模板；`m_CBFuncAction = {}`、`m_ElementType = DAM_TYPE_NORMAL`（类体可覆盖，`m_Type` 除外） |
+| 客户端行 | 克隆模板行、行号写成自己的，`ItemSkillInfo` 整个按 `fire` 重写（只留声明的槽，每槽 HitSkill / HitSkillType / ContMaxCnt / ContCD / TriggerName），`BulletInfo[0]`、`BulletFlyInfo[0]` 换成声明的值 |
+| 槽 | `fire={槽: {"skill", "trigger", "burst", "burst_interval", "name"}}`（trigger 必填） |
+
+**克隆写法已删除**：`@weapon(base=…)`（复制一把原版武器换号、类体与 base 递归合并、`skills=` 改槽）删掉了，不迁移。
+写了 `base=` 构建报错（`weapon 的 base=（复制一把原版武器换号的写法）已删除：新武器从零写——@weapon(sid, template=…, name=…, fire=…, stats=…)，初始武器位再写 fundamental=True，见 modkit/docs/weapon_fire.md`），
+运行时 `gfmod.weapon(..., base=…)` 抛 `ValueError`（`weapon …: base= (a copy of a game weapon under a new sid) has been removed; build the weapon from scratch with @weapon(sid, template=…) …`），
+旧产物里没有 `template` 的武器行加载器整套不启用。改原版武器本身仍用 `@patch_weapon`（不新增号）。
 
 **组件表**（实机第一轮订正）：物品按 `m_ComponentAttr` 的字典次序逐个建组件（`baseitem._InitComponent`），铭刻组件构造时
 `ResetInscription -> GetAllInscription -> GetDisableInscription` 要 `GetComponent('Hold').IsHold()`，Hold 必须排在 Inscription 前面。
 template 武器按原版 115 把武器的次序生成六件：`Enhance, Bullet, Perform, Hold, Snipe, Inscription`（Enhance / Hold / Snipe 取模板的，模板没有就用 1002 的缺省；
-Spoolup 属于模板的特殊机制，不带）。所有 mod 武器（base 与 template）登记前做组件表自检（`_apply.check_components`：必需件齐全、构造期依赖排在前面），
+Spoolup 属于模板的特殊机制，不带）。所有 mod 武器登记前做组件表自检（`_apply.check_components`：必需件齐全、构造期依赖排在前面），
 不过就整轮回滚、mod 不生效，不让一把创建时会抛异常的武器进掉落池（武器箱 `CreateEquip` 抛异常会让整个武器箱小游戏初始化失败）。
 
-**掉落池**：`drop=`。缺省 base 武器进（原有行为）、template 武器不进；声明 `drop=True` 才进 `g_WeaponPut / g_WeaponInternalPut`
+**掉落池**：`drop=`。缺省不进；声明 `drop=True` 才进 `g_WeaponPut / g_WeaponInternalPut`
 （武器箱、商店、按类型掉落都从它取，图鉴 Illus 的武器集合也与它取交集）。不进池的武器仍登记物品路径、类型与解锁，能用 `drop_weapon.py` 拿到。
 
 类型名：`rifle 1002 / shotgun 1201 / hand_cannon 1205 / grenade_launcher 1404 / beam 1402 / bow 1505 / charge_cannon 1406`，也可直接写原版武器号。

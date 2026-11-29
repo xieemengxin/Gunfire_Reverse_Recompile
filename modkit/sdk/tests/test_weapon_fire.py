@@ -88,7 +88,8 @@ def test_extract_weapon_skill_and_template(tmp_path):
     assert k["nodes"][1]["params"]["radius"]["default"] == 3.0 and k["nodes"][1]["params"]["explosion"] is True
     assert ds[("skill", 9862)]["per_trajectory"] is True
     g = ds[("weapon", 1951)]
-    assert g["template"] == 1205 and g["base"] == 1205 and g["ammo"] == {"type": 4504, "clip": 6, "reload_time": 2.2}
+    assert g["template"] == 1205 and g["base"] is None and g["ammo"] == {"type": 4504, "clip": 6, "reload_time": 2.2}
+    assert "skills" not in g and g["fundamental"] is False
     assert g["stats"]["Att"] == 22000 and g["stats"]["AIAttSpeed"] == 120 and g["stats"]["Trajectory"] == 100
 
 
@@ -100,7 +101,7 @@ def test_client_json_rows(tmp_path):
     assert "for" not in sk[9861]["show"]["start"][1]                       # 不写 for：客户端按技能种类定
     assert sk[9861]["nodes"][1]["show"]["start"][0]["for"] == "all"
     wp = {r["sid"]: r for r in c["weapons"]}
-    assert wp[1951]["template"] == 1205 and wp[1951]["base"] == 1205
+    assert wp[1951]["template"] == 1205 and "base" not in wp[1951] and "skills" not in wp[1951]       # 行号是武器自己的，模板只给外形行
     assert wp[1951]["ammo"] == {"type": 4504, "clip": 6, "fill_time": 220, "reload_skill": 1003, "dual_reload_skill": 1004}
     assert wp[1951]["fly"] == {"bullet_speed": 60, "att_dis": 100}
     assert wp[1952]["fire"]["1"] == {"skill": 9862, "trigger": "TRIGGER_SINGLE", "burst": 3, "burst_interval": 0.08, "name": "", "cont_cd": 8}
@@ -158,10 +159,10 @@ def test_visual_and_step_values(tmp_path):
     assert "#RRGGBB" in err(tmp_path, base % '    class R(node.RayCast):\n        color = "red"\n')
 
 
-def test_trigger_whitelist_on_base_weapons(tmp_path):
-    src = '''from gfmod import weapon
+def test_trigger_whitelist_on_patched_weapons(tmp_path):
+    src = '''from gfmod import patch_weapon
 
-@weapon(sid=1901, base=1002, name="x", skills={0: {"skill": 9002, "trigger": "TRIGGER_AUTOMATIC"}})
+@patch_weapon(1002, skills={0: {"skill": 9002, "trigger": "TRIGGER_AUTOMATIC"}})
 class G:
     pass
 '''
@@ -169,17 +170,25 @@ class G:
 
 
 @pytest.mark.parametrize("weapon_src,needle", [
-    ('@weapon(sid=1951, base=1002, template=1002, name="x", fire={0: {"skill": 9861, "trigger": "TRIGGER_AUTO"}}, stats={"Att": 1, "AttSpeed": 1})', "只能写一个"),
+    ('@weapon(sid=1951, base=1002, template=1002, name="x", fire={0: {"skill": 9861, "trigger": "TRIGGER_AUTO"}}, stats={"Att": 1, "AttSpeed": 1})', "base=（复制一把原版武器换号的写法）已删除"),
+    ('@weapon(1951, 1002, "x")', "已删除"),                                     # 位置参数的 base 也一样
+    ('@weapon(sid=1951, name="x", fire={0: {"skill": 9861, "trigger": "TRIGGER_AUTO"}}, stats={"Att": 1, "AttSpeed": 1})', "缺少参数 template"),
+    ('@weapon(sid=1951, template=1002, name="x", skills={0: {"skill": 9861}}, fire={0: {"skill": 9861, "trigger": "TRIGGER_AUTO"}}, stats={"Att": 1, "AttSpeed": 1})', "没有参数 skills"),
     ('@weapon(sid=1951, template=1002, name="x", stats={"Att": 1, "AttSpeed": 1})', "必须写 fire"),
     ('@weapon(sid=1951, template="minigun", name="x", fire={0: {"skill": 9861, "trigger": "TRIGGER_AUTO"}}, stats={"Att": 1, "AttSpeed": 1})', "类型名"),
     ('@weapon(sid=1951, template=1002, name="x", fire={0: {"skill": 9861, "trigger": "TRIGGER_AUTO"}}, stats={"Att": 1})', "AttSpeed"),
     ('@weapon(sid=1951, template=1002, name="x", fire={0: {"skill": 9861, "trigger": "TRIGGER_AUTO"}}, stats={"Att": 1, "AttSpeed": 1}, ammo={"type": "rocket", "clip": 3})', "ammo.type"),
-    ('@weapon(sid=1951, base=1002, name="x", stats={"Att": 1})', "只用于 template"),
-    ('@weapon(sid=1951, base=1002, name="x", drop="yes")', "drop 必须是"),
+    ('@weapon(sid=1951, template=1002, name="x", fire={0: {"skill": 9861, "trigger": "TRIGGER_AUTO"}}, stats={"Att": 1, "AttSpeed": 1}, drop="yes")', "drop 必须是"),
 ])
 def test_template_extract_errors(tmp_path, weapon_src, needle):
     src = 'from gfmod import weapon\n\n%s\nclass G:\n    pass\n' % weapon_src
     assert needle in err(tmp_path, src)
+
+
+def test_weapon_base_error_points_to_template(tmp_path):
+    from gfmod_sdk.extract import WEAPON_BASE_REMOVED
+    msg = err(tmp_path, 'from gfmod import weapon\n\n@weapon(sid=1951, base=1202, name="x")\nclass G:\n    pass\n')
+    assert msg == WEAPON_BASE_REMOVED and "template=" in msg and "fundamental=True" in msg and "weapon_fire.md" in msg
 
 
 def test_build_checks_kind_trigger_and_hero_refs(tmp_path):
@@ -195,16 +204,16 @@ class A:
     class R(node.RayCast):
         pass
 
-@weapon(sid=1901, base=1002, name="x", skills={0: {"skill": 9081, "trigger": "TRIGGER_AUTO"}})
+@weapon(sid=1901, template=1002, name="x", fire={0: {"skill": 9081, "trigger": "TRIGGER_AUTO"}}, stats={"Att": 1, "AttSpeed": 1})
 class G:
     pass
 '''
     with pytest.raises(DE) as e:
         built(tmp_path / "b", {"logic/a.py": hero_skill})
     assert "英雄技能" in e.value.message
-    no_trigger = SHOT + '''
+    no_trigger = SHOT.replace("from gfmod import W, fx, node, skill, weapon", "from gfmod import W, fx, node, patch_weapon, skill, weapon") + '''
 
-@weapon(sid=1953, base=1002, name="y", skills={0: {"skill": 9862}})
+@patch_weapon(1002, skills={0: {"skill": 9862}})
 class G3:
     pass
 '''
@@ -243,8 +252,8 @@ def test_spec_helpers():
 def test_drop_default(tmp_path):
     ds = {d["sid"]: d for d in read_declarations(w(tmp_path, SHOT + '''
 
-@weapon(sid=1953, base=1002, name="b")
+@weapon(sid=1953, template=1002, name="b", fire={0: {"skill": 9862, "trigger": "TRIGGER_AUTO"}}, stats={"Att": 1, "AttSpeed": 1}, drop=True)
 class B:
     pass
 '''))if d["kind"] == "weapon"}
-    assert ds[1951]["drop"] is False and ds[1953]["drop"] is True        # template 武器声明 drop=True 才进掉落池；base 武器照旧
+    assert ds[1951]["drop"] is False and ds[1953]["drop"] is True        # 声明 drop=True 才进掉落池

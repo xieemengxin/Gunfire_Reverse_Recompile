@@ -20,14 +20,25 @@ _MOD_JSON = '''{
 }
 '''
 
-_GUNS = '''from gfmod import weapon
+_GUNS = '''from gfmod import W, node, skill, weapon
 
 
-@weapon(sid=1901, base=1002,
+# 每开一枪的技能：一条直线弹（射程 / 弹速取武器属性）。开火按键、射速、弹匣与换弹交给原版的射击方式类（fire 槽的 trigger）
+@skill(sid=9851, kind="shoot", name={"SimpleCN": "试作射击", "English": "Prototype Shot"})
+class PrototypeShot:
+    class Ray(node.RayCast):
+        distance = W("AttDis")
+        speed = W("BulletSpeed")
+
+
+# 从零的武器：原版铁骑（1002）只当外形 / 动作 / 准星模板，数值与开火方式都写在这里（docs/weapon_fire.md）
+@weapon(sid=1901, template="rifle",
         name={"SimpleCN": "试作一型", "English": "Prototype I"},
-        desc={"SimpleCN": "示例武器", "English": "Example weapon"})
+        desc={"SimpleCN": "示例武器", "English": "Example weapon"},
+        fire={0: {"skill": 9851, "trigger": "TRIGGER_AUTO"}},
+        stats={"Att": 20000, "AttSpeed": 300})
 class Prototype1:
-    m_ItemAttr = {'Att': 20000}
+    pass
 '''
 
 

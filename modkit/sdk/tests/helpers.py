@@ -3,7 +3,8 @@ import os
 
 GUN = '''from gfmod import weapon
 
-@weapon(sid=%d, base=1002, name={"SimpleCN": "n", "English": "N"}, desc={"SimpleCN": "d"})
+@weapon(sid=%d, template=1002, name={"SimpleCN": "n", "English": "N"}, desc={"SimpleCN": "d"},
+        fire={0: {"skill": 9002, "trigger": "TRIGGER_AUTO"}}, stats={"Att": 20000, "AttSpeed": 300})
 class G%d:
     pass
 '''

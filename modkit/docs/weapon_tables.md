@@ -95,7 +95,7 @@ set → frozenset。所以任何一张表都可能是只读的，统一用"复�
 * 声明参数 `start_inscriptions`：缺省（None）= 沿用上面的规则；整数 N（0–6）= 开局固定 N 条（0 = 空白）。实现是在 `Create` 里往临时数据写 `InscriptionNum` / `NotInitInscription`，
   调用方自己传了临时数据则以调用方为准。**游戏里要看一眼缺省时开局到底有几条**：每次创建会写一行 `base weapon created sid=… inscriptions=N` 到 `BepInEx/gfmod/runtime.log`。
 * 适用标签：`ValidAddInscription` → `CheckValidItem` 看 `oItem.m_ClassifyTag` 与每条铭刻的 `m_LimitList / m_ExcludeList`
-  （例如要求标签 11 / 20 / 23，或排除标签 1 / 10 / 20）。缺省沿用 base（熔炉 `(5, 26)`）；`tags=[…]` 或类体里写 `m_ClassifyTag` 可改。
+  （例如要求标签 11 / 20 / 23，或排除标签 1 / 10 / 20）。缺省沿用模板的；`tags=[…]` 或类体里写 `m_ClassifyTag` 可改。
   标签同时进 `g_WeaponClassifyTag`（`apply_weapon` 已遍历）。
 
 ### 等级规则：公式等级 + 累计升级

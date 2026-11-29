@@ -6,7 +6,8 @@ from test_finder import make_mod
 GOOD = '''
 from gfmod import weapon
 
-@weapon(%d, base=1002, name='Good')
+@weapon(%d, template=1002, name='Good', fire={0: {'skill': 9002, 'trigger': 'TRIGGER_AUTO'}}, stats={'Att': 20000, 'AttSpeed': 300},
+        drop=True)
 class G(object):
     m_ComponentAttr = {'Bullet': {'Damage': {'Base': 7}}}
 '''

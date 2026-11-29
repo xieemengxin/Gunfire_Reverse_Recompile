@@ -209,7 +209,7 @@ def test_monster_sid_range(tmp_path):
 @pytest.mark.parametrize("ref", [
     '''from gfmod import hero\n@hero(sid=540, name="h", slots={"Career": 9998, "Throw": 9997}, model="assets/p", extra_skills=[{"skill": 46001, "key": "Z"}])\nclass H:\n    pass\n''',
     '''from gfmod import mode\n@mode(id="m", enter=46001)\nclass M:\n    pass\n''',
-    '''from gfmod import weapon\n@weapon(sid=1901, base=1002, name="g", skills={0: {"skill": 46001, "trigger": "TRIGGER_AUTO"}})\nclass G:\n    pass\n''',
+    '''from gfmod import weapon\n@weapon(sid=1901, template=1002, name="g", fire={0: {"skill": 46001, "trigger": "TRIGGER_AUTO"}}, stats={"Att": 1, "AttSpeed": 1})\nclass G:\n    pass\n''',
 ])
 def test_monster_skill_not_referenced_by_heroes_or_weapons(tmp_path, ref):
     with pytest.raises(DeclarationError, match="引用了怪物技能 46001"):

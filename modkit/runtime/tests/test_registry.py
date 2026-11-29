@@ -4,11 +4,15 @@ import sys
 import pytest
 
 
-def declare_weapon(game, sid=1901, mod='alpha', base=1002, attrs=None, name='Gun'):
+def declare_weapon(game, sid=1901, mod='alpha', template=1002, attrs=None, name='Gun', **meta):
+    # 从零的 template 武器（开火槽放原版技能 9002，模板只给外形）；meta 里可再给 drop / fundamental 等
     body = {'__module__': 'gfmods.%s.x' % mod}
     body.update(attrs or {})
     cls = type('Gun%d' % sid, (object,), body)
-    game.gfmod._registry.declare('weapon', mod, sid, base, cls, {'name': name})
+    dMeta = {'name': name, 'template': template, 'fire': {0: {'skill': 9002, 'trigger': 'TRIGGER_AUTO'}},
+             'stats': {'Att': 20000, 'AttSpeed': 300}}
+    dMeta.update(meta)
+    game.gfmod._registry.declare('weapon', mod, sid, None, cls, dMeta)
     return cls
 
 
@@ -27,15 +31,15 @@ AUTHOR = {
 def check_applied(game, sid=1901):
     pc, ci = game.pc, game.cl_item
     cls = ci.GetItemCls(sid)
-    base = ci.GetItemCls(1002)
-    assert cls is not base and issubclass(cls, base)
-    assert cls.m_SID == sid and base.m_SID == 1002
+    tpl = ci.GetItemCls(1002)
+    assert cls is not tpl and not issubclass(cls, tpl)          # 从零生成，不继承模板的类
+    assert cls.m_SID == sid and tpl.m_SID == 1002
     ca = cls.m_ComponentAttr
-    assert ca['Bullet']['BulletType'] == 4502
+    assert ca['Bullet']['BulletType'] == 4502                   # 没写 ammo：弹匣取模板的（副本），类体再合并
     assert ca['Bullet']['Damage'] == {'Base': 9, 'Crit': 1}
-    assert ca['Fire'] == {'Rate': 3} and ca['Extra'] == {'X': 1}
-    assert base.m_ComponentAttr['Bullet']['Damage'] == {'Base': 5, 'Crit': 1}
-    assert 'Extra' not in base.m_ComponentAttr
+    assert 'Fire' not in ca and ca['Extra'] == {'X': 1}         # 模板的特殊组件不带过来
+    assert tpl.m_ComponentAttr['Bullet']['Damage'] == {'Base': 5, 'Crit': 1}
+    assert 'Extra' not in tpl.m_ComponentAttr
     assert cls.m_Name == 'Gun'
     assert sid in game.cl_putdata.GetAllPutWeapon()
     assert sid in pc.GetUnlockWeapon()
@@ -53,7 +57,7 @@ def check_applied(game, sid=1901):
 
 
 def test_apply_weapon(game):
-    declare_weapon(game, attrs=AUTHOR)
+    declare_weapon(game, attrs=AUTHOR, drop=True)
     assert game.gfmod._registry.apply() == [1901]
     check_applied(game)
 
@@ -68,7 +72,7 @@ def test_name_dict_and_str(game):
 
 
 def test_apply_twice_same(game):
-    declare_weapon(game, attrs=AUTHOR)
+    declare_weapon(game, attrs=AUTHOR, drop=True)
     r = game.gfmod._registry
     r.apply()
     first = table_snapshot(game.pc)
@@ -87,7 +91,7 @@ def test_apply_twice_same(game):
 def test_apply_restores_after_table_rebuild(game):
     pc = game.pc
     old = {n: (dict(v) if hasattr(v, 'keys') else v) for n, v in table_snapshot(pc).items()}
-    declare_weapon(game, attrs=AUTHOR)
+    declare_weapon(game, attrs=AUTHOR, drop=True)
     game.gfmod._registry.apply()
     RO = game.cl_only.ReadOnly
     for n, v in old.items():
@@ -127,10 +131,31 @@ def test_good_bullet_override(game):
     assert game.cl_item.GetItemCls(1901).GetBulletType() == 4503
 
 
-def test_missing_base(game):
-    declare_weapon(game, base=9999)
-    with pytest.raises(ValueError):
+def test_missing_template(game):
+    declare_weapon(game, template=1999)
+    with pytest.raises(ValueError, match='not a weapon of the game'):
         game.gfmod._registry.apply()
+    game.gfmod._registry.clear()
+    declare_weapon(game, 1902, template=None)
+    with pytest.raises(ValueError, match='template= is required'):
+        game.gfmod._registry.apply()
+
+
+def test_weapon_base_is_removed(game):
+    # @weapon(base=…)（复制一把原版武器换号）已删除：装饰器当场报错，直接登记的 base 声明整轮回滚
+    with pytest.raises(ValueError) as e:
+        game.gfmod.weapon(1901, base=1002, name='Gun')
+    msg = str(e.value)
+    assert 'base=' in msg and 'template=' in msg and 'weapon_fire.md' in msg
+    with pytest.raises(ValueError):
+        game.gfmod.weapon(1901, 1002, 'Gun')                     # 位置参数的 base 也一样
+    cls = type('Gun', (object,), {'__module__': 'gfmods.alpha.x'})
+    game.gfmod._registry.declare('weapon', 'alpha', 1901, 1002, cls, {'name': 'Gun', 'template': 1002})
+    with pytest.raises(ValueError, match='has been removed'):
+        game.gfmod._registry.apply()
+    assert 1901 not in game.pc.g_ItemPath
+    import inspect
+    assert 'skills' not in inspect.signature(game.gfmod.weapon).parameters     # 开火槽只有 fire=
 
 
 def test_state_and_clear(game):
@@ -159,12 +184,10 @@ def test_sid_outside_client_weapon_range_is_rejected(game, sid):
 
 
 def test_model_gives_weapon_its_own_shape(game):
-    reg = game.gfmod._registry
-    mk = lambda n: type(n, (), {'__module__': 'gfmods.alpha.x'})
-    reg.declare('weapon', 'alpha', 1901, 1002, mk('A'), {'name': 'a', 'model': 'assets/m'})
-    reg.declare('weapon', 'alpha', 1902, 1002, mk('B'), {'name': 'b', 'model': None})
-    reg.declare('weapon', 'alpha', 1903, 1002, mk('C'), {'name': 'c'})
-    reg.apply()
+    declare_weapon(game, 1901, name='a', model='assets/m')
+    declare_weapon(game, 1902, name='b', model=None)
+    declare_weapon(game, 1903, name='c')
+    game.gfmod._registry.apply()
     g = game.cl_item.GetItemCls
     assert g(1901).m_Shape == 1901                       # 自己的外形号（目录里没有被改的贴图也一样）
     assert g(1902).m_Shape == g(1002).m_Shape            # 没声明 model：沿用原外形
@@ -173,7 +196,7 @@ def test_model_gives_weapon_its_own_shape(game):
 
 def test_weapon_decorator_records_model_in_meta(game):
     cls = type('D', (), {'__module__': 'gfmods.alpha.x'})
-    game.gfmod.weapon(1904, 1002, 'd', model='assets/m')(cls)
+    game.gfmod.weapon(1904, name='d', template=1002, model='assets/m')(cls)
     assert game.gfmod._registry.declarations('weapon')[-1]['meta']['model'] == 'assets/m'
     with pytest.raises(TypeError):
-        game.gfmod.weapon(1905, 1002, 'e', look={})
+        game.gfmod.weapon(1905, name='e', template=1002, look={})

@@ -24,15 +24,24 @@ modkit/sdk/gfmod install mygun/build/mygun "<游戏目录>"
 ```
 
 ```python
-from gfmod import weapon, on_game_start
+from gfmod import W, node, skill, weapon
 
-@weapon(sid=1901, base=1002, name={"SimpleCN": "试作一型", "English": "Prototype I"})
+@skill(sid=9851, kind="shoot", name={"SimpleCN": "试作射击", "English": "Prototype Shot"})   # 每开一枪的技能（docs/weapon_fire.md）
+class PrototypeShot:
+    class Ray(node.RayCast):
+        distance = W("AttDis")
+        speed = W("BulletSpeed")
+
+@weapon(sid=1901, template="rifle", name={"SimpleCN": "试作一型", "English": "Prototype I"},
+        fire={0: {"skill": 9851, "trigger": "TRIGGER_AUTO"}}, stats={"Att": 16000, "AttSpeed": 300})
 class Prototype1:
-    m_ItemAttr = {'Att': 16000}          # 只写与 base 不同的部分，dict 会与 base 递归合并
+    pass
 ```
 
 - `sid`：1001–1999 里游戏没占用的号（建议 1900–1997），跨 mod 不能重复。客户端用这个范围判断是不是武器，
-  超出范围的武器丢到地上会显示错乱。`base`：一把现有武器的 SID，外观和图标沿用它。
+  超出范围的武器丢到地上会显示错乱。`template`：一把原版武器（号或类型名），只借它的外形、动作、准星、开镜与开火声；
+  数值（`stats`）、开火槽（`fire`）、弹匣（`ammo`）都是自己的。复制原版武器换号的 `base=` 写法已删除（构建报错并指向 `template=`）；
+  改原版武器本身用 `@patch_weapon`。
 - `model`（可选）：模型目录，给武器换一套自己的外观。流程：`modkit/sdk/gfmod export weapon 1002 -o mygun/assets/proto3`
   把原版武器的外观导出成目录（`model.json`、`textures/*.png`、`icon.png`，参考资料在 `reference/`，需要 UnityPy 和游戏资源索引，
   见 `modkit/assets/README.md`）→ 改里面的 PNG → 声明 `model="assets/proto3"`。没改过的图和 `model.json` 里没列出的条目保持原样；
