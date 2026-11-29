@@ -507,27 +507,38 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
     Check("第 3 位没取到 -> 报缺失（1、2 位允许空）", string.Join(",", BagCards.Missing(cards)) == "3");
     Check("没有第 3 位的条目也算缺失", BagCards.Missing(new[] { new BagCardData { Pos = 1, ItemId = 1, Sid = 1 } }).Contains(3));
 
-    var l = BagLayout.Compute(3);
-    Check("三张卡左右对称、间距不超过上限", l.CardX.Count == 3 && l.CardX[1] == 0f && Math.Abs(l.CardX[0] + l.CardX[2]) < 1e-3f && l.Pitch == BagLayout.MaxPitch, l.Describe());
-    Check("三张卡放得下：不越界、不重叠", l.Fits(), l.Describe());
-    Check("卡片间留有空隙（换枪按钮在两张卡之间）", l.Pitch - BagLayout.CardWidth >= 60f && l.ExchangeX == (l.CardX[0] + l.CardX[1]) / 2f);
-    var ammo = new BagBlock("ammo", 513f, 233f, 0f, 0f);
-    var extra = new BagBlock("extra", 486f, 175f, 0.5f, 1f);
-    var (pa, pe) = BagBlocks.Place(BagLayout.RefWidth, BagLayout.RefHeight, ammo, extra);
-    var cardsBottom = BagLayout.CardsTop - BagLayout.CardsHeight;
-    Check("底部两块：合计宽不超过面板 1/4、各自高不超过 1/5", pa.Width + pe.Width <= BagLayout.RefWidth / 4f + 1e-3f && pa.Height <= BagLayout.RefHeight / 5f && pe.Height <= BagLayout.RefHeight / 5f && pa.Scale == pe.Scale && pa.Scale < 0.5f, $"{pa.Scale} {pa.Width}+{pe.Width}");
-    Check("底部两块：分别贴左下角与右下角，互不重叠、不越界、在三张卡下方", pa.Left < -BagLayout.RefWidth / 2f + 30f && pe.Right > BagLayout.RefWidth / 2f - 30f && !BagBlocks.Overlap(pa, pe) && BagBlocks.Inside(pa, BagLayout.RefWidth, BagLayout.RefHeight, cardsBottom) && BagBlocks.Inside(pe, BagLayout.RefWidth, BagLayout.RefHeight, cardsBottom), $"{pa.Bottom}..{pa.Top} {pe.Bottom}..{pe.Top} 卡下缘 {cardsBottom}");
-    Check("枢轴位置换算（左下枢轴 / 上缘中点枢轴）", Math.Abs(pa.X - pa.Left) < 1e-3f && Math.Abs(pa.Y - pa.Bottom) < 1e-3f && Math.Abs(pe.X - (pe.Left + pe.Width / 2f)) < 1e-3f && Math.Abs(pe.Y - pe.Top) < 1e-3f);
-    var (px, py) = BagBlocks.Popup(pe, 514f, BagLayout.RefWidth);
-    Check("悬浮详情卡夹在面板内、在槽上方", Math.Abs(px) + 257f <= BagLayout.RefWidth / 2f && py > pe.Top);
-    var (sa, se) = BagBlocks.Place(1280f, 720f, ammo, extra);
-    Check("别的分辨率下仍满足占比与不重叠", sa.Width + se.Width <= 320f + 1e-3f && sa.Height <= 144f && !BagBlocks.Overlap(sa, se));
-    var (ta, te) = BagBlocks.Place(1920f, 1080f, new BagBlock("a", 100f, 50f, 0f, 0f), new BagBlock("b", 120f, 40f, 0f, 0f));
-    Check("本来就小的块不放大", ta.Scale == 1f && te.Scale == 1f);
-    var two = BagLayout.Compute(2);
-    Check("两张卡也能算（原版两枪位）", two.Fits() && two.CardX.Count == 2 && Math.Abs(two.CardX[0] + two.CardX[1]) < 1e-3f);
-    var five = BagLayout.Compute(5);
-    Check("卡片太多时间距收紧到刚好放下（不越界）", five.Pitch < BagLayout.MaxPitch && Math.Abs(five.CardX[4]) + BagLayout.CardWidth / 2f <= BagLayout.RefWidth / 2f + 1e-3f);
+    foreach (var (w, h) in new[] { (1280f, 720f), (1920f, 1080f), (2560f, 1440f), (3840f, 2160f), (1600f, 1200f), (3440f, 1440f) })
+    {
+        var pl = PageLayout.Compute(w, h);
+        Check($"自绘页版式 {w:0}x{h:0}：三卡等宽、互不重叠、都在页内、底栏不超 1/8 高", pl.Valid() && pl.Cards.Count == 3 && Math.Abs(pl.Cards[0].Card.W - pl.Cards[2].Card.W) < 1e-3f && pl.Footer.H <= h / 8f, pl.Describe());
+        Check($"自绘页 {w:0}x{h:0}：卡内各区不越出卡片，卡片不压底栏", pl.Cards.All(c => c.Card.Contains(c.Inscriptions) && c.Inscriptions.H > 80f * pl.Scale) && pl.Cards.All(c => !c.Card.Overlaps(pl.Footer)), pl.Describe());
+    }
+
+    var pg = PageLayout.Compute(1920f, 1080f);
+    Check("底栏：左弹药右备用武器槽，不重叠", pg.Ammo.Right <= pg.Spare.Left && pg.Ammo.X < pg.Spare.X);
+    Check("三张卡从左到右依次排列、左右对称", pg.Cards[0].Card.X < pg.Cards[1].Card.X && pg.Cards[1].Card.X < pg.Cards[2].Card.X && Math.Abs(pg.Cards[0].Card.X + pg.Cards[2].Card.X) < 1e-3f);
+    var (rh0, f0, s0) = pg.InscriptionRows(0, 300f);
+    var (rh3, f3, s3) = pg.InscriptionRows(3, 300f);
+    var (rh6, f6, s6) = pg.InscriptionRows(6, 300f);
+    var (rh20, f20, s20) = pg.InscriptionRows(20, 300f);
+    Check("铭刻行：没有时为 0；条数多时行高与字号缩小；放不下时截断而不溢出", s0 == 0 && rh3 > rh6 && f3 >= f6 && s3 == 3 && s6 == 6 && rh3 * s3 <= 300f + 1e-3f && rh6 * s6 <= 300f + 1e-3f && s20 < 20 && rh20 * s20 <= 300f + 1e-3f && f20 >= 9f * pg.Scale - 1e-3f, $"{rh3} {rh6} {s20}");
+
+    Check("元素：位标志换算", BagPage.ElementOf(1024) == Element.Fire && BagPage.ElementOf(512) == Element.Corrosion && BagPage.ElementOf(256) == Element.Thunder && BagPage.ElementOf(2048) == Element.Normal && BagPage.ElementOf(0) == Element.Normal && BagPage.ElementName(Element.Fire, true) == "火");
+    Check("铭刻种类：双子 / 专属 / 稀有 / 普通 / 蚀刻", BagPage.KindOf("DoubleIns") == InsKind.Gemini && BagPage.KindOf("Exclusive") == InsKind.Exclusive && BagPage.KindOf("rare") == InsKind.Rare && BagPage.KindOf("Normal") == InsKind.Normal && BagPage.KindOf(null) == InsKind.Normal && BagPage.KindOf("Normal", true) == InsKind.Etch);
+    var st = BagPage.StatRows(145f, 100, 20000, 1000, 9, 300, true);
+    Check("属性换算（与原版 CalculateNum 一致）", st[0] == ("伤害", "145") && st[1] == ("暴击倍率", "2.0x") && st[2] == ("弹匣", "9"));
+    Check("属性：多弹丸写成 Att x 弹丸数；射速换算；异常概率", BagPage.StatRows(30f, 500, 15000, 2500, 5, 100, true)[0].Value == "30x5" && BagPage.StatRows(1, 100, 0, 0, 1, 100, true)[3].Value == "99" && BagPage.StatRows(1, 100, 0, 2500, 1, 0, true)[3].Value == "-" && BagPage.StatRows(1, 100, 0, 2500, 1, 0, true)[4].Value == "25%");
+    Check("品质色：白 / 绿 / 蓝 / 紫 / 橙互不相同", new[] { 1, 2, 3, 4, 5 }.Select(BagPage.QualityColor).Distinct().Count() == 5);
+    var data = new BagPageData { HeroKey = 0, CurrentPos = 3 };
+    data.Cards.Add(new BagCardData { Pos = 1, ItemId = 7, Sid = 1002, Grade = 5, EnhanceCount = 1, Inscriptions = new() { 4801 } });
+    data.Cards.Add(new BagCardData { Pos = 2 });
+    data.Cards.Add(new BagCardData { Pos = 3, ItemId = 9, Sid = 1960, Grade = 4 });
+    data.Ammo.Add(new AmmoEntry { Sid = 4502, Amount = 120, Max = 300 });
+    data.Spare.Add(new SpareSlot { Slot = 1, Pos = 11101, Sid = 1002 });
+    var d1 = data.Diag(); var s1 = data.Signature();
+    Check("GFDIAG bag-data：纯 ASCII、含 SID / 等级 / 铭刻条数 / 空位", d1.All(ch => ch < 128) && d1.Contains("pos1[sid=1002 grade=5+1 ins=1") && d1.Contains("pos2[empty]") && d1.Contains("pos3[sid=1960") && d1.Contains("ammo=4502:120/300") && d1.Contains("cur=3"), d1);
+    data.Cards[2].Inscriptions.Add(4802);
+    Check("刷新判据：内容变了签名才变", s1 != data.Signature() && data.Signature() == data.Signature());
 
     var root = NewRoot();
     Mod(root, "a", "a", "", W(20001).Replace("\"desc\":{}", "\"desc\":{},\"inscribable\":true") + "," + W(20002));

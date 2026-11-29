@@ -27,17 +27,44 @@
   只显示图标、名称、等级、描述与四个数字，另有 `Inscription_PCunit`(`PCInscription`) 与 `txt_exInscription1/2`（`ShowExInscription`，只显示天赋带来的额外铭刻文字），**没有铭刻列表**，也不显示元素。
 * 数据来源汇总：位置 → `Item.ItemManager.GetItemByPos(pos, heroID)`（`ItemObject`：`ItemID / SID / Shape / Pos`）→ `ItemPropCache.GetPropByItem(ItemID)`（`NewItemProp`）。弹药显示读 `NewItemProp.CurBullet / MaxBullet` 与背包弹药（`PackageBulletInfo_Logic`）。
 
-### 新版式（`BagUi.Mode = auto|always|off`，`BagUiView`）
+### 自绘武器页（`BagUi.Mode = always|auto|off`，缺省 always；`BagUiView.cs` / `BagUiModel.cs`）
 
-1. **复用原版卡**：把二号位卡复制一份当第 3 张。必须先放进一个未激活的临时父节点、改名为 `3`、再挂回 `list_equip`——这样它第一次激活时 `Awake` 解析到 3，之后与一、二号位同一套脚本（名称、等级、元素、基础属性、铭刻列表，初始武器有铭刻时自然显示）。
-2. 旧式短卡用 `CanvasGroup`（alpha 0、不挡射线）屏蔽，不销毁、不停用，原脚本照常跑。
-3. 版式（`BagLayout`）：三张卡中心距 600（原一、二号位 606）→ x = -600 / 0 / 600，宽 530，最外缘 ±865，间隙 70；换枪按钮在一、二号位正中（x=-300）；
-   底部两块用同一个缩放（`BagBlocks.Place`）：合计宽不超过面板宽的 1/4、各自高不超过 1/5（1920x1080 下缩放 0.48，约 246x112 与 233x84），弹药区贴左下角、备用武器槽贴右下角（离边 20px），上缘都在卡片下沿（y=-345）之下；
-   备用武器槽的悬浮详情跟着槽水平居中、夹在面板内。脚本刷新或布局组件可能把位置 / 缩放改回去，所以 `BagUiTicker` 每 0.25 秒核对一次并改回（面板关闭 / 出错后停止）；`tips_1/tips_2` 跟着卡走。
-4. 启用条件：`auto` = 第 3 位当前武器的 SID 是 mod 声明了 `inscribable` 的武器（`client.json` 的 `weapons[].inscribable`）；`always` 任何时候都用；`off` 永不。出任何错都撤销改动并写日志。
-5. 启用判断：打开时判一次，之后每 0.25 秒再判（第 3 位数据晚到会补上，状态变化记一条日志）。日志：`背包[三卡] 模式=… 第3位 SID=… -> 用三卡版式；位1: SID=… 等级=… 铭刻N条[…] | 位2 … | 位3 …`，随后 `ShotService.Request(0.8, "bag")` 截一张。
-6. **没做的 / 没把握的**：长按弃枪在第 3 张卡上会发 `C2GSItemContainerOp`（逻辑层 `CFundamentalWeapon.ValidDrop` 为 0，期望被拒，见验证清单）；一、二号位弹药 / 换枪 `PCPackageChangeWeapon` 只管 1、2 位，未改；
-   `lay_tag`（卡片右侧的标签条，默认关）在新间隙里会压到相邻卡。
+放弃了"复制二号位卡 + 重排底部块"的改造做法（实机出现过"首次打开是原版"、布局被脚本改回等问题），改成**屏蔽原版、整页自绘**。
+
+**数据入口**（原版脚本怎么取就怎么取，`BagData`）：
+
+| 内容 | 入口 |
+|---|---|
+| 位置 -> 物品 | `Item.ItemManager.GetItemByPos(pos, heroID)`：`heroID==0` 时内部取 `HeroCtrlMgr.HeroID`，再查 `HeroItemInfoDict[hero].Pos2ItemID`（IDA 反编译确认）。位 1、2 主武器，位 3 初始武器，**11101..11103 = 备用（秘藏）武器槽**（`PC_Package_MythWeapon_Logic.InitTransform` 里槽节点名 "1/2/3" + 11100）。先用缺省键，取不到再试 `HeroCtrlMgr.GetHeroID()` |
+| 物品 -> 属性 | `ItemPropCache.GetPropByItem(ItemID)`（`NewItemProp`：`Grade Att Trajectory CrazyEff DebuffProb MaxBullet CurBullet AttSpeed ElementType Quality Inscription Enhance AddInscriptionTimes`） |
+| 名称 / 图标 | `ItemData.GetAvailableWeaponData(SID)`（`Name`、`IconID`）→ `PCWeaponInfoManager.GetSkinIconFromItemObject` → `IconData.GetIconData(id).IconPath` → `ItemUIFunction.SetImageSpriteByPath(Image, path)` |
+| 属性换算 | 与原版 `PCWeaponBaseTitle.CalculateNum`（IDA 反编译）一致：伤害 = `Trajectory*Att/100`（弹丸数 > 1 写成 `Att x 弹丸数`）、暴击倍率 = `CrazyEff/10000` 取一位小数、异常概率 = `DebuffProb/100`、弹匣 = `MaxBullet`；射速用原版的简化支路 `10000/(10000/AttSpeed + 1)`（原版有按弹匣与换弹时间的更细算法，数值可能略有出入） |
+| 铭刻 | `NewItemProp.Inscription`（6 槽，0 为空位）→ `inscriptionData.GetInscriptionData(SID)`：`Name / Desc / ItemType`（种类按 `PCInscriptionDefine.Normal/Rare/DoubleIns/Exclusive` 对照）；蚀刻按 `AddInscriptionTimes` 把末尾几条标为蚀刻（启发式） |
+| 弹药 | `ItemManager.GetBulletAmount(弹种 SID 4502/4503/4504, out 数量, out 上限)` |
+| 手持位 | `HeroEquipWeapon.CurPos` |
+
+`GFDIAG bag-data` 日志（内容变化时记一条，纯 ASCII）：`hero=<读到数据用的键> cur=<手持位> pos1[sid= grade=等级+强化数 ins=铭刻数 named=取到文本的铭刻数 ele= q= icon= mag=]… ammo=… spare=…`。
+之前"读到 0"的原因：日志里那两次都是在局外 / 加载界面实例化背包时记的（那时没有任何武器数据，`位1..3: 空` 是真空），而旧实现的 `current` 指向那个会被销毁的面板、
+定时核对遇到 Unity 空对象就永远 return，局内真正打开的面板没有被处理。现在：每次 `OnEnable` 重新接管、定时器找不到面板时每秒用 `FindObjectOfType` 兜底、读不到时日志写明键。
+
+**页面结构**（`PageLayout`，按页面实际尺寸排布，1280x720 到 3840x2160 都过离线测试）：
+* 挂在 `lay_package/lay_weapon` 下的全拉伸节点 `gfmod_bagpage`；屏蔽 `list_equip`、`bullet_section`、`extra_weapon_section`、`extra_weapon_show`（`CanvasGroup` alpha 0 + 不挡射线，不销毁，原脚本照常跑）。
+* 上方三张等宽卡（卡头 "1 一号位 / 2 二号位 / 3 初始武器"，手持的卡青色描边并标 [手持]）：图标、名称（品质色，自动缩字）、等级（+强化 ×N）、元素、5 行属性、铭刻列表（名称按种类着色，双子 / 蚀刻加标记，描述在名称下一行，每条自动缩字，放不下的截断并写 "+N"）；空位写"空"。
+* 底栏（高度 ≤ 页面高的 1/8）：左弹药（图标 + 数量/上限），右备用武器槽（三格图标）。
+* 美术：沿用游戏的图标精灵（`SetImageSpriteByPath`）与 TMP 字体，底板为纯色块（取不到精灵时图标退成淡色块并记日志）。
+
+**原版卡上的操作逐项取舍**：
+
+| 操作 | 处理 |
+|---|---|
+| 交换一、二号位（`weapon_exchang` / 按键） | 一、二号位卡头加"换位 1↔2"按钮，**透传**：触发原版 `list_equip/weapon_exchang` 的 `Button.onClick`；原版热键绑定照常有效（原节点没销毁） |
+| 备用武器槽点击（`OnClickMythWeapon` → `C2GSItemContainerOp` 交换） | **透传**：触发原版 `extra_weapon_section/<槽号>` 的 `onClick` |
+| 长按弃枪（`DeleteItem`） | **暂不支持**（自绘页没有弃枪；原版热键仍能用，若原版绑定在被屏蔽的节点上则不可用，实机确认） |
+| 悬浮看铭刻详情 | 自绘卡里铭刻描述直接显示，不需要悬浮 |
+| 对比 | 背包里没有对比（对比是地面拾取卡 `pc_panel_weaponcontrast` 的功能），不涉及 |
+| 关闭 / 切页签 / Esc / Tab | 页面只是 `lay_weapon` 下的子节点，随原页签显隐；除按钮外所有 Image 都 `raycastTarget=false`，没有全屏对象 |
+
+刷新：挂在原版刷新回调 `PCPackageWeaponHead_Logic.RefreshByItemData`、`PackageBulletInfo_Logic.RefreshByItemData`、`PC_Package_MythWeapon_Logic.RefreshWeapon` 之后（打标记，下一帧重画），另有每 0.25 秒的轮询（签名不变不重画）。出错：还原原版并停止重试，直到下次打开。
 
 ## 2. 工匠（铭刻商店）
 
@@ -58,7 +85,7 @@
 ### 自绘卡（`SmithUi.Mode = auto|always|off`，`SmithThirdView`）
 
 * 在面板右缘叠一张 330x600 的窄卡：标题（武器名 + 等级）、铭刻名称列表（`WarInscriptionManager.GetInscriptionList(物品ID)` 的 `name`，最多 6 条）、按钮（升级 / 蚀刻 / 洗练）。
-* 数据：第 3 位物品（`ItemManager.GetItemByPos(3)`）→ `WarInscriptionManager.ReturnCurInscriptionList()` 里 `m_ObjectID` 相同的单元 → 选项的费用与状态；"重铸"（双子）永不画，状态 2（隐藏）不画，状态 3 画灰。
+* 数据：第 3 位物品（`BagData.FindItem(3)`，与背包同一入口）→ `WarInscriptionManager.ReturnCurInscriptionList()` 里 `m_ObjectID` 相同的单元 → 选项的费用与状态；"重铸"（双子）永不画，状态 2（隐藏）不画，状态 3 画灰。
 * 点击发与原版同一条请求 `WarInscriptionManager.SendRequest(物品ID, 选项号)`；扣钱、判断能不能升级全在逻辑层。
 * 刷新在 `InitPanel / RefreshPanel / ItemPropChange` 之后，`OnDisable` 隐藏。启用条件同背包。日志 `工匠[第3位] … 画自绘卡：物品=… 铭刻[…] 按钮[升级:300 蚀刻:600(灰) …]`，并截图 `smith`（每次打开面板 0.5 秒后截一张，背包同理 `bag`）。
 

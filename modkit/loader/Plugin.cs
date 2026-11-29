@@ -17,7 +17,7 @@ public class Plugin : BasePlugin
     /// <summary>自绘关卡进度条的启用方式（配置 LevelBar.Mode：auto 仅当本局有插入关序或自定义幕 / always / off）。</summary>
     internal static LevelBarPolicy.Mode BarMode = LevelBarPolicy.Mode.Auto;
     /// <summary>背包界面的三武器版式（配置 BagUi.Mode：auto 仅当第 3 位是可带铭刻的 mod 基础武器 / always / off）。</summary>
-    internal static BagUiMode BagMode = BagUiMode.Auto;
+    internal static BagUiMode BagMode = BagUiMode.Always;
     /// <summary>工匠界面的第 3 个枪位自绘卡（配置 SmithUi.Mode，取值同 BagUi.Mode）。</summary>
     internal static BagUiMode SmithMode = BagUiMode.Auto;
 
@@ -33,8 +33,8 @@ public class Plugin : BasePlugin
         if (ShotService.Init(StateDir)) AddComponent<ShotUpdater>();
         BarMode = LevelBarPolicy.ParseMode(Config.Bind("LevelBar", "Mode", "auto",
             "加载界面的关卡进度条：auto = 仅当本局有插入关序或自定义幕时用自绘的（屏蔽原版）；always = 总是用自绘的（与原版对照）；off = 总是用原版。").Value);
-        BagMode = BagUiPolicy.ParseMode(Config.Bind("BagUi", "Mode", "auto",
-            "背包界面（Tab）的武器区：auto = 仅当初始武器位是 mod 声明了可带铭刻的基础武器时改成一号位 / 二号位 / 初始武器三张并排的卡（屏蔽原版的短卡）；always = 总是用（与原版对照）；off = 总是用原版。").Value);
+        BagMode = BagUiPolicy.ParseMode(Config.Bind("BagUi", "Mode", "always",
+            "背包界面（Tab）的武器页：always（缺省）= 屏蔽原版武器区 / 弹药区 / 备用武器槽，自绘一张页（一号位 / 二号位 / 初始武器三张卡 + 底栏弹药与备用武器）；auto = 仅当初始武器位是 mod 声明了可带铭刻的基础武器时才用；off = 完全不碰原版。").Value);
         SmithMode = BagUiPolicy.ParseMode(Config.Bind("SmithUi", "Mode", "auto",
             "工匠界面：auto = 仅当初始武器位是 mod 声明了可带铭刻的基础武器时，在面板右缘多画一张初始武器的卡（升级 / 蚀刻 / 洗练）；always = 只要服务端给了第 3 位武器的选项就画；off = 不画。").Value);
 

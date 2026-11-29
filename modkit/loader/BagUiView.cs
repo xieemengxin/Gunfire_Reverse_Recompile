@@ -1,33 +1,197 @@
-// 背包界面（Tab）三武器版式的改造部分（数据模型与排布在 BagUiModel.cs，结构与依据见 modkit/docs/weapon_ui.md）。
-// 入口：PC_Package_logic.OnEnable 之后调用 BagUiView.Apply(panel)（背包每次打开都走到，幂等）。
-// 做法（复用原版卡片）：
-//   1) 在 lay_package/lay_weapon/list_equip 下找二号位卡（节点名 "2"，PCPackageWeaponHead_Logic）与旧式基础武器卡（节点名 "3"，PCPackageBaseWeapon_Logic）；
-//   2) 把二号位卡复制一份：先放进一个未激活的临时父节点、改名成 "3"、再挂回 list_equip——它的 Awake 用 int.Parse(节点名) 取位置，
-//      所以必须在改名之后才第一次激活；之后它自己按位置 3 向 ItemManager 取武器并显示名称、等级、元素、基础属性与铭刻列表（和一、二号位同一套脚本）；
-//   3) 屏蔽旧式短卡（CanvasGroup alpha 0 且不挡射线，不销毁、不停用，原脚本照常跑）；
-//   4) 三张卡并排（BagLayout），"换枪"按钮移到一、二号位之间，弹药区（bullet_section）缩小后放到底部右侧。
-// 任何一步出错都撤销已做的改动（恢复原版面）并写日志；日志里记下各卡取到的数据，截图诊断（ShotService）在刷新后抓一张。
+// 背包（Tab）武器页：屏蔽原版武器区 / 弹药区 / 备用武器槽，自绘一张页（数据与版式在 BagUiModel.cs，依据见 modkit/docs/weapon_ui.md）。
+// 数据入口（与原版脚本同一条路）：
+//   * 装备位 -> 物品：Item.ItemManager.GetItemByPos(pos, heroID)（heroID 缺省 0 = HeroCtrlMgr.HeroID；位 1、2 主武器，3 初始武器，11101..11103 备用武器槽）；
+//   * 物品 -> 属性：ItemPropCache.GetPropByItem(ItemID)（NewItemProp：Grade / Att / Trajectory / CrazyEff / DebuffProb / MaxBullet / CurBullet / AttSpeed / ElementType / Quality / Inscription / Enhance）；
+//   * 名称与图标：ItemData.GetAvailableWeaponData(SID)（Name / IconID）-> PCWeaponInfoManager.GetSkinIconFromItemObject -> IconData.GetIconData(id).IconPath -> ItemUIFunction.SetImageSpriteByPath；
+//   * 铭刻文本：inscriptionData.GetInscriptionData(SID)（Name / Desc / ItemType，种类对照 PCInscriptionDefine）；
+//   * 弹药：ItemManager.GetBulletAmount(弹种 SID 4502/4503/4504, out 数量, out 上限)；当前手持位：HeroEquipWeapon.CurPos。
+// 每次读数把三把武器的 SID / 等级 / 铭刻条数记一条 "GFDIAG bag-data"（只在内容变化时记）。
+// 屏蔽原版：CanvasGroup alpha 0 且不挡射线（不销毁、不停用，原脚本照常跑）。出错一律还原并停手。
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using HarmonyLib;
 using UnityEngine;
+using UnityEngine.UI;
+using TMPro;
 
 namespace GFMod.Loader;
 
+static class BagData
+{
+    static readonly int[] BulletSids = { 4502, 4503, 4504 };
+    public const int SparePosBase = 11100;           // 备用（秘藏）武器槽：装备位 = 11100 + 槽号（PC_Package_MythWeapon_Logic.InitTransform）
+
+    static List<int> HeroKeys()
+    {
+        var keys = new List<int> { 0 };
+        try { var h = HeroCtrlMgr.GetHeroID(); if (h != 0 && !keys.Contains(h)) keys.Add(h); } catch { /* 局外没有 */ }
+        return keys;
+    }
+
+    /// <summary>按装备位取物品；先用缺省（原版脚本的用法），取不到再试 HeroCtrlMgr.GetHeroID()。</summary>
+    public static ItemObject FindItem(int pos, out int heroKey)
+    {
+        heroKey = 0;
+        foreach (var k in HeroKeys())
+        {
+            try
+            {
+                var it = Item.ItemManager.GetItemByPos(pos, k);
+                if (it != null) { heroKey = k; return it; }
+            }
+            catch { /* 下一个键 */ }
+        }
+
+        return null;
+    }
+
+    public static ItemObject FindItem(int pos) => FindItem(pos, out _);
+
+    static string IconPathOf(ItemObject item, int sid)
+    {
+        try
+        {
+            var data = Singleton<DataHelper.ItemData>.Instance?.GetAvailableWeaponData(sid);
+            if (data == null) return "";
+            var icon = item != null ? PCWeaponInfoManager.GetSkinIconFromItemObject(item, data.IconID) : data.IconID;
+            return Singleton<DataHelper.IconData>.Instance?.GetIconData(icon)?.IconPath ?? "";
+        }
+        catch { return ""; }
+    }
+
+    static string IconPathOfSid(int sid)
+    {
+        try
+        {
+            var data = Singleton<DataHelper.ItemData>.Instance?.GetItemData(sid);
+            return data == null ? "" : Singleton<DataHelper.IconData>.Instance?.GetIconData(data.IconID)?.IconPath ?? "";
+        }
+        catch { return ""; }
+    }
+
+    static string KindName(int itemType)
+    {
+        try
+        {
+            if (itemType == PCInscriptionDefine.DoubleIns) return "double";
+            if (itemType == PCInscriptionDefine.Exclusive) return "exclusive";
+            if (itemType == PCInscriptionDefine.Rare) return "rare";
+        }
+        catch { /* 静态字段读不到就当普通 */ }
+
+        return "normal";
+    }
+
+    public static BagCardData ReadWeapon(int pos, bool zh, out int heroKey)
+    {
+        var card = new BagCardData { Pos = pos };
+        heroKey = 0;
+        try
+        {
+            var item = FindItem(pos, out heroKey);
+            if (item == null) return card;
+            card.ItemId = item.ItemID;
+            card.Sid = item.SID;
+            var data = Singleton<DataHelper.ItemData>.Instance?.GetAvailableWeaponData(item.SID);
+            card.Name = data?.Name ?? "";
+            card.IconPath = IconPathOf(item, item.SID);
+            var prop = ItemPropCache.GetPropByItem(item.ItemID);
+            if (prop == null) return card;
+            card.Grade = prop.Grade;
+            card.Element = prop.ElementType;
+            card.Quality = prop.Quality;
+            card.Att = prop.Att;
+            card.CurBullet = prop.CurBullet;
+            card.MaxBullet = prop.MaxBullet;
+            card.EnhanceCount = prop.Enhance?.Count ?? 0;
+            var speed = 0;
+            var spd = prop.AttSpeed;
+            if (spd != null && spd.Count > 0) speed = spd[0];
+            card.Stats = BagPage.StatRows(prop.Att, prop.Trajectory, prop.CrazyEff, prop.DebuffProb, prop.MaxBullet, speed, zh);
+            var raw = new List<int>();
+            var list = prop.Inscription;
+            if (list != null)
+                for (var i = 0; i < list.Count; i++) raw.Add(list[i]);
+            card.Inscriptions = BagCards.RealInscriptions(raw);
+            var etched = Math.Max(0, prop.AddInscriptionTimes);                // 蚀刻（额外铭刻）追加在末尾：按次数标最后几条（启发式，看图确认）
+            for (var i = 0; i < card.Inscriptions.Count; i++)
+            {
+                var sid = card.Inscriptions[i];
+                var line = new InsLine { Sid = sid };
+                try
+                {
+                    var d = Singleton<DataHelper.inscriptionData>.Instance?.GetInscriptionData(sid);
+                    if (d != null) { line.Name = d.Name ?? ""; line.Desc = d.Desc ?? ""; line.Kind = BagPage.KindOf(KindName(d.ItemType), i >= card.Inscriptions.Count - etched); }
+                }
+                catch { /* 没有文本就只显示 SID */ }
+
+                card.Lines.Add(line);
+            }
+        }
+        catch (Exception e)
+        {
+            Plugin.L.LogWarning($"背包[武器页] 读位 {pos} 的武器数据失败: {e.Message}");
+        }
+
+        return card;
+    }
+
+    public static BagPageData ReadPage(bool zh)
+    {
+        var page = new BagPageData();
+        for (var pos = 1; pos <= 3; pos++)
+        {
+            page.Cards.Add(ReadWeapon(pos, zh, out var key));
+            if (page.Cards[^1].Present) page.HeroKey = key;
+        }
+
+        foreach (var sid in BulletSids)
+        {
+            try
+            {
+                Item.ItemManager.GetBulletAmount(sid, out var amount, out var max, 0);
+                if (amount > 0 || max > 0) page.Ammo.Add(new AmmoEntry { Sid = sid, Amount = amount, Max = max, IconPath = IconPathOfSid(sid) });
+            }
+            catch { /* 局外没有 */ }
+        }
+
+        for (var slot = 1; slot <= 3; slot++)
+        {
+            var pos = SparePosBase + slot;
+            var it = FindItem(pos);
+            page.Spare.Add(new SpareSlot { Slot = slot, Pos = pos, Sid = it?.SID ?? 0, IconPath = it != null ? IconPathOf(it, it.SID) : "" });
+        }
+
+        try { page.CurrentPos = HeroEquipWeapon.CurPos; } catch { /* 局外 */ }
+        return page;
+    }
+}
+
 static class BagUiView
 {
+    const string PageName = "gfmod_bagpage";
     const string ListPath = "lay_package/lay_weapon/list_equip";
     const string AmmoPath = "lay_package/lay_weapon/bullet_section";
-    const string ExtraName = "extra_weapon_section";     // 备用武器槽（lay_myth_weapon 下，运行时由 PC_Package_logic.LoadPanel 动态加载）
-    const string PopupName = "extra_weapon_show";        // 备用武器槽的悬浮详情卡
-    const string ExchangePath = "weapon_exchang";
+    static readonly Color CardBack = new(0.07f, 0.09f, 0.11f, 0.93f);
+    static readonly Color Teal = new(0.29f, 0.62f, 0.57f, 1f);
+    static readonly Color Dim = new(0.55f, 0.58f, 0.60f, 1f);
+    static readonly Color Bright = new(0.93f, 0.95f, 0.95f, 1f);
 
-    /// <summary>当前这个背包面板上我们复制出来的第 3 张卡；面板被销毁重建后引用失效，下次重新做。</summary>
-    static GameObject clone;
-    static GameObject cloneOwner;
+    static UIScript.PC_Package_logic current;
+    static string lastSig = "";
+    static string lastDiag = "";
+    static bool failed;                      // 本次打开出过错：不再重试（面板重新打开时清除）
+    static bool dirty;
+    static float nextFind;
+    static readonly List<(Transform T, string Why)> hidden = new();
 
-    /// <summary>mod 声明了可带铭刻的基础武器的 SID。</summary>
+    static bool Zh()
+    {
+        try { return (ClientTables.CurrentLanguageCode() ?? "").EndsWith("CN"); }
+        catch { return true; }
+    }
+
     static HashSet<int> InscribableSids()
     {
         var set = new HashSet<int>();
@@ -38,68 +202,42 @@ static class BagUiView
         return set;
     }
 
-    // ---- 取数据（客户端缓存：ItemManager 按位置给 ItemObject，ItemPropCache 按物品 ID 给 NewItemProp）----
-
-    public static BagCardData Read(int pos)
-    {
-        var card = new BagCardData { Pos = pos };
-        try
-        {
-            var item = Item.ItemManager.GetItemByPos(pos, 0);
-            if (item == null) return card;
-            card.ItemId = item.ItemID;
-            card.Sid = item.SID;
-            var prop = ItemPropCache.GetPropByItem(item.ItemID);
-            if (prop == null) return card;
-            card.Grade = prop.Grade;
-            card.Element = prop.ElementType;
-            card.Att = prop.Att;
-            card.CurBullet = prop.CurBullet;
-            card.MaxBullet = prop.MaxBullet;
-            var raw = new List<int>();
-            var list = prop.Inscription;
-            if (list != null)
-                for (var i = 0; i < list.Count; i++) raw.Add(list[i]);
-            card.Inscriptions = BagCards.RealInscriptions(raw);
-            card.EnhanceCount = prop.Enhance?.Count ?? 0;
-        }
-        catch (Exception e)
-        {
-            Plugin.L.LogWarning($"背包[三卡] 读位 {pos} 的武器数据失败: {e.Message}");
-        }
-
-        return card;
-    }
-
-    public static List<BagCardData> ReadAll() => new List<BagCardData> { Read(1), Read(2), Read(3) };
-
     // ---- 入口 ----
-
-    /// <summary>当前打开的背包面板（OnEnable 记下）；Tick 里反复核对版式，面板销毁后引用失效。</summary>
-    static UIScript.PC_Package_logic current;
-    static string lastState = "";
 
     public static void Opened(UIScript.PC_Package_logic panel)
     {
         current = panel;
-        lastState = "";                                   // 每次打开都重新记一条日志
-        Apply(panel);
-        ShotService.Request(0.5f, "bag");                 // 每次打开 0.5 秒后截一张
+        failed = false;
+        lastSig = "";
+        Refresh(panel, "opened");
+        ShotService.Request(0.5f, "bag");
     }
 
-    /// <summary>每 0.25 秒由 BagUiTicker 调用：数据晚到（首次创建时第 3 位还没有武器）、脚本把位置改回去，都在这里补上。</summary>
+    /// <summary>原版脚本的刷新回调之后调用：只打标记，下一次 Tick 重画（此时原版的数据已更新）。</summary>
+    public static void MarkDirty() => dirty = true;
+
     public static void Tick()
     {
-        if (Plugin.BagMode == BagUiMode.Off || current == null) return;
+        if (Plugin.BagMode == BagUiMode.Off) return;
         try
         {
-            if (!current.gameObject.activeInHierarchy) return;
-            Apply(current);
+            if (current == null || !current.gameObject.activeInHierarchy)
+            {
+                current = null;
+                if (Time.unscaledTime < nextFind) return;
+                nextFind = Time.unscaledTime + 1f;          // 兜底：错过 OnEnable 时去找活着的背包面板
+                var found = UnityEngine.Object.FindObjectOfType<UIScript.PC_Package_logic>();
+                if (found == null) return;
+                current = found; failed = false; lastSig = "";
+                ShotService.Request(0.5f, "bag");
+            }
+
+            Refresh(current, dirty ? "event" : "poll");
+            dirty = false;
         }
         catch (Exception e)
         {
-            Plugin.L.LogError($"背包[三卡] 定时核对失败: {e.Message}");
-            current = null;
+            Plugin.L.LogError($"背包[武器页] 定时刷新失败: {e.Message}");
         }
     }
 
@@ -116,223 +254,253 @@ static class BagUiView
         return null;
     }
 
-    public static void Apply(UIScript.PC_Package_logic panel)
+    static void Refresh(UIScript.PC_Package_logic panel, string why)
     {
-        var mode = Plugin.BagMode;
-        if (mode == BagUiMode.Off) return;
-        var cards = ReadAll();
-        var slot3 = cards.First(c => c.Pos == 3).Sid;
-        var sids = InscribableSids();
-        var use = BagUiPolicy.ShouldUse(mode, slot3, sids);
-        var state = $"{mode}/{slot3}/{use}";
-        if (state != lastState)
-        {
-            lastState = state;
-            if (use || ShotService.Enabled || mode == BagUiMode.Always || slot3 == 0)
-                Plugin.L.LogInfo($"背包[三卡] 模式={mode} 第3位 SID={slot3} 可带铭刻的基础武器={string.Join(",", sids)} -> {(use ? "用三卡版式" : "保持原版（数据到了会再判一次）")}；{BagCards.Describe(cards)}");
-            if (use) ShotService.Request(0.5f, "bag");
-        }
-
+        if (failed) return;
         var root = panel.transform;
         var list = root.Find(ListPath);
+        if (list == null) { Plugin.L.LogWarning($"背包[武器页] 找不到 {ListPath}，保持原版"); failed = true; return; }
+        var zh = Zh();
+        var data = BagData.ReadPage(zh);
+        var sig = data.Signature();
+        var diag = data.Diag();
+        if (diag != lastDiag)
+        {
+            lastDiag = diag;
+            Plugin.L.LogMessage($"GFDIAG bag-data ({why}) {diag}");
+        }
+
+        var use = BagUiPolicy.ShouldUse(Plugin.BagMode, data.Cards.First(c => c.Pos == 3).Sid, InscribableSids());
+        var existing = list.parent.Find(PageName);
         if (!use)
         {
-            if (list != null) Restore(root, list);
+            if (existing != null) Teardown(list.parent);
             return;
         }
 
-        if (list == null)
-        {
-            Plugin.L.LogWarning($"背包[三卡] 找不到 {ListPath}，保持原版");
-            return;
-        }
-
-        Transform second = null, oldBase = null;
-        for (var i = 0; i < list.childCount; i++)
-        {
-            var c = list.GetChild(i);
-            if (second == null && c.name == "2" && c.GetComponent<UIScript.PCPackageWeaponHead_Logic>() != null) second = c;
-            if (oldBase == null && c.name == "3" && c.GetComponent<UIScript.PCPackageBaseWeapon_Logic>() != null) oldBase = c;
-        }
-
-        if (second == null || oldBase == null)
-        {
-            if (state != warned)
-            {
-                warned = state;
-                Plugin.L.LogWarning($"背包[三卡] 没找到二号位卡或旧式基础武器卡（second={(second != null)} base={(oldBase != null)}），保持原版。list_equip 子节点：{string.Join(",", Enumerable.Range(0, list.childCount).Select(i => list.GetChild(i).name))}");
-            }
-
-            return;
-        }
-
-        var made = false;
+        if (existing != null && sig == lastSig) return;                       // 内容没变，不重画
         try
         {
-            if (clone == null || cloneOwner != panel.gameObject || clone.transform.parent != list)
-            {
-                if (clone != null) UnityEngine.Object.Destroy(clone);
-                clone = MakeThirdCard(list, second);
-                cloneOwner = panel.gameObject;
-                made = true;
-            }
-
-            Suppress(oldBase, true);
-            var layout = BagLayout.Compute(3);
-            var y = second.GetComponent<RectTransform>().anchoredPosition.y;
-            PlaceCard(list.Find("1"), layout.CardX[0], y);
-            PlaceCard(second, layout.CardX[1], y);
-            PlaceCard(clone.transform, layout.CardX[2], y);
-            Place(list.Find(ExchangePath), layout.ExchangeX, null);
-            Place(list.Find("tips_1"), layout.CardX[0], null);
-            Place(list.Find("tips_2"), layout.CardX[1], null);
-            var note = PlaceBlocks(root);
-            if (made) Plugin.L.LogInfo($"背包[三卡] 新建第 3 张卡；{layout.Describe()}；放得下={layout.Fits()}；{note}；旧式短卡已屏蔽");
-            var miss = BagCards.Missing(ReadAll());
-            if (made && miss.Count > 0) Plugin.L.LogWarning($"背包[三卡] 第 {string.Join(",", miss)} 位没有取到武器数据");
+            Hide(list, root);
+            Draw(list.parent, data, zh);
+            lastSig = sig;
+            if (why != "poll") Plugin.L.LogInfo($"背包[武器页] 重画（{why}）：{BagCards.Describe(data.Cards)}");
         }
         catch (Exception e)
         {
-            Plugin.L.LogError($"背包[三卡] 改造失败，恢复原版面: {e}");
-            try { if (clone != null) UnityEngine.Object.Destroy(clone); } catch { /* 已销毁 */ }
-            clone = null;
-            Restore(root, list);
-            lastState = "failed";
-            current = null;                                   // 出错后不再每 0.25 秒重试
+            Plugin.L.LogError($"背包[武器页] 绘制失败，还原原版: {e}");
+            failed = true;
+            Teardown(list.parent);
         }
     }
 
-    static string warned = "";
+    // ---- 屏蔽 / 还原原版 ----
 
-    /// <summary>弹药区放左下角、备用武器槽放右下角（缩小，见 BagBlocks）。每次都核对并改回（脚本刷新会改位置）。返回日志用的一句话。</summary>
-    static string PlaceBlocks(Transform root)
+    static void Hide(Transform list, Transform root)
     {
-        var ammo = root.Find(AmmoPath);
-        var extra = FindDeep(root, ExtraName);
-        if (ammo == null && extra == null) return "弹药区与备用武器槽都没找到";
-        var aSize = ammo != null ? ammo.GetComponent<RectTransform>().rect.size : new Vector2(513f, 233f);
-        var eSize = extra != null ? extra.GetComponent<RectTransform>().rect.size : new Vector2(486f, 175f);
-        if (aSize.x < 10f || aSize.y < 10f) aSize = new Vector2(513f, 233f);
-        if (eSize.x < 10f || eSize.y < 10f) eSize = new Vector2(486f, 175f);
-        var (pa, pe) = BagBlocks.Place(BagLayout.RefWidth, BagLayout.RefHeight,
-            new BagBlock("ammo", aSize.x, aSize.y, ammo != null ? ammo.GetComponent<RectTransform>().pivot.x : 0f, ammo != null ? ammo.GetComponent<RectTransform>().pivot.y : 0f),
-            new BagBlock("extra", eSize.x, eSize.y, extra != null ? extra.GetComponent<RectTransform>().pivot.x : 0.5f, extra != null ? extra.GetComponent<RectTransform>().pivot.y : 1f));
-        Assert(ammo, pa);
-        Assert(extra, pe);
-        var popup = FindDeep(root, PopupName);
-        if (popup != null)
+        if (hidden.Count > 0 && hidden.All(h => h.T != null)) return;
+        hidden.Clear();
+        foreach (var t in new[] { list, root.Find(AmmoPath), FindDeep(root, "extra_weapon_section"), FindDeep(root, "extra_weapon_show") })
         {
-            var (px, py) = BagBlocks.Popup(pe, popup.GetComponent<RectTransform>().rect.width, BagLayout.RefWidth);
-            Place(popup, px, py);
+            if (t == null) continue;
+            var g = t.GetComponent<CanvasGroup>() ?? t.gameObject.AddComponent<CanvasGroup>();
+            g.alpha = 0f; g.blocksRaycasts = false; g.interactable = false;
+            hidden.Add((t, t.name));
         }
 
-        return $"弹药区{(ammo != null ? $"缩放 {pa.Scale:0.00} 贴左下角" : "没找到")}（{aSize.x:0}x{aSize.y:0}）、备用武器槽{(extra != null ? $"贴右下角" : "没找到")}（{eSize.x:0}x{eSize.y:0}）";
+        Plugin.L.LogInfo($"背包[武器页] 已屏蔽原版：{string.Join(",", hidden.Select(h => h.Why))}");
     }
 
-    static void Assert(Transform t, BagBlockPlacement p)
+    static void Teardown(Transform parent)
     {
-        if (t == null) return;
-        var rt = t.GetComponent<RectTransform>();
-        var scale = new Vector3(p.Scale, p.Scale, 1f);
-        if ((t.localScale - scale).sqrMagnitude > 1e-6f) t.localScale = scale;
-        var pos = new Vector2(p.X, p.Y);
-        if ((rt.anchoredPosition - pos).sqrMagnitude > 0.25f) rt.anchoredPosition = pos;
+        foreach (var (t, _) in hidden)
+        {
+            if (t == null) continue;
+            var g = t.GetComponent<CanvasGroup>();
+            if (g != null) { g.alpha = 1f; g.blocksRaycasts = true; g.interactable = true; }
+        }
+
+        hidden.Clear();
+        var page = parent != null ? parent.Find(PageName) : null;
+        if (page != null) UnityEngine.Object.Destroy(page.gameObject);
+        lastSig = "";
     }
 
-    static GameObject MakeThirdCard(Transform list, Transform second)
+    // ---- 绘制 ----
+
+    static string Hex(Color c) => $"{(int)(c.r * 255):X2}{(int)(c.g * 255):X2}{(int)(c.b * 255):X2}";
+    static Color C((float R, float G, float B) c) => new(c.R, c.G, c.B, 1f);
+
+    static Vector2 Pos(R r) => new(r.X, r.Y);
+    static Vector2 Size(R r) => new(r.W, r.H);
+
+    static TextMeshProUGUI Text(Transform parent, string name, string text, float size, Color color, R r, TextAlignmentOptions align, bool auto = false, float min = 8f)
     {
-        var holder = new GameObject("gfmod_bag_hold");
+        var t = UiKit.NewTmp(parent, name, text, size, color, Size(r), Pos(r));
+        t.alignment = align;
+        t.raycastTarget = false;
+        if (auto) { t.enableAutoSizing = true; t.fontSizeMin = min; t.fontSizeMax = size; t.enableWordWrapping = true; t.overflowMode = TextOverflowModes.Truncate; }
+        return t;
+    }
+
+    static void Draw(Transform weaponLay, BagPageData data, bool zh)
+    {
+        var old = weaponLay.Find(PageName);
+        if (old != null) UnityEngine.Object.DestroyImmediate(old.gameObject);
+        var rt = UiKit.NewRect(weaponLay, PageName, new Vector2(100, 100), Vector2.zero);
+        rt.anchorMin = Vector2.zero; rt.anchorMax = Vector2.one; rt.offsetMin = Vector2.zero; rt.offsetMax = Vector2.zero;
+        rt.SetAsLastSibling();
+        var size = rt.rect.size;
+        if (size.x < 400f || size.y < 300f) size = new Vector2(1920f, 1080f);
+        var lay = PageLayout.Compute(size.x, size.y);
+        if (!lay.Valid()) Plugin.L.LogWarning($"背包[武器页] 版式校验未通过：{lay.Describe()}");
+        var s = lay.Scale;
+        var missing = new List<string>();
+        for (var i = 0; i < 3; i++) DrawCard(rt, lay, lay.Cards[i], data.Cards[i], data.CurrentPos == data.Cards[i].Pos, zh, s, missing);
+        DrawFooter(rt, lay, data, zh, s, missing);
+        Plugin.L.LogInfo($"背包[武器页] 版式 {lay.Describe()}；缺的图标：{(missing.Count == 0 ? "无" : string.Join(",", missing.Distinct()))}");
+    }
+
+    static void SetIcon(Transform parent, string name, string path, R r, List<string> missing)
+    {
+        var img = UiKit.NewImage(parent, name, null, new Color(1, 1, 1, path.Length > 0 ? 1f : 0.15f), Size(r), Pos(r));
+        if (path.Length == 0) { missing.Add(name); return; }
+        try { UIFunction.ItemUIFunction.SetImageSpriteByPath(img, path); }
+        catch (Exception) { missing.Add(name); }
+    }
+
+    static void DrawCard(Transform page, PageLayout lay, CardRects cr, BagCardData c, bool held, bool zh, float s, List<string> missing)
+    {
+        var card = UiKit.NewRect(page, "card" + c.Pos, new Vector2(cr.Card.W, cr.Card.H), Pos(cr.Card));
+        UiKit.NewImage(card, "edge", null, held ? Teal : new Color(0.2f, 0.24f, 0.26f, 1f), new Vector2(cr.Card.W + 4f, cr.Card.H + 4f), Vector2.zero);
+        UiKit.NewImage(card, "back", null, CardBack, new Vector2(cr.Card.W, cr.Card.H), Vector2.zero);
+        var rel = new Func<R, R>(r => new R(r.X - cr.Card.X, r.Y - cr.Card.Y, r.W, r.H));
+        Text(card, "head", $"{c.Pos}  {BagPage.SlotName(c.Pos, zh)}" + (held ? (zh ? "   [手持]" : "   [held]") : ""), 22f * s, held ? Teal : Dim, rel(cr.Head), TextAlignmentOptions.Left);
+        if (!c.Present)
+        {
+            Text(card, "empty", zh ? "空" : "Empty", 40f * s, Dim, rel(cr.Card), TextAlignmentOptions.Center);
+            return;
+        }
+
+        SetIcon(card, "icon", c.IconPath, rel(cr.Icon), missing);
+        var q = C(BagPage.QualityColor(c.Quality));
+        var el = BagPage.ElementOf(c.Element);
+        var title = rel(cr.Title);
+        Text(card, "name", string.IsNullOrEmpty(c.Name) ? $"#{c.Sid}" : c.Name, 28f * s, q, new R(title.X, title.Y + title.H * 0.28f, title.W, title.H * 0.42f), TextAlignmentOptions.Left, true, 12f * s);
+        var grade = (zh ? "等级 " : "Lv.") + c.Grade + (c.EnhanceCount > 0 ? (zh ? $"  强化×{c.EnhanceCount}" : $"  +{c.EnhanceCount}") : "");
+        Text(card, "grade", $"{grade}    <color=#{Hex(C(BagPage.ElementColor(el)))}>{BagPage.ElementName(el, zh)}</color>", 22f * s, Bright, new R(title.X, title.Y - title.H * 0.22f, title.W, title.H * 0.4f), TextAlignmentOptions.Left);
+        var st = rel(cr.Stats);
+        var rowH = st.H / 5f;
+        for (var i = 0; i < c.Stats.Count && i < 5; i++)
+        {
+            var y = st.Top - rowH * (i + 0.5f);
+            Text(card, "sl" + i, c.Stats[i].Label, 20f * s, Dim, new R(st.Left + st.W * 0.25f, y, st.W * 0.5f, rowH), TextAlignmentOptions.Left);
+            Text(card, "sv" + i, c.Stats[i].Value, 20f * s, Bright, new R(st.Right - st.W * 0.25f, y, st.W * 0.5f, rowH), TextAlignmentOptions.Right);
+        }
+
+        var area = rel(cr.Inscriptions);
+        if (c.Lines.Count == 0)
+        {
+            Text(card, "ins_none", zh ? "（没有铭刻）" : "(no inscriptions)", 20f * s, Dim, new R(area.X, area.Top - 20f * s, area.W, 36f * s), TextAlignmentOptions.Center);
+            return;
+        }
+
+        var (rowHeight, fontMax, shown) = lay.InscriptionRows(c.Lines.Count, area.H);
+        for (var i = 0; i < shown; i++)
+        {
+            var l = c.Lines[i];
+            var y = area.Top - rowHeight * (i + 0.5f);
+            var col = C(BagPage.KindColor(l.Kind));
+            UiKit.NewImage(card, "bar" + i, null, col, new Vector2(4f * s, rowHeight - 6f * s), new Vector2(area.Left + 2f * s, y));
+            var name = l.Name.Length > 0 ? l.Name : $"#{l.Sid}";
+            var tag = l.Kind == InsKind.Gemini ? (zh ? " [双子]" : " [Twin]") : l.Kind == InsKind.Etch ? (zh ? " [蚀刻]" : " [Etched]") : "";
+            var desc = l.Desc.Length > 0 ? $"\n<color=#{Hex(Dim)}>{l.Desc}</color>" : "";
+            Text(card, "ins" + i, $"<color=#{Hex(col)}>{name}{tag}</color>{desc}", fontMax, Bright, new R(area.X + 8f * s, y, area.W - 16f * s, rowHeight - 4f * s), TextAlignmentOptions.TopLeft, true, 8f * s);
+        }
+
+        if (shown < c.Lines.Count)
+            Text(card, "more", $"+{c.Lines.Count - shown}", 18f * s, Dim, new R(area.Right - 24f * s, area.Bottom + 12f * s, 48f * s, 24f * s), TextAlignmentOptions.Right);
+        if (c.Pos <= 2) DrawSwap(card, rel(cr.Head), s, zh);
+    }
+
+    /// <summary>一、二号位卡头上的"换位"小按钮：透传给原版的换枪按钮（list_equip/weapon_exchang）。</summary>
+    static void DrawSwap(Transform card, R head, float s, bool zh)
+    {
+        var size = new Vector2(78f * s, 28f * s);
+        var img = UiKit.NewImage(card, "swap", null, new Color(0.2f, 0.45f, 0.42f, 1f), size, new Vector2(head.Right - size.x / 2f, head.Y));
+        img.raycastTarget = true;
+        var label = UiKit.NewTmp(img.transform, "label", zh ? "换位 1↔2" : "Swap", 16f * s, Bright, size, Vector2.zero);
+        label.raycastTarget = false;
+        var b = img.gameObject.AddComponent<Button>();
+        b.onClick.AddListener((UnityEngine.Events.UnityAction)(() => InvokeOriginal("weapon_exchang")));
+    }
+
+    static void InvokeOriginal(string nodeName)
+    {
         try
         {
-            holder.SetActive(false);
-            holder.transform.SetParent(list, false);
-            var copy = UnityEngine.Object.Instantiate(second.gameObject, holder.transform);
-            copy.name = "3";                                   // Awake 取 int.Parse(名字) 当位置：必须在第一次激活前改好
-            copy.transform.SetParent(list, false);             // 挂回 list_equip：此时才激活，Awake / OnEnable 才跑
-            copy.SetActive(true);
-            return copy;
+            if (current == null) return;
+            var node = FindDeep(current.transform, nodeName);
+            var btn = node != null ? node.GetComponent<Button>() : null;
+            Plugin.L.LogInfo($"背包[武器页] 透传原版按钮 {nodeName}：{(btn != null ? "已触发 onClick" : "没找到按钮")}");
+            btn?.onClick.Invoke();
+            dirty = true;
         }
-        finally
+        catch (Exception e) { Plugin.L.LogError($"背包[武器页] 透传 {nodeName} 失败: {e.Message}"); }
+    }
+
+    static void DrawFooter(Transform page, PageLayout lay, BagPageData data, bool zh, float s, List<string> missing)
+    {
+        var f = lay.Footer;
+        var bar = UiKit.NewRect(page, "footer", new Vector2(f.W, f.H), Pos(f));
+        UiKit.NewImage(bar, "back", null, CardBack, new Vector2(f.W, f.H), Vector2.zero);
+        var cell = Math.Min(f.H - 12f * s, 56f * s);
+        var ammo = new R(lay.Ammo.X - f.X, lay.Ammo.Y - f.Y, lay.Ammo.W, lay.Ammo.H);
+        var x = ammo.Left + 10f * s;
+        Text(bar, "ammo_t", zh ? "弹药" : "Ammo", 20f * s, Dim, new R(x + 26f * s, ammo.Y, 52f * s, ammo.H), TextAlignmentOptions.Left);
+        x += 62f * s;
+        foreach (var a in data.Ammo)
         {
-            UnityEngine.Object.Destroy(holder);                // 出错也不留下未激活的空节点
+            if (x + cell + 100f * s > ammo.Right) break;
+            SetIcon(bar, "ammo_i" + a.Sid, a.IconPath, new R(x + cell / 2f, ammo.Y, cell * 0.8f, cell * 0.8f), missing);
+            Text(bar, "ammo_n" + a.Sid, $"{a.Amount}/{a.Max}", 20f * s, Bright, new R(x + cell + 50f * s, ammo.Y, 100f * s, ammo.H), TextAlignmentOptions.Left);
+            x += cell + 120f * s;
         }
-    }
 
-    /// <summary>屏蔽 / 还原旧式短卡：不销毁、不停用，只让它看不见也点不到。</summary>
-    static void Suppress(Transform card, bool hide)
-    {
-        var group = card.GetComponent<CanvasGroup>();
-        if (group == null)
+        var spare = new R(lay.Spare.X - f.X, lay.Spare.Y - f.Y, lay.Spare.W, lay.Spare.H);
+        Text(bar, "spare_t", zh ? "备用武器" : "Spare", 20f * s, Dim, new R(spare.Left + 40f * s, spare.Y, 80f * s, spare.H), TextAlignmentOptions.Left);
+        var sx = spare.Left + 100f * s;
+        foreach (var sl in data.Spare)
         {
-            if (!hide) return;
-            group = card.gameObject.AddComponent<CanvasGroup>();
-        }
-
-        group.alpha = hide ? 0f : 1f;
-        group.blocksRaycasts = !hide;
-        group.interactable = !hide;
-    }
-
-    static void PlaceCard(Transform card, float x, float y)
-    {
-        if (card == null) return;
-        var rt = card.GetComponent<RectTransform>();
-        if ((rt.anchoredPosition - new Vector2(x, y)).sqrMagnitude > 0.25f) rt.anchoredPosition = new Vector2(x, y);
-    }
-
-    static void Place(Transform t, float x, float? y)
-    {
-        if (t == null) return;
-        var rt = t.GetComponent<RectTransform>();
-        var pos = new Vector2(x, y ?? rt.anchoredPosition.y);
-        if ((rt.anchoredPosition - pos).sqrMagnitude > 0.25f) rt.anchoredPosition = pos;
-    }
-
-    /// <summary>撤销改造：去掉复制的卡、恢复旧式短卡、各块回到原预制体里的位置与大小。没改过就什么都不做。</summary>
-    static void Restore(Transform root, Transform list)
-    {
-        var undone = false;
-        for (var i = list.childCount - 1; i >= 0; i--)
-        {
-            var c = list.GetChild(i);
-            if (c.name != "3") continue;
-            if (c.GetComponent<UIScript.PCPackageBaseWeapon_Logic>() != null)
+            var r = new R(sx + cell / 2f, spare.Y, cell, cell);
+            UiKit.NewImage(bar, "spare_bg" + sl.Slot, null, new Color(0.15f, 0.18f, 0.2f, 1f), Size(r), Pos(r));
+            if (sl.Present) SetIcon(bar, "spare_i" + sl.Slot, sl.IconPath, new R(r.X, r.Y, cell * 0.9f, cell * 0.9f), missing);
+            var btnImg = UiKit.NewImage(bar, "spare_b" + sl.Slot, null, new Color(1, 1, 1, 0.001f), Size(r), Pos(r));
+            if (sl.Present)
             {
-                var g = c.GetComponent<CanvasGroup>();
-                if (g != null && (g.alpha == 0f || !g.blocksRaycasts)) { Suppress(c, false); undone = true; }
+                btnImg.raycastTarget = true;
+                var slot = sl.Slot;
+                btnImg.gameObject.AddComponent<Button>().onClick.AddListener((UnityEngine.Events.UnityAction)(() => ClickSpare(slot)));
             }
-            else if (c.GetComponent<UIScript.PCPackageWeaponHead_Logic>() != null)
-            {
-                UnityEngine.Object.Destroy(c.gameObject);
-                undone = true;
-            }
+
+            sx += cell + 10f * s;
         }
-
-        if (!undone) return;
-        clone = null;
-        PlaceCard(list.Find("1"), Original.Card1X, list.Find("1")?.GetComponent<RectTransform>().anchoredPosition.y ?? 0f);
-        PlaceCard(list.Find("2"), Original.Card2X, list.Find("2")?.GetComponent<RectTransform>().anchoredPosition.y ?? 0f);
-        Place(list.Find(ExchangePath), Original.ExchangeX, null);
-        Place(list.Find("tips_1"), Original.Card1X, null);
-        Place(list.Find("tips_2"), Original.Card2X, null);
-        RestoreBlock(root.Find(AmmoPath), Original.AmmoX, Original.AmmoY);
-        RestoreBlock(FindDeep(root, ExtraName), Original.ExtraX, Original.ExtraY);
-        var popup = FindDeep(root, PopupName);
-        if (popup != null) Place(popup, Original.PopupX, Original.PopupY);
-        Plugin.L.LogInfo("背包[三卡] 已恢复原版面");
     }
 
-    static void RestoreBlock(Transform t, float x, float y)
+    /// <summary>点备用武器槽 = 与原版同一个操作（交换到手持位）：透传给原版槽位按钮 extra_weapon_section/槽号。</summary>
+    static void ClickSpare(int slot)
     {
-        if (t == null) return;
-        t.localScale = Vector3.one;
-        t.GetComponent<RectTransform>().anchoredPosition = new Vector2(x, y);
-    }
-
-    /// <summary>原预制体里的位置（pc_panel_package 与 lay_myth_weapon，离线读出）。</summary>
-    static class Original
-    {
-        public const float Card1X = -592f, Card2X = 14f, ExchangeX = -291f, AmmoX = 337f, AmmoY = -351f, ExtraX = 591f, ExtraY = -352f, PopupX = 588f, PopupY = -331f;
+        try
+        {
+            if (current == null) return;
+            var section = FindDeep(current.transform, "extra_weapon_section");
+            var node = section != null ? section.Find(slot.ToString()) : null;
+            var btn = node != null ? node.GetComponent<Button>() : null;
+            Plugin.L.LogInfo($"背包[武器页] 透传备用武器槽 {slot}：{(btn != null ? "已触发 onClick" : "没找到按钮")}");
+            btn?.onClick.Invoke();
+            dirty = true;
+        }
+        catch (Exception e) { Plugin.L.LogError($"背包[武器页] 透传备用槽失败: {e.Message}"); }
     }
 }
 
@@ -356,13 +524,17 @@ static class BagUiPatch
     static void Postfix(UIScript.PC_Package_logic __instance)
     {
         if (Plugin.BagMode == BagUiMode.Off) return;
-        try
-        {
-            BagUiView.Opened(__instance);
-        }
-        catch (Exception e)
-        {
-            Plugin.L.LogError($"背包[三卡] 处理失败: {e}");
-        }
+        try { BagUiView.Opened(__instance); }
+        catch (Exception e) { Plugin.L.LogError($"背包[武器页] 处理失败: {e}"); }
     }
 }
+
+// 原版脚本的刷新回调：数据变化（换枪、捡枪、铭刻、弹药、备用槽）时打标记，由 Ticker 在下一帧重画。
+[HarmonyPatch(typeof(UIScript.PCPackageWeaponHead_Logic), "RefreshByItemData", new[] { typeof(Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<Il2CppSystem.Object>) })]   // 有重载，必须写参数类型
+static class BagUiWeaponEventPatch { static void Postfix() => BagUiView.MarkDirty(); }
+
+[HarmonyPatch(typeof(UIScript.PackageBulletInfo_Logic), "RefreshByItemData", new[] { typeof(Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<Il2CppSystem.Object>) })]   // 有重载，必须写参数类型
+static class BagUiBulletEventPatch { static void Postfix() => BagUiView.MarkDirty(); }
+
+[HarmonyPatch(typeof(UIScript.PC_Package_MythWeapon_Logic), "RefreshWeapon", new[] { typeof(Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<Il2CppSystem.Object>) })]   // 有重载，必须写参数类型
+static class BagUiMythEventPatch { static void Postfix() => BagUiView.MarkDirty(); }
