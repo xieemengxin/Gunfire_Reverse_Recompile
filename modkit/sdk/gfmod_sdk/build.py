@@ -23,6 +23,8 @@ BASE_WEAPON_SID = 1202        # 原版唯一的基础武器（初始武器位）
 ATTACK_SID_RANGE = (9000, 9999)
 # @skill（从零写的主动技能）：与 @attack 共用技能号，号段内 9001 起（见 skillspec.SKILL_SID_MIN）
 SKILL_SID_RANGE = (9001, 9999)
+# @skill(host="monster")（怪物 AI 施放的技能）：原版没有用到的 46000–49999（见 skillspec.MONSTER_SKILL_SID_MIN）
+MONSTER_SKILL_SID_RANGE = (S.MONSTER_SKILL_SID_MIN, S.MONSTER_SKILL_SID_MAX)
 AWAKEN_SID_RANGE = (S.AWAKEN_SID_MIN, S.AWAKEN_SID_MAX)   # @awaken / @grade：被动号段（不占玩家可施放技能的 9001–9999）
 # 逻辑层英雄 SID 在网络里是 2 字节；官方英雄 201–223，mod 英雄取 500–999（加载器 ModScanner、运行时 _hero 同值）
 HERO_SID_RANGE = (500, 999)
@@ -131,6 +133,8 @@ def _validate(decls):
         if d["kind"] in effects.KINDS_HERE:
             continue                 # @passive / @state：effects.validate 查
         label, (lo, hi) = ranges[d["kind"]]
+        if d["kind"] == "skill" and d.get("host") == "monster":
+            label, (lo, hi) = "怪物技能", MONSTER_SKILL_SID_RANGE
         where = "%s:%s" % (d["path"], d["lineno"])
         if not _is_int(d["sid"]):
             raise DeclarationError(d["path"], d["lineno"], "%s必须是整数" % {"level": "关 id", "game_map": "地图号"}.get(d["kind"], "sid"))
@@ -190,6 +194,7 @@ def _validate(decls):
             if cur is None or cur["base"] != BASE_WEAPON_SID:
                 raise DeclarationError(d["path"], d["lineno"],
                                        "weapon %d 声明了 inscribable，但它的 base 链没有通到 %d（只有基础武器能这样用）" % (d["sid"], BASE_WEAPON_SID))
+    _check_monster_skills(decls)
     _check_extra_skills(decls)
     _check_weapon_skills(decls)
     _check_scratch_heroes(decls)
@@ -203,6 +208,34 @@ def _validate(decls):
             raise DeclarationError(d["path"], d["lineno"],
                                    "sid %d 是本 mod 新增的武器（另一处在 %s），新增的武器直接在它自己的声明里写，不用 patch_weapon"
                                    % (d["sid"], seen["weapon"][d["sid"]]))
+
+
+def _check_monster_skills(decls):
+    """怪物技能（@skill(host="monster")）只给怪物 AI 用：英雄的额外技能 / 按键 / 技能位 / 职业技能、形态、武器槽、觉醒修正都不能引用它
+    （怪物引用它由 @monster 那边核对）。"""
+    monster = {d["sid"] for d in decls if d["kind"] == "skill" and d.get("host") == "monster"}
+    if not monster:
+        return
+    refs = []
+    for d in decls:
+        if d["kind"] == "hero":
+            refs += [(d, "extra_skills", one["skill"]) for one in d.get("extra_skills") or []]
+            refs += [(d, "keys", b["skill"]) for b in (d.get("keys") or {}).values() if b.get("skill") is not None]
+            refs += [(d, "slots", v) for v in (d.get("slots") or {}).values()]
+            refs += [(d, "career_skills", v) for v in d.get("career_skills") or []]
+            refs += [(d, "skills", v) for v in (d.get("skills") or {}).values()]
+        elif d["kind"] == "mode":
+            refs.append((d, "enter", d["enter"]))
+            refs += [(d, "keys", b["skill"]) for b in (d.get("keys") or {}).values() if isinstance(b, dict) and b.get("skill") is not None]
+        elif d["kind"] in ("weapon", "patch_weapon"):
+            refs += [(d, "skills", e["skill"]) for e in (d.get("skills") or {}).values() if isinstance(e, dict)]
+            refs += [(d, "fire", e.get("skill")) for e in (d.get("fire") or {}).values() if isinstance(e, dict)]
+        elif d["kind"] in ("awaken", "grade"):
+            refs += [(d, "mods", m.get("skill")) for m in d.get("mods_raw") or [] if isinstance(m, dict)]
+    for d, where, sid in refs:
+        if sid in monster:
+            raise DeclarationError(d["path"], d["lineno"], "%s %s 的 %s 引用了怪物技能 %d（host=\"monster\"）：它只给怪物 AI 用，英雄 / 形态 / 武器 / 觉醒不能引用"
+                                   % (d["kind"], d["sid"], where, sid))
 
 
 def _check_extra_skills(decls):
@@ -331,6 +364,13 @@ def _skill_client(d):
         row["per_trajectory"] = d["per_trajectory"]
         row["bullet_use"] = d["bullet_use"]
         row["pf_type"] = S.KIND_PF_TYPE[d["skill_kind"]]
+    if d.get("host") == "monster":
+        # 怪物技能多五项（英雄技能的行不变）；节点 params 里另有 at / toward / offset / casting（Projectile 还有 lob），步骤的 for 缺省 all
+        row["host"] = "monster"
+        row["range"] = list(d["range"])
+        row["interruptible"] = d["interruptible"]
+        row["backswing"] = d["backswing"]
+        row["repeat_from"] = d["repeat_from"]
     return row
 
 

@@ -29,7 +29,7 @@ _MODE_PARAMS = ("id", "enter", "keys", "exit_key", "forbid", "show", "crosshair"
 _LEVEL_PARAMS = ("id", "map", "rooms", "layer", "slot", "weight", "exclusive", "like", "info", "topology", "name", "insert_before")
 _GAME_MAP_PARAMS = ("id", "dir")
 _SKILL_PARAMS = ("sid", "key", "name", "cooldown", "desc", "icon", "hold", "charge_time", "charges", "interval", "cost", "aim", "blocking", "cancel_by",
-                 "hold_move_scale", "kind", "category")
+                 "hold_move_scale", "kind", "category", "host", "range", "interruptible", "backswing", "repeat_from")
 _RESOURCE_PARAMS = ("id", "max", "gain", "only_in_mode", "decay", "decay_delay", "reset_on_death", "name")   # 与运行时 gfmod.resource 的参数次序相同   # 与运行时 gfmod.skill 的参数次序相同
 _EXTRA_KEY_RESERVED = ("W", "A", "S", "D", "E", "Q", "R", "F")      # 与运行时 _hero.EXTRA_KEY_RESERVED / 加载器同值
 _EXTRA_KEY_RE = re.compile(r"^([A-Z]|F([1-9]|1[0-2])|Mouse[3-6]|Keypad[0-9]|Alpha[5-9])$")
@@ -630,11 +630,10 @@ def _w_call(node, path, lineno, what):
     return out
 
 
-def _skill_node(item, index, sid, path):
+def _skill_node(item, index, sid, path, host="hero"):
     kind = _node_kind(item, path)
     where = "skill %d 的节点 %s" % (sid, item.name)
-    spec = dict(S.PRIMITIVES.get(kind, {}))
-    spec.update(S.NODE_COMMON)
+    spec = _spec_call(path, item.lineno, S.node_param_names, kind, host, where)
     params, charge, show, callbacks = {}, None, None, []
     for stmt in item.body:
         name = _assign_name(stmt)
@@ -653,8 +652,8 @@ def _skill_node(item, index, sid, path):
                 callbacks.append(stmt.name)
         elif isinstance(stmt, ast.ClassDef):
             raise DeclarationError(path, stmt.lineno, "%s 里不能再嵌套类" % where)
-    fixed, charge = _spec_call(path, item.lineno, S.check_node, where, kind, params, charge)
-    show = _spec_call(path, item.lineno, S.check_show, where, show, S.SHOW_EVENTS_NODE)
+    fixed, charge = _spec_call(path, item.lineno, S.check_node, where, kind, params, charge, host)
+    show = _spec_call(path, item.lineno, S.check_show, where, show, S.SHOW_EVENTS_NODE, host, kind)
     return {"index": index, "name": item.name, "kind": kind, "params": fixed, "charge": charge, "show": show,
             "callbacks": sorted(callbacks), "lineno": item.lineno}
 
@@ -664,6 +663,8 @@ def _skill(call, cls, path, lineno):
     sid = args["sid"]
     if not _is_int(sid):
         raise DeclarationError(path, lineno, "skill 的 sid 必须是整数")
+    host = _spec_call(path, lineno, S.check_host, "skill %d" % sid, args.get("host", "hero"))
+    host_meta = _spec_call(path, lineno, S.check_skill_host_meta, "skill %d" % sid, host, args)   # 怪物技能不能写的参数先查
     kind = _spec_call(path, lineno, S.check_kind, "skill %d" % sid, args.get("kind", "active"))
     category = _spec_call(path, lineno, S.check_category, "skill %d" % sid, args.get("category", "skill"), kind)
     weapon_kind = kind in S.WEAPON_KINDS
@@ -697,12 +698,13 @@ def _skill(call, cls, path, lineno):
     icon = args.get("icon")
     if icon is not None and (not isinstance(icon, str) or not icon.lower().endswith(".png")):
         raise DeclarationError(path, lineno, "skill 的 icon 必须是 mod 目录里的 PNG 路径（相对 mod 根目录）")
-    nodes, show, forbid, base_attr, callbacks = [], None, (S.WEAPON_FORBID_RULE if weapon_kind else S.DEFAULT_FORBID_RULE), {}, []
+    forbid = S.WEAPON_FORBID_RULE if weapon_kind else S.MONSTER_FORBID_RULE if host == "monster" else S.DEFAULT_FORBID_RULE
+    nodes, show, base_attr, callbacks = [], None, {}, []
     per_trajectory, bullet_use = False, 1
     for item in cls.body:
         name = _assign_name(item)
         if isinstance(item, ast.ClassDef):
-            nodes.append(_skill_node(item, len(nodes), sid, path))
+            nodes.append(_skill_node(item, len(nodes), sid, path, host))
         elif name == "show":
             show = _literal(item.value, path, item.lineno, "show")
         elif name == "per_trajectory":
@@ -749,8 +751,11 @@ def _skill(call, cls, path, lineno):
         for n in nodes:
             if n["charge"]:
                 raise DeclarationError(path, n["lineno"], "skill %d 的节点 %s 写了 charge，但 @skill 没有 hold=True" % (sid, n["name"]))
-    show = _spec_call(path, lineno, S.check_show, "skill %d" % sid, show, S.SHOW_EVENTS_SKILL)
+    show = _spec_call(path, lineno, S.check_show, "skill %d" % sid, show, S.SHOW_EVENTS_SKILL, host)
     _spec_call(path, lineno, S.check_hold_show, "skill %d" % sid, show, bool(hold) or aim is not None)
+    if host == "monster":
+        _spec_call(path, lineno, S.check_monster_nodes, "skill %d" % sid, [(n["name"], n["kind"], n["params"]) for n in nodes],
+                   host_meta["repeat_from"])
     if isinstance(base_attr, dict) and "ColdTime" in base_attr:
         if not _is_int(base_attr["ColdTime"]) or base_attr["ColdTime"] <= 0:
             raise DeclarationError(path, lineno, "m_BaseAttrData 的 ColdTime 必须是正整数（1/100 秒）")
@@ -783,6 +788,11 @@ def _skill(call, cls, path, lineno):
         "category": category,
         "per_trajectory": bool(per_trajectory),
         "bullet_use": bullet_use,
+        "host": host,
+        "range": None if host_meta["range"] is None else list(host_meta["range"]),
+        "interruptible": host_meta["interruptible"],
+        "backswing": host_meta["backswing"],
+        "repeat_from": host_meta["repeat_from"],
         "callbacks": sorted(callbacks),
         "class_name": cls.name,
         "lineno": lineno,

@@ -227,6 +227,20 @@ PRIMITIVES = {
         'radius': ('float', 0.6, False, (0.1, 3.0)),
         'stop_on_hit': ('bool', True, False, None),
     },
+    'MonsterDash': {                               # 怪物冲锋（两层都是 MonsterDashCartoon，只用于 host="monster"）：逻辑层 DashMove 沿地面冲向 toward，路上撞到英雄调 Hit
+        'distance': ('float', 0.0, False, (0.0, 60.0)),       # 0 = 冲到 toward 点；> 0 = 沿 toward 方向冲这么远
+        'overshoot': ('float', 0.0, False, (0.0, 20.0)),      # distance = 0 时冲过 toward 点多远
+        'max_distance': ('float', 30.0, False, (0.5, 60.0)),  # 冲刺长度上限
+        'speed': ('float', 15.0, False, (1.0, 60.0)),         # 米/秒（time > 0 时不用：速度 = 距离 / time）
+        'time': ('float', 0.0, False, (0.0, 10.0)),           # 0 = 时长按 距离 / speed；> 0 = 固定时长（秒）
+        'slide': ('float', 0.25, False, (0.0, 3.0)),          # 冲刺结束后的滑行（秒；DashMove 的 SlideTime）
+        'stop_on_hit': ('bool', True, False, None),           # 撞到英雄就停（Herobreak）
+        'stop_on_wall': ('bool', False, False, None),         # 撞到景物就停（staticbreak）
+        'push': ('bool', True, False, None),                  # 推开挡路的单位（Pushoff -> PATHMODE_POWERPUSH）
+        'full_time': ('bool', False, False, None),            # 提前停下时仍等满时长再结束节点（bWaitOverTime）
+        'target': ('enum', 'enemy', False, ('enemy', 'all')),
+        'damage': ('enum', 'skill', False, ('skill', 'weapon')),
+    },
     'Timer': {                                     # 计时：每 time 秒调一次 Trigger，共 times 次；用来延时、维持技能
         'time': ('float', None, False, (0.04, 30.0)),
         'times': ('int', 1, False, (1, 100)),
@@ -245,7 +259,7 @@ NODE_COMMON = {
     'when': ('enum', 'after', False, ('after', 'after_hit')),   # after：上一个节点结束就建；after_hit：上一个节点命中过敌人才建（否则技能到此结束）
 }
 RESERVED_PRIMITIVES = ('PowerJump', 'EventTrigger')   # 留给以后的原语
-NODE_CALLBACKS = ('Hit', 'End', 'Trigger', 'Active')    # 节点类里作者可写的逻辑层回调（classmethod，参数 (cls, skill)）
+NODE_CALLBACKS = ('Hit', 'End', 'Trigger', 'Active', 'HitStatic')    # 节点类里作者可写的逻辑层回调（classmethod，参数 (cls, skill)）；HitStatic：打到景物
 SKILL_CALLBACKS = ('Start', 'End', 'Halt')              # 技能类里作者可写的逻辑层回调（classmethod，参数 (cls, skill)）
 SHOW_EVENTS_SKILL = ('start', 'end', 'hold')
 # hold：按住蓄力 / 瞄准开始时（技能对象还没建，只能用不需要技能对象的步骤）；只对 hold=True 或有 aim= 的技能有意义。松开即 start，按住时被取消则技能手复位
@@ -353,10 +367,15 @@ def _check_value(where, name, spec, v):
     return v
 
 
-def check_node(where, kind, params, charge):
-    """校验一个节点的参数。返回 (fixed, charge)：fixed 是补齐缺省后的固定参数（不含 charge 里的），charge 是 {参数: [lo, hi]}。"""
+def check_node(where, kind, params, charge, host='hero'):
+    """校验一个节点的参数。返回 (fixed, charge)：fixed 是补齐缺省后的固定参数（不含 charge 里的），charge 是 {参数: [lo, hi]}。
+    host="monster" 的节点走 check_monster_node（参数表不同：位置用 at / toward / offset，没有本机客户端的参数）。"""
+    if host == 'monster':
+        return check_monster_node(where, kind, params, charge)
     if kind in RESERVED_PRIMITIVES:
         raise SpecError('%s：节点原语 %s 是预留的，尚未实现' % (where, kind))
+    if kind in MONSTER_ONLY_PRIMITIVES:
+        raise SpecError('%s：节点原语 %s 只用于 @skill(host="monster")' % (where, kind))
     if kind not in PRIMITIVES:
         raise SpecError('%s：未知的节点原语 %r（可用 %s）' % (where, kind, ' / '.join(sorted(PRIMITIVES))))
     dSpec = dict(PRIMITIVES[kind])
@@ -414,12 +433,16 @@ def check_hold_show(where, show, holdable):
             raise SpecError('%s 的 show[hold] 只能用 %s（按住时技能对象还没建），实际有 %r' % (where, ' / '.join(HOLD_STEPS), dStep['do']))
 
 
-def check_show(where, show, events):
-    """校验表现时间线 {事件: [步骤, ...]}，返回补齐缺省值的副本。步骤是 {"do": 名字, 参数..., "delay": 秒}。"""
+def check_show(where, show, events, host='hero', node_kind=None):
+    """校验表现时间线 {事件: [步骤, ...]}，返回补齐缺省值的副本。步骤是 {"do": 名字, 参数..., "delay": 秒}。
+    host="monster"：步骤表换成 MONSTER_STEPS（每个客户端都看得到怪物的技能：for 缺省 all；只对本机英雄有意义的步骤不能用），
+    node_kind：所在节点的原语（技能级时间线为 None），telegraph 的 time / at 规则按它查。"""
     if show is None:
         return {}
     if not isinstance(show, dict):
         raise SpecError('%s 的 show 必须是 {事件: [步骤, ...]}（事件：%s）' % (where, ' / '.join(events)))
+    bMonster = host == 'monster'
+    dSteps = MONSTER_STEPS if bMonster else STEPS
     dOut = {}
     for sEvent in sorted(show):
         if sEvent not in events:
@@ -434,9 +457,14 @@ def check_show(where, show, events):
             sDo = dStep['do']
             if sDo in RESERVED_STEPS:
                 raise SpecError('%s：表现步骤 %r 是预留的，尚未实现' % (where, sDo))
-            if sDo not in STEPS:
-                raise SpecError('%s：未知的表现步骤 %r（可用 %s）' % (where, sDo, ' / '.join(sorted(STEPS))))
-            dSpec = STEPS[sDo]
+            if not bMonster and sDo in MONSTER_ONLY_STEPS:
+                raise SpecError('%s：表现步骤 %s 只用于 @skill(host="monster")' % (where, sDo))
+            if bMonster and sDo in STEPS and sDo not in MONSTER_STEPS:
+                raise SpecError('%s：host="monster" 的技能不能用表现步骤 %s（它只作用于施放者本机的英雄：手、镜头、武器；怪物技能可用 %s）'
+                                % (where, sDo, ' / '.join(sorted(MONSTER_STEPS))))
+            if sDo not in dSteps:
+                raise SpecError('%s：未知的表现步骤 %r（可用 %s）' % (where, sDo, ' / '.join(sorted(dSteps))))
+            dSpec = dSteps[sDo]
             dNorm = {'do': sDo}
             for sKey in sorted(dStep):
                 if sKey == 'do':
@@ -475,17 +503,22 @@ def check_show(where, show, events):
                     for x in v:
                         _check_value(where, sKey, ('float', None, False, oRange), x)
                     dNorm[sKey] = [float(x) for x in v]
+                elif sType == 'opt_float':
+                    v = dStep[sKey]
+                    dNorm[sKey] = None if v is None else _check_value(where, sKey, ('float', None, False, oRange), v)
                 else:
                     dNorm[sKey] = _check_value(where, sKey, (sType, None, False, oRange), dStep[sKey])
             for sKey in sorted(dSpec):
                 if sKey not in dNorm and dSpec[sKey][0] == 'state':
                     raise SpecError('%s：步骤 %s 必须写 %s' % (where, sDo, sKey))
-                if sKey not in dNorm and sKey in OPTIONAL_STEP_KEYS:
+                if sKey not in dNorm and sKey in OPTIONAL_STEP_KEYS and not bMonster:
                     continue
                 if sKey not in dNorm:
                     oDefault = dSpec[sKey][1]
                     dNorm[sKey] = list(oDefault) if isinstance(oDefault, list) else oDefault
             dNorm.setdefault('delay', 0.0)
+            if bMonster:
+                dNorm = _monster_step(where, dNorm, dStep, node_kind)
             lOut.append(dNorm)
         dOut[sEvent] = lOut
     return dOut
@@ -838,9 +871,11 @@ def check_trigger(where, trigger, kind=None):
     return trigger
 
 
-def node_casting(kind, index):
+def node_casting(kind, index, host='hero', casting=None):
     """节点 Init 的 casting 参数（两层同值）：英雄技能都是 1（施放期间人处于施法状态）；射击每发是 0（原版 p9002）；
-    蓄力 / 持续的第一个节点是 1（原版 p9505 / p9402），其后是 0。"""
+    蓄力 / 持续的第一个节点是 1（原版 p9505 / p9402），其后是 0。怪物技能按节点的 casting 参数（缺省见 MONSTER_CASTING）。"""
+    if host == 'monster':
+        return 1 if casting else 0
     if kind == 'active':
         return 1
     if kind in ('charge', 'continuous') and index == 0:
@@ -1102,3 +1137,262 @@ def weapon_output(att, trajectory, att_speed, repeat_cnt=1, repeat_cold=0):
     fShots = iRepeat * GAME_FRAME * 100.0 / iCycle
     fShot = float(att) * fPellets
     return {'Att': float(att), 'Trajectory': fPellets, 'ShotDamage': fShot, 'ShotsPerSecond': fShots, 'DPS': fShot * fShots}
+
+
+# ---- 怪物技能：@skill(host="monster")（docs/skill_from_scratch.md「怪物技能」） ----
+# 同一套节点声明，由怪物 AI 施放（CAgent.Attack -> cl_war.UsePerform），没有客户端节点数据 -> CSkill.Init 定为服务器校验（CRT_CHECK_SERVER），
+# 逻辑层节点在 InitSuccess 里直接调 EnableCtrl（-> 各原语的 InitTraceServer，原版 monsterpf/p21011 / p21211 / p7107 同一写法）。
+SKILL_HOSTS = ('hero', 'monster')
+MONSTER_SKILL_SID_MIN = 46000      # 原版没有用到的号段（网络里技能号 2 字节），与英雄技能 9001–9999 分开
+MONSTER_SKILL_SID_MAX = 49999
+MONSTER_FORBID_RULE = 0            # 原版怪物技能都是 0
+MONSTER_CHECK_FORBID = 1018        # FORBID_MONSTERPF（cl_perform.monsterpf.CPerform 自带）
+MONSTER_CACHE_ATTR = ('DebuffProb',)     # 原版怪物技能的 m_CacheAttr；键必须在 m_BaseAttrData 里
+GAME_GRAVITY = 18.0                # 逻辑层场景重力（cl_only.GAME_GRAVITY = -18）：物理弹的净加速度 = (0, -18, 0) + vAccelerate
+WARN_EFFECT = 1001                 # mapeffect 1001 = Res/Effects/Prefabs/monster_new/Monster_warning/warningground（原版 7107 / 7138 / 7159 的落点警示）
+WARN_NATIVE_RADIUS = 3.0           # 推断：原版用 1001 时都不缩放，对应的范围是 3 / 3 / 6 米；按 3 米当预制体自己的半径换算 vScale（未实机核对）
+MONSTER_ONLY_PRIMITIVES = ('MonsterDash',)
+MONSTER_PRIMITIVES = ('Timer', 'DirectPos', 'RayCast', 'Projectile', 'MonsterDash')
+MONSTER_PRIMITIVE_REASON = {       # 怪物技能不能用的原语与原因
+    'JumpCrash': '它没有服务器分支（JumpCrashCartoon 只认客户端数据）',
+    'WinkPos': '它是英雄的冲刺（要客户端数据与冲刺校验），怪物冲锋用 node.MonsterDash',
+    'JumpAttack': '本轮不支持（英雄的三维冲刺）',
+    'Charge': '本轮不支持（武器蓄力）',
+    'Beam': '本轮不支持（武器持续光束）',
+}
+# 每个原语在怪物技能里可写的参数（PRIMITIVES 里其余的参数只对英雄本机客户端有意义：准星、悬停、俯视、霰弹……）
+MONSTER_PARAMS = {
+    'Timer': ('time', 'times'),
+    'DirectPos': ('radius', 'shape', 'inner', 'near', 'angle', 'height', 'target', 'damage', 'pierce_static', 'explosion', 'multiple_explode'),
+    'RayCast': ('distance', 'radius', 'pierce', 'target', 'damage', 'speed', 'visual', 'trail', 'color', 'size', 'trail_time'),
+    'Projectile': ('speed', 'gravity', 'radius', 'bounces', 'bounce', 'fuse', 'hit_over', 'pierce', 'inner_radius', 'target', 'damage',
+                   'carrier', 'visual', 'trail', 'color', 'size', 'trail_time'),
+    'MonsterDash': tuple(sorted(PRIMITIVES['MonsterDash'])),
+}
+MONSTER_EXTRA = {'Projectile': {'lob': ('bool', False, False, None)}}    # lob：按 speed（水平速度）与 gravity 算抛物线，落在 toward 点（cl_action.CrtArgSetParabolaSpeed）
+# 位置词：怪物节点的 at（起点 / 中心）与 toward（终点 / 方向）
+POSITIONS = ('self', 'target', 'aim', 'cast_target', 'target_ground', 'front', 'muzzle', 'prev_end')
+# self -> CrtArgSelfPos（脚下 + 0.1）；target -> CrtArgTargetPos（目标脚下）；aim -> CrtArgMissingPos(0)（目标胸口 + 命中率偏差，弹道用它）；
+# cast_target -> CrtArgSkillEndPos（AI 施放时记下的目标点）；target_ground -> CrtArgTargetGroundPos（目标正下方的地面）；
+# front / muzzle -> CrtArgMonsterMuzzlePos（脚下 + 按朝向旋转的 offset，乘怪物 Scale；不是模型骨骼）；prev_end -> GetEndPositionInCrt(上一个节点)
+OFFSET_POSITIONS = ('front', 'muzzle')
+MONSTER_DEFAULT_OFFSET = {'muzzle': (0.0, 1.2, 0.8), 'front': (0.0, 0.0, 1.5)}    # offset 没写时：muzzle 是出手点，front 是身前的地面
+MONSTER_AT = {'Timer': None, 'DirectPos': 'self', 'RayCast': 'muzzle', 'Projectile': 'muzzle', 'MonsterDash': 'self'}
+MONSTER_TOWARD = {'Timer': None, 'DirectPos': 'target', 'RayCast': 'aim', 'Projectile': 'aim', 'MonsterDash': 'target'}
+MONSTER_CASTING = {'Timer': True, 'DirectPos': True, 'MonsterDash': True, 'RayCast': False, 'Projectile': False}   # 原版 p7107：计时 / 范围 1，飞行物 0
+MONSTER_POS_PARAMS = ('at', 'toward', 'offset', 'casting')
+SECTOR_SHAPES = ('sector', 'arc', 'cone')
+# 怪物技能不能写的 @skill 参数（输入、蓄力、资源、技能之间的阻塞都是英雄的）：名字 -> 视为没写时的值
+MONSTER_FORBIDDEN_META = {'key': None, 'hold': False, 'charge_time': 1.0, 'interval': 0.0, 'cost': None, 'aim': None, 'blocking': True,
+                          'cancel_by': None, 'hold_move_scale': 1.0, 'category': 'skill', 'kind': 'active'}
+# 只用于怪物技能的 @skill 参数：英雄技能里必须是缺省值（英雄技能的产物保持不变）
+MONSTER_ONLY_META = {'range': None, 'interruptible': True, 'backswing': 0.0, 'repeat_from': None}
+MAX_RANGE = 100.0
+MAX_BACKSWING = 5.0
+
+# 怪物技能的表现步骤：每个客户端都执行（for 缺省 all）。只对本机英雄有意义的步骤（hand_anim / fov / weapon_* / hitstop / jump / tracer）不能用；
+# camera_shake 只能是 for="near"（离怪物 range 米内的英雄震屏）
+MONSTER_STEP_FOR = ('all',)
+MONSTER_ONLY_STEPS = ('monster_anim', 'telegraph')
+TELEGRAPH_SHAPES = ('circle', 'sector', 'rect')
+MONSTER_STEPS = {
+    'effect': {'path': ('fx', 'explosion', None), 'at': ('enum', 'end', ('self', 'end')), 'time': ('float', 2.0, (0.1, 10.0)),
+               'scale': ('float', 1.0, (0.1, 10.0)), 'for': ('enum', 'all', MONSTER_STEP_FOR)},
+    'sound': {'path': ('str', 'sound_explosion', None), 'at': ('enum', 'end', ('self', 'end')), 'for': ('enum', 'all', MONSTER_STEP_FOR)},
+    'camera_shake': dict(STEPS['camera_shake'], **{'for': ('enum', 'near', ('near',)), 'range': ('float', 12.0, (1.0, 60.0))}),
+    # 施放怪物的 Animator：trigger = SetTrigger(名字)，state = CrossFade(状态, fade 秒)；二选一（名字由 @monster 的骨架词表核对）
+    'monster_anim': {'trigger': ('name', '', None), 'state': ('name', '', None), 'fade': ('float', 0.1, (0.0, 2.0)),
+                     'for': ('enum', 'all', MONSTER_STEP_FOR)},
+    # 地面警示：circle（radius）/ sector（radius + 全角 angle）/ rect（length × width，从中心朝前铺）；at = node（节点的 Start，朝 End）/ self（怪物脚下，朝怪物朝向）；
+    # time = 秒，None = 节点时长（只用于 Timer 节点）
+    'telegraph': {'shape': ('enum', 'circle', TELEGRAPH_SHAPES), 'radius': ('float', 3.0, (0.1, 40.0)), 'angle': ('float', 90.0, (1.0, 360.0)),
+                  'length': ('float', 6.0, (0.1, 60.0)), 'width': ('float', 2.0, (0.1, 40.0)), 'at': ('enum', 'node', ('node', 'self')),
+                  'time': ('opt_float', None, (0.05, 30.0)), 'color': ('color', '#ff3b2f', None), 'for': ('enum', 'all', MONSTER_STEP_FOR)},
+}
+TELEGRAPH_NODE_KINDS = ('Timer', 'DirectPos', 'MonsterDash')   # 节点数据里有 Start / End（at="node" 能定位）的原语
+
+
+def _monster_step(where, step, raw, node_kind):
+    """怪物步骤规范化之后的额外规则（check_show 调）。"""
+    sDo = step['do']
+    if sDo == 'monster_anim':
+        bTrig, bState = bool(step.get('trigger')), bool(step.get('state'))
+        if bTrig == bState:
+            raise SpecError('%s：步骤 monster_anim 要写 trigger（SetTrigger 名）或 state（Animator 状态名）之一，且只能写一个' % where)
+        if bTrig:
+            if 'fade' in raw:
+                raise SpecError('%s：步骤 monster_anim 的 fade 只用于 state（trigger 是 SetTrigger，没有淡入）' % where)
+            return {'do': sDo, 'trigger': step['trigger'], 'delay': step['delay'], 'for': step['for']}
+        return {'do': sDo, 'state': step['state'], 'fade': step['fade'], 'delay': step['delay'], 'for': step['for']}
+    if sDo == 'telegraph':
+        if step['at'] == 'node' and node_kind not in TELEGRAPH_NODE_KINDS:
+            raise SpecError('%s：telegraph 的 at="node" 只用于 %s 节点（节点数据里有 Start / End）；技能级时间线与其它节点用 at="self"'
+                            % (where, ' / '.join(TELEGRAPH_NODE_KINDS)))
+        if step['time'] is None and node_kind != 'Timer':
+            raise SpecError('%s：telegraph 要写 time（秒）；只有 Timer 节点里可以不写（= 节点时长）' % where)
+    return step
+
+
+def check_host(where, host):
+    if host not in SKILL_HOSTS:
+        raise SpecError('%s 的 host 必须是 %s 之一，实际为 %r' % (where, ' / '.join(SKILL_HOSTS), host))
+    return host
+
+
+def check_range(where, value):
+    """range=米 或 (最近, 最远)：AI 在这个距离内才放（m_BaseAttrData['AttDistance'] = 最远）。返回 (最近, 最远)。"""
+    if _is_num(value):
+        lo, hi = 0, value
+    elif isinstance(value, (list, tuple)) and len(value) == 2 and all(_is_num(x) for x in value):
+        lo, hi = value
+    else:
+        raise SpecError('%s 的 range 必须是米数或 (最近, 最远)，实际为 %r' % (where, value))
+    if not 0 < hi <= MAX_RANGE or not 0 <= lo < hi:
+        raise SpecError('%s 的 range 必须满足 0 <= 最近 < 最远 <= %s，实际为 %r' % (where, MAX_RANGE, value))
+    return lo, hi
+
+
+def check_skill_host_meta(where, host, meta):
+    """按 host 校验 @skill 参数：怪物技能不能写英雄的输入 / 蓄力 / 资源 / 阻塞参数，必须写 range；英雄技能不能写怪物专用参数。
+    返回怪物专用参数的规范值 {"range": (lo, hi) 或 None, "interruptible", "backswing", "repeat_from"}。"""
+    if host != 'monster':
+        for sKey in sorted(MONSTER_ONLY_META):
+            if meta.get(sKey, MONSTER_ONLY_META[sKey]) != MONSTER_ONLY_META[sKey]:
+                raise SpecError('%s：%s 只用于 @skill(host="monster")' % (where, sKey))
+        return dict(MONSTER_ONLY_META)
+    for sKey in sorted(MONSTER_FORBIDDEN_META):
+        v = meta.get(sKey, MONSTER_FORBIDDEN_META[sKey])
+        if v != MONSTER_FORBIDDEN_META[sKey] and not (sKey == 'cancel_by' and v == []):
+            raise SpecError('%s：host="monster" 的技能不能写 %s（由怪物 AI 施放：没有按键、蓄力、资源与技能之间的阻塞）' % (where, sKey))
+    if meta.get('range') is None:
+        raise SpecError('%s：host="monster" 的技能必须写 range（米，或 (最近, 最远)：AI 在这个距离内才放）' % where)
+    tRange = check_range(where, meta['range'])
+    bInt = meta.get('interruptible', True)
+    if not isinstance(bInt, bool):
+        raise SpecError('%s 的 interruptible 必须是 True / False' % where)
+    fBack = meta.get('backswing', 0.0)
+    if not _is_num(fBack) or not 0 <= fBack <= MAX_BACKSWING:
+        raise SpecError('%s 的 backswing 必须是 [0, %s] 内的秒数（最后一个节点结束后的后摇）' % (where, MAX_BACKSWING))
+    sRepeat = meta.get('repeat_from')
+    if sRepeat is not None and not isinstance(sRepeat, str):
+        raise SpecError('%s 的 repeat_from 必须是节点类名' % where)
+    return {'range': tRange, 'interruptible': bInt, 'backswing': float(fBack), 'repeat_from': sRepeat}
+
+
+def check_monster_primitive(where, kind):
+    if kind in MONSTER_PRIMITIVE_REASON:
+        raise SpecError('%s：host="monster" 的技能不能用 node.%s（%s）' % (where, kind, MONSTER_PRIMITIVE_REASON[kind]))
+    if kind not in MONSTER_PRIMITIVES and kind not in RESERVED_PRIMITIVES:
+        raise SpecError('%s：未知的节点原语 %r（怪物技能可用 %s）' % (where, kind, ' / '.join(MONSTER_PRIMITIVES)))
+
+
+def node_param_names(kind, host='hero', where='node'):
+    """收集节点类属性时认得的参数名（不认得的报"没有参数"；认得但这个 host 不能写的由 check_node 报具体原因）。
+    怪物技能先查原语能不能用（不然先报出来的是"没有参数"）。"""
+    s = set(PRIMITIVES.get(kind, {})) | set(NODE_COMMON)
+    if host == 'monster':
+        check_monster_primitive(where, kind)
+        s |= set(MONSTER_POS_PARAMS) | set(MONSTER_EXTRA.get(kind, {}))
+    return s
+
+
+def _check_offset(where, v):
+    if not isinstance(v, (list, tuple)) or len(v) != 3 or not all(_is_num(x) for x in v):
+        raise SpecError('%s 的 offset 必须是 (右, 上, 前) 三个米数，实际为 %r' % (where, v))
+    for x in v:
+        if not -20.0 <= x <= 20.0:
+            raise SpecError('%s 的 offset 每一项必须在 [-20, 20] 米内，实际为 %r' % (where, v))
+    return [float(x) for x in v]
+
+
+def check_monster_node(where, kind, params, charge):
+    """怪物技能节点：参数表 = MONSTER_PARAMS[kind] + when + at / toward / offset / casting（+ Projectile 的 lob）。返回 (fixed, {})。"""
+    if kind in RESERVED_PRIMITIVES:
+        raise SpecError('%s：节点原语 %s 是预留的，尚未实现' % (where, kind))
+    check_monster_primitive(where, kind)
+    if charge is not None:
+        raise SpecError('%s：host="monster" 的节点不能写 charge（怪物技能没有蓄力）' % where)
+    params = dict(params or {})
+    dSpec = dict((k, PRIMITIVES[kind][k]) for k in MONSTER_PARAMS[kind])
+    dSpec.update(NODE_COMMON)
+    dSpec.update(MONSTER_EXTRA.get(kind, {}))
+    dFixed = {}
+    for sName in sorted(params):
+        if sName in MONSTER_POS_PARAMS:
+            continue
+        if sName not in dSpec:
+            if sName in PRIMITIVES.get(kind, {}):
+                raise SpecError('%s：host="monster" 的节点不能写 %s（只对英雄本机的客户端有意义；位置用 at / toward / offset）' % (where, sName))
+            raise SpecError('%s 没有参数 %r（怪物技能 %s 的参数：%s）' % (where, sName, kind, ' / '.join(sorted(set(dSpec) | set(MONSTER_POS_PARAMS)))))
+        if sName == 'damage':
+            oDamage = check_damage(where, params[sName])
+            if damage_from_weapon(oDamage):
+                raise SpecError('%s 的 damage 不能按主武器的输出定量（base=%r）：怪物没有主武器；用 base="skill"（怪物自己的 Att）'
+                                % (where, oDamage['base']))
+            dFixed[sName] = oDamage
+            continue
+        if as_w(params[sName]) is not None:
+            raise SpecError('%s 的 %s = W(...) 只能用在武器技能里' % (where, sName))
+        dFixed[sName] = _check_value(where, sName, dSpec[sName], params[sName])
+    for sName in sorted(dSpec):
+        if sName not in dFixed:
+            oDefault = dSpec[sName][1]
+            if oDefault is None:
+                raise SpecError('%s 缺少参数 %s' % (where, sName))
+            dFixed[sName] = oDefault
+    if kind == 'Projectile' and not dFixed['carrier'].startswith('Res/'):
+        raise SpecError('%s 的 carrier 必须是 Res/ 开头的原版预制体路径（要带刚体与 GrenadeTrigger），实际为 %r' % (where, dFixed['carrier']))
+    # 位置
+    sAt = params.get('at', MONSTER_AT[kind])
+    sToward = params.get('toward', MONSTER_TOWARD[kind])
+    for sName, v in (('at', sAt), ('toward', sToward)):
+        if v is None and kind == 'Timer':
+            continue
+        if v not in POSITIONS:
+            raise SpecError('%s 的 %s 必须是 %s 之一，实际为 %r' % (where, sName, ' / '.join(POSITIONS), v))
+    if kind == 'MonsterDash' and sAt != 'self':
+        raise SpecError('%s：MonsterDash 从怪物自己的位置出发，at 只能是 "self"' % where)
+    if kind == 'DirectPos' and dFixed['shape'] in SECTOR_SHAPES and sAt == sToward:
+        raise SpecError('%s：%s 形状的方向是 at -> toward，两个不能是同一个位置（%r）' % (where, dFixed['shape'], sAt))
+    if 'offset' in params:
+        if sAt not in OFFSET_POSITIONS:
+            raise SpecError('%s 的 offset 只用于 at="front" / "muzzle"（按怪物朝向旋转的出手点），at 是 %r' % (where, sAt))
+        lOffset = _check_offset(where, params['offset'])
+    else:
+        lOffset = list(MONSTER_DEFAULT_OFFSET.get(sAt, (0.0, 0.0, 0.0)))
+    bCasting = params.get('casting', MONSTER_CASTING[kind])
+    if not isinstance(bCasting, bool):
+        raise SpecError('%s 的 casting 必须是 True / False（True：节点期间怪物处于施法中，AI 等它）' % where)
+    dFixed.update({'at': sAt, 'toward': sToward, 'offset': lOffset, 'casting': bCasting})
+    return dFixed, {}
+
+
+def check_monster_nodes(where, nodes, repeat_from):
+    """怪物技能的节点之间的规则。nodes：[(节点名, 原语, fixed)]。返回 repeat_from 的节点序号（None = 不重复）。"""
+    for i, (sName, sKind, dFixed) in enumerate(nodes):
+        for sKey in ('at', 'toward'):
+            if dFixed.get(sKey) != 'prev_end':
+                continue
+            if i == 0:
+                raise SpecError('%s 的第一个节点 %s 不能写 %s="prev_end"（它前面没有节点）' % (where, sName, sKey))
+            sPrevName, sPrevKind, dPrev = nodes[i - 1]
+            if sPrevKind == 'Timer' and dPrev.get('at') is None and dPrev.get('toward') is None:
+                raise SpecError('%s 的节点 %s 写了 %s="prev_end"，但上一个节点 %s 是没有 at / toward 的 Timer（没有终点）' % (where, sName, sKey, sPrevName))
+    if repeat_from is None:
+        return None
+    lNames = [n[0] for n in nodes]
+    if repeat_from not in lNames:
+        raise SpecError('%s 的 repeat_from=%r 不是本技能的节点（节点：%s）' % (where, repeat_from, ' / '.join(lNames)))
+    return lNames.index(repeat_from)
+
+
+def monster_offset(offset):
+    """作者的 offset (右, 上, 前) -> 原版 GetMonsterMuzzlePos 的偏移：朝向 (0, 0, -1) 时不旋转，所以前 = -Z；Unity 是左手系，
+    面朝 -Z 时右手边是 -X（推导，未实机核对左右）。"""
+    return (-float(offset[0]), float(offset[1]), -float(offset[2]))
+
+
+def monster_accel(gravity):
+    """怪物物理弹的 vAccelerate：逻辑层刚体的净加速度 = (0, -GAME_GRAVITY, 0) + vAccelerate（原版 p7138 直飞写 (0, 18, 0)、
+    p7107 净 -9 写 (0, 9, 0)），作者的 gravity 是净下落加速度，所以 vAccelerate = (0, 18 - gravity, 0)。"""
+    return (0.0, GAME_GRAVITY - float(gravity), 0.0)
