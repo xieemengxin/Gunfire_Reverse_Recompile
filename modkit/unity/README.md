@@ -58,3 +58,17 @@ UNITY=/Applications/Unity/Hub/Editor/2018.4.36f1/Unity.app/Contents/MacOS/Unity
 - 没有逻辑：桩只保字段。脚本组件的行为全是游戏原有的。
 - 桩里的对象引用字段（指向场景内其它节点）在预制体里按普通 Unity 引用保存，需在预制体内自洽。
 - 没有 Unity 安装就无法打包；资源包不能在别的 Unity 版本下生成。
+
+## 地图（GFModMapGen）
+
+由 gfmod 的地图描述 `map.json` 生成地图的客户端部分（场景 + 预制体）并打成两个包，格式见 `modkit/docs/map_format.md`：
+
+```
+rsync -a --exclude Library --exclude Temp --exclude Logs --exclude obj modkit/unity/GFModAssets/ <Windows 机>/gfmod_unity/GFModAssets/
+Unity.exe -batchmode -nographics -quit -projectPath <GFModAssets> -executeMethod GFModMapGen.Run \
+    -gfmodMapJson <map.json 绝对路径> -gfmodMapId <地图号> -gfmodOut <输出目录> -logFile <日志>
+```
+
+输出 `scene.bundle`（只含场景 `<地图号>.unity`）、`assets.bundle`（预制体及依赖）、`map_client.json`。拷到地图目录的 `client/` 下即可。
+场景节点布局、`ScenePrefabComponent` 的字段值、层（地面/墙/掩体 0，AirWall 24）、光照与雾的数值都照原版 1230111。`Assets/GFMapGen/` 是生成物（每次重建）。
+场景脚本桩 `ScenePrefabComponent`（`GameStubs/`，字段 `PrefabPath`、`AreaID`）由 `stubs/gen_stubs.py --roots ScenePrefabComponent` 生成。

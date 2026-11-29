@@ -235,5 +235,69 @@ string W(int sid) => $"{{\"sid\":{sid},\"base\":1002,\"name\":{{\"English\":\"g\
     Check("ModelFile 不符合约定：不换", odd.Pair == null && odd.Fields.Count == 0 && odd.Problems.Count == 1);
 }
 
+// ---- 新地图（maps） ----
+string MapMod(string root, string folder, string id, string mapsJson, bool files = true)
+{
+    var d = Path.Combine(root, folder);
+    Directory.CreateDirectory(Path.Combine(d, "logic"));
+    File.WriteAllText(Path.Combine(d, "mod.json"), $"{{\"id\":\"{id}\",\"version\":\"1\",\"requires\":[],\"modules\":[\"m\"]}}");
+    File.WriteAllText(Path.Combine(d, "client.json"), $"{{\"maps\":{mapsJson}}}");
+    File.WriteAllText(Path.Combine(d, "logic", "m.pyc"), "x");
+    if (files)
+    {
+        Directory.CreateDirectory(Path.Combine(d, "maps", "8000101"));
+        File.WriteAllText(Path.Combine(d, "maps", "8000101", "scene.bundle"), "s");
+        File.WriteAllText(Path.Combine(d, "maps", "8000101", "assets.bundle"), "a");
+    }
+    return d;
+}
+
+const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":\"Room\"},\"areas\":[1,99],\"scene\":\"maps/8000101/scene.bundle\",\"assets\":\"maps/8000101/assets.bundle\"," +
+                      "\"prefabs\":[\"Res/ArtMapRootPrefab/8000101/Area1\",\"Res/ArtMapRootPrefab/8000101/Area99\",\"Res/MapRootPrefab/8000101/AirWall/AirWall\",\"Res/SceneEffects/8000101/EffectRoot\"]}]";
+{
+    var root = NewRoot(); MapMod(root, "a", "a", MapJson);
+    var r = ModScanner.Scan(root);
+    var m = r.Ok ? r.Mods[0].Maps : null;
+    Check("读 client.json 的 maps", r.Ok && m.Count == 1 && m[0].Id == 8000101 && m[0].Like == 1230111 && m[0].Name["English"] == "Room" &&
+          m[0].Areas.Count == 2 && m[0].Prefabs.Count == 4 && m[0].Scene == "maps/8000101/scene.bundle", r.Error);
+    var mods = r.Mods;
+    Check("场景包名 data<地图号> 反查", MapPaths.ByBundleName(mods, "data8000101") != null && MapPaths.ByBundleName(mods, "data8000102") == null &&
+          MapPaths.ByBundleName(mods, "data1230111") == null && MapPaths.ByBundleName(mods, "data08000101") == null && MapPaths.ByBundleName(mods, "home") == null &&
+          MapPaths.ByBundleName(mods, "loading") == null && MapPaths.ByBundleName(mods, "data") == null && MapPaths.ByBundleName(mods, null) == null);
+    var hit = MapPaths.ByBundleName(mods, "data8000101").Value;
+    Check("场景包路径在 mod 目录里", MapPaths.ScenePath(hit.Mod, hit.Map) == Path.GetFullPath(Path.Combine(hit.Mod.Dir, "maps/8000101/scene.bundle")) &&
+          MapPaths.AssetsPath(hit.Mod, hit.Map).EndsWith("assets.bundle"));
+    foreach (var p in new[] { "Res/ArtMapRootPrefab/8000101/Area1", "res/artmaprootprefab/8000101/area1", "Res\\ArtMapRootPrefab\\8000101\\Area1", "/Res/ArtMapRootPrefab/8000101/Area1/",
+                              "Res/ArtMapRootPrefab/8000101/Area1.prefab" })
+        Check("预制体路径匹配 " + p, MapPaths.ByPrefab(mods, p)?.Asset == "res/artmaprootprefab/8000101/area1");
+    Check("四个预制体都能匹配", MapPaths.ByPrefab(mods, "Res/MapRootPrefab/8000101/AirWall/AirWall")?.Asset == "res/maprootprefab/8000101/airwall/airwall" &&
+          MapPaths.ByPrefab(mods, "Res/SceneEffects/8000101/EffectRoot")?.Asset == "res/sceneeffects/8000101/effectroot" &&
+          MapPaths.ByPrefab(mods, "Res/ArtMapRootPrefab/8000101/Area99") != null);
+    Check("别的路径不匹配", MapPaths.ByPrefab(mods, "Res/ArtMapRootPrefab/1230111/Area1") == null && MapPaths.ByPrefab(mods, "Res/ArtMapRootPrefab/8000101/Area2") == null &&
+          MapPaths.ByPrefab(mods, "ArtMapRootPrefab/8000101/Area1") == null && MapPaths.ByPrefab(mods, "") == null && MapPaths.ByPrefab(mods, null) == null &&
+          MapPaths.ByPrefab(mods, "Res/Weapons/1002/1002") == null);
+    Check("按地图号取", MapPaths.ById(mods, 8000101) != null && MapPaths.ById(mods, 1) == null);
+}
+{
+    var root = NewRoot(); MapMod(root, "a", "a", MapJson, files: false);
+    var r = ModScanner.Scan(root);
+    Check("缺场景包 / 资源包文件 -> 整套不启用", !r.Ok && r.Error.Contains("8000101") && r.Error.Contains("缺少"), r.Error);
+}
+{
+    var root = NewRoot(); MapMod(root, "a", "a", MapJson.Replace("8000101\",\"like", "7999999\",\"like").Replace("\"id\":8000101", "\"id\":7999999"));
+    var r = ModScanner.Scan(root);
+    Check("地图号区间", !r.Ok && r.Error.Contains("7999999"), r.Error);
+}
+{
+    var root = NewRoot(); MapMod(root, "a", "a", MapJson); MapMod(root, "b", "b", MapJson);
+    var r = ModScanner.Scan(root);
+    Check("地图号冲突", !r.Ok && r.Error.Contains("地图号 8000101 冲突"), r.Error);
+}
+{
+    var root = NewRoot(); MapMod(root, "a", "a", MapJson.Replace("\"prefabs\":[", "\"prefabs\":[],\"x\":["));
+    var r = ModScanner.Scan(root);
+    Check("没有预制体清单 -> 不启用", !r.Ok && r.Error.Contains("预制体"), r.Error);
+}
+
 Console.WriteLine(failures == 0 ? "ALL PASSED" : $"{failures} FAILED");
 return failures == 0 ? 0 : 1;

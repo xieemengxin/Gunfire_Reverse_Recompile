@@ -1,0 +1,73 @@
+# 自带地图：`map.json` 与产物格式
+
+mod 用 `game_map(id=<地图号>, dir="<地图目录>")` 声明一张自己的地图，再用 `level(map=<地图号>, …)` 把关卡放上去（见 `examples/example_stage`）。
+
+## 地图号
+
+7 位整数，**8000000–8999999**（SDK `MAP_ID_RANGE`、运行时 `MAP_ID_MIN/MAX`、加载器 `MapIdMin/Max` 同值）。依据：
+原版 150 个地图号首位只有 1、2、9（`extracted/levelconf`），104 个场景包 `data<N>`（N>=100000）也全在这三类里；逻辑层没有任何按地图号数位判断的代码；
+网络字段 4 字节足够；客户端 `DYSceneManager.GetABName` 只对字符串 `loading`、`home` 有特例（`data100001`/`data100000`），数字名不受影响。
+注意关卡 id 与地图号是两个独立编号：关 id 的百位必须是游戏类型（1=歼灭），例如 8100102。
+
+## 地图目录
+
+```
+maps/room/
+  map.json              必需：地图描述（下）
+  mapinfo.json          可选：缺省按 map.json 生成（每个有可行走区域的 area 一个 eventpos / bossrewardpos，位置取该区域里能走的点）
+  client/scene.bundle   必需：Unity 工具打出的场景包（只含场景）
+  client/assets.bundle  必需：Unity 工具打出的资源包（预制体及其依赖）
+  client/map_client.json   Unity 工具的输出清单（场景名、预制体路径、各预制体碰撞体数），供核对，不进产物
+```
+
+`map.json`（format 1）：
+
+| 键 | 含义 |
+|---|---|
+| `like` | 必需。一张原版地图的地图号：客户端各表里按地图/场景名查的行克隆它的（目前是 `layerculldistancedata`） |
+| `name` | 可选。str 或 `{语言: 文本}` |
+| `areas` | 区域号列表，缺省 = walkable 里出现的 area + 99。场景里每个 area 对应 `MapRoot/Area<N>`，逻辑层 `Scene_Load` 的 `Areas` 取自关卡的 `arealine`（地图声明的、没有线路的区域如 99 会自动补成空占位） |
+| `walkable` | `[{area, rect:[x0,z0,x1,z1], y}]`：可行走的矩形。所有矩形的 `y` 必须相同（只做单层平面导航）；矩形小于 `2*0.6+0.1` 米会报错 |
+| `boxes` | `[{name, area, kind, mode, center:[x,y,z], size:[x,y,z], rotation:[x,y,z]}]`：盒子碰撞体。`mode`：`BLOCK`（缺省，进 `Area<N>` 预制体，层 0）、`AIRWALL`（进 `AirWall` 预制体，层 24，不画）、`IMPENETRABLE`；`kind`：`floor/wall/cover`，只决定颜色；`rotation` 是 Unity 欧拉角（度）；`nav:false` 让它不参与导航 |
+| `scene` | 可选。`colors:{floor,wall,cover}`、`light_color`、`light_intensity`、`ambient_sky/equator/ground`、`ambient_intensity`、`fog_color/fog_start/fog_end`。缺省取原版 1230111 的光照与雾 |
+| `client` | 可选。`{scene, assets}` 改包的路径 |
+
+导航由 boxes + walkable 生成（`gfmaps/build_map.py`）：竖直范围与 `[地面+0.5, 地面+1.8]` 相交的盒子挡路（地面盒子顶面正好在地面上，不挡）；
+可行走格 = 矩形内、不在挡路盒子投影里、且离它们与矩形边缘不到 agent 半径 0.6 的格子（0.1m 格，方形腐蚀）。旋转盒子：只绕 Y 轴旋转时按有向矩形，
+其它旋转按外接矩形（保守）。非 90° 的偏航盒子会产生阶梯状多边形，数量变多但正确。`gfmod build-map <地图目录> <地图号> -o <目录>` 只生成三个逻辑层文件并打印自检报告。
+
+## 产物（`<mod>/maps/<地图号>/`）与 `client.json`
+
+```
+logic.<指纹8位>.fls   FLS 包：<id>.pxsc / .map3dnavmesh / .hidepos（包名带内容指纹：同名包会被逻辑层进程缓存）
+map.json              运行时清单：id、areas、like、pack、entries、mapinfo
+mapinfo.json          逻辑层 mapinfo（运行时直接提供给 load.LoadMapResource，不放进包）
+scene.bundle          场景包，前面补了 50 字节前缀（游戏用 LoadFromFileAsync(路径, 0, 50) 加载场景包；原版包都带这个前缀）
+assets.bundle         资源包，原样（加载器用 AssetBundle.LoadFromFile）
+```
+
+`client.json` 增加 `"maps": [{id, like, name, areas, scene, assets, prefabs}]`，没有地图的 mod 不写这一项。`prefabs` 是资源包提供的路径
+（`Res/ArtMapRootPrefab/<id>/Area<N>`、`Res/MapRootPrefab/<id>/AirWall/AirWall`、`Res/SceneEffects/<id>/EffectRoot`），资源包里的地址是它们的小写。
+
+## 打包时的检查
+
+地图号区间与重复、两个客户端包存在且是 UnityFS、`like` 是整数；`level` 在 mod 地图上必须写 `like`（一个原版关）、房间区域必须在地图的 `areas` 里；
+线路 JSON 里的 `bornpos`、`relifepos`、`monsterspawn[].SpawnPos`、`scenenpc.npc/transfer` 的坐标必须落在导航多边形里、高度与地面差不超过 1m。
+生成结果自检：解析回来、导航不变量、链接对称、盒子与可行走区域不相交、连通块（多块给警告）。
+
+## 运行时（`runtime/gfmod/_map.py`）
+
+- 资源包表：按 `lib_load.SetResourcePath` 的做法重建原表（`{'residx.txt':'data0'}` + residx 各项，键里 `/`→`.`、`json`→`txt`）→ 加上各 mod 地图的条目（值是相对 `lib_load.g_ResourcePath` 的包路径，不带 `.fls`）
+  → `C_logic.SetResourcePackage` → `ClearResourceCache('map')`。内容没变不重做；移除地图后下一轮还原；出错回滚；包住 `lib_load.SetResourcePath`，游戏再次重置表时补回。
+- `load.LoadMapResource` / `LoadLevelResource` 对 mod 地图不读资源：mapinfo 来自产物，levelinfo 单元与线路来自 `level` 的登记。`LoadBaseResource` 只读全局 levelconf，不受影响。
+- mod 地图上的关：`arealine` = rooms + 地图声明的空区域；`like` 必须是原版关；不写 `info=` 时 levelinfo 取 like 关记录里去掉位置类键（`TriEvt`/`WayPt`/`goalpos`）、`SpawnRule` 清空后的内容。
+- 启动回报 `report.json` 的 `maps` 与 `inspect_maps`（含包路径、是否已装入表、三个文件经 `C_frscene.ReadFile` 读到的长度）。
+
+## 客户端（加载器）
+
+- `DYResourceManager.GetAssetBundlePath("data<地图号>")` 的返回值换成 mod 目录里的 `scene.bundle`（场景包在字典里按名缓存，名字不变所以没问题）。
+- `DYResourceManager.Load` / `IsAssetExists` 对 mod 地图的预制体路径直接从 `assets.bundle` 取（`ScenePrefabComponent.CreateAsset` → `IsAssetExists` + `Utility.CreateGameObjectByPrefab_Parent` → `DYResourceManager.Load`，确认）。
+  材质的替身 shader 换成游戏的 `Lightweight Render Pipeline/M1/Scene`（找不到依次退到 Simple Lit、Unlit、Standard）。
+- `DataHelper.LayerCullDistanceData.GetSceneData(场景名)`：mod 地图没有行时取 `like` 地图的。
+- 其它按地图号 / 场景名查的表：`levelnotify`（按线路名取提示位置，mod 线路没有行；取用处 `ThreeDObjData.Init` 只在初始化时读表，缺行的行为需游戏内确认）、
+  `mapeffectdata`（按 id 不按地图）；后处理 / 背景音在 TableData 里没有按场景名的表。

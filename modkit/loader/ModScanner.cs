@@ -86,6 +86,18 @@ public sealed class LevelRow
     public Dictionary<string, string> Name = new();
 }
 
+/// <summary>mod 自带的新地图（客户端一侧）：场景包 data&lt;Id&gt; 与预制体资源包都在 mod 目录里；Like 是克隆各客户端表行用的原版地图号。</summary>
+public sealed class MapRow
+{
+    public int Id;
+    public int Like;
+    public Dictionary<string, string> Name = new();
+    public List<int> Areas = new();
+    public string Scene;                   // mod 目录内的场景包（已带 50 字节前缀）
+    public string Assets;                  // mod 目录内的资源包（预制体及其依赖）
+    public List<string> Prefabs = new();   // 资源包提供的预制体路径（Res/…），资源包里的地址是它们的小写
+}
+
 public sealed class ModInfo
 {
     public string Id;
@@ -99,6 +111,7 @@ public sealed class ModInfo
     public List<PatchRow> Patches = new();
     public List<MonsterRow> Monsters = new();
     public List<LevelRow> Levels = new();
+    public List<MapRow> Maps = new();
 }
 
 public sealed class ScanResult
@@ -112,6 +125,7 @@ public sealed class ScanResult
 public static class ModScanner
 {
     public const int Protocol = 1;
+    public const int MapIdMin = 8000000, MapIdMax = 8999999;   // mod 地图号区间（SDK 的 MAP_ID_RANGE、运行时的 MAP_ID_MIN/MAX 同值）
     public const int MonsterModelOffset = 10000;   // 自带模型的怪物：模型号 = SID + 10000（SDK 的 MONSTER_MODEL_OFFSET、运行时 MODEL_OFFSET 同值）
 
     public static ScanResult Scan(string modsDir)
@@ -212,6 +226,23 @@ public static class ModScanner
                         Shape = m.TryGetProperty("shape", out var shape) && shape.ValueKind == JsonValueKind.Number ? shape.GetInt32() : 0,
                         Model = m.TryGetProperty("model", out var mm) && mm.ValueKind == JsonValueKind.Object ? ReadModel(mm) : null
                     });
+
+            if (client.TryGetProperty("maps", out var maps))
+                foreach (var m in maps.EnumerateArray())
+                {
+                    var row = new MapRow
+                    {
+                        Id = m.GetProperty("id").GetInt32(),
+                        Like = m.TryGetProperty("like", out var mlike) && mlike.ValueKind == JsonValueKind.Number ? mlike.GetInt32() : 0,
+                        Name = StrMap(m, "name"),
+                        Scene = Str(m, "scene"),
+                        Assets = Str(m, "assets"),
+                        Prefabs = StrList(m, "prefabs")
+                    };
+                    if (m.TryGetProperty("areas", out var ma) && ma.ValueKind == JsonValueKind.Array)
+                        foreach (var a in ma.EnumerateArray()) row.Areas.Add(a.GetInt32());
+                    mod.Maps.Add(row);
+                }
 
             if (client.TryGetProperty("levels", out var levels))
                 foreach (var l in levels.EnumerateArray())
@@ -351,6 +382,22 @@ public static class ModScanner
             if (levelOwner.TryGetValue(row.Id, out var owner))
                 return $"关卡 id {row.Id} 冲突: '{owner}' 与 '{mod.Id}'";
             levelOwner[row.Id] = mod.Id;
+        }
+
+        var mapOwner = new Dictionary<int, string>();
+        foreach (var mod in mods)
+        foreach (var row in mod.Maps)
+        {
+            if (mapOwner.TryGetValue(row.Id, out var owner))
+                return $"地图号 {row.Id} 冲突: '{owner}' 与 '{mod.Id}'";
+            mapOwner[row.Id] = mod.Id;
+            if (row.Id < MapIdMin || row.Id > MapIdMax)
+                return $"mod '{mod.Id}' 的地图号 {row.Id} 不在 {MapIdMin}-{MapIdMax} 内";
+            if (string.IsNullOrEmpty(row.Scene) || string.IsNullOrEmpty(row.Assets) ||
+                !File.Exists(Path.Combine(mod.Dir, row.Scene)) || !File.Exists(Path.Combine(mod.Dir, row.Assets)))
+                return $"mod '{mod.Id}' 的地图 {row.Id} 缺少场景包或资源包文件";
+            if (row.Prefabs.Count == 0)
+                return $"mod '{mod.Id}' 的地图 {row.Id} 没有预制体清单";
         }
 
         return null;
