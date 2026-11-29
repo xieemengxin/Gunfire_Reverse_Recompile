@@ -1,0 +1,217 @@
+import importlib
+
+import pytest
+
+from test_level import apply, hooks, install_filter, level, moddir, snapshot  # noqa: F401
+from test_insert import ins, tables, same  # noqa: F401
+
+
+def act(game, mod='alpha', **kw):
+    args = dict(id='trial', after=1, like=1, hall=1100001, slots=[[8100103], [(8100102, 7), 1101177]], boss=1101177)
+    args.update(kw)
+    ns = {'__name__': 'gfmods.%s.acts' % mod, 'act': game.gfmod.act}
+    exec('act(**args)', ns, {'args': args})
+
+
+def free_levels(game, moddir):
+    level(game, moddir, id=8100103, layer=None, slot=None, rooms=[(11, 'lines/a.json'), (9, 'lines/b.json')])
+    level(game, moddir, id=8100102, layer=None, slot=None, rooms=[(2, 'lines/c.json')])
+
+
+def conf(game):
+    return game.wm.CLevelCtrlElement.m_LevelCtrlConf
+
+
+def test_act_after_first(game, moddir):
+    orig = dict(conf(game))
+    free_levels(game, moddir)
+    act(game, grade_offset=3)
+    apply(game)
+    c = conf(game)
+    assert sorted(c) == [1, 2, 3] and c[1] is orig[1] and c[3] is orig[2]
+    a = c[2]
+    assert a['CtrlSize'] == 2 and a['HallInfo'] == 1100001
+    assert a['CtrlInfo'][1]['NormalStore'] == (8100103,) and a['CtrlInfo'][2]['NormalStore'] == (8100102, 1101177)
+    assert a['CtrlInfo'][2]['LevelChooseWeight'] == {8100102: 7, 1101177: 10}
+    assert a['BossInfo']['BossStore'] == {1101177: 10} and a['BossInfo']['BossExtra'] == {1101177: (None, None)}
+    bg = a['BaseGrade'][0]
+    assert bg[1] == (3, 0) and bg[2] == (13, 0)                       # HALL / BOSS 也加偏移
+    assert bg[3] == {1: (4, 0), 2: (6, 0)} and bg[4] == {1: (5, 0), 2: (7, 0)}
+    assert a['MonsterAttAdjust'][0][3] == {1: ['f1'], 2: ['f2']} and a['LayerChoose'][1][10][4] == {1: 10, 2: 20}
+    assert 8100103 in game.load.g_LevelConfig and game.load.g_LevelConfig[8100103]['map'] == 1110103
+    info = game.gfmod._act.inspect_act('trial')
+    assert info['found'] and info['layer'] == 2 and info['like'] == 1 and info['layers'] == [1, 2, 3] and info['max_layer_bonus'] == 1
+
+
+def test_act_at_end_keeps_original_layers(game, moddir):
+    orig = dict(conf(game))
+    free_levels(game, moddir)
+    act(game, after='end', like=2)
+    apply(game)
+    c = conf(game)
+    assert sorted(c) == [1, 2, 3] and c[1] is orig[1] and c[2] is orig[2] and c[3]['CtrlSize'] == 2
+    assert c[3]['BaseGrade'][0][3] == {1: (1, 0), 2: (1, 0)}           # like=2 只有 1 个关序，第 2 个取它
+
+
+def test_layer_keyed_tables_follow(game, moddir):
+    free_levels(game, moddir)
+    act(game)
+    apply(game)
+    W = game.wm
+    assert W.CLevelCtrlElement.m_ChooseItem[1002] == {(3, 1): {'W': 'c'}} and W.CLevelCtrlElement.m_ChooseItem[1001][(1, 2)] == {'W': 'b'}
+    assert W.CMonsterSuperElement.m_SuperConfig['Default'][3] == {1: {'ChooseRatio': 1, 'LevelConfig': {1: {'L': 'one'}, 2: {'L': 'two'}}},
+                                                                 3: {'ChooseRatio': 1, 'LevelConfig': {1: {'L': 'x'}}}}
+    assert W.CMonsterRelicElement.m_Config['LevelDropLimit'] == {(1, 2): 2, (3, 1): 3}
+    assert W.CConquerElement.m_Config['PlusLevel'] == {(1, 2): 1, (3, 1): 1}
+    assert W.CRegroupRelicElement.m_Config['ExtLotteryNpc'] == [(1, 2), (3, 1)]
+    assert W.CBackpackElement.m_Config['ExtraS7ShopNpc'] == {1: {2: 1}, 3: {1: 1}}
+    assert W.CDiceElement.m_Config['ExtraDiceShop'] == {1: {1: 1}, 3: {1: 1}}
+
+
+def test_base_layer_and_max_layer_hooks(game, moddir):
+    free_levels(game, moddir)
+    act(game)
+    apply(game)
+    hooks(game)
+    mgr = importlib.import_module('cl_warmgr.mobject').CWarManager()
+    assert [mgr.GetBaseLayer(x) for x in (1, 2, 3)] == [1, 1, 2] and mgr.GetMaxLayer() == 4
+    mgr.m_MaxLayer = 999999
+    assert mgr.GetMaxLayer() == 999999
+
+
+def test_restore_and_idempotent(game, moddir):
+    before = tables(game)
+    free_levels(game, moddir)
+    act(game)
+    apply(game)
+    apply(game)
+    assert sorted(conf(game)) == [1, 2, 3]
+    game.gfmod._registry.clear()
+    apply(game)
+    assert same(tables(game), before) and game.gfmod._act.g_Layout == {}
+    hooks(game)
+    mgr = importlib.import_module('cl_warmgr.mobject').CWarManager()
+    assert mgr.GetBaseLayer(2) == 2 and mgr.GetMaxLayer() == 3
+
+
+def test_game_rebuilds_tables_recovers(game, moddir):
+    free_levels(game, moddir)
+    act(game)
+    apply(game)
+    importlib.reload(importlib.import_module('cl_wardata.wm3001'))
+    game.wm = importlib.import_module('cl_wardata.wm3001')
+    assert sorted(conf(game)) == [1, 2]
+    apply(game)
+    assert sorted(conf(game)) == [1, 2, 3]
+
+
+@pytest.mark.parametrize('kw, msg', [
+    ({'like': 9}, 'like layer'),
+    ({'after': 9}, 'after layer'),
+    ({'after': 0}, 'after must be'),
+    ({'slots': []}, 'at least one'),
+    ({'slots': [[5555555]]}, 'neither a game level'),
+    ({'hall': 5555555}, 'neither a game level'),
+    ({'boss': 5555555}, 'neither a game level'),
+    ({'slots': [[8100103, 8100201]]}, 'neither a game level'),
+])
+def test_invalid_act_leaves_nothing(game, moddir, kw, msg):
+    free_levels(game, moddir)
+    snap = tables(game)
+    act(game, **kw)
+    with pytest.raises(ValueError, match=msg):
+        apply(game)
+    snap2 = tables(game)
+    assert snap2['conf'].keys() == {1, 2} and all(snap2['conf'][k] is game.wm.CLevelCtrlElement.m_LevelCtrlConf[k] for k in (1, 2))
+    assert game.gfmod._act.g_Layout == {}
+
+
+def test_game_type_not_in_slot_pool(game, moddir):
+    level(game, moddir, id=8100203, layer=None, slot=None, rooms=[(2, 'lines/c.json')])
+    act(game, slots=[[8100203]])
+    with pytest.raises(ValueError, match='game type 2'):
+        apply(game)
+
+
+def test_duplicate_and_api(game, moddir):
+    act(game)
+    with pytest.raises(ValueError, match='duplicate'):
+        act(game)
+    with pytest.raises(ValueError, match='integer'):
+        act(game, mod='beta', id='x', like='1')
+    with pytest.raises(ValueError, match='need layer'):
+        level(game, moddir, id=8100104, layer=None, slot=1)
+    with pytest.raises(ValueError, match='exactly one'):
+        level(game, moddir, id=8100104, layer=1, slot=None)
+
+
+def test_two_acts_and_order(game, moddir):
+    free_levels(game, moddir)
+    act(game, id='a1', after=1)
+    act(game, mod='beta', id='a2', after=1, slots=[[8100103]])
+    act(game, mod='beta', id='a3', after='end')
+    apply(game)
+    c = conf(game)
+    assert sorted(c) == [1, 2, 3, 4, 5] and c[2]['CtrlSize'] == 2 and c[3]['CtrlSize'] == 1 and c[5]['CtrlSize'] == 2
+    assert game.gfmod._act.to_orig_layer(4) == 2 and game.gfmod._act.to_new_layer(2) == 4
+    hooks(game)
+    assert importlib.import_module('cl_warmgr.mobject').CWarManager().GetMaxLayer() == 6
+
+
+def test_act_and_insert_before_coexist(game, moddir):
+    free_levels(game, moddir)
+    ins(game, moddir, 1, id=8100104)
+    act(game)
+    apply(game)
+    c = conf(game)
+    assert c[1]['CtrlSize'] == 3 and c[1]['CtrlInfo'][1]['NormalStore'] == (8100104,) and c[2]['CtrlSize'] == 2 and sorted(c) == [1, 2, 3]
+    assert game.wm.CLevelCtrlElement.m_LayerAndLevelMap[(1, 2)] == (1, 1)
+    game.gfmod._registry.clear()
+    apply(game)
+    assert conf(game)[1]['CtrlSize'] == 2 and sorted(conf(game)) == [1, 2]
+
+
+def test_save_record_and_reports(game, moddir):
+    free_levels(game, moddir)
+    act(game)
+    apply(game)
+    hooks(game)
+    install_filter(game)
+    con = importlib.import_module('container.warrecordcon').CWarRecordContainer()
+    con.DealRecordReport({'FightIndex': 1, 'SavedRecord': {'Level': {'LevelID': 1101178, 'LayerNum': 3, 'LevelNum': 1}}})
+    assert con.m_Records[1]['Level']['LayerNum'] == 2
+    con.DealRecordReport({'FightIndex': 2, 'SavedRecord': {'Level': {'LevelID': 8100103, 'LayerNum': 2, 'LevelNum': 1}}})
+    assert 2 not in con.m_Records                                   # 在 mod 幕里不写存档点
+    con.DealRecordReport({'FightIndex': 3, 'SavedRecord': {'Hero': {'SID': 1}}})
+    assert con.m_Records[3] == {'Hero': {'SID': 1}}
+    ctrl = importlib.import_module('cl_warmgr.levelctrl').CLevelCtrlElement()
+    ctrl.Load({'LayerNum': 2, 'LevelNum': 1})
+    assert ctrl.m_Saved['LayerNum'] == 3
+    ctrl.Load({'LayerNum': 1, 'LevelNum': 1})
+    assert ctrl.m_Saved['LayerNum'] == 1
+    op = importlib.import_module('roomsub.playerop')
+    del op.g_Calls[:]
+    op.WarEndReport(0, 1, 2, {'Report': {'Layer': 3, 'LayerLv': (3, 2), 'k': 1}})
+    op.WarEndReport(0, 1, 2, {'Report': {'Layer': 2, 'LayerLv': (2, 2)}})
+    op.WarEndReport(0, 1, 2, {'Report': {'Layer': 1, 'LayerLv': (1, 1)}})
+    assert [c[1]['Report'] for c in op.g_Calls] == [{'Layer': 2, 'LayerLv': (2, 2), 'k': 1}, {'Layer': 1, 'LayerLv': (1, 3)},
+                                                   {'Layer': 1, 'LayerLv': (1, 1)}]
+
+
+def test_save_untouched_without_acts(game, moddir):
+    install_filter(game)
+    con = importlib.import_module('container.warrecordcon').CWarRecordContainer()
+    d = {'LevelID': 1101178, 'LayerNum': 2, 'LevelNum': 1}
+    con.DealRecordReport({'FightIndex': 1, 'SavedRecord': {'Level': d}})
+    assert con.m_Records[1]['Level'] is d
+
+
+def test_boot_reports_acts(game, finder_mod, tmp_path, moddir):
+    from test_boot import add_mods, session
+    src = ('from gfmod import level, act\n'
+           'level(id=8100103, map=1110103, rooms=[(11, "lines/a.json"), (9, "lines/b.json")])\n'
+           'act(id="trial", after=1, like=1, hall=1100001, slots=[[8100103]], boss=1101177)\n')
+    mods = add_mods(tmp_path, finder_mod, [('alpha', {'acts.py': src})])
+    mods[0]['dir'] = moddir
+    st = game.gfmod._boot(session(mods))
+    assert st['ok'] and st['acts'] == ['trial'] and st['inspect_acts']['trial']['layer'] == 2, st['error']

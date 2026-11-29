@@ -9,6 +9,7 @@ from . import _registry
 from . import _tables
 from . import _monster
 from . import _level
+from . import _act
 from . import _map
 
 # 客户端用写死的范围判断一个 ID 是不是武器（WeaponDefine.IsWeapon: 1001 <= id <= 1999），
@@ -342,6 +343,7 @@ def begin_round():
     # 每轮 _registry.apply() 开始时调用：把上一轮所有补丁改过的属性还原，之后按声明顺序重新叠加。
     # 无论本轮还有没有补丁声明都要还原（去掉补丁、游戏重置过类属性两种情形都靠它）
     global g_Epoch
+    _act.begin_round()
     _level.begin_round()
     _map.begin_round()
     bHad = bool(g_Saved)
@@ -415,6 +417,7 @@ HANDLERS = {
     'monster': _monster.apply_monster,
     'game_map': _map.apply_map,
     'level': _level.apply_level,
+    'act': _act.apply_act,
 }
 
 
@@ -424,6 +427,7 @@ def prepare(decls):
         _monster.prepare(decls)
         _map.prepare(decls)       # 先于关卡：关卡要查 mod 地图
         _level.prepare(decls)
+        _act.prepare(decls)
     except BaseException:
         _map.begin_round()        # 校验没过：还没写任何表，只清本模块里已经建好的东西
         raise
@@ -431,4 +435,5 @@ def prepare(decls):
 
 def rollback_round():
     _level.rollback_round()
+    _act.rollback_round()
     _map.rollback_round()

@@ -4,6 +4,7 @@ import sys
 import traceback
 
 from . import _apply
+from . import _act
 from . import _level
 from . import _map
 from . import _monster
@@ -14,7 +15,7 @@ from . import _netcheck
 from . import _registry
 from ._hooks import on_game_end, on_game_start, wrap
 
-__all__ = ['weapon', 'patch_weapon', 'attack', 'monster', 'level', 'game_map', 'on_game_start', 'on_game_end', 'wrap']
+__all__ = ['weapon', 'patch_weapon', 'attack', 'monster', 'level', 'act', 'game_map', 'on_game_start', 'on_game_end', 'wrap']
 
 
 def _mod_id_of(cls):
@@ -81,13 +82,18 @@ def _norm_rooms(rooms):
     return lOut
 
 
-def level(id, map, rooms, layer, slot=None, weight=100, exclusive=False, like=None, info=None, topology=None, name=None, insert_before=None):
+def level(id, map, rooms, layer=None, slot=None, weight=100, exclusive=False, like=None, info=None, topology=None, name=None, insert_before=None):
     # 在现有地图上新增关卡，并放进第 layer 幕、第 slot 个关序的关卡池；或 insert_before=k：在原第 k 关之前插入一个只含这一关的新关序。线路 / levelinfo 是 mod 目录里的 JSON 文件
     sMod = _mod_id_of_module(sys._getframe(1).f_globals.get('__name__', ''))
-    if (slot is None) == (insert_before is None):
+    if slot is not None and insert_before is not None:
+        raise ValueError('gfmod.level: give exactly one of slot= (add to a pool) or insert_before= (insert a new level slot), or neither (level used by gfmod.act)')
+    if layer is None and (slot is not None or insert_before is not None):
+        raise ValueError('gfmod.level: slot= / insert_before= need layer=')
+    if layer is not None and slot is None and insert_before is None:
         raise ValueError('gfmod.level: give exactly one of slot= (add to a pool) or insert_before= (insert a new level slot)')
-    for sKey, oVal in (('id', id), ('map', map), ('layer', layer), ('weight', weight)) + \
-            ((('slot', slot),) if slot is not None else (('insert_before', insert_before),)):
+    for sKey, oVal in (('id', id), ('map', map), ('weight', weight)) + ((('layer', layer),) if layer is not None else ()) + \
+            ((('slot', slot),) if slot is not None else ()) + \
+            ((('insert_before', insert_before),) if insert_before is not None else ()):
         if isinstance(oVal, bool) or not isinstance(oVal, int):
             raise ValueError('gfmod.level: %s must be an integer, got %r' % (sKey, oVal))
     if weight <= 0:
@@ -105,6 +111,18 @@ def game_map(id, dir):
     if not isinstance(dir, str) or not dir:
         raise ValueError('gfmod.game_map: dir must be a non-empty string, got %r' % (dir,))
     _registry.declare('game_map', sMod, id, None, None, {'dir': dir})
+
+
+def act(id, after, like, hall, slots, boss, name=None, grade_offset=0):
+    # 新增一整幕：after=原版第几幕之后（或 "end" 追加为最后一幕），like=各项按层配置沿用哪一幕，slots=每个关序的候选关
+    sMod = _mod_id_of_module(sys._getframe(1).f_globals.get('__name__', ''))
+    for sKey, oVal in (('like', like), ('hall', hall), ('boss', boss), ('grade_offset', grade_offset)):
+        if isinstance(oVal, bool) or not isinstance(oVal, int):
+            raise ValueError('gfmod.act: %s must be an integer, got %r' % (sKey, oVal))
+    if not isinstance(slots, (list, tuple)):
+        raise ValueError('gfmod.act: slots must be a list (one entry per fight slot)')
+    _registry.declare('act', sMod, id, None, None, {'after': after, 'like': like, 'hall': hall, 'slots': list(slots), 'boss': boss,
+                                                    'name': name, 'grade_offset': grade_offset})
 
 
 def _mod_id_of_module(sModule):
@@ -161,6 +179,12 @@ def _result(session):
     try:
         for iID in dState['maps']:
             dState['inspect_maps'][str(iID)] = _map.inspect_map(iID)
+    except Exception:
+        dState['inspect_error'] = traceback.format_exc()
+    dState['inspect_acts'] = {}
+    try:
+        for sID in dState['acts']:
+            dState['inspect_acts'][str(sID)] = _act.inspect_act(sID)
     except Exception:
         dState['inspect_error'] = traceback.format_exc()
     dState['inspect_attacks'] = {}

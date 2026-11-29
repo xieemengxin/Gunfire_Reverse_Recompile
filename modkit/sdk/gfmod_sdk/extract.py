@@ -224,9 +224,11 @@ def _rooms(value, path, lineno):
 
 
 def _level(call, path, lineno):
-    args = _parse_args("level", _LEVEL_PARAMS, ("id", "map", "rooms", "layer"), call, path, lineno)
-    if ("slot" in args) == ("insert_before" in args):
-        raise DeclarationError(path, lineno, "level 必须且只能给 slot（加进关卡池）或 insert_before（在原第 k 关之前插入新关序）之一")
+    args = _parse_args("level", _LEVEL_PARAMS, ("id", "map", "rooms"), call, path, lineno)
+    if "slot" in args and "insert_before" in args:
+        raise DeclarationError(path, lineno, "level 只能给 slot（加进关卡池）或 insert_before（在原第 k 关之前插入新关序）之一")
+    if ("layer" in args) != ("slot" in args or "insert_before" in args):
+        raise DeclarationError(path, lineno, "level 的 layer 必须与 slot / insert_before 一起给（都不给表示这一关只由 act 引用）")
     for key in ("id", "map", "layer", "slot", "insert_before"):
         if key in args and not _is_int(args[key]):
             raise DeclarationError(path, lineno, "level 的 %s 必须是整数" % key)
@@ -252,7 +254,7 @@ def _level(call, path, lineno):
         "sid": args["id"],
         "map": args["map"],
         "rooms": _rooms(args["rooms"], path, lineno),
-        "layer": args["layer"],
+        "layer": args.get("layer"),
         "slot": args.get("slot"),
         "insert_before": args.get("insert_before"),
         "weight": weight,
@@ -285,6 +287,42 @@ def _call_name(node):
     return None
 
 
+def _act(call, path, lineno):
+    args = _parse_args("act", ("id", "after", "like", "hall", "slots", "boss", "name", "grade_offset"),
+                       ("id", "after", "like", "hall", "slots", "boss"), call, path, lineno)
+    if not isinstance(args["id"], str) or not args["id"]:
+        raise DeclarationError(path, lineno, "act 的 id 必须是非空字符串")
+    after = args["after"]
+    if after != "end" and not (_is_int(after) and after >= 1):
+        raise DeclarationError(path, lineno, 'act 的 after 必须是 >= 1 的整数（原版第几幕之后）或 "end"')
+    for key in ("like", "hall", "boss"):
+        if not _is_int(args[key]):
+            raise DeclarationError(path, lineno, "act 的 %s 必须是整数" % key)
+    if not _is_int(args.get("grade_offset", 0)):
+        raise DeclarationError(path, lineno, "act 的 grade_offset 必须是整数")
+    slots = args["slots"]
+    if not isinstance(slots, (list, tuple)) or not slots:
+        raise DeclarationError(path, lineno, "act 的 slots 必须是非空列表（每个关序一项）")
+    out = []
+    for s in slots:
+        entries = list(s.items()) if isinstance(s, dict) else list(s) if isinstance(s, (list, tuple)) else None
+        if not entries:
+            raise DeclarationError(path, lineno, "act 的每个关序必须是非空的 [关id 或 (关id, 权重)] 列表")
+        norm = []
+        for e in entries:
+            if isinstance(e, (list, tuple)) and len(e) == 2 and _is_int(e[0]) and _is_int(e[1]) and e[1] > 0:
+                norm.append((e[0], e[1]))
+            elif _is_int(e):
+                norm.append((e, 10))
+            else:
+                raise DeclarationError(path, lineno, "act 的关序项必须是关 id 或 (关 id, 权重 > 0)，实际为 %r" % (e,))
+        out.append(norm)
+    name = args.get("name")
+    return {"kind": "act", "sid": args["id"], "after": after, "like": args["like"], "hall": args["hall"], "boss": args["boss"],
+            "slots": out, "grade_offset": args.get("grade_offset", 0),
+            "name": {} if name is None else _text_map(name, path, lineno, "name"), "lineno": lineno}
+
+
 def _is_level_call(node):
     return _call_name(node) == "level"
 
@@ -302,6 +340,9 @@ def read_declarations(py_path):
     for node in ast.walk(tree):
         if isinstance(node, ast.Expr) and _is_level_call(node.value):
             result.append(_level(node.value, py_path, node.lineno))
+            continue
+        if isinstance(node, ast.Expr) and _call_name(node.value) == "act":
+            result.append(_act(node.value, py_path, node.lineno))
             continue
         if isinstance(node, ast.Expr) and _call_name(node.value) == "game_map":
             result.append(_game_map(node.value, py_path, node.lineno))

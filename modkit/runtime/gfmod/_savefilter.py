@@ -100,7 +100,13 @@ def _deal_record(orig, self, dInfo, *args, **kwargs):
         dSave = dInfo['SavedRecord']
         dLevel = dSave.get('Level')
         dDrop = dSave.get('Drop')
-        from . import _insert
+        from . import _act, _insert
+        if isinstance(dLevel, dict) and _act.g_Layout and _act.save_layer(dLevel.get('LayerNum')) is None:
+            return None                        # 正在 mod 幕里：不写存档点（上一个存档点还在）
+        if isinstance(dLevel, dict) and _act.g_Layout and isinstance(dLevel.get('LayerNum'), int):
+            dLevel = dict(dLevel, LayerNum=_act.to_orig_layer(dLevel['LayerNum']))
+            dSave = dict(dSave, Level=dLevel)
+            dInfo = dict(dInfo, SavedRecord=dSave)
         dLevelNew = _insert.convert_level_dict(dLevel, _insert.level_to_orig)       # 插了关序的局：存档里写原版的关序
         bLevel = isinstance(dLevel, dict) and (save_level_id(dLevel.get('LevelID')) != dLevel.get('LevelID')
                                                or dLevelNew is not dLevel)
@@ -133,8 +139,31 @@ def _level_report(orig, iServerIdx, iGameID, iSdkID, dInfo, *args, **kwargs):
     return orig(iServerIdx, iGameID, iSdkID, dInfo, *args, **kwargs)
 
 
+def _end_report_layers(dInfo, _act):
+    # 战报里的层号会进"最高通关层 / 各幕通关"：原版幕换回原版编号，mod 幕算它前面那一幕的 Boss 位（与"通关第 N 幕"无关）
+    if not _act.g_Layout:
+        return dInfo
+    dRep = dict(dInfo['Report'])
+    for sKey in ('Layer', 'LayerLv'):
+        v = dRep.get(sKey)
+        iL = v[0] if isinstance(v, (list, tuple)) else v
+        if isinstance(iL, int) and not isinstance(iL, bool):
+            if iL in _act.g_Layout['acts']:
+                iPrev = _act.g_Layout['acts'][iL]['after']
+                iPrev = iPrev if isinstance(iPrev, int) else max(_act.g_Layout['orig_sizes'])
+                nv = (iPrev, _act.g_Layout['orig_sizes'].get(iPrev, 0) + 1)
+                dRep[sKey] = nv[0] if not isinstance(v, (list, tuple)) else type(v)(nv)
+            else:
+                nl = _act.to_orig_layer(iL)
+                dRep[sKey] = nl if not isinstance(v, (list, tuple)) else type(v)((nl,) + tuple(v[1:]))
+    return dict(dInfo, Report=dRep)
+
+
 def _end_report(orig, iServerIdx, iGameID, iSdkID, dInfo, *args, **kwargs):
     # 结束战报里的 CurLv（最后所在的关）会进"近期战绩"
+    if isinstance(dInfo, dict) and isinstance(dInfo.get('Report'), dict):
+        from . import _act
+        dInfo = _end_report_layers(dInfo, _act)
     if isinstance(dInfo, dict) and isinstance(dInfo.get('Report'), dict) and 'CurLv' in dInfo['Report']:
         iNew = save_level_id(dInfo['Report']['CurLv'])
         if iNew != dInfo['Report']['CurLv']:

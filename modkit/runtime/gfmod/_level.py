@@ -143,9 +143,13 @@ def build(decl):
     if not _is_int(iID) or not (LEVEL_ID_MIN <= iID <= LEVEL_ID_MAX):
         raise ValueError('level id %r out of range %d-%d' % (iID, LEVEL_ID_MIN, LEVEL_ID_MAX))
     iLayer, iMap = dMeta['layer'], dMeta['map']
+    bFree = iLayer is None                      # 不放进任何池，由自定义幕（act）的 slots 引用
     bInsert = dMeta.get('insert_before') is not None
     iSlot = dMeta['insert_before'] if bInsert else dMeta['slot']      # 插入时：被它挤到后面的原关序，池的结构以它为模板
-    if iID // 100000 % 10 != iLayer:
+    if bFree:
+        if not 1 <= iID // 100000 % 10 <= 9:
+            raise ValueError('level %d: 2nd digit of the id must be 1-9 (the monster pool layer)' % iID)
+    elif iID // 100000 % 10 != iLayer:
         raise ValueError('level %d: the 2nd digit of the id (%d) must equal layer %r'
                          % (iID, iID // 100000 % 10, iLayer))
     oLoad = _load()
@@ -190,7 +194,7 @@ def build(decl):
             if iArea not in dArea or not dArea[iArea]:
                 raise ValueError('level %d: topology refers to area %r which has no lines' % (iID, iArea))
     dConf = {'map': iMap, 'arealine': dArea, 'topology': lTopology}   # 不带 roundfilter：任何周目都可选
-    dPool = _pool_of(iLayer, iSlot)
+    dPool = {'NormalWeight': {iID // 100 % 10: 1}, 'Ratio': (1,)} if bFree else _pool_of(iLayer, iSlot)
     iType = iID // 100 % 10
     if iType not in dPool.get('NormalWeight', {}):
         raise ValueError('level %d: game type %d (hundreds digit of the id) is not in the NormalWeight of layer %r slot %r (%r)'
@@ -216,7 +220,7 @@ def build(decl):
             decl['raw_info_key'] = tKey
         dInfo = decl['raw_info']
     return {'conf': dConf, 'info': copy.deepcopy(dInfo) if dInfo is not None else None, 'lines': dLines,
-            'like': iLike, 'map': iMap, 'layer': iLayer, 'slot': iSlot, 'insert': bInsert}
+            'like': iLike, 'map': iMap, 'layer': iLayer, 'slot': iSlot, 'insert': bInsert, 'free': bFree}
 
 
 def prepare(decls):
@@ -229,7 +233,7 @@ def prepare(decls):
             install_insert_hooks()
         dMeta = dDecl['meta']
         dDecl['built_now'] = build(dDecl)
-        if not dDecl['built_now']['insert']:
+        if not dDecl['built_now']['insert'] and not dDecl['built_now']['free']:
             dExcl.setdefault((dMeta['layer'], dMeta['slot']), set()).add(bool(dMeta.get('exclusive')))
     for tKey, sKinds in dExcl.items():
         if len(sKinds) > 1:
@@ -411,7 +415,12 @@ def finalize_inserts():
 
 def _w_ctrl_load(orig, self, dData, *args, **kwargs):
     # 读档：存档里是原版的关序，换成这一局（插了关序之后）的关序
-    return orig(self, _insert.convert_level_dict(dData, _insert.level_to_new), *args, **kwargs)
+    from . import _act
+    dData = _insert.convert_level_dict(dData, _insert.level_to_new)
+    if isinstance(dData, dict) and isinstance(dData.get('LayerNum'), int) and _act.g_Layout:
+        dData = dict(dData)
+        dData['LayerNum'] = _act.to_new_layer(dData['LayerNum'])
+    return orig(self, dData, *args, **kwargs)
 
 
 def apply_level(decl):
@@ -419,7 +428,9 @@ def apply_level(decl):
     iID = decl['sid']
     g_Own[iID] = built
     _register(built, iID)
-    if built['insert']:
+    if built['free']:
+        pass
+    elif built['insert']:
         g_Inserts.setdefault(built['layer'], []).append(
             (built['slot'], len(g_Inserts.get(built['layer'], [])), iID, decl['meta']['weight']))
         _registry.add_finalizer('level.insert', finalize_inserts)
@@ -514,7 +525,10 @@ def inspect_level(iID):
         dInfo['has_info'] = built['info'] is not None
         iLayer, iSlot = built['layer'], built['slot']
         dInfo['layer'] = iLayer
-        if built['insert']:
+        if built['free']:
+            dInfo['in_pool'] = False
+            oPool = {'NormalStore': ()}
+        elif built['insert']:
             dState = _insert.g_Shift.get(iLayer, {})
             dInfo['insert_before'] = iSlot
             dInfo['inserted_slot'] = next((n for n, s in sorted(dState.get('inserted', {}).items()) if n and

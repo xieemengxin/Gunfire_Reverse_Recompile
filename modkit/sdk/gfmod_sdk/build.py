@@ -78,7 +78,13 @@ def _validate(decls):
               "patch_weapon": ("武器", WEAPON_SID_RANGE), "monster": ("怪物", MONSTER_SID_RANGE),
               "level": ("关卡", LEVEL_ID_RANGE), "game_map": ("地图", MAP_ID_RANGE)}
     seen = {"weapon": {}, "attack": {}, "monster": {}, "level": {}, "game_map": {}}
+    acts = {}
     for d in decls:
+        if d["kind"] == "act":
+            if d["sid"] in acts:
+                raise DeclarationError(d["path"], d["lineno"], "幕 id %r 重复，另一处在 %s" % (d["sid"], acts[d["sid"]]))
+            acts[d["sid"]] = "%s:%s" % (d["path"], d["lineno"])
+            continue
         label, (lo, hi) = ranges[d["kind"]]
         where = "%s:%s" % (d["path"], d["lineno"])
         if not _is_int(d["sid"]):
@@ -97,12 +103,16 @@ def _validate(decls):
         seen[d["kind"]][d["sid"]] = where
         if d["kind"] == "level":
             layer = d["layer"]
+            if layer is None:
+                if not 1 <= d["sid"] // 100000 % 10 <= 9:
+                    raise DeclarationError(d["path"], d["lineno"], "关 id %d 的第 2 位必须是 1–9（刷怪池所在的幕）" % d["sid"])
+                layer = d["sid"] // 100000 % 10
             if not 1 <= layer <= 9:
                 raise DeclarationError(d["path"], d["lineno"], "layer 必须是 1–9 的整数（幕号）")
             if d["sid"] // 100000 % 10 != layer:
                 raise DeclarationError(d["path"], d["lineno"],
                                        "关 id %d 的第 2 位（%d）必须等于 layer（%d）" % (d["sid"], d["sid"] // 100000 % 10, layer))
-            if d["slot"] is not None and d["slot"] < 1:
+            if d.get("slot") is not None and d["slot"] < 1:
                 raise DeclarationError(d["path"], d["lineno"], "slot（关序）必须 >= 1")
             if d["insert_before"] is not None and d["insert_before"] < 1:
                 raise DeclarationError(d["path"], d["lineno"], "insert_before（在原第几关之前）必须 >= 1")
@@ -616,8 +626,12 @@ def build(src_dir, out_dir, compile_file=None):
              "shape": d["sid"] + MONSTER_MODEL_OFFSET if d.get("model") else d["shape"], "model": d.get("model_data")}
             for d in sorted((d for d in decls if d["kind"] == "monster"), key=lambda d: d["sid"])
         ],
+        "acts": [
+            {"id": d["sid"], "after": d["after"], "like": d["like"], "name": d["name"]}
+            for d in decls if d["kind"] == "act"
+        ],
         "levels": [
-            {"id": d["sid"], "like": d["like"], "layer": d["layer"], "name": d["name"]}
+            {"id": d["sid"], "like": d["like"], "layer": d["layer"] if d["layer"] is not None else d["sid"] // 100000 % 10, "name": d["name"]}
             for d in sorted((d for d in decls if d["kind"] == "level"), key=lambda d: d["sid"])
         ],
     }

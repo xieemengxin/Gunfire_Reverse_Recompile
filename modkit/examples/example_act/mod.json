@@ -1,0 +1,6 @@
+{
+  "id": "example_act",
+  "name": "示例自定义幕",
+  "version": "0.1.0",
+  "requires": ["example_stage"]
+}

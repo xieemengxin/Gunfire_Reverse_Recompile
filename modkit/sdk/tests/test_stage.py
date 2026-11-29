@@ -82,7 +82,7 @@ def test_build_monster_client_json(tmp_path):
     assert c["monsters"] == [
         {"sid": 40011, "base": 21013, "name": {"SimpleCN": "试作兵", "English": "Proto"}, "shape": None, "model": None},
         {"sid": 40021, "base": 21013, "name": {"SimpleCN": "试作兵", "English": "Proto"}, "shape": None, "model": None}]
-    assert c["levels"] == [] and list(c)[-2:] == ["monsters", "levels"]
+    assert c["levels"] == [] and "monsters" in c and list(c).index("acts") < list(c).index("levels")
 
 
 @pytest.mark.parametrize("sid", [40009, 50000, 21014, 39992, 0, -1])
@@ -294,8 +294,8 @@ def test_extract_level_insert_before(tmp_path):
 
 
 @pytest.mark.parametrize("extra, msg", [
-    ("slot=1, insert_before=1", "且只能给 slot"),
-    ("", "且只能给 slot"),
+    ("slot=1, insert_before=1", "只能给 slot"),
+    ("", "必须与 slot"),
     ("insert_before='x'", "insert_before 必须是整数"),
 ])
 def test_extract_level_slot_or_insert(tmp_path, extra, msg):
@@ -309,3 +309,45 @@ def test_build_level_insert_before_validation(tmp_path):
     assert c["levels"][0]["id"] == 8100101
     files["logic/s.py"] = LEVEL.replace("slot=1", "insert_before=0")
     assert "insert_before" in build_err(tmp_path / "x", files)
+
+
+ACT = '''from gfmod import act, level
+
+level(id=8100103, map=1110103, rooms=[(11, "lines/a.json")])
+act(id="trial", after=1, like=1, hall=1100001, slots=[[8100103], {8100103: 5, 1101177: 10}, [(1101178, 3)]], boss=1101009,
+    name={"SimpleCN": "试炼之幕"}, grade_offset=2)
+'''
+
+
+def test_extract_act_and_free_level(tmp_path):
+    lv, a = read_declarations(w(tmp_path, ACT))
+    assert lv["layer"] is None and lv["slot"] is None and lv["insert_before"] is None
+    assert a["kind"] == "act" and a["sid"] == "trial" and a["after"] == 1 and a["like"] == 1 and a["hall"] == 1100001 and a["boss"] == 1101009
+    assert a["slots"] == [[(8100103, 10)], [(8100103, 5), (1101177, 10)], [(1101178, 3)]] and a["grade_offset"] == 2
+    assert a["name"] == {"SimpleCN": "试炼之幕"}
+
+
+@pytest.mark.parametrize("old, new, msg", [
+    ('id="trial"', 'id=""', "非空字符串"),
+    ("after=1", "after=0", "after"),
+    ("after=1", 'after="mid"', "after"),
+    ("like=1", 'like="1"', "like"),
+    ("slots=[[8100103], {8100103: 5, 1101177: 10}, [(1101178, 3)]]", "slots=[]", "slots"),
+    ("[(1101178, 3)]", "[]", "关序"),
+    ("[(1101178, 3)]", "[(1101178, 0)]", "权重"),
+    ("grade_offset=2", "grade_offset=1.5", "grade_offset"),
+    ("boss=1101009,", "", "缺少参数 boss"),
+])
+def test_extract_act_errors(tmp_path, old, new, msg):
+    assert msg in err(tmp_path, ACT.replace(old, new)).message
+
+
+def test_build_act_client_json_and_validation(tmp_path):
+    files = {"lines/a.json": LINE, "logic/a.py": ACT}
+    out, c = build_files(tmp_path, files)
+    assert c["acts"] == [{"id": "trial", "after": 1, "like": 1, "name": {"SimpleCN": "试炼之幕"}}]
+    assert c["levels"] == [{"id": 8100103, "like": None, "layer": 1, "name": {}}]
+    dup = ACT + ACT.split("\n\n", 1)[1]
+    assert "重复" in build_err(tmp_path / "x", {"lines/a.json": LINE, "logic/a.py": dup})
+    bad = ACT.replace("8100103, map", "8000103, map").replace("8100103", "8000103")
+    assert "1–9" in build_err(tmp_path / "y", {"lines/a.json": LINE, "logic/a.py": bad})

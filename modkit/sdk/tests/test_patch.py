@@ -196,7 +196,7 @@ class PA:
     s = make_mod(tmp_path / "s", files={"logic/a.py": src})
     build(str(s), str(out), fake_compile)
     c = json.loads((out / "example_gun/client.json").read_text(encoding="utf-8"))
-    assert list(c) == ["attacks", "patches", "weapons", "monsters", "levels"]
+    assert list(c) == ["attacks", "patches", "weapons", "monsters", "acts", "levels"]
     assert c["patches"] == [
         {"sid": 1002, "name": {"SimpleCN": "铁骑·改"}, "desc": {"SimpleCN": "弹匣更大的铁骑"},
          "skills": {"0": {"skill": 9050, "trigger": "TRIGGER_SINGLE"}, "10": {"skill": 9060, "trigger": None}},
@@ -214,7 +214,7 @@ class PA:
 def test_client_json_no_patches_default(tmp_path):
     c = build_files(tmp_path, {"logic/guns.py": GUN % (1901, 1)})
     assert c["patches"] == []
-    assert list(c) == ["attacks", "patches", "weapons", "monsters", "levels"]
+    assert list(c) == ["attacks", "patches", "weapons", "monsters", "acts", "levels"]
 
 
 def test_patch_only_mod(tmp_path):
