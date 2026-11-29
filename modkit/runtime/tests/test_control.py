@@ -47,13 +47,30 @@ def test_stun_waits_for_landing_and_immunity(game):
     assert st.g_Added == [] and 'gfmod_stun_start' in m.timers           # 还在被推：落地后才晕
     fn, wait = m.timers['gfmod_stun_start']
     assert wait == 10
+    del snet.g_Sent[:]
     fn()
-    assert st.g_Added[0][:4] == (5, 33504, 1, 22)                        # 33504 通用限时禁锢，0.9 秒 = 22 帧
+    assert st.g_Added == []                                              # 不再加原版禁锢状态（它带锁链表现）
+    assert m.m_ImmobilizeSource.get('gfmod_stun') and m.timers['gfmod_stun_end'][1] == 22   # 定身 0.9 秒 = 22 帧
+    assert ('ActionSM', 5, 1, 'gfmod:stun:0.90', 0.0) in snet.g_Sent     # 客户端画眩晕星星
+    assert any(x[0] == 'Struck' for x in snet.g_Sent)                    # 通用受击动作
+    m.timers['gfmod_stun_end'][0]()
+    assert not m.m_ImmobilizeSource.get('gfmod_stun')
     boss = FakeMonster(iID=9, fight=importlib.import_module('cl_commondefines').WARRIOR_BOSS)
     skill.m_Game.objects[9] = boss
     assert fx.stun(skill, victim=9, time=0.9) is False
     with pytest.raises(ValueError):
         fx.stun(skill, time=0)
+    with pytest.raises(ValueError):
+        fx.stun(skill, time=0.9, style='chains')
+
+
+def test_stun_style_none_and_knock_ends_stun(game):
+    skill, m, snet = _knock_setup(game, pos=(2.0, 0.0, 0.0))
+    fx = game.gfmod.fx
+    assert fx.stun(skill, time=1.0, style='none', anim=False)
+    assert m.m_ImmobilizeSource.get('gfmod_stun') and not [x for x in snet.g_Sent if x[0] == 'ActionSM']
+    assert fx.knockback(skill, dir=(1, 0, 0), distance=6.0, time=0.4, stun=0.1)    # 击退打到眩晕中的怪：眩晕结束，照常推
+    assert not m.m_ImmobilizeSource.get('gfmod_stun') and ('ActionSM', 5, 1, 'gfmod:stun:0.00', 0.0) in snet.g_Sent
 
 
 def test_arc_inner_filter_and_pierce_default(game):
@@ -117,6 +134,7 @@ def test_shotgun_pellets_logic(game):
     oCls = oMod.CCartoon0
 
     oMod.Action(skill)
+    del skill.m_NetReceive[0]                             # 实机：节点结束时节点数据已经不在了，要用 InitSuccess 时记下的起点
     S = importlib.import_module('gfmod._skill')
     skill.m_Update['CurVID'] = 11
     oCls.Hit(skill)                                        # 游戏自己的中心射线命中：霰弹模式下不算
@@ -196,3 +214,79 @@ def test_cone_filter_near_ring_and_front_fan(game):
         if hits.get(0, 0) > before:
             got.append(vid)
     assert got == [11, 13]
+
+
+def test_shotgun_falls_back_to_attacker_center_and_facing(game):
+    from test_skill import apply, declare_skill, module
+    declare_skill(game, nodes=[('Shot', 'RayCast', {'pellets': 4, 'spread': 3.0, 'distance': 30.0})])
+    apply(game)
+    oMod = module(game, 9081)
+    S = importlib.import_module('gfmod._skill')
+    g = RayGame(lambda k, a, b: (11, (a[0], a[1], a[2] + 5), (0, 1, 0)))
+    g.objects[11] = FakeMonster(iID=11)
+    skill = FakeSkill(net={}, game=g, complete=False)
+    skill.m_Base = {'AID': 7, 'Scene': 1}
+
+    class Attack:
+        m_ID = 7
+
+        def GetCenterPosition(self):
+            return (1.0, 1.0, 1.0)
+
+        def GetFacing(self):
+            return (0.0, 0.0, 1.0)
+
+    skill.GetAttack = lambda: Attack()
+    assert S.pellet_ray(skill, 0)[2] == 'attacker-facing' and S.pellet_ray(skill, 0)[0] == (1.0, 1.2, 1.0)
+    S._cache(skill)['nodes'][0] = {'pellets': 4, 'spread': 3.0, 'distance': 30.0, 'falloff': 1.0}
+    S._fire_pellets(oMod.CCartoon0, skill, 9081)
+    assert len(g.rays) == 4 and S._cache(skill)['hits'][0] == 4
+
+
+def test_static_hit_blocks_pellet(game):
+    from test_skill import apply, declare_skill, module
+    declare_skill(game, nodes=[('Shot', 'RayCast', {'pellets': 3, 'distance': 30.0})])
+    apply(game)
+    oMod = module(game, 9081)
+    S = importlib.import_module('gfmod._skill')
+    g = RayGame(lambda k, a, b: (0, (0, 0, 2.0), (0, 0, -1)))          # 先打到墙：ID 0
+    skill = FakeSkill(net={0: {'Start': (0, 0, 0), 'End': (0, 0, 30)}}, game=g)
+    skill.m_Base = {'AID': 7, 'Scene': 1}
+    oMod.Action(skill)
+    oMod.CCartoon0.End(skill)
+    assert S._cache(skill)['hits'].get(0, 0) == 0
+
+
+def test_node_nodata_halts_cleanly(game):
+    from test_skill import apply, declare_skill, module
+    declare_skill(game, nodes=[('Rise', 'JumpAttack', {'toward': 'up', 'speed': 20.0, 'time': 0.2})])
+    apply(game)
+    oMod = module(game, 9081)
+    log = importlib.import_module('gfmod._log')
+    lines = []
+    orig = log.write
+    log.write = lambda s: lines.append(s)
+    try:
+        skill = FakeSkill(net={0: {'Dict': {}}}, complete=False)          # 客户端只写了蓄力，没调 EnableCtrl：缺 Direction
+        oMod.Action(skill)
+    finally:
+        log.write = orig
+    assert any('node-nodata sid=9081 node=0 kind=JumpAttack missing=[\'Direction\']' in s for s in lines), lines
+    assert skill.halted == ['gfmod-nodata'] and not skill.m_Shown
+
+
+@pytest.mark.parametrize('value', [0.0, 1.5, True, 'slow'])
+def test_hold_move_scale_validated(game, value):
+    from test_skill import declare_skill
+    declare_skill(game, hold=True)
+    game.gfmod._registry.g_Decls[-1]['meta']['hold_move_scale'] = value
+    with pytest.raises(ValueError) as e:
+        game.gfmod._skill.collect(game.gfmod._registry.g_Decls[-1])
+    assert 'hold_move_scale' in str(e.value)
+
+
+def test_hold_move_scale_kept_in_spec(game):
+    from test_skill import declare_skill
+    declare_skill(game, hold=True)
+    game.gfmod._registry.g_Decls[-1]['meta']['hold_move_scale'] = 0.45
+    assert game.gfmod._skill.collect(game.gfmod._registry.g_Decls[-1])['hold_move_scale'] == 0.45

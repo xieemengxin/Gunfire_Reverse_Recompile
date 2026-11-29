@@ -198,6 +198,7 @@ def collect(decl):
     try:
         dAim = S.check_aim('skill %d' % iSID, dMeta.get('aim'))
         fBlock, lCancelBy = S.check_blocking('skill %d' % iSID, dMeta.get('blocking', True), dMeta.get('cancel_by'))
+        fMoveScale = S.check_move_scale('skill %d' % iSID, dMeta.get('hold_move_scale', 1.0))
     except S.SpecError as e:
         raise ValueError(str(e))
     for i, dNode in enumerate(lNodes):
@@ -218,7 +219,7 @@ def collect(decl):
     decl['spec'] = {'nodes': lNodes, 'attrs': dAttrs, 'callbacks': dCallbacks, 'show': dShow,
                     'cooldown': float(fCool), 'hold': bHold, 'charge_time': float(fChargeTime),
                     'charges': iCharges, 'interval': float(fInterval), 'cost': dCost, 'aim': dAim,
-                    'blocking': fBlock, 'cancel_by': lCancelBy}
+                    'blocking': fBlock, 'cancel_by': lCancelBy, 'hold_move_scale': fMoveScale}
     return decl['spec']
 
 
@@ -266,6 +267,21 @@ def _read_charge(oSkill, dCartoon):
     return charge_of(oSkill)
 
 
+# 游戏各节点的 InitTraceClient 直接下标取的客户端节点数据键（cl_perform/cartoon/crt_*.py）；缺了会 KeyError
+CLIENT_KEYS = {'WinkPos': ('End',), 'DirectPos': ('Start', 'End'), 'RayCast': ('Start', 'End'), 'JumpAttack': ('Direction',)}
+
+
+def missing_client_keys(oSkill, sKind, iNodeID):
+    """客户端节点数据里缺的键（节点号整个不在时 = 全部）；不需要客户端数据的节点（Timer、JumpCrash）返回 []。"""
+    tNeed = CLIENT_KEYS.get(sKind, ())
+    if not tNeed:
+        return []
+    dClient = getattr(oSkill, 'm_NetReceive', {}).get(iNodeID)
+    if not isinstance(dClient, dict):
+        return list(tNeed)
+    return [k for k in tNeed if k not in dClient]
+
+
 def _read_air(oSkill, dCartoon):
     try:
         dClient = getattr(oSkill, 'm_NetReceive', {}).get(dCartoon.get('ID'), {})
@@ -300,6 +316,8 @@ def _remember_geo(oSkill, cls, dCartoon):
         vDir = _norm_flat((vEnd[0] - vStart[0], 0, vEnd[2] - vStart[2]))
         dState = _cache(oSkill)
         dState['geo'][cls.m_SID] = (tuple(vStart), vDir)
+        if cls._gf_kind == 'RayCast':
+            dState.setdefault('ray', {})[cls.m_SID] = (tuple(vStart), tuple(vEnd))     # 霰弹在节点结束时用（那时节点数据可能已经不在了）
         if vDir is not None:
             dState['dir'] = vDir
     except Exception:
@@ -335,6 +353,28 @@ def _arc_skip(cls, oSkill, iVid):
     return 'outside-cone(dist=%.2f)' % fD
 
 
+EYE_LIFT = 0.2       # 退路的射线起点：施放者身体中心再往上 0.2 米（lib_cartoon.CheckDataWinkPos 校验客户端数据时用的同一个参考点）
+
+
+def pellet_ray(oSkill, iSID):
+    """霰弹的起点 / 准星终点：InitSuccess 时记下的客户端 Start / End（游戏 RayCast.InitTraceClient 读的就是这两个键）；
+    节点数据此刻还在就用它；都没有时退到施放者身体中心 + 0.2 米、朝向 GetFacing()。返回 (起点, 终点, 来源)。"""
+    tRay = _cache(oSkill).get('ray', {}).get(iSID)
+    if tRay:
+        return tRay[0], tRay[1], 'client-init'
+    dClient = getattr(oSkill, 'm_NetReceive', {}).get(S.node_id(iSID), {})
+    if isinstance(dClient, dict) and dClient.get('Start') is not None and dClient.get('End') is not None:
+        return tuple(dClient['Start']), tuple(dClient['End']), 'client-end'
+    try:
+        oAttack = oSkill.GetAttack()
+        vC = oAttack.GetCenterPosition()
+        vF = oAttack.GetFacing()
+        vStart = (vC[0], vC[1] + EYE_LIFT, vC[2])
+        return vStart, (vStart[0] + vF[0], vStart[1] + vF[1], vStart[2] + vF[2]), 'attacker-facing'
+    except Exception:
+        return None, None, 'none'
+
+
 def pellet_scale(oSkill):
     """当前这发弹丸的伤害倍数（距离衰减；不是霰弹时 1）。"""
     return _cache(oSkill).get('pellet_scale', 1.0)
@@ -345,10 +385,9 @@ def _fire_pellets(cls, oSkill, iSID):
     import math
     dVals = _cache(oSkill)['nodes'].get(cls.m_SID) or cls._gf_fixed
     iN = dVals.get('pellets', 1)
-    dClient = getattr(oSkill, 'm_NetReceive', {}).get(S.node_id(cls.m_SID), {})
-    vStart, vEnd = dClient.get('Start'), dClient.get('End')
-    if vStart is None or vEnd is None:
-        _log.write('GFDIAG skill logic pellets-skip sid=%d node=%d reason=no-client-start' % (iSID, cls.m_SID))
+    vStart, vEnd, sFrom = pellet_ray(oSkill, cls.m_SID)
+    if vStart is None:
+        _log.write('GFDIAG skill logic pellets-skip sid=%d node=%d reason=no-start-and-no-attacker' % (iSID, cls.m_SID))
         return
     fDist = dVals.get('distance', 60.0)
     oGame = oSkill.m_Game
@@ -365,7 +404,9 @@ def _fire_pellets(cls, oSkill, iSID):
         except Exception:
             _log.write('GFDIAG skill logic pellets-error sid=%d\n%s' % (iSID, traceback.format_exc()))
             return
-        if not r or r[0] == -1 or not r[0]:
+        # 返回 (受击者 ID, 命中点, 法线)（带 'Normal': 1 时，同 crt_lightningchain / crt_branch）：-1 = 没打中；<= 0 = 先打到场景（PXMASK_SKILLBLK）被挡住；
+        # 否则是活物的对象 ID（PXMASK_LIVEOBJ：玩家 / 怪 / 箱子…，PassID 排除施放者自己），再按 m_FightType 只要怪
+        if not r or r[0] is None or r[0] <= 0:
             continue
         oVictim = oGame.GetObject(r[0])
         if oVictim is None or not getattr(oVictim, 'm_FightType', 0) & D.WARRIOR_MONSTER or oVictim.IsDead():
@@ -382,7 +423,8 @@ def _fire_pellets(cls, oSkill, iSID):
             dState['pellet_on'] = False
         lVictims.append(r[0])
     dState['pellet_scale'] = 1.0
-    _log.write('GFDIAG skill logic pellets sid=%d node=%d pellets=%d hits=%d victims=%s' % (iSID, cls.m_SID, iN, len(lVictims), sorted(set(lVictims))))
+    _log.write('GFDIAG skill logic pellets sid=%d node=%d pellets=%d from=%s start=(%.1f, %.1f, %.1f) hits=%d victims=%s'
+               % (iSID, cls.m_SID, iN, sFrom, vStart[0], vStart[1], vStart[2], len(lVictims), sorted(set(lVictims))))
 
 
 # ---- 技能之间的阻塞与打断（@skill(blocking=, cancel_by=)），两层同一规则 ----
@@ -544,6 +586,15 @@ def _make_node_class(iSID, iIndex, dNode, sModName):
                  % (iSID, cls.m_SID, cls._gf_kind, iCheck, fCharge))
             tArgs, dKw = _logic_args(cls._gf_kind, dVals)
             if iCheck & _game('cl_commondefines').CRT_CHECK_CLIENT:
+                lMissing = missing_client_keys(oSkill, cls._gf_kind, dCartoon.get('ID'))
+                if lMissing:
+                    # 客户端节点没启用（加载器那边在 InitSuccess 里出错、没调 EnableCtrl）：节点数据缺键，游戏的 InitTraceClient 会 KeyError。
+                    # 不交给游戏，记一条、干净地结束这次施放
+                    dClient = getattr(oSkill, 'm_NetReceive', {}).get(dCartoon.get('ID'))
+                    _log.write('GFDIAG skill logic node-nodata sid=%d node=%d kind=%s missing=%s have=%s: client node did not start, halting'
+                               % (iSID, cls.m_SID, cls._gf_kind, lMissing, sorted(dClient) if isinstance(dClient, dict) else None))
+                    oSkill.Halt('gfmod-nodata')
+                    return
                 _remember_geo(oSkill, cls, dCartoon)
                 cls.EnableShow(oSkill, *tArgs, **dKw)
             elif cls._gf_kind == 'Timer':

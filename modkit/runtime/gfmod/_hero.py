@@ -607,8 +607,43 @@ def hero_for_record(iHero):
     return iHero if iBase is None else iBase
 
 
+SHELL_SLOTS = (('E', 'Career'), ('Q', 'Throw'))     # 外壳英雄的原版 E / Q：m_HeroPerform 里的 Career / Throw 技能
+
+
+def shell_blocked(oHero, iSID):
+    """mod 英雄的外壳原版 E / Q 技能此刻能不能放：英雄声明 keys 占了这个键（形态内外都占），或者正处在形态里（形态内 E / Q 总归 mod）。
+    被占时返回键名（'E' / 'Q'），否则 None。"""
+    iMod = getattr(oHero, 'm_ModHero', 0)
+    if not iMod:
+        return None
+    dDecl = decl_of(iMod)
+    if dDecl is None:
+        return None
+    dPerform = getattr(oHero, 'm_HeroPerform', None) or {}
+    from . import _mode
+    bInMode = bool(dDecl.get('modes_resolved')) and _mode.mode_of(oHero) is not None
+    for sKey, sSlot in SHELL_SLOTS:
+        if dPerform.get(sSlot) == iSID and (sKey in (dDecl.get('keys_resolved') or {}) or bInMode):
+            return sKey
+    return None
+
+
+def _use_perform(orig, oAttack, pfobj, dData, *args, **kwargs):
+    # 逻辑层的一道保底：客户端漏拦了（缓存的按键操作重放、别的输入入口……）也放不出外壳的原版 E / Q
+    try:
+        iSID = getattr(pfobj, 'm_SID', None)
+        sKey = shell_blocked(oAttack, iSID) if iSID is not None else None
+    except Exception:
+        sKey = None
+    if sKey:
+        diag('shell-refuse-%s' % iSID, 'logic refuse shell-skill sid=%s hero=%s key=%s' % (iSID, getattr(oAttack, 'm_ModHero', 0), sKey))
+        return _a()._game('cl_commondefines').SKILLRET_FAIL
+    return orig(oAttack, pfobj, dData, *args, **kwargs)
+
+
 def install():
     from . import _hooks
+    _hooks.wrap('cl_war', 'UsePerform')(_use_perform)
     _hooks.wrap('cl_hero', 'CBaseHero.InitHero')(_init_hero)
     _hooks.wrap('cl_hero', 'CBaseHero.GetInitWeaponSID')(_init_weapon_sid)
     _hooks.wrap('cl_netattr', 'GetPropValue')(_prop_value)

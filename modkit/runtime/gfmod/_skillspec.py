@@ -40,6 +40,13 @@ def key_ok(key, allow_override=False):
     return bool(re.match(KEY_RE, key)) and key not in KEY_RESERVED
 
 
+def check_move_scale(where, value):
+    """@skill(hold_move_scale=)：按住蓄力 / 瞄准期间移动速度乘的倍数，(0.05, 1]，1 = 不减速。"""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0.05 <= value <= 1.0:
+        raise SpecError('%s 的 hold_move_scale 必须是 [0.05, 1] 内的数（按住期间移动速度的倍数，1 = 不减速）' % where)
+    return float(value)
+
+
 def check_blocking(where, blocking, cancel_by):
     """技能的 blocking（True = 直到本技能结束都阻塞其它 mod 技能；False = 不阻塞；秒数 = 前 N 秒阻塞，之后可被其它技能打断衔接）
     与 cancel_by（任何时候都能打断本技能的技能 SID 列表）。返回 (blocking 秒数，-1 表示直到结束；cancel_by 列表)。"""
@@ -222,6 +229,7 @@ AIM = {
     'angle': ('float', 120.0, (10.0, 360.0)),
     'tap': ('float', 0.5, (0.0, 1.0)),
     'tap_time': ('float', 0.2, (0.05, 1.0)),
+    'move_scale': ('float', 1.0, (0.05, 1.0)),      # 按住瞄准期间移动速度乘的倍数（1 = 不减速；松开 / 取消立即恢复）
 }
 RESERVED_STEPS = ('hand_anim',)
 # 特效 / 音效的别名（游戏里通用、不依赖某个英雄资源包的资源）

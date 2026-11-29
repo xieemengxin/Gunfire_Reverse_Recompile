@@ -131,6 +131,7 @@ public sealed class SkillRow
     public Dictionary<string, double> Cost = new(StringComparer.Ordinal);   // 花费的资源：id -> 数量（-1 = 要求满、扣到 0）
     public AimSpec Aim;                          // 落点指示器（按住瞄准、松开释放）；null = 没有
     public double Blocking = -1;                 // 放出后阻塞其它 mod 技能多久（秒；-1 = 直到结束，0 = 不阻塞）
+    public double HoldMoveScale = 1;             // 按住蓄力 / 瞄准期间移动速度的倍数（1 = 不减速）
     public List<int> CancelBy = new();           // 任何时候都能打断本技能的技能
     public double Interval;                      // 两次使用的最小间隔（秒）
     public int ForbidRule;                       // skillinfo.ForbidRule
@@ -149,7 +150,7 @@ public sealed class KeyBind
 /// <summary>技能的落点指示器（@skill(aim=...)）。</summary>
 public sealed class AimSpec
 {
-    public double MaxRange = 15, Radius = 4, Angle = 120, Tap = 0.5, TapTime = 0.2, Inner, Near = 1.5;
+    public double MaxRange = 15, Radius = 4, Angle = 120, Tap = 0.5, TapTime = 0.2, Inner, Near = 1.5, MoveScale = 1;
     public string Shape = "circle";
 }
 
@@ -453,12 +454,13 @@ public static class ModScanner
             double D(string n, double def) => aim.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : def;
             row.Aim = new AimSpec
             {
-                MaxRange = D("max_range", 15), Radius = D("radius", 4), Angle = D("angle", 120), Tap = D("tap", 0.5), TapTime = D("tap_time", 0.2), Inner = D("inner", 0), Near = D("near", 1.5),
+                MaxRange = D("max_range", 15), Radius = D("radius", 4), Angle = D("angle", 120), Tap = D("tap", 0.5), TapTime = D("tap_time", 0.2), Inner = D("inner", 0), Near = D("near", 1.5), MoveScale = D("move_scale", 1),
                 Shape = Str(aim, "shape") ?? "circle"
             };
         }
 
         if (k.TryGetProperty("blocking", out var bl) && bl.ValueKind == JsonValueKind.Number) row.Blocking = bl.GetDouble();
+        if (k.TryGetProperty("hold_move_scale", out var hm) && hm.ValueKind == JsonValueKind.Number) row.HoldMoveScale = hm.GetDouble();
         if (k.TryGetProperty("cancel_by", out var cb) && cb.ValueKind == JsonValueKind.Array)
             foreach (var x in cb.EnumerateArray())
                 if (x.ValueKind == JsonValueKind.Number) row.CancelBy.Add(x.GetInt32());

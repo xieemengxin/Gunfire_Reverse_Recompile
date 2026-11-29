@@ -493,8 +493,7 @@ static class BagUiView
         }
 
         group.alpha = hide ? 0f : 1f;
-        group.blocksRaycasts = !hide;
-        group.interactable = !hide;
+        group.blocksRaycasts = !hide;                       // 不再写 interactable：CanvasGroup.set_interactable 在游戏里被裁掉了；blocksRaycasts 已挡住点击
     }
 
     static void SetPos(Transform t, float x, float y, float scale)

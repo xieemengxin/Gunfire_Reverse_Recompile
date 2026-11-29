@@ -257,9 +257,8 @@ static class AimIndicator
         {
             var facingC = Math.Atan2(Facing.x, Facing.z);
             var pts = SkillMath.ConeOutline(radius, angle, near, facingC, ArcSegments);
-            edge.loop = true;
-            edge.positionCount = pts.Count;
-            for (var k = 0; k < pts.Count; k++) edge.SetPosition(k, Point + new Vector3((float)pts[k].X, y, (float)pts[k].Z));
+            edge.positionCount = pts.Count + 1;              // 首尾相接自己补一点（LineRenderer.loop 在游戏里被裁掉了）
+            for (var k = 0; k <= pts.Count; k++) edge.SetPosition(k, Point + new Vector3((float)pts[k % pts.Count].X, y, (float)pts[k % pts.Count].Z));
             var closed = new List<(double X, double Z)>(pts) { pts[0] };
             var zeros = new List<(double X, double Z)>();
             for (var k = 0; k < closed.Count; k++) zeros.Add((0, 0));
@@ -269,8 +268,7 @@ static class AimIndicator
         {
             var facingA = Math.Atan2(Facing.x, Facing.z);
             var (outerPts, innerPts) = SkillMath.ArcRing(inner, radius, angle, facingA, ArcSegments);
-            edge.loop = true;
-            edge.positionCount = outerPts.Count + innerPts.Count;
+            edge.positionCount = outerPts.Count + innerPts.Count + 1;
             for (var k = 0; k < outerPts.Count; k++) edge.SetPosition(k, Point + new Vector3((float)outerPts[k].X, y, (float)outerPts[k].Z));
             for (var k = 0; k < innerPts.Count; k++)
             {
@@ -278,13 +276,14 @@ static class AimIndicator
                 edge.SetPosition(outerPts.Count + k, Point + new Vector3((float)q.X, y, (float)q.Z));
             }
 
+            edge.SetPosition(outerPts.Count + innerPts.Count, Point + new Vector3((float)outerPts[0].X, y, (float)outerPts[0].Z));
+
             FillRing(outerPts, innerPts, y);
         }
         else if (sector && angle < 359f)
         {
             var facing = Math.Atan2(Facing.x, Facing.z);
             var pts = SkillMath.SectorOutline(radius, angle, facing, ArcSegments);
-            edge.loop = false;
             edge.positionCount = pts.Count;
             for (var k = 0; k < pts.Count; k++) edge.SetPosition(k, Point + new Vector3((float)pts[k].X, y, (float)pts[k].Z));
             var (o2, i2) = SkillMath.ArcRing(0, radius, angle, facing, ArcSegments);
@@ -292,9 +291,8 @@ static class AimIndicator
         }
         else
         {
-            edge.loop = true;
-            edge.positionCount = CircleSegments;
-            for (var k = 0; k < CircleSegments; k++)
+            edge.positionCount = CircleSegments + 1;
+            for (var k = 0; k <= CircleSegments; k++)
             {
                 var a = k * Mathf.PI * 2f / CircleSegments;
                 edge.SetPosition(k, Point + new Vector3(Mathf.Sin(a) * radius, y, Mathf.Cos(a) * radius));

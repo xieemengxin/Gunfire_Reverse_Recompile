@@ -243,19 +243,16 @@ static class MapDiag
     {
         var renderers = UnityEngine.Object.FindObjectsOfType<Renderer>();
         var lights = UnityEngine.Object.FindObjectsOfType<Light>();
-        int shadowCasters = 0, probeOn = 0, lightmapped = 0;
+        // 只读游戏里保留着的属性：Renderer.shadowCastingMode / lightProbeUsage、Light.shadowResolution / cullingMask、整个 LightmapSettings、
+        // RenderSettings.ambientMode / fogMode / defaultReflection*、QualitySettings.shadows / shadowCascades / shadowResolution / realtimeReflectionProbes / vSyncCount
+        // 在游戏里都被裁掉了（实机：LightmapSettings 让整段诊断失败）
+        var lightmapped = 0;
         foreach (var r in renderers)
-        {
-            if (r.shadowCastingMode != UnityEngine.Rendering.ShadowCastingMode.Off) shadowCasters++;
-            if (r.lightProbeUsage != UnityEngine.Rendering.LightProbeUsage.Off) probeOn++;
             if (r.lightmapIndex >= 0 && r.lightmapIndex < 65534) lightmapped++;
-        }
 
-        Plugin.L.LogMessage($"[场景诊断] {scene}：平均帧时间 {avg * 1000f:F1} ms（{1f / Math.Max(avg, 1e-6f):F0} fps，{180} 帧）；渲染器 {renderers.Length}（投影 {shadowCasters}、光照探针 {probeOn}、用光照贴图 {lightmapped}），灯 {lights.Length}");
+        Plugin.L.LogMessage($"[场景诊断] {scene}：平均帧时间 {avg * 1000f:F1} ms（{1f / Math.Max(avg, 1e-6f):F0} fps，{180} 帧）；渲染器 {renderers.Length}（用光照贴图 {lightmapped}），灯 {lights.Length}");
         foreach (var l in lights)
-            Plugin.L.LogMessage($"[场景诊断]   灯 {l.name}：type={l.type} 阴影={l.shadows} 分辨率={l.shadowResolution} 强度={l.intensity:F2} 范围={l.range:F1} cullingMask={l.cullingMask}");
-        Plugin.L.LogMessage($"[场景诊断] LightmapSettings：lightmaps={LightmapSettings.lightmaps?.Length ?? 0} lightProbes={(LightmapSettings.lightProbes == null ? "无" : "有")}；" +
-                            $"RenderSettings：ambientMode={RenderSettings.ambientMode} fog={RenderSettings.fog}/{RenderSettings.fogMode} 默认反射={RenderSettings.defaultReflectionMode}/{RenderSettings.defaultReflectionResolution} 天空盒={(RenderSettings.skybox == null ? "无" : RenderSettings.skybox.name)}");
-        Plugin.L.LogMessage($"[场景诊断] Quality：阴影={QualitySettings.shadows} 距离={QualitySettings.shadowDistance:F0} 级联={QualitySettings.shadowCascades} 分辨率={QualitySettings.shadowResolution} 实时反射探针={QualitySettings.realtimeReflectionProbes} vSync={QualitySettings.vSyncCount} 目标帧率={Application.targetFrameRate}");
+            Plugin.L.LogMessage($"[场景诊断]   灯 {l.name}：type={l.type} 阴影={l.shadows} 强度={l.intensity:F2} 范围={l.range:F1}");
+        Plugin.L.LogMessage($"[场景诊断] RenderSettings：fog={RenderSettings.fog} 天空盒={(RenderSettings.skybox == null ? "无" : RenderSettings.skybox.name)}；Quality：阴影距离={QualitySettings.shadowDistance:F0} 目标帧率={Application.targetFrameRate}");
     }
 }

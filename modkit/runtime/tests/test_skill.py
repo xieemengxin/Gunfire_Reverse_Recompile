@@ -37,12 +37,35 @@ class FakeGame(object):
         return self.objects.get(iID)
 
 
+CLIENT_DEFAULTS = {'Start': (0.0, 0.0, 0.0), 'End': (0.0, 0.0, 1.0), 'Direction': (0.0, 0.0, 1.0)}
+
+
+class FakeNet(dict):
+    """客户端节点数据：正常情况下客户端每个节点都会发自己那类节点的键（Start / End / Direction…）。
+    测试没写到的键按缺省补上；要模拟"客户端节点没启用"就把 complete=False。"""
+
+    def __init__(self, data, complete=True):
+        super().__init__()
+        for k, v in data.items():
+            self[k] = dict(CLIENT_DEFAULTS, **v) if complete and isinstance(v, dict) else v
+        self.complete = complete
+
+    def update(self, other):
+        for k, v in dict(other).items():
+            self[k] = dict(CLIENT_DEFAULTS, **v) if self.complete and isinstance(v, dict) else v
+
+    def get(self, key, default=None):
+        if key not in self and self.complete and isinstance(key, int):
+            self[key] = dict(CLIENT_DEFAULTS)
+        return super().get(key, default)
+
+
 class FakeSkill(object):
     """照真游戏 CSkill 的字段：节点数据按节点号放在 m_NetReceive，命中目标在 m_Update['CurVID']。"""
     m_FakeDrive = True
 
-    def __init__(self, net=None, check=2, game=None):
-        self.m_NetReceive = net or {}
+    def __init__(self, net=None, check=2, game=None, complete=True):
+        self.m_NetReceive = FakeNet(net or {}, complete)
         self.m_CheckType = check
         self.m_Update = {}
         self.m_Cache = {'Att': 1000}

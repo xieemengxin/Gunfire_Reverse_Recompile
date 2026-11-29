@@ -889,6 +889,20 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
     var coneBack = cone.Where(q => q.Z < -1e-6).Select(q => Math.Sqrt(q.X * q.X + q.Z * q.Z)).DefaultIfEmpty(0).Max();
     Check("cone 轮廓：前方弧半径 = 长度、身后只到近身圈；全角 360 退化为圆", cone.Count == 18 && Math.Abs(coneFar - 9.5) < 1e-9 && Math.Abs(coneBack - 1.8) < 1e-9 &&
           Math.Abs(cone[4].Z - 9.5) < 1e-9 && SkillMath.ConeOutline(9.5, 360, 1.8, 0, 8).All(q => Math.Abs(Math.Sqrt(q.X * q.X + q.Z * q.Z) - 9.5) < 1e-9));
+    Check("按住减速倍数：aim 技能取 aim.move_scale，否则 hold_move_scale；夹到 [0.05, 1]",
+          SkillMath.HoldMoveScale(new SkillRow { HoldMoveScale = 0.45 }) == 0.45 &&
+          SkillMath.HoldMoveScale(new SkillRow { HoldMoveScale = 1, Aim = new AimSpec { MoveScale = 0.5 } }) == 0.5 &&
+          SkillMath.HoldMoveScale(new SkillRow { HoldMoveScale = 0.3, Aim = new AimSpec() }) == 0.3 &&
+          SkillMath.HoldMoveScale(new SkillRow { HoldMoveScale = 0.0 }) == 0.05 && SkillMath.HoldMoveScale(new SkillRow()) == 1);
+    Check("位移结果原因：路径保护收短 / 撞敌即停 / 不足九成 / 满额", SkillMath.MoveShortReason(18, 6, 0, "Airwall(layer 24) safe=6.0").StartsWith("clamp:") &&
+          SkillMath.MoveShortReason(18, 4, 1, null) == "hit" && SkillMath.MoveShortReason(18, 9, 0, null).StartsWith("short") && SkillMath.MoveShortReason(18, 17.5, 0, null) == "full");
+    Check("眩晕消息：格式与解析互逆，0 秒 = 收起，越界不认", StunMsg.TryParse(StunMsg.Format(0.9), out var stt) && Math.Abs(stt - 0.9) < 1e-9 &&
+          StunMsg.TryParse("gfmod:stun:0.00", out var st0) && st0 == 0 && !StunMsg.TryParse("gfmod:stun:-1", out _) && !StunMsg.TryParse("gfmod:launch:1:1", out _));
+    var s0 = DizzyRing.Star(0, 5, 0, 0.4);
+    var s1 = DizzyRing.Star(1, 5, 0, 0.4);
+    var s0b = DizzyRing.Star(0, 5, 0.5, 0.4);
+    Check("眩晕星星：在头顶半径上均分、随时间转动", Math.Abs(Math.Sqrt(s0.X * s0.X + s0.Z * s0.Z) - 0.4) < 1e-9 &&
+          Math.Abs(Math.Atan2(s1.Z, s1.X) - Math.Atan2(s0.Z, s0.X) - 2 * Math.PI / 5) < 1e-9 && Math.Abs(s0b.X - s0.X) > 1e-3);
     Check("场景层：0/24/30/31 是场景，其它算活物", SkillMath.IsSceneLayer(0) && SkillMath.IsSceneLayer(24) && SkillMath.IsSceneLayer(31) && !SkillMath.IsSceneLayer(11) && !SkillMath.IsSceneLayer(16));
     var root = NewRoot();
     var d = Path.Combine(root, "a");
@@ -998,6 +1012,51 @@ void CopyDir(string from, string to)
             }
 
         Check($"Harmony 补丁目标存在且不歧义（核对 {seen} 个）", bad.Count == 0, "\n  " + string.Join("\n  ", bad));
+    }
+}
+
+// ---- 被裁剪方法：插件 dll 引用的 Unity / Il2Cpp 系统库方法必须在游戏实际保留的方法（dump.cs）里有对应重载 ----
+{
+    var modkitDir = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../.."));
+    var dumpPath = Path.Combine(modkitDir, "dev/build/stubs/work/dump/dump.cs");
+    if (!File.Exists(dumpPath)) Console.WriteLine("skip 被裁剪方法检查：没有 " + dumpPath + "（Il2CppDumper 的输出）");
+    else
+    {
+        var dump = StrippedCheck.LoadDump(dumpPath);
+        var interopDir = Path.Combine(modkitDir, "dev/interop");
+        Check("dump.cs 可解析（Physics.SphereCastAll 在、CapsuleCastAll 不在）", dump.TryGetValue("UnityEngine.Physics", out var phys) &&
+              phys.Any(m => m.Name == "SphereCastAll") && !phys.Any(m => m.Name == "CapsuleCastAll"));
+        var capsule = new StrippedCheck.Ref { Assembly = "UnityEngine.PhysicsModule", Type = "UnityEngine.Physics", InteropNs = "UnityEngine", InteropName = "Physics", Name = "CapsuleCastAll",
+                                             Params = new[] { "Vector3", "Vector3", "float", "Vector3", "float", "int", "QueryTriggerInteraction" } };
+        var sphere = new StrippedCheck.Ref { Assembly = "UnityEngine.PhysicsModule", Type = "UnityEngine.Physics", InteropNs = "UnityEngine", InteropName = "Physics", Name = "SphereCastAll",
+                                            Params = new[] { "Vector3", "float", "Vector3", "float", "int", "QueryTriggerInteraction" } };
+        Check("被裁剪方法检查：实机出过的 Physics.CapsuleCastAll 认得出是必抛的桩，SphereCastAll 在游戏里", !StrippedCheck.Exists(dump, capsule, out _) &&
+              StrippedCheck.IsUnstripStub(interopDir, capsule) && StrippedCheck.Exists(dump, sphere, out _));
+        Check("被裁剪方法检查：游戏里的静态字段（Camera.onPreCull）按字段访问算在", StrippedCheck.Exists(dump, new StrippedCheck.Ref { Assembly = "UnityEngine.CoreModule", Type = "UnityEngine.Camera",
+              InteropNs = "UnityEngine", InteropName = "Camera", Name = "get_onPreCull", Params = Array.Empty<string>() }, out _));
+        foreach (var (dir, dllRel) in new[] { ("loader", "out/plugins/GFMod.Loader/GFMod.Loader.dll"), ("devconsole", "out/plugins/GFMod.DevConsole/GFMod.DevConsole.dll") })
+        {
+            var srcDir = Path.Combine(modkitDir, dir);
+            var dll = Path.Combine(srcDir, dllRel);
+            if (!File.Exists(dll)) { Console.WriteLine($"skip 被裁剪方法检查 {dir}：没有 {dll}（先跑 {dir}/build.sh）"); continue; }
+            var sources = Directory.GetFiles(srcDir, "*.cs");
+            var newest = sources.Max(f => File.GetLastWriteTimeUtc(f));
+            Check($"被裁剪方法检查 {dir}：dll 不比源码旧（先跑 {dir}/build.sh）", File.GetLastWriteTimeUtc(dll) >= newest, $"dll {File.GetLastWriteTimeUtc(dll):u} < 源码 {newest:u}");
+            var refs = StrippedCheck.Refs(dll, StrippedCheck.IsEngineAssembly);
+            var bad = new List<string>();
+            var unstripped = new List<string>();
+            foreach (var r in refs)
+            {
+                if (StrippedCheck.Exists(dump, r, out var why) || StrippedCheck.InteropHelper(r) != null) continue;
+                var where = string.Join(", ", StrippedCheck.Locate(sources, r).DefaultIfEmpty("?"));
+                if (StrippedCheck.IsUnstripStub(interopDir, r)) bad.Add($"{r}：{why}，interop 里是补不回来的桩（调用必抛 Method unstripping failed）；源码 {where}");
+                else if (!StrippedAllow.Reviewed.ContainsKey(r.ToString())) bad.Add($"{r}：{why}；interop 自己补回了，但没核对过（核对后写进 StrippedAllow.Reviewed 并注明理由）；源码 {where}");
+                else unstripped.Add(r.ToString());
+            }
+
+            Check($"被裁剪方法检查 {dir}：引用的 {refs.Count} 个引擎方法都在游戏里，或已核对过", bad.Count == 0, "\n  " + string.Join("\n  ", bad.Distinct()));
+            if (unstripped.Count > 0) Console.WriteLine($"     （{dir} 用到 {unstripped.Distinct().Count()} 个游戏里裁掉、interop 补回且已核对的：{string.Join("; ", unstripped.Distinct())}）");
+        }
     }
 }
 

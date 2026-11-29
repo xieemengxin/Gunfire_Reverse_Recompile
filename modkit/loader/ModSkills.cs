@@ -324,7 +324,47 @@ sealed class SkillRun
     public readonly Dictionary<int, Vector3> NodeEnds = new();
     public readonly Dictionary<int, List<Vector3>> NodeHits = new();     // 霰弹：每发命中敌人的点（at="hits" 的表现）
     public readonly Dictionary<int, List<Vector3>> NodeRays = new();     // 霰弹：每发的终点（曳光）
-    readonly Dictionary<int, (Vector3 Dir, float Speed, float Carry, bool Air)> dashes = new();   // 突进节点：结束时保留动量用   // 各节点的终点：射线命中点 / 范围检测中心 / 冲刺结束时的位置（prev_end 与表现步骤 at="end" 用）
+    readonly Dictionary<int, (Vector3 Dir, float Speed, float Carry, bool Air)> dashes = new();   // 突进节点：结束时保留动量用
+    readonly Dictionary<int, (Vector3 From, float Want, string Clamp)> moves = new();   // 受控位移节点：起点、期望距离、路径保护收短的原因（日志 move result）
+    bool moveForbidden;                                         // 受控位移期间禁了移动输入（CActionBase.ForbidOp）
+
+    /// <summary>
+    ///     受控位移（WinkPos / JumpAttack / JumpCrash）期间忽略玩家的移动输入：游戏的 ForbidOp(skill, 禁移动, 禁转向) 把本次施放的 ActNum
+    ///     放进 CharacterMotionManager.clientForbidMove，Idle / Move / Jump 状态与吸附速度在 IsForbidMove() 时把移动方向当 0。
+    ///     不禁转向（视角照常）。节点结束、技能结束（含打断 / 超时）都解除。
+    /// </summary>
+    void ForbidMove(bool on, string why)
+    {
+        if (on == moveForbidden || Skill == null) return;
+        try
+        {
+            CActionBase.ForbidOp(Skill, on, false);
+            moveForbidden = on;
+            SkillDiag.Log($"skill-forbidmove-{Row.Sid}-{on}", $"skill move-input {(on ? "off" : "on")} sid={Row.Sid} why={why}", 10);
+        }
+        catch (Exception e)
+        {
+            SkillDiag.Error($"sid={Row.Sid} forbid move", e);
+        }
+    }
+
+    void BeginMove(int i, Vector3 from, float want, string clamp)
+    {
+        moves[i] = (from, want, clamp);
+        ForbidMove(true, $"node{i}");
+    }
+
+    void EndMove(int i, string kind)
+    {
+        if (!moves.TryGetValue(i, out var m)) return;
+        moves.Remove(i);
+        ForbidMove(false, $"node{i}-end");
+        var to = CArgBase.CrtArgSelfPos(Skill);
+        var actual = (to - m.From).magnitude;
+        hits.TryGetValue(i, out var nh);
+        var reason = SkillMath.MoveShortReason(m.Want, actual, nh, m.Clamp);
+        SkillDiag.Log($"skill-move-{Row.Sid}-{i}", $"skill move result sid={Row.Sid} node={i} kind={kind} want={m.Want:0.0} actual={actual:0.0} reason={reason}", 40);
+    }   // 各节点的终点：射线命中点 / 范围检测中心 / 冲刺结束时的位置（prev_end 与表现步骤 at="end" 用）
     float startY = float.NaN, maxY = float.NaN;                  // 施放期间自己的最高点（日志 rise=）
     const float HoverOrbitPeriod = 0.5f;   // 悬停保活小圈的周期（秒）
     float hoverT0;
@@ -509,11 +549,13 @@ sealed class SkillRun
             var self0 = CArgBase.CrtArgSelfPos(Skill);
             var safe = PathSafety.Clamp(self0, wdir, dist, out var blockedBy);
             if (safe < dist) SkillDiag.Log($"skill-safe-{Row.Sid}-{i}", $"skill dash clamp sid={Row.Sid} node={i} want={dist:0.0} safe={safe:0.0} by={blockedBy}", 20);
+            var wantDist = dist;
             dist = Math.Max(0.5f, safe);
             var end = self0 + wdir * dist;
             NodeEnds[i] = end;
             var carry = (float)(airborne ? V(n, "carry_air", 0) : V(n, "carry_ground", 0));
             dashes[i] = (wdir, speed, carry, airborne);
+            BeginMove(i, self0, (float)wantDist, safe < wantDist - 0.01 ? $"{blockedBy} safe={safe:0.0}" : null);
             SkillDiag.Log($"skill-dash-{Row.Sid}-{i}", $"skill dash sid={Row.Sid} node={i} airborne={airborne} speed={speed:0.0} dist={dist:0.0} carry={carry:0.00}", 20);
             w.EnableCtrl(Skill, end, 0f, speed, args, ignore, shape, V(n, "acceleration", 1), V(n, "decrease", 2), Target(n),
                          Flag(n, "stop_on_hit"), false, V(n, "up_speed"), false, 0f);
@@ -652,6 +694,7 @@ sealed class SkillRun
             }
 
             Momentum.Cancel("jumpcrash");
+            BeginMove(i, CArgBase.CrtArgSelfPos(Skill), (float)(h * SkillMath.JumpFlightTime(up, down, SkillMath.Gravity(CharacterMotionManager.ReturnCurrentGravity()), 0)), null);
             Steps(n.Show, "start", $"node{i}");
             j.EnableCtrl(Skill, h, up, down);
             SkillDiag.Log($"skill-init-{Row.Sid}-{i}", $"skill node InitSuccess sid={Row.Sid} node={i} kind=JumpCrash ctrl=True up={up:0.0} h={h:0.0} down={down:0.0} {why}", 10);
@@ -719,6 +762,7 @@ sealed class SkillRun
             }
 
             dashes[i] = (dir, speed, (float)(air ? V(n, "carry_air", 0) : V(n, "carry_ground", 0)), air);
+            BeginMove(i, self, wantDist, safeDist < wantDist - 0.01f ? $"{blockedBy} safe={safeDist:0.0}" : null);
             Momentum.Cancel("jumpattack");
             LastDashDir = dir;
             Steps(n.Show, "start", $"node{i}");
@@ -821,6 +865,7 @@ sealed class SkillRun
         if (Ctrl)
         {
             if (n.Kind is "JumpAttack" or "JumpCrash" or "WinkPos" or "Timer") NodeEnds[i] = CArgBase.CrtArgSelfPos(Skill);   // 位移类节点的终点 = 结束时自己的位置
+            EndMove(i, n.Kind);
             if (dashes.TryGetValue(i, out var dash) && dash.Carry > 0)
             {
                 hits.TryGetValue(i, out var dashHits);
@@ -1034,6 +1079,8 @@ sealed class SkillRun
         Finished = true;
         try
         {
+            foreach (var k in new List<int>(moves.Keys)) EndMove(k, "finish:" + why);
+            ForbidMove(false, "finish:" + why);                // 任何结束路径都把移动输入还给玩家
             if (Ctrl && weaponDown && !ModeState.Holstered) CActionBase.AllWeaponUp(Skill, 20f, false);
             if (fovUsed) FovTween.Release(0.15f);
             if (jumpUsed) SkillTicker.Later(0.6f, ResetJump);
@@ -1155,6 +1202,7 @@ static class ModSkillsOutWarPatch
         ModeState.Clear("out-war");
         ModSkills.ClearAll("out-war");
         LaunchFx.Clear("out-war");
+        DizzyFx.Clear("out-war");
         SkillInput.Reset();
     }
 }

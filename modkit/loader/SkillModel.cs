@@ -235,6 +235,22 @@ public static class SkillMath
 
     public static string FxPath(string aliasOrPath) => aliasOrPath != null && FxAliases.TryGetValue(aliasOrPath, out var p) ? p : aliasOrPath;
 
+    /// <summary>受控位移实际走得比期望短时的原因（日志 move result reason=）：路径保护收短 / 撞到敌人即停 / 被挡住或打断（&lt; 90%）/ full。</summary>
+    public static string MoveShortReason(double want, double actual, int hits, string clamp)
+    {
+        if (clamp != null) return "clamp:" + clamp;
+        if (hits > 0) return "hit";
+        if (want > 0.5 && actual < want * 0.9) return "short(blocked-or-interrupted)";
+        return "full";
+    }
+
+    /// <summary>按住蓄力 / 瞄准期间的移动速度倍数：aim 技能取 aim.move_scale（写了且不是 1 时），否则 hold_move_scale；夹到 [0.05, 1]。</summary>
+    public static double HoldMoveScale(SkillRow row)
+    {
+        var s = row.Aim != null && Math.Abs(row.Aim.MoveScale - 1) > 1e-6 ? row.Aim.MoveScale : row.HoldMoveScale;
+        return Math.Max(0.05, Math.Min(1, s));
+    }
+
     public static readonly string[] AimShapes = { "circle", "sector", "arc", "cone" };     // 与 _skillspec.AIM['shape'] 同一组
 
     public const int AirKey = 0x47460002;     // 与 _skillspec.AIR_KEY 同值：节点数据 Dict 里报"释放时人在空中"
@@ -476,6 +492,31 @@ public static class LaunchMsg
         if (!double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out height)) return false;
         if (!double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out time)) return false;
         return height > 0 && height <= LaunchArc.MaxPeak && time >= 0.05 && time <= 5;
+    }
+}
+
+/// <summary>击晕的眩晕表现消息（逻辑层 fx.stun 发）："gfmod:stun:&lt;秒&gt;"；0 = 收起（击退打断了眩晕）。</summary>
+public static class StunMsg
+{
+    public const string Prefix = "gfmod:stun:";
+
+    public static string Format(double time) => Prefix + time.ToString("0.00", CultureInfo.InvariantCulture);
+
+    public static bool TryParse(string text, out double time)
+    {
+        time = 0;
+        if (text == null || !text.StartsWith(Prefix, StringComparison.Ordinal)) return false;
+        return double.TryParse(text.Substring(Prefix.Length), NumberStyles.Float, CultureInfo.InvariantCulture, out time) && time >= 0 && time <= 10;
+    }
+}
+
+/// <summary>眩晕星星的布局：n 颗星绕头顶转圈（每秒 speedDeg 度），各自上下轻微起伏。返回第 k 颗相对圈心的 (x, y, z)。</summary>
+public static class DizzyRing
+{
+    public static (double X, double Y, double Z) Star(int k, int n, double t, double radius, double speedDeg = 220, double bob = 0.05)
+    {
+        var a = (t * speedDeg * Math.PI / 180) + 2 * Math.PI * k / Math.Max(1, n);
+        return (Math.Cos(a) * radius, Math.Sin(t * 6 + k * 1.7) * bob, Math.Sin(a) * radius);
     }
 }
 

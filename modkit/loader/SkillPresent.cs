@@ -349,7 +349,8 @@ static class Momentum
 }
 
 /// <summary>
-///     受控位移的路径安全：出发前沿路径用身体大小的球扫一遍（场景 + 名字像空气墙的层），把距离夹到可达范围内。
+///     受控位移的路径安全：出发前沿路径用身体大小的球扫一遍，只看空气墙（不看普通场景——墙、掩体、石头角色控制器自己会挡 / 滑过去，
+///     逻辑层同样挡，提前收短反而让冲刺在障碍旁边变得极短，实机出过；也不看敌人——冲拳就是要撞上去），把距离夹到空气墙前。
 ///     依据：逻辑层移动校验（cl_movectrl/clientctrl.py）对每段位移 MoveTo 到客户端位置，走不到（偏差超容差）就 endfail；起点不安全（Scene_IsSafePos）就 startfail，
 ///     都会 Stop 并把玩家拉回逻辑位置。逻辑层的场景里空气墙是 PhysX 层 PXLAYER_AIRWALL（3），客户端对应的层按名字找。
 /// </summary>
@@ -360,9 +361,10 @@ static class PathSafety
     static string maskNames = "";
 
     static IntPtr maskRoot = IntPtr.Zero;
+    static bool maskReady;
 
     /// <summary>
-    ///     场景层 + 空气墙所在的层。空气墙层按实物找：地图根（WarSceneManager.MapRoot，游戏 LoadAirWall 从它下面的 "AirWall" 子节点加载空气墙）下所有碰撞体的层；
+    ///     空气墙所在的层。空气墙层按实物找：地图根（WarSceneManager.MapRoot，游戏 LoadAirWall 从它下面的 "AirWall" 子节点加载空气墙）下所有碰撞体的层；
     ///     再补上名字里有 airwall 的层。换地图（地图根换了）时重算。
     /// </summary>
     public static int Mask
@@ -373,9 +375,10 @@ static class PathSafety
             try { root = WarSceneManager.MapRoot; }
             catch { }
             var key = root != null ? root.Pointer : IntPtr.Zero;
-            if (mask != 0 && key == maskRoot) return mask;
+            if (maskReady && key == maskRoot) return mask;
+            maskReady = true;
             maskRoot = key;
-            var m = unchecked((int)0xC1000001);                // 游戏的落地 / 场景掩码（层 0 / 24 / 30 / 31）
+            var m = 0;
             var names = new List<string>();
             var air = new List<int>();
             var count = 0;
@@ -432,7 +435,7 @@ static class PathSafety
     public static float Clamp(Vector3 origin, Vector3 dir, float dist, out string by)
     {
         by = null;
-        if (dist <= 0 || dir.sqrMagnitude < 1e-6f) return dist;
+        if (dist <= 0 || dir.sqrMagnitude < 1e-6f || Mask == 0) return dist;
         var d = dir.normalized;
         var p1 = origin + Vector3.up * (0.4f + Radius);
         var p2 = origin + Vector3.up * 1.6f;
@@ -533,5 +536,80 @@ static class SoundWatch
             items.RemoveAt(k);
             SkillDiag.Log($"skill-sound-result-{it.Sid}-{it.Path}-{result.Split(' ')[0]}", $"skill sound result sid={it.Sid} path={it.Path} result={result} after={it.Frames}f", 10);
         }
+    }
+}
+
+/// <summary>
+///     按住蓄力 / 瞄准期间的减速（@skill(hold_move_scale=) / aim={"move_scale": …}）。用游戏自己的移速入口 HMMJS.SetSpeed——
+///     游戏的"专注"减速（ConcentrationStatu）同样是 SetSpeed(倍数 × 基础速度)、结束 SetSpeed(基础速度)。基础速度每次现取
+///     PlayerProp.Speed / 100（CharacterMotionManager.PlayerPropChange 写进 SetSpeed 的同一个值），恢复时不会写回过期的值；
+///     按住期间属性变了（被 PlayerPropChange 改回全速）就每帧补回。逻辑层普通 MOVE 不校验速度（见路径安全一节）。
+///     任何退出路径都恢复：松开释放、取消、换绑（换形态 / 换英雄 / 新的一局）、绑定里不再处于按住状态（死亡、打断等）时 Tick 收掉。
+/// </summary>
+static class HoldSlow
+{
+    static int sid;
+    static double scale = 1;
+    static bool on;
+
+    public static bool Active => on;
+
+    static float BaseSpeed()
+    {
+        try
+        {
+            var prop = NewObjectCache.GetPlayerProp(CharacterMotionManager.HeroID);
+            if (prop != null) return prop.Speed / 100f;
+        }
+        catch { }
+
+        return -1;
+    }
+
+    public static void On(SkillRow row)
+    {
+        var s = SkillMath.HoldMoveScale(row);
+        if (s >= 0.999) return;
+        var b = BaseSpeed();
+        var motor = CharacterMotionManager.HMMJS;
+        if (b <= 0 || motor == null) return;
+        sid = row.Sid;
+        scale = s;
+        on = true;
+        motor.SetSpeed((float)(b * s));
+        SkillDiag.Log($"skill-slow-on-{sid}", $"skill slow on sid={sid} scale={s:0.00} base={b:0.00} speed={b * s:0.00}", 20);
+    }
+
+    public static void Off(string why)
+    {
+        if (!on) return;
+        on = false;
+        var b = BaseSpeed();
+        try
+        {
+            if (b > 0) CharacterMotionManager.HMMJS?.SetSpeed(b);
+        }
+        catch { }
+
+        SkillDiag.Log($"skill-slow-off-{sid}-{why}", $"skill slow off sid={sid} scale={scale:0.00} why={why} speed={b:0.00}", 20);
+    }
+
+    /// <summary>每帧：按住的绑定已经不在按住状态就恢复；还在按住就保持减速（属性变化会把速度改回去）。</summary>
+    public static void Tick(Func<int, bool> stillHolding)
+    {
+        if (!on) return;
+        if (!stillHolding(sid))
+        {
+            Off("not-holding");
+            return;
+        }
+
+        try
+        {
+            var b = BaseSpeed();
+            var motor = CharacterMotionManager.HMMJS;
+            if (b > 0 && motor != null && Math.Abs(motor.GetHeroSpeed() - b * scale) > 1e-3) motor.SetSpeed((float)(b * scale));
+        }
+        catch { }
     }
 }

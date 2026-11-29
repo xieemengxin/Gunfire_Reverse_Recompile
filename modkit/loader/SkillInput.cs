@@ -53,8 +53,10 @@ public class SkillTicker : MonoBehaviour
             Tracer.Tick();
             Momentum.Tick();
             SoundWatch.Tick();
+            HoldSlow.Tick(SkillInput.StillHolding);
             TimerBar.Tick();
             LaunchFx.LateTick();
+            DizzyFx.LateTick();
             SkillBar.Tick();
             HudHide.Tick(HeroWar.Active);
         }
@@ -91,6 +93,7 @@ static class SkillInput
         boundMode = null;
         pendingCharge.Clear();
         pendingAim.Clear();
+        HoldSlow.Off("reset");
         if (AimIndicator.Previewing) AimIndicator.EndPreview(false, "reset");
         InputGate.Clear();
         ResourceState.Clear();
@@ -152,6 +155,7 @@ static class SkillInput
     static void Rebind(HeroRow hero, string mode)
     {
         if (AimIndicator.Previewing) AimIndicator.EndPreview(false, "rebind");
+        HoldSlow.Off("rebind");
         Bindings.Clear();
         InputGate.Clear();
         boundHero = hero.Sid;
@@ -325,12 +329,15 @@ static class SkillInput
                 case SkillDecision.StartCharge:
                     SkillDiag.Log("skill-charge-" + b.Row.Sid, $"skill charge-start sid={b.Row.Sid} key={b.KeyName}", 10);
                     if (aimed) AimIndicator.BeginPreview(b.Row);
+                    HoldSlow.On(b.Row);
                     break;
                 case SkillDecision.Cancel:
                     SkillDiag.Log("skill-cancel-" + b.Row.Sid, $"skill charge-cancel sid={b.Row.Sid} reason={why}", 10);
                     if (aimed) AimIndicator.EndPreview(false, why ?? "cancel");
+                    HoldSlow.Off("cancel");
                     break;
                 case SkillDecision.Fire:
+                    HoldSlow.Off("release");
                     if (aimed)
                     {
                         var p = AimIndicator.EndPreview(true, "release");
@@ -342,6 +349,13 @@ static class SkillInput
                     break;
             }
         }
+    }
+
+    public static bool StillHolding(int sid)
+    {
+        for (var k = 0; k < Bindings.Count; k++)
+            if (Bindings[k].Row?.Sid == sid && Bindings[k].State.Charging) return true;
+        return false;
     }
 
     static void Fire(SkillBinding b, double ratio)

@@ -49,7 +49,7 @@ def runtime_dir(tmp_path):
 
 RUNTIME_DIR = os.path.dirname(HERE)
 FAKE_ROOTS = ('cl_action', 'cl_evcon', 'cl_hero', 'cl_netattr', 'cl_only', 'cl_commondefines', 'cl_modeldefine', 'cl_platformdata', 'cl_item', 'cl_putdata',
-              'cl_interface', 'player', 'notify', 'rpc', 'container', 'cl_perform', 'cl_wardata', 'cl_warmgr', 'cl_resmgr', 'cllib', 'roomsub', 'gfmod', 'gfmods', 'gfmods_gen', 'C_logic', 'C_frscene', 'cl_npc', 'cl_formula', 'cl_snetwar', 'cl_betree', 'cl_warrior', 'cl_forbid', 'cl_msgcenter', 'cl_state', 'cl_pxlayer', 'cl_movectrl')
+              'cl_interface', 'player', 'notify', 'rpc', 'container', 'cl_perform', 'cl_wardata', 'cl_warmgr', 'cl_resmgr', 'cllib', 'roomsub', 'gfmod', 'gfmods', 'gfmods_gen', 'C_logic', 'C_frscene', 'cl_npc', 'cl_formula', 'cl_snetwar', 'cl_betree', 'cl_warrior', 'cl_forbid', 'cl_msgcenter', 'cl_state', 'cl_pxlayer', 'cl_movectrl', 'cl_war')
 
 
 def _purge():

@@ -422,7 +422,7 @@ class Slam:
         facing = "dash"
 '''
     d = read_declarations(w(tmp_path, src))[0]
-    assert d["aim"] == {"max_range": 15.0, "shape": "sector", "radius": 5.0, "angle": 140.0, "tap": 0.5, "tap_time": 0.2, "inner": 0.0, "near": 1.5}
+    assert d["aim"] == {"max_range": 15.0, "shape": "sector", "radius": 5.0, "angle": 140.0, "tap": 0.5, "tap_time": 0.2, "inner": 0.0, "near": 1.5, "move_scale": 1.0}
     assert d["nodes"][0]["params"]["lift"] == 1.3 and d["nodes"][1]["params"]["facing"] == "dash"
     c = build_mod(tmp_path / "b", {"logic/s.py": src})
     assert c["skills"][0]["aim"]["shape"] == "sector"
@@ -457,3 +457,20 @@ class Up:
     assert c2["skills"][0]["blocking"] == -1.0
     assert "blocking" in err(tmp_path, src.replace("blocking=0.22", 'blocking="x"'))
     assert "FX_ALIASES" in err(tmp_path, src.replace('"path": "explosion"', '"path": "boom"'))
+
+
+def test_hold_move_scale_extracted_and_validated(tmp_path):
+    src = '''from gfmod import node, skill
+@skill(9081, name="崩拳", cooldown=6, hold=True, hold_move_scale=0.45)
+class Fist:
+    class Dash(node.WinkPos):
+        distance = 6
+'''
+    d = read_declarations(w(tmp_path, src))[0]
+    assert d["hold_move_scale"] == 0.45
+    c = build_mod(tmp_path / "b", {"logic/s.py": src})
+    assert c["skills"][0]["hold_move_scale"] == 0.45
+    c2 = build_mod(tmp_path / "c", {"logic/s.py": src.replace(", hold_move_scale=0.45", "")})
+    assert c2["skills"][0]["hold_move_scale"] == 1.0
+    assert "hold_move_scale" in err(tmp_path, src.replace("hold_move_scale=0.45", "hold_move_scale=0"))
+    assert "move_scale" in err(tmp_path, src.replace("hold_move_scale=0.45", 'aim={"move_scale": 3}'))

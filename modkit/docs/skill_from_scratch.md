@@ -107,14 +107,26 @@ Timer 另有 `progress`（屏幕中下方倒计时条）、`view`（`normal` / `
 
 **霰弹**（`RayCast` 的 `pellets` > 1）：`pellets`（1，弹丸数）、`spread`（4.5，散布半角，度）、`falloff`（1，伤害随距离线性衰减到射程处的这个倍数）。
 - 游戏的 `RayCast` 只有一条射线、没有原生的多弹丸参数（`lib_cartoon` 里的 `DiffuseRay` 是另一个原语，没接）；也不在一帧里建多个射线节点（节点号与包量都会翻倍）。做法是两层各自按同一个散布公式（Vogel 螺旋：第 0 发在准星，最后一发在散布边缘；`_skillspec.pellet_dirs` / `SkillMath.PelletDir`，两边测试断言同一组数）展开：
-- 逻辑层（权威）：游戏自己那条中心射线的命中不算（`reason=pellet-mode`）；节点结束时按客户端报的 `Start / End` 逐发 `Scene_RaycastSingle(场景, 起点, 终点, PXMASK_SKILLBLK | PXMASK_LIVEOBJ)`，打中的敌人各调一次作者的 `Hit`，`cls.pellet_scale(skill)` 是这一发的距离衰减倍数。日志 `logic pellets sid=… pellets=12 hits=… victims=[…]`。
+- 逻辑层（权威）：游戏自己那条中心射线的命中不算（`reason=pellet-mode`）；节点结束时逐发 `Scene_RaycastSingle(场景, 起点, 终点, PXMASK_SKILLBLK | PXMASK_LIVEOBJ, {'Normal': 1, 'PassID': 施放者})`，打中的敌人各调一次作者的 `Hit`，`cls.pellet_scale(skill)` 是这一发的距离衰减倍数。返回 `(受击者 ID, 命中点, 法线)`：-1 没打中，≤ 0 先打到场景被挡，其余是对象 ID（再按 `m_FightType` 只要怪），同 `crt_lightningchain` / `crt_branch` 的用法。
+  起点 / 准星终点取 InitSuccess 时客户端节点数据的 `Start / End`（游戏 `RayCast.InitTraceClient` 读的就是这两个键）并记下——实机节点结束时节点数据已经不在了（第一版在 End 里现取，日志全是 `pellets-skip reason=no-client-start`，一发都没结算）；都没有时退到施放者身体中心 + 0.2 米、朝 `GetFacing()`。日志 `logic pellets sid=… pellets=12 from=client-init|client-end|attacker-facing start=… hits=… victims=[…]`。
 - 客户端（表现）：逐发 `Physics.Raycast` 得到每发终点（`tracer` 每发一条）与打中活物的点（`at="hits"` 的 `effect` / `sound` 在这些点上各放一次，音效最多 3 个）。日志 `skill pellets … monster-hits=…`。
 
 **突进的空中倍率与动量保留**（`WinkPos` / `JumpAttack`）：`air_speed_scale`、`air_distance_scale`（1）：人在空中释放时速度 / 距离再乘它；客户端在节点数据 `Dict[0x47460002]` 报"空中"，逻辑层同号节点的速度也乘 `air_speed_scale`（两层速度一致，冲刺时长校验 `dashtime` 不会误判）。`carry_ground`、`carry_air`（0）：突进结束且没撞到敌人时，把末速度的这个比例留给角色继续飞：
 - 用游戏自己的受力位移 `CharacterMotionManager.SetMoveByForce(方向, 距离, 1)`（跳板 / 受力弹开那套）：移动组件单独算一份推力速度 `方向 × 初速 × (1 - t/T)`（初速 = √(60 × 距离)、T = 2 × 距离 / 初速），叠加在输入速度上（按着方向键也不会被吃掉——普通的 `SetVelocity` 会在下一帧被输入速度覆盖），重力照常，状态是普通 JUMP。末速度 v 换成距离 v² / 60；朝上冲时竖直分量另用 `SetVelocity` 给上升初速。
-- 每帧沿推力方向前探剩余滑行距离（路径安全的胶囊扫），前面有障碍就把推力改成"在可走距离内减速到 0"（平滑收住）。新的受控位移开始时收掉残余推力。日志 `skill dash … airborne= speed= dist= carry=`、`skill momentum start … vh= vy= thrust-dist=`、`skill momentum brake … by=`、`skill momentum end … flew= land= time= braked=`。
+- 每帧沿推力方向前探剩余滑行距离（路径安全的扫描），前面有空气墙就把推力改成"在可走距离内减速到 0"（平滑收住）。新的受控位移开始时收掉残余推力。日志 `skill dash … airborne= speed= dist= carry=`、`skill momentum start … vh= vy= thrust-dist=`、`skill momentum brake … by=`、`skill momentum end … flew= land= time= braked=`。
 
-**位移的路径安全**（`WinkPos` / `JumpAttack` / `JumpCrash`、动量阶段）：出发前用身体大小的胶囊（脚下 0.8–1.6 米、半径 0.4，最低点离地 0.4 米，台阶不算）沿路径扫一遍，把距离夹到最近的挡住处 − 0.5 米（往上走就是头顶净空；可站立的面——地面、缓坡、落点——不算挡，出发时已贴着的也不算）。掩码 = 场景层 0/24/30/31 + 空气墙所在的层：空气墙按实物找（游戏 `WarSceneManager.LoadAirWall` 从地图根 `MapRoot` 下的 `AirWall` 子节点加载，取那下面所有碰撞体的层，换地图重算），再加名字里有 airwall 的层。日志 `skill path-safety mask=0x… airwall-colliders=N layers=[…]`、`skill dash clamp … want= safe= by=<碰撞体(层)>`。
+**位移的路径安全**（`WinkPos` / `JumpAttack` / `JumpCrash`、动量阶段）：出发前用身体大小的球在脚下 0.8 米与 1.6 米各扫一遍（`Physics.SphereCastAll`；`CapsuleCastAll` 在游戏里被裁掉了，见"被裁剪方法"），把距离夹到最近的挡住处 − 0.5 米（往上走就是头顶净空；可站立的面不算挡，出发时已贴着的也不算）。
+- 只看空气墙：空气墙按实物找（游戏 `WarSceneManager.LoadAirWall` 从地图根 `MapRoot` 下的 `AirWall` 子节点加载，取那下面所有碰撞体的层，换地图重算），再加名字里有 airwall 的层（本游戏是 24 `AirWall`、27 `MoveAirWall`）。
+- 不看普通场景（墙、掩体、石头）也不看敌人：第一版把场景层也算进去，实机冲拳 / 砸地被身边的掩体收到 0–3 米（`by=cover_b … safe=0.0`），而角色控制器本来就会被它挡住或沿它滑过去，逻辑层同样挡，提前收短只有坏处；冲拳就是要撞上敌人。
+- 日志 `skill path-safety mask=0x… airwall-colliders=N layers=[…]`、`skill dash clamp … want= safe= by=<碰撞体(层)>`。
+
+**受控位移期间忽略移动输入**：`WinkPos` / `JumpAttack` / `JumpCrash` 节点进行期间调游戏的 `CActionBase.ForbidOp(skill, 禁移动=True, 禁转向=False)`（把本次施放的 ActNum 放进 `CharacterMotionManager.clientForbidMove`，Idle / Move / Jump 状态与吸附速度在 `IsForbidMove()` 时把移动方向当 0；视角照常），节点结束、技能结束（含打断 / 超时）都解除。实机按 S 后撤会把冲刺抵消掉一大截。动量阶段不禁（那是自由飞行）。每个位移节点结束时日志 `skill move result sid=… node=… kind=… want=<期望米数> actual=<起止位置的距离> reason=full|hit|clamp:<挡住的碰撞体>|short(blocked-or-interrupted)`，以及 `skill move-input off/on … why=`。
+
+**按住期间减速**：`@skill(hold_move_scale=0.45)`（按住蓄力）或 `aim={"move_scale": 0.45}`（按住瞄准；两个都写时取 aim 的），1 = 不减速。用游戏自己的移速入口 `HMMJS.SetSpeed`（游戏的"专注"减速同样是 `SetSpeed(倍数 × 基础速度)`），基础速度每次现取 `PlayerProp.Speed / 100`（`PlayerPropChange` 写进 `SetSpeed` 的同一个值），恢复时不会写回过期的值；按住期间属性变了就每帧补回。任何退出路径都恢复：松开释放、取消、换绑（换形态 / 换英雄 / 新的一局），以及绑定不再处于按住状态（死亡、打断等，每帧检查）。逻辑层普通 MOVE 不校验速度。日志 `skill slow on sid=… scale=… base=… speed=…` / `skill slow off … why=release|cancel|rebind|reset|not-holding`。
+
+**逻辑层对客户端缺数据的容错**：客户端节点没启用（加载器在节点 InitSuccess 里出错、没调 `EnableCtrl`）时，节点数据缺游戏 `InitTraceClient` 直接下标取的键（WinkPos `End`、DirectPos / RayCast `Start` `End`、JumpAttack `Direction`），原来会 `KeyError`。现在先查（`_skill.missing_client_keys`），缺了就记 `GFDIAG skill logic node-nodata sid=… node=… kind=… missing=[…] have=[…]` 并 `Halt('gfmod-nodata')` 干净结束。
+
+**上勾拳升空的拉回**：运行时的移动诊断抓到了逻辑层的拒绝：`GFDIAG move reject … status=CDashStatus safe=False start=(16.0, 4.5, 22.4) disp=(0.0, 0.6, 0.0)`——这张图那个位置离地约 4.5–5 米以上 `Scene_IsSafePos` 为假（不是碰撞体，客户端看不到），这段位移被丢掉、逻辑位置停在 4.5 米。终结技在别处升 14 米没事，说明是按位置的空间边界。客户端没有办法事先问逻辑层（没做），示例升空高度保持 4.5 米；再被拉回时把参数表的 `rise_height` / `launch_height` 调低。
 依据（逻辑层 `cl_movectrl/clientctrl.py`，`USE_MOVETO = 0`）：客户端每段位移先过 `CCtrlInterface.CheckMoveAttr`——`Scene_IsSafePos(场景, 起点, 位移)` 为假时这段被丢掉（逻辑位置不再跟着走）；起点与逻辑位置差超过 1.5 米 `Stop('startfail …')`；之后 `Scene_Walk` 到客户端位置（逻辑层自己的 PhysX 场景，挡人的掩码 `PXMASK_MOVEBLK` 含空气墙层 `PXLAYER_AIRWALL`）；人在空中约 15 帧 + 往返延迟没有可用的包 `Stop('noclient')`。`Stop` 进入服务器停止状态，客户端被拉回逻辑位置——所以客户端穿过了逻辑层挡住的地方（空气墙）就会在下一个包 `startfail` 被拉回。逻辑层没有速度校验（普通 MOVE / JUMP 只看位置），冲刺状态另有 `no dash data` / `dashtime`。运行时把这些都记进 `runtime.log`：`GFDIAG move stop player=… reason=<startfail / noclient / dashtime …> pos=…`、`GFDIAG move reject player=… status=… safe=<IsSafePos> start= disp= logic=`。
 
 **充能**：`@skill(cooldown=0.8, charges=4, interval=0.33)` → `MaxCover = 4`、`ColdTime = 80`、`UseInterval = 33`。原版的 cover 机制就是"一格冷却完接着下一格"（`performcon.AddColdTime` 把每次使用往冷却队列后面追加一格），`UseInterval` 是两次使用的最小间隔，不用另写。
@@ -249,7 +261,10 @@ Timer 另有 `progress`（屏幕中下方倒计时条）、`view`（`normal` / `
 - 位移按本次刷新，控制时间取较长（`until = max(旧, 现在 + 本次总时长)`）。
 - 击退打到正在被击飞的怪：接管——先解除击飞的定身（它带免击退 / 免重击，不解除推不动），再按新方向推；客户端从当前浮空高度重新起弧（至少 0.6 米）落地。日志逻辑层 `knock start … airborne=True from=launch height=…`、客户端 `launch -> knock handoff obj=… y0=…`（击退的低弧线消息带 `:k`）。`airborne_scale` 给浮空目标的击退距离加成，`fx.airborne(skill)` 判断当前目标是否浮空（示例崩拳对浮空目标伤害 / 击退 ×1.25）。
 - 击飞打到正在被击退的怪：照常定身起抛（客户端从当前高度起抛）。
-- 击晕 `fx.stun(skill, victim=None, time=0.9, delay=None)`：原版 st33504"通用限时禁锢"（`cl_state.AddState`，定身、AI 暂停、原版禁锢表现）；缺省等目标当前的位移 / 浮空结束才开始（先被打飞，落地后眩晕）。Boss、免定身（`FIGHT3_KEY_IGNOREIMMOBILIZE`）、已死亡不吃（`stun skip … reason=`）。状态来源信息在调用时取下，延后生效时技能结束了也没关系。日志 `stun start … wait_frames=… after=knock`、`stun apply … ok=True`。
+- 击晕 `fx.stun(skill, victim=None, time=0.9, delay=None, style="dizzy", anim=True)`：定身 `SetImmobilize("gfmod_stun")`（AI 暂停、移动停、仍可被攻击；与击飞同一种定身），`time` 秒后解除。不再用原版 st33504"通用限时禁锢"——它自带太子禁锢的锁链表现（实机：砸地打中的怪身上出现锁链）；客户端状态表里也没有通用的"眩晕"状态。
+  `style="dizzy"`（缺省）：再广播 `gfmod:stun:<秒>`，加载器的统一脚本（`DizzyFx`，与击飞同一套消息机制，对任意怪通用）在怪头顶画一圈转动的黄色小星星（自己做的五角星网格、面向镜头；高度取模型渲染器包围盒顶端，每 0.25 秒重算），持续到眩晕结束 / 怪死亡 / 被销毁；`"none"` 不画。`anim=True` 开始时播一次通用受击动作（`GS2CStruckMonster`，击飞同款）。
+  缺省等目标当前的位移 / 浮空结束才开始（先被打飞，落地后眩晕）。再次击晕从这次重新算。击退打到眩晕中的怪：眩晕到此为止（定身带免击退，不解除推不动），客户端收起星星（消息 0 秒）。Boss、免定身（`FIGHT3_KEY_IGNOREIMMOBILIZE`）、已死亡不吃（`stun skip … reason=`）。
+  日志：逻辑层 `stun start … wait_frames=… after=knock`、`stun apply … frames=… via=immobilize style=dizzy ok=True`、`stun release`、`knock ends stun`；客户端 `stun fx start obj=… head=…`、`stun fx stop obj=… why=end|dead|destroyed|knocked`。
 
 ## 每局重新登记：全有或全无
 
@@ -440,6 +455,21 @@ class FistStance:
 - 定身会发 `MSG_WAR_CAUSE_ADDIMMOBILIZE`，挂在"禁锢"上的天赋 / 遗物会把它当作禁锢触发。
 
 **落地效果**：落地震屏和尘土特效留了位置（`LaunchFx` 的 `land` 分支），还没有实现。
+
+## 外壳英雄的原版 E / Q（不可释放）
+
+mod 英雄借外壳（拳师借太子 205）时，外壳的原版 E / Q（`m_HeroPerform` 的 Career / Throw，太子是 1302 / 1410）在英雄声明 `keys` 占了这个键时任何时候都不能放；只挂了形态、没占键时在形态里不能放。三道：
+- 原版按键入口：`InputGate` 按这次按下的决定拦 `PCWarPanelManager.OnStartActiveSkills` / `OnButtonUpActiveSkills`（日志 `mode gate action=career down/up blocked by=…`；Q 是 `action=throw`）。
+- 客户端发起：`SkillManager.InitSkill` 的前缀——技能号是输入位 `PlayerSkillAttInfo` / `ThrowAttInfo` 上的技能时直接返回 null（与 `IsCanUseSkill` 拒绝同一个结果），兜住别的入口（手部状态机缓存的按键操作在 `FireHS.Exit` / `NormalHS.op` 里补发 `OnStartActiveSkills` + `OnButtonUpActiveSkills`，不经过本帧的按下决定）。日志 `mode gate action=career down blocked sid=1302 key=E via=InitSkill`。
+- 逻辑层：包 `cl_war.UsePerform`（`UseCachePerform` 经它），外壳的 Career / Throw 被占时返回 `SKILLRET_FAIL`（`_hero.shell_blocked`）。日志 `GFDIAG logic refuse shell-skill sid=1302 hero=540 key=E`。
+
+## 被裁剪方法（开发检查）
+
+interop 程序集是按 Unity 的完整托管库生成的，游戏打包时裁掉的方法在 interop 里照样能编译，运行时才抛 `System.NotSupportedException: Method unstripping failed`（实机：`Physics.CapsuleCastAll`，节点 InitSuccess 里异常，所有位移技能没位移没伤害）。`loader.tests` 里有静态检查（`StrippedCheck.cs`）：
+- 读构建好的 `GFMod.Loader.dll` / `GFMod.DevConsole.dll` 的元数据，列出引用的所有 `UnityEngine.*` / `Il2Cppmscorlib` 方法（含属性访问器、构造、泛型方法），逐个在 Il2CppDumper 的 `dev/build/stubs/work/dump/dump.cs`（游戏实际保留的方法与字段）里找同名同参数的重载；字段访问（interop 把字段做成 get_ / set_）、嵌套类型、interop 自带的辅助（指针构造、`GetIl2CppType`、托管委托的隐式转换）算在。
+- 游戏里没有的：interop 里的方法体是 `throw NotSupportedException("Method unstripping failed")` 的桩 → 必抛，测试失败；不是桩（interop 自己补回了）但没写进 `StrippedAllow.Reviewed` → 也失败，逼着人核对一眼并写理由。失败信息带源码的大致位置（文件:行）。
+- dll 比源码旧时检查也失败（先跑 build.sh）。没有 dump.cs 时跳过。
+- 这次查出并换掉的：`Physics.CapsuleCastAll`（主会话已换成两次 `SphereCastAll`）、`LineRenderer.loop`（指示器首尾自己补一点）、`Component.GetComponentsInChildren(Type, bool)`（换泛型重载）、`CanvasGroup.interactable` 的 setter（背包隐藏只用 `blocksRaycasts`）、场景诊断里的 `LightmapSettings`（整个类型被裁，实机让诊断整段失败）与一串渲染 / 画质设置的 getter。留在核对清单里的：`BoneWeight` 四个权重 setter、`SkinnedMeshRenderer.localBounds`、`Material.GetTexturePropertyNames`（实机模型替换走通）、`AnimatorOverrideController` 四个成员（游戏里这个类型只剩一个内部回调，没有可替代的保留写法；示例模型没有自带动画，这条路径还没实机走到，失败有 catch 与日志）。
 
 ## 怎么从日志判断每一步（实机）
 

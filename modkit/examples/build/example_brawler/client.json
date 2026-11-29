@@ -26,6 +26,7 @@
       "interval": 0.0,
       "blocking": -1.0,
       "cancel_by": [],
+      "hold_move_scale": 0.45,
       "forbid_rule": 1044,
       "show": {
         "start": [
@@ -168,6 +169,7 @@
         "angle": 150.0,
         "inner": 0.0,
         "max_range": 25.0,
+        "move_scale": 0.45,
         "near": 1.8,
         "radius": 9.5,
         "shape": "cone",
@@ -176,6 +178,7 @@
       },
       "blocking": -1.0,
       "cancel_by": [],
+      "hold_move_scale": 1.0,
       "forbid_rule": 0,
       "show": {},
       "nodes": [
@@ -318,6 +321,7 @@
       "interval": 0.0,
       "blocking": 0.18,
       "cancel_by": [],
+      "hold_move_scale": 1.0,
       "forbid_rule": 0,
       "show": {},
       "nodes": [
@@ -435,6 +439,7 @@
       },
       "blocking": -1.0,
       "cancel_by": [],
+      "hold_move_scale": 1.0,
       "forbid_rule": 0,
       "show": {},
       "nodes": [
@@ -610,6 +615,7 @@
       "interval": 0.0,
       "blocking": -1.0,
       "cancel_by": [],
+      "hold_move_scale": 1.0,
       "forbid_rule": 1044,
       "show": {},
       "nodes": [
@@ -655,6 +661,7 @@
       "interval": 0.33,
       "blocking": 0.0,
       "cancel_by": [],
+      "hold_move_scale": 1.0,
       "forbid_rule": 1044,
       "show": {
         "start": [

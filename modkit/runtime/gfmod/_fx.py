@@ -16,7 +16,7 @@
 #   * 控制时间取较长：until = max(旧 until, 现在 + 本次总时长)；位移（land）按本次刷新。
 #   * 击退打到正在被击飞的怪：击退接管——先解除击飞的定身（它带免击退 / 免重击），再按新方向推；客户端从当前浮空高度重新起弧（至少 HANDOFF_LIFT 米）落地。
 #   * 击飞打到正在被击退的怪：照常定身起抛（客户端从当前高度起抛）。
-#   * 击晕：在位移 / 浮空结束（land）之后才开始（先被打飞，落地后眩晕剩余时间），用原版"通用限时禁锢"状态 33504。
+#   * 击晕：在位移 / 浮空结束（land）之后才开始（先被打飞，落地后眩晕剩余时间），用定身 SetImmobilize（不用原版禁锢状态，它带锁链表现），客户端画眩晕星星。
 import math
 import traceback
 
@@ -24,8 +24,12 @@ from . import _log
 
 CTRL_ATTR = '_gfmod_ctrl'
 HANDOFF_LIFT = 0.6                    # 击退接管击飞时，客户端重新起弧的最低高度（米）
-STUN_STATE = 33504                    # 原版 st33504 "通用限时禁锢"（CommonSetImmobilize；免定身 / 无敌 Boss 不吃）
+STUN_KEY = 'gfmod_stun'               # 击晕的定身来源（SetImmobilize：AI 暂停、移动停、仍可被攻击；与击飞同一种定身，没有原版状态的表现）
 STUN_TIMER = 'gfmod_stun_start'
+STUN_END_TIMER = 'gfmod_stun_end'
+STUN_PREFIX = 'gfmod:stun:'          # 加载器 StunMsg.Prefix 同值：客户端在怪头顶画眩晕的星星
+STUN_STYLES = ('dizzy', 'none')
+# 不再用原版 st33504"通用限时禁锢"：它自带太子禁锢的锁链表现（实机：砸地打中的怪身上出现锁链），我们要的是眩晕
 
 LAUNCH_KEY = 'gfmod_launch'
 LAUNCH_TIMER = 'gfmod_launch_end'
@@ -281,6 +285,15 @@ def knockback(skill_or_attacker, victim=None, dir=None, distance=6.0, time=0.4, 
             oVictim.ClearImmobilize(LAUNCH_KEY, iAttack)
         except Exception:
             _log.write('GFDIAG knock handoff-error victim=%s\n%s' % (iVid, traceback.format_exc()))
+    if oVictim is not None and (getattr(oVictim, 'm_ImmobilizeSource', None) or {}).get(STUN_KEY):
+        # 击退打到正在眩晕的怪：眩晕到此为止（定身带免击退，不解除推不动），客户端收起星星
+        try:
+            oVictim.Remove_Call_Out(STUN_END_TIMER)
+            oVictim.ClearImmobilize(STUN_KEY, iAttack)
+            _game('cl_snetwar').GS2CMonsterActionSM(oVictim, ACTION_SM_TRIGGER, stun_message(0), 0.0)
+            _log.write('GFDIAG knock ends stun victim=%s' % iVid)
+        except Exception:
+            _log.write('GFDIAG knock stun-end-error victim=%s\n%s' % (iVid, traceback.format_exc()))
     sWhy = knock_immune_reason(oVictim)
     if sWhy is not None:
         _log.write('GFDIAG knock skip victim=%s reason=%s' % (iVid, sWhy))
@@ -377,11 +390,18 @@ def stun_immune_reason(oVictim):
     return None
 
 
-def stun(skill, victim=None, time=0.9, delay=None):
-    """击晕：给目标加原版"通用限时禁锢"（33504：定身、AI 暂停，原版的禁锢表现）time 秒。
+def stun_message(time):
+    return STUN_PREFIX + ('%.2f' % time)
+
+
+def stun(skill, victim=None, time=0.9, delay=None, style='dizzy', anim=True):
+    """击晕：把目标定身 time 秒（SetImmobilize：AI 暂停、移动停、仍可被攻击；与击飞同一种定身，没有原版禁锢状态的锁链表现）。
+    style="dizzy"（缺省）：客户端在怪头顶画一圈转动的星星直到眩晕结束 / 怪死亡；"none"：不画。anim：开始时播一次通用受击动作。
     delay 缺省 = 等目标当前的位移 / 浮空结束（先被打飞，落地后再晕）；给秒数则固定延后。Boss、免定身、已死亡不生效。生效（或已排上）返回 True。"""
     if not _num(time) or not 0.1 <= time <= 10:
         raise ValueError('gfmod.fx.stun: time must be seconds in [0.1, 10], got %r' % (time,))
+    if style not in STUN_STYLES:
+        raise ValueError('gfmod.fx.stun: style must be one of %s, got %r' % ('/'.join(STUN_STYLES), style))
     if delay is not None and (not _num(delay) or not 0 <= delay <= 5):
         raise ValueError('gfmod.fx.stun: delay must be seconds in [0, 5], got %r' % (delay,))
     oGame, iAttack, oVictim = _resolve(skill, victim)
@@ -394,28 +414,30 @@ def stun(skill, victim=None, time=0.9, delay=None):
     dCur = ctrl_of(oVictim, iNow)
     iStart = iNow + _frames(delay) if delay is not None and delay > 0 else stun_start(dCur, iNow)
     iFrames = _frames(time)
-    # 状态的来源信息现在就取下来：延后生效时技能可能已经结束
-    dData = {'AID': iAttack, 'arg': {}}
-    dBase = getattr(skill, 'm_Base', None)
-    if isinstance(dBase, dict):
+
+    def Release():
         try:
-            if dBase.get('RS') is not None:
-                dData['RS'] = dBase['RS'].ExtInfo({'ActNum': 0})
-            for k in ('pfid', 'PFLV', 'ActNum'):
-                if k in dBase:
-                    dData[k] = dBase[k]
+            oVictim.ClearImmobilize(STUN_KEY, iAttack)
+            _log.write('GFDIAG stun release victim=%s' % iVid)
         except Exception:
-            _log.write('GFDIAG stun reason-error victim=%s\n%s' % (iVid, traceback.format_exc()))
+            _log.write('GFDIAG stun release-error victim=%s\n%s' % (iVid, traceback.format_exc()))
 
     def Apply():
         try:
             if oVictim.IsDead():
                 return
-            D = _game('cl_commondefines')
-            oState = _game('cl_state').AddState(oVictim, STUN_STATE, D.STATE_TIME_LIMIT, iFrames, dData)
-            if oState:
-                oState.Enable(oVictim)
-            _log.write('GFDIAG stun apply victim=%s state=%d frames=%d ok=%s' % (iVid, STUN_STATE, iFrames, bool(oState)))
+            oVictim.SetImmobilize(STUN_KEY, iAttack)
+            bOk = bool(oVictim.IsImmobilize())
+            if bOk:
+                oVictim.Remove_Call_Out(STUN_END_TIMER)      # 再次击晕：从这次重新算
+                oVictim.Call_Out(Release, iFrames, STUN_END_TIMER)
+                oSnet = _game('cl_snetwar')
+                if style == 'dizzy':
+                    oSnet.GS2CMonsterActionSM(oVictim, ACTION_SM_TRIGGER, stun_message(time), 0.0)
+                if anim:
+                    D = _game('cl_commondefines')
+                    oSnet.GS2CStruckMonster(oVictim, D.THUMP_TYPE_NORMAL, D.MONSTER_PART_UNTAGGED)
+            _log.write('GFDIAG stun apply victim=%s frames=%d via=immobilize style=%s ok=%s' % (iVid, iFrames, style, bOk))
         except Exception:
             _log.write('GFDIAG stun apply-error victim=%s\n%s' % (iVid, traceback.format_exc()))
 

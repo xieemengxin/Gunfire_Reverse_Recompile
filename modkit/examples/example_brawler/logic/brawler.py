@@ -19,6 +19,7 @@ from gfmod import fx, hero, mode, node, resource, skill
 FIST = {
     "cooldown": 6.0,                  # 冷却（秒）
     "charge_time": 1.0,               # 蓄满要按住多久（秒）
+    "hold_move_scale": 0.45,          # 按住蓄力期间移动速度的倍数（松开 / 取消立即恢复）
     "dash_distance": [6.0, 18.0],     # 冲刺距离（米）
     "dash_speed": [32.0, 48.0],       # 冲刺速度（米/秒；18 米约 0.38 秒）
     "air_speed_scale": 1.3,           # 人在空中出拳：速度再乘这个倍数（沿准星方向，含俯仰）
@@ -47,18 +48,19 @@ CANNON = {                          # 手炮（形态内左键，霰弹）：4 �
     "distance": 45.0,                                 # 射程（米）
     "pellets": 12, "spread": 4.5,                     # 弹丸数、散布半角（度）：准星周围圆形散布，近处几乎全中，远处散开
     "falloff": 0.3,                                   # 伤害随距离线性衰减到射程处的这个倍数
-    "pellet_att": 1.7 / 12,                           # 每发伤害 = 技能 Att x 这个倍数（12 发全中 ≈ 原来直击 + 爆炸的总和）
+    "pellet_att": 3.0 / 12,                           # 每发伤害 = 技能 Att x 这个倍数（12 发全中 = 3 倍 Att：贴脸是很疼的一枪；远处按 falloff 衰减）
     "recoil": 2.5,                                    # 开火的镜头后坐（震屏幅度）
 }
 SLAM = {                            # 砸地（形态内 E）：按住瞄准（落点处向前铺开的宽扇形指示器），松开后弧线突进扑向落点，落地冲击
     "cooldown": 7.0,
     "max_range": 25.0, "tap": 0.5, "tap_time": 0.15,             # 最远落点距离（米）；轻点（按住不到 tap_time 秒）时落点取最远距离的几成
+    "move_scale": 0.45,                                           # 按住瞄准期间移动速度的倍数（松开 / 取消立即恢复）
     "hop_speed": 16.0, "hop_time": 0.15, "hop_lift": 1.3,         # 起跳：速度、时长（秒）、向上分量（只在地面上起冲时加；人在空中直接俯冲）
     "dive_speed": 45.0, "dive_time": 0.6,                         # 扑向落点：速度（米/秒）、最长时间（到点即停；25 米约 0.55 秒）
     "length": 9.5, "angle": 150.0, "near": 1.8, "height": 3.0,    # 冲击范围（cone）：从落点向前铺开的扇形（长度、全角）+ 落点周围 near 米的近身圈（身后两侧也算）
     "att": 1.4,                                                   # 伤害倍数
     "knock_distance": 7.0, "knock_time": 0.35, "knock_lift": 1.1, # 命中的敌人被向前上方击退
-    "stun": 0.9,                                                  # 落地后击晕（秒；原版通用限时禁锢，Boss / 免控不吃）
+    "stun": 0.9,                                                  # 落地后眩晕（秒；定身 + 头顶转圈的星星，Boss / 免控不吃）
     "shake_amp": 8.0,
 }
 FINALE = {                          # 终结技"毁天灭地"（形态内 Q，拳意满时）
@@ -85,7 +87,7 @@ def _lerp(pair, k):
     return pair[0] + (pair[1] - pair[0]) * k
 
 
-@skill(sid=9081, cooldown=FIST["cooldown"], hold=True, charge_time=FIST["charge_time"],
+@skill(sid=9081, cooldown=FIST["cooldown"], hold=True, charge_time=FIST["charge_time"], hold_move_scale=FIST["hold_move_scale"],
        name={"SimpleCN": "崩拳", "TraditionCN": "崩拳", "English": "Collapsing Fist"},
        desc={"SimpleCN": "按住蓄力（最多 1 秒），松开向准星方向冲出：撞到第一个敌人即停，一拳把面前的敌人沿出拳方向打飞；撞墙额外受伤。蓄力越久冲得越远、打得越重。",
              "English": "Hold to charge (up to 1 s), release to dash toward the crosshair: stop at the first enemy and punch everything in front "
@@ -131,7 +133,7 @@ class CollapsingFist:
 
 @skill(sid=9082, cooldown=SLAM["cooldown"],
        aim={"max_range": SLAM["max_range"], "shape": "cone", "near": SLAM["near"], "radius": SLAM["length"], "angle": SLAM["angle"],
-            "tap": SLAM["tap"], "tap_time": SLAM["tap_time"]},
+            "tap": SLAM["tap"], "tap_time": SLAM["tap_time"], "move_scale": SLAM["move_scale"]},
        name={"SimpleCN": "砸地", "TraditionCN": "砸地", "English": "Ground Slam"},
        desc={"SimpleCN": "按住瞄准落点，松开后跃起扑向落点、砸地：落点周围与前方扇形内的敌人受到伤害，被向前上方击退并击晕。轻点直接砸向前方。",
              "English": "Hold to aim, release to leap at the spot and slam: enemies around the landing point and in the wide cone ahead are hit, knocked up and forward, and stunned. Tap to slam straight ahead."})
