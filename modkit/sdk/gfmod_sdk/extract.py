@@ -15,7 +15,7 @@ _WEAPON_PARAMS = ("sid", "base", "name", "desc", "skills", "effects", "model", "
 _ATTACK_PARAMS = ("sid", "base", "name")
 _PATCH_PARAMS = ("sid", "name", "desc", "skills", "effects")
 _MONSTER_PARAMS = ("sid", "base", "name", "model")
-_HERO_PARAMS = ("sid", "base", "name", "desc", "skills", "start_weapon", "extra_skills")
+_HERO_PARAMS = ("sid", "base", "name", "desc", "skills", "start_weapon", "extra_skills", "replace")
 _LEVEL_PARAMS = ("id", "map", "rooms", "layer", "slot", "weight", "exclusive", "like", "info", "topology", "name", "insert_before")
 _GAME_MAP_PARAMS = ("id", "dir")
 _EXTRA_KEY_RESERVED = ("W", "A", "S", "D", "E", "Q", "R", "F")      # 与运行时 _hero.EXTRA_KEY_RESERVED / 加载器同值
@@ -208,6 +208,10 @@ def _hero(call, cls, path, lineno):
     weapon = args.get("start_weapon")
     if weapon is not None and not _is_int(weapon):
         raise DeclarationError(path, lineno, "hero 的 start_weapon 必须是武器 SID（整数）")
+    replace = args.get("replace")
+    if replace is not None:
+        if not isinstance(replace, dict) or not all(_is_int(k) and _is_int(v) for k, v in replace.items()):
+            raise DeclarationError(path, lineno, "hero 的 replace 必须是 {base 技能 SID: 自己的技能 SID} 字典（都是整数）")
     extra = args.get("extra_skills")
     if extra is not None:
         if not isinstance(extra, (list, tuple)):
@@ -238,6 +242,7 @@ def _hero(call, cls, path, lineno):
         "skills": {} if skills is None else dict(skills),
         "start_weapon": weapon,
         "extra_skills": [] if extra is None else [{"key": o["key"], "skill": o["skill"]} for o in extra],
+        "replace": {} if replace is None else dict(replace),
         "class_name": cls.name,
         "lineno": lineno,
     }

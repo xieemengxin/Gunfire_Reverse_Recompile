@@ -57,14 +57,16 @@ def attack(sid, base, name=None):
     return deco
 
 
-def hero(sid, base, name, desc=None, skills=None, start_weapon=None, extra_skills=None):
+def hero(sid, base, name, desc=None, skills=None, start_weapon=None, extra_skills=None, replace=None):
     # 新增英雄（base 英雄的变体）。sid 取 500–999；Shape / Career 沿用 base；类体覆盖英雄数据类（m_BaseAttr 等，dict 与 base 递归合并）。
     # skills：{技能槽: 技能 SID}，槽是 base 的 m_HeroPerform 里有的键（Career / Throw / Left / Right / Space / Reload / ''）；值是原版或 @attack 派生的技能
+    # replace：{base 的技能 SID: 自己的派生技能 SID}，把 base 技能列表里不占技能位的技能（如变身后的 1334 / 1435）也换成自己的；技能别名层据此让
+    # 游戏里按 base 技能 SID 写死的判断 / 查表（状态 33604 的 'Career' 切换、遗物 / 天赋对 1330 的加成……）落在派生技能上
     # extra_skills：额外的主动技能 [{"key": "Z", "skill": 9061}]：逻辑层把技能加进英雄的技能列表（不占 base 的技能位）；按键触发由加载器负责（见 docs/hero_tables.md）
     # start_weapon：开局武器（顶替熔炉），必须是基础武器类型（以 1202 为 base 的 @weapon）；缺省沿用 base 的。desc 只有客户端用（选人界面的简介）
     def deco(cls):
         _registry.declare('hero', _mod_id_of(cls), sid, base, cls,
-                          {'name': name, 'desc': desc, 'skills': skills, 'start_weapon': start_weapon, 'extra_skills': extra_skills})
+                          {'name': name, 'desc': desc, 'skills': skills, 'start_weapon': start_weapon, 'extra_skills': extra_skills, 'replace': replace})
         return cls
     return deco
 

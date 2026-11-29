@@ -7,12 +7,12 @@ from test_attack import declare_attack
 from test_registry import declare_weapon
 
 
-def declare_hero(game, sid=501, mod='alpha', base=220, attrs=None, name='Brawler', skills=None, start_weapon=None, desc=None, extra=None):
+def declare_hero(game, sid=501, mod='alpha', base=220, attrs=None, name='Brawler', skills=None, start_weapon=None, desc=None, extra=None, replace=None):
     body = {'__module__': 'gfmods.%s.x' % mod}
     body.update(attrs or {})
     cls = type('Hero%s' % sid, (object,), body)
     game.gfmod._registry.declare('hero', mod, sid, base, cls,
-                                 {'name': name, 'desc': desc, 'skills': skills, 'start_weapon': start_weapon, 'extra_skills': extra})
+                                 {'name': name, 'desc': desc, 'skills': skills, 'start_weapon': start_weapon, 'extra_skills': extra, 'replace': replace})
     return cls
 
 
@@ -323,14 +323,17 @@ def test_init_hero_restores_cache_on_error(game, monkeypatch):
     assert game.cl_hero.g_HeroMoudleObj[220] is base_data
 
 
-def test_client_sid_stays_base(game):
-    # 局内发给客户端的英雄 SID 是 base 的（客户端对英雄 SID 的专属初始化：第三人称相机、变身形态……都按 base 走）
+def test_client_sid_is_mod_sid(game):
+    # 对外可见的身份是 mod 自己的编号：发给客户端的局内英雄 SID 是 501；逻辑层内部（m_SID）仍是 base 的
     declare_hero(game)
     apply(game)
     install(game)
     netattr = importlib.import_module('cl_netattr')
     oMod = new_hero_obj(game)
-    assert netattr.GetPropValue(oMod, 'SID', 1) == 220 and oMod.m_ModHero == 501
+    oVan = game.cl_hero.CBaseHero()
+    oVan.InitHero(5, 10, 220)
+    assert oMod.m_SID == 220 and netattr.GetPropValue(oMod, 'SID', 1) == 501
+    assert netattr.GetPropValue(oVan, 'SID', 1) == 220
     assert netattr.GetPropValue(oMod, 'Shape', 1) == 1018
 
 
@@ -509,3 +512,68 @@ def test_extra_skills_invalid(game, extra, msg):
     with pytest.raises(ValueError, match=msg):
         apply(game)
     assert game.cl_hero.GetHeroData(501) is None
+
+
+# ---- replace 与技能别名层 ----
+
+def test_replace_non_slot_skills_and_lists(game):
+    declare_attack(game, sid=9071, base=1329)
+    declare_attack(game, sid=9072, base=1435)
+    declare_attack(game, sid=9073, base=1434)
+    declare_hero(game, skills={'Career': 9071, 'Throw': 9073}, replace={1435: 9072})
+    apply(game)
+    new = game.cl_hero.GetHeroData(501)
+    assert new.m_HeroPerform['Career'] == 9071 and new.m_HeroPerform['Throw'] == 9073
+    assert new.m_PerformList == (1334, 9072, 9071, 9073, 1330, 1332, 1331)
+    assert game.hero_pc.g_Hero2HeroThrow[501] == [9073, 1439, 9072] and game.hero_pc.g_Hero2HeroThrow[220] == [1434, 1439, 1435, 9073, 9072]
+    assert game.cl_hero.GetHeroData(220).m_PerformList[1] == 1435
+    assert importlib.import_module('gfmod._hero').decl_of(501)['skill_map'] == {1329: 9071, 1434: 9073, 1435: 9072}
+
+
+@pytest.mark.parametrize('rep', [{'a': 9072}, {1435: 7}, {1435: '9072'}, [1435]])
+def test_replace_invalid(game, rep):
+    declare_attack(game, sid=9072, base=1435)
+    declare_hero(game, replace=rep)
+    with pytest.raises(ValueError, match='replace'):
+        apply(game)
+
+
+def alias_setup(game):
+    declare_attack(game, sid=9071, base=1329)
+    declare_attack(game, sid=9072, base=1435)
+    declare_hero(game, skills={'Career': 9071}, replace={1435: 9072})
+    apply(game)
+    install(game)
+    return new_hero_obj(game)
+
+
+def test_skill_alias_translates_base_skill_args_for_mod_hero(game):
+    oHero = alias_setup(game)
+    A = importlib.import_module('cl_action')
+    E = importlib.import_module('cl_evcon')
+    del A.g_Calls[:]
+    A.CommonHeroSwitchPerform(oHero, None, 'Career', 1329)             # 状态 33604 里写死的"切回变身技能"
+    A.CommonHeroSwitchPerform(oHero, None, 'Throw', 1435)
+    A.CommonSetPerformForceAttr(oHero, None, 1310, 'MinUseEnergy', 0)   # 没有派生的技能不变
+    assert A.g_Calls == [('hero_switch', 'Career', 9071), ('hero_switch', 'Throw', 9072), ('force', 1310, 'MinUseEnergy', 0)]
+    assert E.CheckInPointPerform(oHero, None, {1329: 1, 1330: 1, 1435: 1}) == {9071: 1, 1330: 1, 9072: 1}
+    assert E.CheckFromPointPerform(oHero, None, 1435, 0, None) == 9072
+    assert E.CheckInPointPerform(oHero, None, {1330: 1}) == {1330: 1}
+
+
+def test_skill_alias_for_skill_first_entries(game):
+    oHero = alias_setup(game)
+    A = importlib.import_module('cl_action')
+    assert A.GetAttackerPerformAttr(A.FakeAttackSkill(oHero), 1329, 'Att') == 9071
+
+
+def test_skill_alias_leaves_vanilla_hero_alone(game):
+    alias_setup(game)
+    A = importlib.import_module('cl_action')
+    oVan = game.cl_hero.CBaseHero()
+    oVan.InitHero(5, 10, 220)
+    del A.g_Calls[:]
+    A.CommonHeroSwitchPerform(oVan, None, 'Career', 1329)
+    assert A.g_Calls == [('hero_switch', 'Career', 1329)]
+    assert A.GetAttackerPerformAttr(A.FakeAttackSkill(oVan), 1329, 'Att') == 1329
+    assert importlib.import_module('gfmod._hero').skill_map_of(None) == {}

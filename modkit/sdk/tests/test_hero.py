@@ -31,7 +31,7 @@ def err(tmp_path, src):
 def test_extract_hero(tmp_path):
     r = read_declarations(w(tmp_path, HERO % (501, 1950)))
     assert r == [{"kind": "hero", "sid": 501, "base": 220, "name": {"SimpleCN": "拳师", "English": "Brawler"},
-                  "desc": {"SimpleCN": "近战"}, "skills": {"Reload": 9051, "Space": 9052}, "start_weapon": 1950, "extra_skills": [],
+                  "desc": {"SimpleCN": "近战"}, "skills": {"Reload": 9051, "Space": 9052}, "start_weapon": 1950, "extra_skills": [], "replace": {},
                   "class_name": "Brawler", "lineno": 3}]
 
 
@@ -118,8 +118,9 @@ def test_example_hero_builds(tmp_path):
     build(src, tmp_path / "o", fake_compile)
     c = json.loads((tmp_path / "o" / "example_hero" / "client.json").read_text(encoding="utf-8"))
     assert [h["sid"] for h in c["heroes"]] == [501] and c["heroes"][0]["start_weapon"] == 1950
-    assert c["heroes"][0]["skills"] == {"Left": 9062, "Reload": 9060, "Space": 9061}
-    assert [a["sid"] for a in c["attacks"]] == [9060, 9061, 9062, 9063] and [a["base"] for a in c["attacks"]] == [1331, 1332, 1330, 9404]
+    assert c["heroes"][0]["skills"] == {"": 9067, "Career": 9064, "Left": 9062, "Reload": 9060, "Right": 9068, "Space": 9061, "Throw": 9065}
+    assert [a["sid"] for a in c["attacks"]] == [9060, 9061, 9062, 9063, 9064, 9065, 9066, 9067, 9068]
+    assert [a["base"] for a in c["attacks"]] == [1331, 1332, 1330, 9404, 1329, 1434, 1435, 1334, 1336]
     assert c["weapons"][0]["base"] == 1202 and c["weapons"][0]["skills"] == {"0": {"skill": 9063, "trigger": "TRIGGER_SINGLE"}}
 
 
@@ -137,3 +138,13 @@ def test_extra_skills_extracted_and_built(tmp_path):
 ])
 def test_extra_skills_bad(tmp_path, extra, msg):
     assert msg in err(tmp_path, '@hero(sid=501, base=220, name="x", extra_skills=%s)\nclass A:\n    pass\n' % extra).message
+
+
+def test_replace_extracted_and_validated(tmp_path):
+    r = read_declarations(w(tmp_path, '@hero(sid=501, base=220, name="x", replace={1435: 9072})\nclass A:\n    pass\n'))
+    assert r[0]["replace"] == {1435: 9072}
+
+
+@pytest.mark.parametrize("rep", ['[1]', '{"a": 1}', '{1: "b"}', '{1: True}'])
+def test_replace_bad(tmp_path, rep):
+    assert "replace" in err(tmp_path, '@hero(sid=501, base=220, name="x", replace=%s)\nclass A:\n    pass\n' % rep).message

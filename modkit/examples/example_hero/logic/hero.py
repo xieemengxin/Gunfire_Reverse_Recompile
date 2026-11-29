@@ -20,7 +20,9 @@ class QuakeCannon:
       name={"SimpleCN": "拳师", "TraditionCN": "拳師", "English": "Brawler"},
       desc={"SimpleCN": "GFMod 示例英雄：以拳立身，蓄力冲拳、裂地重击与冲天拳一气呵成。",
             "English": "GFMod sample hero: a fist fighter with a charged punch, a ground smash and a rising uppercut."},
-      skills={"Reload": 9060, "Space": 9061, "Left": 9062},
+      # 全部技能位都是拳师自己的编号：E / Q、姿态内的 Left / Right / Space / Reload 与退出姿态（''）
+      skills={"Career": 9064, "Throw": 9065, "Left": 9062, "Right": 9068, "Space": 9061, "Reload": 9060, "": 9067},
+      replace={1435: 9066},      # 不占技能位的姿态内技能也换成自己的
       start_weapon=1950)
 class Brawler:
     m_BaseAttr = {'HPMax': 10000, 'MoveSpeed': 580}       # 与苍玦的 m_BaseAttr 递归合并：只写不同的

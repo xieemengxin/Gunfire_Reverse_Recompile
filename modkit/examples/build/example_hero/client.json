@@ -31,6 +31,46 @@
         "SimpleCN": "炸裂弹",
         "English": "Burst Shell"
       }
+    },
+    {
+      "sid": 9064,
+      "base": 1329,
+      "name": {
+        "SimpleCN": "拳意化形",
+        "English": "Fist Form"
+      }
+    },
+    {
+      "sid": 9065,
+      "base": 1434,
+      "name": {
+        "SimpleCN": "缚影诀",
+        "English": "Shadow Bind"
+      }
+    },
+    {
+      "sid": 9066,
+      "base": 1435,
+      "name": {
+        "SimpleCN": "拳势",
+        "English": "Fist Surge"
+      }
+    },
+    {
+      "sid": 9067,
+      "base": 1334,
+      "name": {
+        "SimpleCN": "收势",
+        "English": "Release"
+      }
+    },
+    {
+      "sid": 9068,
+      "base": 1336,
+      "name": {
+        "SimpleCN": "进阶拳",
+        "English": "Advanced Combo"
+      }
     }
   ],
   "patches": [],
@@ -74,9 +114,13 @@
         "English": "GFMod sample hero: a fist fighter with a charged punch, a ground smash and a rising uppercut."
       },
       "skills": {
+        "": 9067,
+        "Career": 9064,
         "Left": 9062,
         "Reload": 9060,
-        "Space": 9061
+        "Right": 9068,
+        "Space": 9061,
+        "Throw": 9065
       },
       "start_weapon": 1950,
       "extra_skills": []

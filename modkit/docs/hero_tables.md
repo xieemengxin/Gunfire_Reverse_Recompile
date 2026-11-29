@@ -13,11 +13,10 @@
   `grep -rnE "(DUAL|LIGHTNING|FLAME|GAMBLER|NONA|EXECUTOR|INKMASTER|GARDENER|WUKONG|LION|FLY|MUSIC)_HERO" CL`）、
   `GetHero2HeroCareer()[m_SID]` / `GetHero2HeroThrow()[m_SID]`（`CL/cl_action/__init__.py:978,1003,1016,1044`、`cl_evcon/__init__.py:3026`、`cl_perform/bulletchange/action.py:525` 等，缺键直接 KeyError）、
   `m_WarData.GetHeroData(m_SID)`（`cl_hero/__init__.py:112`）。沿用 base 的 SID，这些自然与 base 一致（与 `modkit/docs/monster_tables.md` 的"沿用 DataSID"同一思路）。
-- **发给客户端的局内英雄 SID 也是 base 的**（`HERO_PROP_INIT` 含 `'SID'`，取值 `m_SID`，`CL/cs_propdata.py:169`、`cl_netattr.py:88`）。
-  实机验证：第一版把它换成 mod 的 SID，进局后客户端每帧 `CameraCtrlByCurve.Update` NRE（`CameraManager.TpsCameraCom` 为空）、E 无变身、鼠标转动异常——
-  客户端对英雄 SID 有专属初始化（第三人称相机、变身形态、`OCHero220Sound`、`LionHeroRotate`、`Hero219PropMonitor_Logic`、`HeroHandSkinCtrl` 等，
-  `HeroCtrlMgr.SetHeroCtrl` 把包里的 SID 记进 `HeroCtrlMgr.CurWarHeroSID`，大量局内模块按它走），发 mod SID 这些全部缺失。现在局内一律 base，这些自然落在 base 上。
-- **局内客户端按 mod 英雄取数**由加载器处理（`loader/HeroWar.cs`）：见下面“局内读 herodata”。
+- **对外可见的身份是 mod 自己的编号 501**：发给客户端的属性包里的 SID（`_hero._prop_value` 包 `cl_netattr.GetPropValue`，`HERO_PROP_INIT` 含 `'SID'`，`CL/cs_propdata.py:169`）、客户端表行（`herodata / herorelevancedata / heroaudiodata`）、战报、存档过滤都是 501；
+  逻辑层内部的 `m_SID` 仍是 base（写死比较用）。依据（用户的设计要求：新英雄所有内容自己注册，不在局内冒充 base）。
+  **历史**：第一版发 501、第二版发 220 + 局内临时把 220 的 herodata 行换成 501 的，两次实机现象相同（按 E 后卡住、水平转不动、`CameraCtrlByCurve.Update` 每帧 NRE）——
+  说明根因不在英雄 SID，而在 E 键触发了派生技能 9060（见下"E 位保护"）。行替换方案（`GetHeroData` Postfix）已撤掉。
 
 ## SID 区间：500–999
 
@@ -88,21 +87,43 @@ Career 号（如 118）与英雄 SID（220）、模型号 Shape（1018）是三�
 - 例外：武器强化类 perform 用**SID 元组**排除熔炉（`cl_perform/weaponenhance/p13801…13808.py` 的 `m_ExcludeList`，含 1202）；mod 的基础武器不在排除表里，这些强化可能作用到它。"熔炉位带铭刻 / 工匠 / 蚀刻"是后续任务，届时一并处理。
 - `@hero(start_weapon=...)` 校验：武器存在且类型含 `EQUIP_TYPE_FUNDAMENTALWEAPON`（SDK 另校验在 1001–1999，客户端 `IsWeapon`）。客户端 `herodata.StartGun` 同步改。
 
-## 局内读 herodata（loader/HeroWar.cs）
+## 别名层：mod 编号 -> base 编号（两层所有写死点的分类）
 
-- 局内读英雄表的入口：`DataHelper.HeroData.GetHeroData(sid)`（`client_xrefs` 列出约 90 个调用者；局内的有 `OCPlayerBase.AddClientSkill / CreateMouseCareer / CreateThrowAttInfo`——按 `Skill["Left" / "Right" / "Space" / "Reload" / "Throw"]` 建各技能位的输入对象——
-  `PCWeaponInfoManager.InitPCWeaponInfo`、`HeroHandSkinCtrl.Init`、`HeroBeHitCtrl.*`、`CharacterMotionManager.*`、`AssaultProgressBar.InitHeroIcon`），传入的都是 `HeroCtrlMgr.CurWarHeroSID`（= 包里的 SID = base）。
-- 做法：大厅里选中的英雄（`CharaterData.CurFightheroSID`，只由 `GS2CHeroInfo / GS2CSetCurHero` 设置，局内不变）是 mod 英雄时，`HeroCtrlMgr.SetHeroCtrl` 的 Prefix 记下 `HeroWar.Active`；
-  `GetHeroData` 的 Postfix 在 `Active != null && sid == Active.Base` 时把结果换成 mod 英雄的行（Skill / StartGun / Name / HeroBrief）；`HeroCtrlMgr.ClearHero / OutWarClear` 的 Postfix 清掉（离开战斗、查看战报时）。
-  大厅 / 选人 / 战绩里没有 Active，直接按 SID 查，所以 220 显示 220、501 显示 501。
-- 联机取舍：Active 只描述本地玩家。局内有队友用真正的 base 英雄（220）时，本地的 `GetHeroData(220)` 也会得到 mod 英雄的行——影响的只是局内显示用的名字 / 简介 / 图标一类（技能位对象只为本地英雄建）；
-  队友用另一个 mod 英雄时，对方的战斗表现由对方客户端按它自己的 Active 处理，本地看到的是 base 英雄的外观与名字。两种情况都不会崩（行总是存在）。
-- 逻辑层与客户端的一致性：逻辑层 `m_HeroPerform` / `m_PerformList` 来自 mod 数据类，客户端局内取 mod 行的 `Skill`，两者来自同一份声明（`skills=`）；逻辑层发的“技能列表”是 `m_PerformList` 里每个技能的添加包，
-  客户端 `OCPlayerBase.AddPerform → AddClientSkill → CreateMouseCareer` 用技能 SID 与 `herodata.Skill` 的值比较来分配 Left / Right / Reload / Space 位（所以两边必须一致）。
-- **客户端按技能 SID 写死的状态检查**：`ASCareerMouse` / `ASCareerSpace` 的 `skillsid2state`（`.ctor` 里 `{1435, 1330, 1331 -> 33604}`，`CheckState` 在表里找不到该技能就返回 false）；
-  派生技能不在表里就放不出。加载器在两个类的构造函数后补 `skillsid2state[派生SID] = skillsid2state[base]`（`SkillState.Alias`）。`ASHulkReload.ShootCanAttack` 检查的是固定状态而不是按技能，不需要补。
-- 另一类按技能 SID 写死：逻辑层状态 33604 的回调里 `CheckInPointPerform(..., {1336, 1330, 1331, 1332, 1337, 1310, 1435})`（命中累积连击状态 33827、重击计数）、`CommonHeroSwitchPerform(..., 'Career', 1329/1334)` 与 `'Throw', 1434/1435`。
-  派生技能不在这些字典里，所以**派生的拳法技能没有连击累积 / 重击计数加成，变身与退出变身时 E/Q 位切回的是原版技能**（覆盖 Career / Throw 位的 mod 技能会被姿态切走）。
+原则：新英雄与它的技能在逻辑层和客户端都是**自己的编号**（表行、网络包、存档过滤）；游戏里"按编号写死"的比较 / 查表统一经两张别名表（英雄、技能）处理，不为某个 SID 写特例。
+
+### 逻辑层
+| 类别 | 数量（依据） | 处理 |
+|---|---|---|
+| 按英雄 SID 的比较：`m_SID == LION_HERO` 等 | 约 170 行（`grep -rnE "(DUAL\|LIGHTNING\|FLAME\|GAMBLER\|NONA\|EXECUTOR\|INKMASTER\|GARDENER\|WUKONG\|LION\|FLY\|MUSIC)_HERO" CL`，不含 mobile） | 局内英雄对象 `m_SID` = base（`_init_hero`），全部自然等同 base；对外身份用 `m_ModHero` |
+| 按英雄 SID 的表：`g_CustomCon`、`GetHero2HeroCareer/Throw()[m_SID]`、`m_WarData.GetHeroData(m_SID)` 等 | 同上，缺键直接 KeyError | 同上（`m_SID` = base）；mod SID 另登记完整的行 |
+| 按**技能 SID** 的写死：`CommonHeroSwitchPerform(..,'Career',1329/1334)`、`CheckInPointPerform({1336,1330,1331,1332,1337,1310,1435})`、`CheckFromPointPerform(..,1435)`、`CommonSetPerformForceAttr(..,1336/1330,..)`、`GetAttackerPerformAttr(skill, 1330, 'Att')` 等 | 苍玦相关技能 SID（1329–1337、1434、1435、1439）在状态 / 被动 / 天赋 / 遗物 / 节点里的字面量调用约 130 处（扫描：`CommonChangePerformAttr` 209\*、`CheckFromPointPerform` 93\*、`CheckInPointPerform` 35、`CommonSetPerformArgs` 25\*、`CommonSubPointPerformColdTime` 18\*…，带 \* 的含 1310 冲刺等通用技能，实际与拳师相关的是其中一部分） | **技能别名层**（`_hero.SKILL_ARG_ENTRIES`）：对 19 个公共入口函数包一层，参数里的 base 技能 SID（int 或 dict 的键）换成该英雄自己的派生技能；英雄从第 1 个参数取（或 `oSkill.GetAttack()`）。覆盖这些入口的全部调用点 |
+| 技能别名表的来源 | `@hero(skills=…, replace=…)` 里 base 技能 -> 自己的技能 | `decl['skill_map']`；未被替换的技能不变（如通用的 1310） |
+
+覆盖不到的逻辑层写死点：不经上述 19 个入口的比较（例如节点里直接 `skill.m_Base['pfid'] == 1330`、状态回调里自己写的 `if iPerform in (1330, 1331)`）。玩家可见影响：对应的连击累积 / 重击计数 / 天赋加成对派生技能不生效。
+日志关键字 `GFDIAG skill-alias`（每键前 20 次）会列出实际发生的替换。
+
+### 客户端
+| 类别 | 说明 | 处理 |
+|---|---|---|
+| `CSkillLoad` 的委托字典（`m_SkillAction/End/Halt/CacheIndex/Delegate`，按技能 SID） | 派生技能必须有项，否则放不出 | 已别名（`ClientSkills.Alias`，每个 `@attack` 指向 base） |
+| `ASCareerMouse / ASCareerSpace` 的 `skillsid2state`（按技能 SID 要变身状态 33604） | 表里没有的技能 `CheckState` 返回 false | 已别名（`SkillState.Alias`，两个类构造函数后补） |
+| `careerpfdata / throwdata / skillinfo / attackdata` 行（按技能 SID） | 图标、说明、禁止规则 | 已补行（克隆 base） |
+| `HeroCtrlMgr.IsLion / IsOwl`（按 `CurWarHeroSID` 比较 220 / 219 的公共方法） | 苍玦 / 呦呦专属判断的公共入口 | 已别名（`HeroAlias.BaseOf`，`HeroWar.cs`） |
+| `HeroCtrlMgr.CurWarHeroSID` 的其它读取方（`OCHero220Sound`、`LionHeroRotate`、`Hero219PropMonitor_Logic`、相机、`HeroHandSkinCtrl` 等按英雄号建的组件） | `CurWarHeroSID` 是静态字段，读取点是内联偏移访问，`client_xrefs` 无法列全；已知的 `IsLion/IsOwl` 之外的比较**未覆盖** | **未覆盖，待实机诊断**（见 GFDIAG）。若发现具体组件按 220 建，再按"入口别名"逐个补；备选是 `CurWarHeroSID` 局内保存 base 而 `herodata` 取 mod 行，但那会回到行替换方案，与"自己注册"的要求冲突 |
+| 按 `PerformSubType` / 技能 SID 常量选输入类（`CreateCareerAttInfo` 里 1334 → `ASHulkStrengthen`、1342 → `ASXianYinNormal`…） | 派生技能走子类型默认分支（`ASCareerNormal`） | 子类型 1 的派生技能与原版同走默认；1334 的派生（退出姿态）**不会**得到 `ASHulkStrengthen`（未覆盖，影响退出姿态的 E 位表现） |
+
+### E 位保护（本次实机故障的修复）
+- 机制（`OCPlayerBase.AddPerform @0x18ffdb0` → `CreateCareerAttInfo @0x1900380`）：每个生涯技能（类型 0x8001，位置不是 2）的添加包都会 `CreateCareerAttInfo(performid)`：
+  先销毁 `OCPlayerBase+0x98`（E 位输入对象），再按 `CareerSkilldata.GetData(sid)` 的子类型（`+0x80`）选类——子类型 1 且 SID 不在特例里（1325 / 1333 / 1334 / 1342 / 1343 …）时默认建 `ASCareerNormal`。
+  也就是说**最后一个被添加的子类型 1 的生涯技能会成为 E 位**；`1330 / 1331 / 1332 / 1336` 的子类型都是 1，它们在 `CreateMouseCareer`（`+0x78/0x80/0x88`，Left / Right / Reload）里另建输入对象的同时也走这条路。
+  原版没有出问题的原因没有从二进制里读清（客户端收到的添加顺序 / 过滤我没能静态确认），但可以确定 **E 位被派生的 9060（蓄力冲拳，Reload 位）占用与实机现象一致**：按 E → `ASCareerNormal` 放 9060 → `CAction1331.Action`（`SwitchFpsAxisSpeed / ControllerLockConfig / Animator_SetBool("1331Cam")` 锁轴）→ 姿态外 `SetVirtualCameraFOV` NRE 且轴不解锁 → "水平转不动、`CameraCtrlByCurve.Update` 每帧 NRE"。
+- 修法（统一规则，不针对 SID）：本局本地玩家用 mod 英雄时，`CreateCareerAttInfo` 的 Prefix 跳过"在 `herodata[501].Skill` 里登记给 Left / Right / Space / Reload 的技能"——这些位的输入对象由 `CreateMouseCareer` 另建，不该占 E 位（`CreateCareerAttInfoPatch`）。
+- 诊断（实机一轮即可定位，日志关键字 `GFDIAG`）：`war-begin`/`war-end`（本局 mod 英雄、`CurWarHeroSID`）、`AddClientSkill`（sid、performid）、`CreateMouseCareer` 与 `CreateMouseCareer-result`（sid、subtype、是否建出）、`CreateCareerAttInfo`（performid、sid、是否跳过）、
+  `input-ctor`（`ASCareerNormal(E)` / `ASCareerMouse(Left)` / `ASCareerSpace(Space)` / `ASHulkReload(Reload)` / `ASRightMouse(Right)` 的 performid 与技能 SID）、`InitiativeSkill.AddSkill`、`CSkillLoad.DoAction`（每个技能 SID 前 3 次）；
+  逻辑层（`BepInEx/gfmod/runtime.log`）：`GFDIAG hero-init`（mod、logic_sid、技能列表、技能位、开局武器）、`GFDIAG skill-alias`（别名层的每次替换）。本地进入 / 退出状态 33604 在逻辑层可从 `skill-alias` 里 `CommonHeroSwitchPerform 'Career'` 的切换看出（`1329 -> 9064` 进入后切到 `1334 -> 9067`）。
+- 手炮换弹与 Reload 位：`ASHulkReload.OnDown`（`@0x1677950`）先 `EndSkill`、`ForbidManager.IsForbidBySkill`、`HeroEngineManager.InAir`、再 `SkillManager.InitSkill`；`ShootCanAttack` 用 `StateManager.HasStateSID`（固定状态）判断是否在姿态里。
+  `CreateMouseCareer` 只在**技能 SID 等于 `herodata.Skill["Reload"]`** 时才建 `ASHulkReload`；原版苍玦姿态外按 R 走武器换弹（武器的 `OnReload`），姿态内才由 `ASHulkReload` 接管（`ShootCanAttack` 要求状态），派生后 `Skill["Reload"]` 为自己的 9060，行为一致；
+  手炮 4 发弹匣的换弹与 Reload 位无关（姿态外 `ASHulkReload` 的 `ShootCanAttack` 为 false）。未验证两者在姿态内的优先级。
 
 ## 客户端
 
@@ -113,7 +134,7 @@ Career 号（如 118）与英雄 SID（220）、模型号 Shape（1018）是三�
   没有按英雄 SID / Career 范围的判断。
 - 其它按英雄 SID 的客户端表（`emoticondata.HeroID`、`standbyactiondata.HeroID`、`devicecompdata.ExclusiveHero`）原版英雄也只有部分有行，缺行是常态，不补。
   模型：`modeldata[Shape]` 沿用 base（`HeroModelDict / TeamHeroModelDict / GalleryModelDict` 由 Shape 取）。换模型是后续任务。
-- 局内客户端收到的英雄 SID 是 base 的，所以 `== 220` 之类的专属初始化全部生效（见上“局内读 herodata”）。
+- 局内客户端收到的是 mod 编号，`== 220` 之类写死的比较靠别名层（见上），未覆盖的见清单。
 
 ## 存档与统计
 

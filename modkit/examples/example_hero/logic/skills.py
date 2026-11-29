@@ -53,3 +53,31 @@ class BurstShell:
             cl_action.PushVictim(skill, cl_action.GetEndPositionInCrt(skill, 3), 20, 3, 10000, angle=0,
                                  iCartoonSID=-1, iIgnoreStruckCD=0, iClient=0, iFace2Dir=False)
             cl_action.WeaponDamage(skill, {'Att': 400}, {}, sendPFMsg=True)
+
+
+# ---- 其余技能位 / 姿态用到的技能：数值不改，但都是拳师自己的编号（派生自苍玦对应的技能） ----
+# 游戏里按苍玦技能编号写死的地方（变身状态里的 E/Q 位切换、遗物 / 天赋对 1330 等的加成……）由技能别名层把它们换成这里的编号。
+
+@attack(sid=9064, base=1329, name={"SimpleCN": "拳意化形", "English": "Fist Form"})
+class FistForm:                  # E：进入拳法姿态
+    pass
+
+
+@attack(sid=9065, base=1434, name={"SimpleCN": "缚影诀", "English": "Shadow Bind"})
+class ShadowBind:                # Q：投掷
+    pass
+
+
+@attack(sid=9066, base=1435, name={"SimpleCN": "拳势", "English": "Fist Surge"})
+class FistSurge:                 # 姿态内的投掷位技能
+    pass
+
+
+@attack(sid=9067, base=1334, name={"SimpleCN": "收势", "English": "Release"})
+class Release:                   # 姿态内 E 位：退出姿态
+    pass
+
+
+@attack(sid=9068, base=1336, name={"SimpleCN": "进阶拳", "English": "Advanced Combo"})
+class AdvancedCombo:             # 右键：进阶式
+    pass

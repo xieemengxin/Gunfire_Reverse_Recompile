@@ -6,15 +6,16 @@
 #     Shape / Career 沿用 base（模型、觉醒 / 祝福 / 升华都按 Career 归属，自动继承）。DLC 映射里没有它，所以不受 DLC 锁限制。
 #   * 战斗层：局内的英雄对象 m_SID 仍是 base 的 SID（InitHero 里换进 mod 英雄的数据类读取）。游戏里按英雄 SID 写死的专属机制
 #     （g_CustomCon 专属容器、m_SID == LION_HERO 之类的判断、按英雄 SID 的天赋 / 遗物表）因此自然与 base 一致，不需要逐处同步；
-#     对象上另记 m_ModHero = mod 英雄的 SID。发给客户端的属性包里的 SID 也是 base 的——客户端对英雄 SID 有大量专属初始化
-#     （第三人称相机、变身形态、音效组……实机验证：发 mod SID 会让相机初始化缺失、E 无变身）；局内客户端按 mod 英雄的行取技能位 / 开局武器 / 名字
-#     由加载器处理（loader/HeroWar.cs）。写进长期存档的地方（战报、战绩、局内存档点、图鉴）见 _savefilter / 本模块的 install()。
+#     对象上另记 m_ModHero = mod 英雄的 SID。对外可见的身份（发给客户端的属性包里的 SID、客户端表行、战报、存档过滤）是 mod 自己的 501；
+#     写死的比较在逻辑层按 base 走（上面），技能 SID 的写死表 / 判断用"技能别名层"（base 技能 -> 该英雄自己的派生技能，见 install_skill_alias）统一处理。
+#     写进长期存档的地方（战报、战绩、局内存档点、图鉴）见 _savefilter / 本模块的 install()。
 import copy
 import importlib
 import re
 import sys
 import types
 
+from . import _log
 from . import _registry
 from . import _tables
 
@@ -26,6 +27,8 @@ EXTRA_KEY_RESERVED = ('W', 'A', 'S', 'D', 'E', 'Q', 'R', 'F')   # 额外技能�
 EXTRA_KEY_RE = r'^([A-Z]|F([1-9]|1[0-2])|Mouse[3-6]|Keypad[0-9]|Alpha[5-9])$'   # Unity KeyCode 名
 LIST_SLOTS = ('Career', 'Throw')                     # 这两个槽的技能也登记在 g_Hero2HeroCareer / g_Hero2HeroThrow 里
 
+g_DiagCount = {}     # 诊断日志每个键最多写几次（GFDIAG 关键字，只在本局有 mod 英雄时写）
+DIAG_MAX = 20
 g_Own = set()        # 本模块登记过的英雄 SID（重复 apply 时认得出是自己的）
 
 
@@ -185,6 +188,20 @@ def build(decl):
     if dSkills:
         dBody['m_HeroPerform'] = dPerform
         dBody['m_PerformList'] = lList
+    dRepl = dMeta.get('replace') or {}
+    if not isinstance(dRepl, dict):
+        raise ValueError('hero %d: replace must be {base skill sid: own skill sid}' % sid)
+    for iOld, iNew in dRepl.items():
+        if not _is_int(iOld) or not _is_int(iNew) or not _skill_known(iNew):
+            raise ValueError('hero %d: replace %r -> %r: both must be skill sids and the new one must exist' % (sid, iOld, iNew))
+        for sSlot in list(dPerform):
+            if dPerform[sSlot] == iOld:
+                dPerform[sSlot] = iNew
+        lList = _replace_in(lList, iOld, iNew) if iOld in lList else lList
+        dReplaced.setdefault('~%d' % iOld, (iOld, iNew))
+    if dRepl:
+        dBody['m_HeroPerform'] = dPerform
+        dBody['m_PerformList'] = lList
     lExtra = dMeta.get('extra_skills') or []
     if lExtra:
         if not isinstance(lExtra, (list, tuple)):
@@ -220,6 +237,7 @@ def build(decl):
     decl['built'] = oCls
     decl['built_key'] = tKey
     decl['replaced'] = dReplaced
+    decl['skill_map'] = dict((iOld, iNew) for iOld, iNew in dReplaced.values())
     return oCls
 
 
@@ -246,17 +264,16 @@ def apply_hero(decl):
     # 与 base 同 Career：觉醒 / 祝福 / 升华按 Career 归属，所以克隆英雄自动继承
     _tables.add_to_group(P, 'g_HeroCareer2Hero', oCls.m_Career, sid)
     dReplaced = decl.get('replaced') or {}
-    for sTable, sSlotKey in (('g_Hero2HeroCareer', 'Career'), ('g_Hero2HeroThrow', 'Throw')):
+    dMap = decl.get('skill_map') or {}
+    for sTable in ('g_Hero2HeroCareer', 'g_Hero2HeroThrow'):
         dTable = getattr(P, sTable)
         if iBase not in dTable:
             continue
-        lMine = list(dTable[iBase])
-        # 局内英雄的 m_SID 是 base 的，按英雄 SID 取"全部生涯 / 投掷技能"的效果（遗物、天赋）查 base 的那一项：新技能要补进去才吃得到加成
         lBase = list(dTable[iBase])
-        if sSlotKey in dReplaced:
-            iOld, iNew = dReplaced[sSlotKey]
-            lMine = [iNew if x == iOld else x for x in lMine]
-            if iNew not in lBase:
+        lMine = [dMap.get(x, x) for x in lBase]
+        # 局内英雄对象按 base 的 SID 取"全部生涯 / 投掷技能"的效果（遗物、天赋）：新技能要补进 base 的那一项才吃得到加成
+        for iOld, iNew in dMap.items():
+            if iOld in lBase and iNew not in lBase:
                 lBase.append(iNew)
         _tables.set_item(P, sTable, sid, lMine)
         _tables.set_item(P, sTable, iBase, lBase)
@@ -345,6 +362,8 @@ def _init_hero(orig, self, iHeroGrade, iPlayerGrade, iHeroSID):
         else:
             dCache[iBase] = oOld
     self.m_ModHero = iHeroSID
+    diag('hero-init', 'mod=%d logic_sid=%d perform_list=%r hero_perform=%r init_weapon=%r' % (
+        iHeroSID, iBase, tuple(getattr(self, 'm_PerformList', ())), getattr(self, 'm_HeroPerform', None), oData.m_InitWeapon))
     return oRet
 
 
@@ -355,6 +374,88 @@ def _init_weapon_sid(orig, self):
         if oData is not None:
             return oData.m_InitWeapon
     return orig(self)
+
+
+def _prop_value(orig, obj, sAttr, *args, **kwargs):
+    # 发给客户端的英雄属性包里的 SID：mod 英雄是它自己的编号（客户端表行、技能位、开局武器都按它查）
+    if sAttr == 'SID':
+        iMod = getattr(obj, 'm_ModHero', 0)
+        if iMod:
+            return iMod
+    return orig(obj, sAttr, *args, **kwargs)
+
+
+# ---- 技能别名层：逻辑层里按 base 技能 SID 写死的入口，对 mod 英雄换成它自己的派生技能 ----
+# (模块, 函数, 技能参数的位置, 英雄从哪取)：'hero' = 第 1 个参数就是英雄 / 战士对象；'skill' = 第 1 个参数是技能，英雄是 oSkill.GetAttack()
+# 技能参数是 int 或 {技能: 值} 的 dict（只换键）。函数不存在就跳过（游戏版本不同）。
+SKILL_ARG_ENTRIES = (
+    ('cl_action', 'CommonChangePerformAttr', 2, 'hero'), ('cl_action', 'CommonSetPerformForceAttr', 2, 'hero'),
+    ('cl_action', 'CommonClearPerformForceAttr', 2, 'hero'), ('cl_action', 'CommonSetPerformArgs', 2, 'hero'),
+    ('cl_action', 'CommonSetPerformAttr', 2, 'hero'), ('cl_action', 'CommonAddPerformArgsValue', 2, 'hero'),
+    ('cl_action', 'CommonSubPointPerformColdTime', 2, 'hero'), ('cl_action', 'CommonSwitchPerform', 2, 'hero'),
+    ('cl_action', 'CommonHeroSwitchPerform', 3, 'hero'), ('cl_action', 'CommonDisablePF', 2, 'hero'),
+    ('cl_action', 'CommonPerformAddColdTime', 2, 'hero'),
+    ('cl_evcon', 'CheckFromPointPerform', 2, 'hero'), ('cl_evcon', 'CheckInPointPerform', 2, 'hero'), ('cl_evcon', 'CBGetPFArgs', 2, 'hero'),
+    ('cl_evact', 'PassiveSubPerformCD', 2, 'hero'), ('cl_evact', 'EventCBCustomUsePerform', 2, 'hero'),
+    ('cl_evact', 'EventCBChangeTargetPerformAttr', 2, 'hero'),
+    ('cl_action', 'GetAttackerPerformAttr', 1, 'skill'), ('cl_action', 'SkillHaltOther', 1, 'skill'),
+)
+
+
+def skill_map_of(oWho):
+    # 这个战士对象（局内英雄）的 base 技能 -> 自己的技能；不是 mod 英雄返回 {}
+    iMod = getattr(oWho, 'm_ModHero', 0)
+    dDecl = decl_of(iMod) if iMod else None
+    return (dDecl or {}).get('skill_map') or {}
+
+
+def _hero_of(oFirst, sKind):
+    if sKind == 'skill':
+        try:
+            return oFirst.GetAttack()
+        except Exception:
+            return None
+    return oFirst
+
+
+def _translate(dMap, oSkill):
+    if isinstance(oSkill, dict):
+        return dict((dMap.get(k, k), v) for k, v in oSkill.items()) if any(k in dMap for k in oSkill) else oSkill
+    return dMap.get(oSkill, oSkill) if _is_int(oSkill) else oSkill
+
+
+def diag(sKey, sText):
+    n = g_DiagCount.get(sKey, 0)
+    if n < DIAG_MAX:
+        g_DiagCount[sKey] = n + 1
+        _log.write('GFDIAG %s %s' % (sKey, sText))
+
+
+def _make_skill_wrapper(iPos, sKind, sName=''):
+    def wrapper(orig, *args, **kwargs):
+        if len(args) > iPos:
+            dMap = skill_map_of(_hero_of(args[0], sKind))
+            if dMap:
+                if _translate(dMap, args[iPos]) != args[iPos]:
+                    diag('skill-alias', '%s %r -> %r' % (sName, args[iPos], _translate(dMap, args[iPos])))
+                args = args[:iPos] + (_translate(dMap, args[iPos]),) + args[iPos + 1:]
+        return orig(*args, **kwargs)
+    return wrapper
+
+
+def install_skill_alias():
+    from . import _hooks
+    for sModule, sName, iPos, sKind in SKILL_ARG_ENTRIES:
+        try:
+            oMod = importlib.import_module(sModule)
+        except ImportError:
+            continue
+        if not hasattr(oMod, sName):
+            continue
+        _hooks.wrap(sModule, sName)(_g_Wrappers.setdefault((sModule, sName), _make_skill_wrapper(iPos, sKind, sName)))
+
+
+_g_Wrappers = {}
 
 
 def _fix_report(orig, self, pid, *args, **kwargs):
@@ -421,6 +522,8 @@ def install():
     from . import _hooks
     _hooks.wrap('cl_hero', 'CBaseHero.InitHero')(_init_hero)
     _hooks.wrap('cl_hero', 'CBaseHero.GetInitWeaponSID')(_init_weapon_sid)
+    _hooks.wrap('cl_netattr', 'GetPropValue')(_prop_value)
+    install_skill_alias()
     for sName in ('CreateWarEndReport', 'CreatePhaseEndReport', 'CreateLevelEndReport'):
         _hooks.wrap('cl_warmgr.mobject', 'CWarManager.' + sName)(_fix_report)
     _hooks.wrap('cl_warmgr.mobject', 'CWarManager.HandleRecordReport')(_record_report)
