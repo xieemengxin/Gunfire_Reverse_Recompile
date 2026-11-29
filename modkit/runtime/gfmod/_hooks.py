@@ -88,8 +88,12 @@ def _on_create(orig, *args, **kwargs):
     try:
         _registry.apply()
         reinstall()
+        _round.report(True)
     except Exception:
+        # apply 已经整轮回滚到上一轮结束时的完整状态（_round）；这里要让失败醒目：runtime.log、round_status.json（客户端 [Error] + 局内提示）
         _record()
+        _log.write('GFDIAG round apply-failed: the mods stay as they were after the previous round (all-or-nothing rollback)')
+        _round.report(False, g_Errors[-1])
     # 握手不一致会抛 ModMismatch：必须让它传出去，这一局才不会被创建
     dData = args[2] if len(args) > 2 else kwargs.get('dData')
     try:
@@ -123,6 +127,7 @@ def install_game_hooks():
     reinstall()
 
 
+from . import _round  # noqa: E402
 from . import _netcheck  # noqa: E402  放在末尾：_netcheck 反过来用到本模块的 wrap
 from . import _savefilter  # noqa: E402
 from . import _hero  # noqa: E402

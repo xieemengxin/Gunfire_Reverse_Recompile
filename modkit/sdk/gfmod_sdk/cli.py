@@ -190,6 +190,15 @@ def cmd_export_level(args):
     return 0
 
 
+def cmd_game_ids(args):
+    from . import game_ids
+    try:
+        game_ids.main(["--src", args.src])
+    except (OSError, ValueError) as e:
+        return _fail(str(e))
+    return 0
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="gfmod", description="gfmod 打包工具")
     sub = p.add_subparsers(dest="cmd")
@@ -230,5 +239,8 @@ def main(argv=None):
     el.add_argument("-o", "--output", required=True, help="输出目录")
     el.add_argument("--extracted", help="解包数据目录（缺省为仓库里的 extracted/）")
     el.set_defaults(fn=cmd_export_level)
+    g = sub.add_parser("game-ids", help="从反编译的逻辑层目录重新生成游戏已占用技能号清单（入库，构建期检查用）")
+    g.add_argument("--src", required=True, help="反编译目录下的 clientlogic")
+    g.set_defaults(fn=cmd_game_ids)
     args = p.parse_args(argv)
     return args.fn(args)

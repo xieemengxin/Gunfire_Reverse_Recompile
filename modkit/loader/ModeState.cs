@@ -175,8 +175,8 @@ static class StepRunner
                     SkillTicker.Later((float)N(st, "time", 0.1) + (back > 0 ? back : 0.3f), () => FovTween.Release(0.15f));
                     break;
                 case "hitstop":
-                    HitStop.Start((float)N(st, "time", 0.06), (float)N(st, "scale", 0.05));
-                    break;
+                    SkillDiag.Log("mode-step-skip-hitstop", $"mode step-skip do=hitstop at={where} (needs a skill object)", 3);
+                    return;
                 default:
                     SkillDiag.Log("mode-step-skip-" + st.Do, $"mode step-skip do={st.Do} at={where} (needs a skill object)", 3);
                     return;

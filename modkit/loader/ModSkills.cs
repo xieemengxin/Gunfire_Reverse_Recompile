@@ -69,6 +69,10 @@ static class ModSkills
     }
 
     // ---- 表行 ----
+    static readonly HashSet<IntPtr> ownRowObjects = new();     // 我们补进表里的行对象（按 il2cpp 指针认）
+
+    static bool OwnedRow(DataHelper.attackdataclass r) => r != null && ownRowObjects.Contains(r.Pointer);
+
     public static void InjectAttackRows(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.attackdataclass> table, string source)
     {
         if (!Plugin.Active || table == null || Rows.Count == 0) return;
@@ -78,8 +82,21 @@ static class ModSkills
             var added = 0;
             foreach (var row in Rows.Values)
             {
-                if (table.ContainsKey(row.Sid)) continue;
-                table[row.Sid] = NewAttackRow(row, lang);
+                if (table.ContainsKey(row.Sid))
+                {
+                    // 表里已有这一行：是我们自己先前补的就跳过；否则是游戏的行（技能号被游戏占用），mod 技能的图标 / 说明 / 禁止规则会用游戏的
+                    if (!OwnedRow(table[row.Sid]))
+                    {
+                        SkillDiag.Log($"skill-table-taken-{source}-{row.Sid}", $"skill table {source}: SID {row.Sid} already has a game row (number used by the game; pick a free SID — the SDK build checks this)", 1);
+                        Plugin.L.LogError($"mod 技能 {row.Sid} 的号在客户端表 {source} 里已被游戏占用：图标、说明、禁止规则会用游戏的行。请换空号（gfmod build 会检查）");
+                    }
+
+                    continue;
+                }
+
+                var r = NewAttackRow(row, lang);
+                ownRowObjects.Add(r.Pointer);
+                table[row.Sid] = r;
                 added++;
             }
 
@@ -204,6 +221,7 @@ static class ModSkills
             var ctrl = skill.IsCtrl;
             var charge = ctrl ? SkillInput.TakePendingCharge(row.Sid) : 0;
             var run = new SkillRun(row, skill, ctrl, charge);
+            if (ctrl) run.MarkPoint = SkillInput.TakePendingAim(row.Sid);      // 技能的 aim 指示器松开时定下的落点
             runs[skill.Pointer] = run;
             SkillDiag.Log("skill-action-" + row.Sid, $"skill action sid={row.Sid} ctrl={ctrl} act={skill.ActNum} att={skill.AttID} charge={charge:0.000}", 10);
             run.Start();
@@ -274,6 +292,9 @@ sealed class SkillRun
     readonly Dictionary<int, int> hits = new();
     bool weaponDown, fovUsed, jumpUsed;
     float? savedGravity;           // 悬停节点（Timer hover）改过本机重力：节点结束 / 技能结束时还原
+    bool hovering;
+    public Vector3? LastDashDir;   // 最近一次 JumpAttack 的方向（DirectPos facing="dash" 用）
+    const float HoverSink = 0.6f;  // 悬停时缓慢下沉（米/秒）：保证每隔几帧位移超过 HeroMoveNet.minMoveDis，客户端持续发移动包（逻辑层对空中且久无包的玩家会 noclient 拉回）
     public Vector3? MarkPoint;     // 落点圈（Timer mark>0）定下的点：JumpAttack toward="mark" 朝它
 
     public SkillRun(SkillRow row, CSkillBase skill, bool ctrl, double charge)
@@ -423,6 +444,8 @@ sealed class SkillRun
         {
             MarkCharge(d);                         // 先写：DirectPos 在 EnableCtrl 里当场检测、可能当场结束
             var dir = AimFlat();
+            if (n.Str.TryGetValue("facing", out var fc) && fc == "dash" && LastDashDir is Vector3 ld && new Vector3(ld.x, 0, ld.z).sqrMagnitude > 1e-4f)
+                dir = new Vector3(ld.x, 0, ld.z).normalized;      // 朝本次突进的水平方向（冲击扇形 / 击退沿它）
             var center = CArgBase.CrtArgSelfPos(Skill);
             n.Str.TryGetValue("center", out var cen);
             if (cen == "front") center += dir * V(n, "offset");
@@ -507,19 +530,34 @@ sealed class SkillRun
             MarkCharge(ja);
             n.Str.TryGetValue("toward", out var toward);
             var self = CArgBase.CrtArgSelfPos(Skill);
-            Vector3 dir;
+            Vector3 target;
             switch (toward)
             {
-                case "up": dir = Vector3.up; break;
-                case "down": dir = Vector3.down; break;
-                case "mark" when MarkPoint is Vector3 mp: dir = (mp - self).normalized; break;
-                default: dir = (CArgBase.GetSceneCenterPosition(Skill, ja, false) - self).normalized; break;
+                case "up": target = self + Vector3.up * 10f; break;
+                case "down": target = self + Vector3.down * 10f; break;
+                case "mark" when MarkPoint is Vector3 mp: target = mp; break;
+                default: target = CArgBase.GetSceneCenterPosition(Skill, ja, false); break;
             }
 
+            var dir = (target - self).normalized;
+            var lift = V(n, "lift", 0);
+            var grounded = false;
+            try { grounded = CharacterMotionManager.HMMJS?.IsGrounded() ?? false; }
+            catch { }
+            if (lift > 0 && grounded)
+            {
+                // 在地面上起冲：短促的弧线起跳（水平朝目标 + 向上）；人在空中时不加，直接朝目标
+                var flat = new Vector3(target.x - self.x, 0, target.z - self.z);
+                dir = (flat.sqrMagnitude > 1e-4f ? flat.normalized : AimFlat()) + Vector3.up * lift;
+                dir.Normalize();
+            }
+            else if (toward == "mark" && MarkPoint != null)
+                total = (float)Math.Round(SkillMath.DashTimeToPoint((target - self).magnitude, speed, total / 100.0) * 100);     // 到点即停
             if (dir.sqrMagnitude < 0.5f) dir = Vector3.down;
+            LastDashDir = dir;
             Steps(n.Show, "start", $"node{i}");
-            ja.EnableCtrl(Skill, dir, 0f, 0f, total, min, speed, JumpAttackFinal, (float)V(n, "radius", 0.6), stop, 0.9f, 1.4f, false);
-            SkillDiag.Log($"skill-init-{Row.Sid}-{i}", $"skill node InitSuccess sid={Row.Sid} node={i} kind=JumpAttack ctrl=True toward={toward ?? "aim"} dir={dir} speed={speed:0.0} time={total / 100:0.00} mark={(MarkPoint?.ToString() ?? "-")}", 10);
+            ja.EnableCtrl(Skill, dir, 0f, 0f, total, Math.Min(min, total), speed, JumpAttackFinal, (float)V(n, "radius", 0.6), stop, 0.9f, 1.4f, false);
+            SkillDiag.Log($"skill-init-{Row.Sid}-{i}", $"skill node InitSuccess sid={Row.Sid} node={i} kind=JumpAttack ctrl=True toward={toward ?? "aim"} grounded={grounded} lift={lift:0.0} dir={dir} speed={speed:0.0} time={total / 100:0.00} dist={(target - self).magnitude:0.0} mark={(MarkPoint?.ToString() ?? "-")}", 10);
         }
         else
         {
@@ -545,7 +583,7 @@ sealed class SkillRun
             }
 
             if (Flag(n, "hover")) Hover(true, i);
-            if (V(n, "mark", 0) > 0) MarkRing.Show(this, t, (float)V(n, "mark", 0), (float)V(n, "mark_range", 30));
+            if (V(n, "mark", 0) > 0) AimIndicator.BeginMark(this, (float)V(n, "mark", 0), (float)V(n, "mark_range", 30));
         }
         else t.EnableShow(Skill, wait, times);
 
@@ -575,11 +613,13 @@ sealed class SkillRun
             {
                 savedGravity ??= CharacterMotionManager.ReturnCurrentGravity();
                 motor.SetGravity(0f);
-                motor.SetVelocity(Vector3.zero);
+                motor.SetVelocity(new Vector3(0, -HoverSink, 0));
+                hovering = true;
                 SkillDiag.Log($"skill-hover-{Row.Sid}-{i}", $"skill hover sid={Row.Sid} node={i} on gravity-was={savedGravity:0.00}", 10);
             }
             else if (savedGravity is float g)
             {
+                hovering = false;
                 motor.SetGravity(g);
                 savedGravity = null;
                 SkillDiag.Log($"skill-hover-off-{Row.Sid}", $"skill hover sid={Row.Sid} off gravity={g:0.00}", 10);
@@ -610,12 +650,8 @@ sealed class SkillRun
         if (Ctrl)
         {
             if (Flag(n, "hover")) Hover(false, i);
-            if (V(n, "mark", 0) > 0 && MarkRing.Owner == this)
-            {
-                MarkPoint = MarkRing.Point;
-                MarkRing.Hide("node-end");
-                SkillDiag.Log($"skill-mark-{Row.Sid}-{i}", $"skill mark sid={Row.Sid} node={i} point={MarkPoint}", 10);
-            }
+            if (V(n, "mark", 0) > 0 && AimIndicator.MarkOwner == this)
+                MarkPoint = AimIndicator.EndMark(this, "node-end") ?? MarkPoint;
 
             SkillConfirm.Disarm(this);
         }
@@ -645,6 +681,12 @@ sealed class SkillRun
 
     public void Tick(float now)
     {
+        if (hovering && Ctrl && !Finished)
+        {
+            try { CharacterMotionManager.HMMJS?.SetVelocity(new Vector3(0, -HoverSink, 0)); }      // 每帧补：保持缓慢下沉（保活移动包）
+            catch { }
+        }
+
         for (var k = later.Count - 1; k >= 0; k--)
         {
             if (later[k].At > now) continue;
@@ -690,7 +732,12 @@ sealed class SkillRun
                     if (back > 0) SkillTicker.Later((float)N(st, "time", 0.1) + back, () => FovTween.Release(0.15f));
                     break;
                 case "hitstop":
-                    HitStop.Start((float)N(st, "time", 0.06), (float)N(st, "scale", 0.05));
+                    // 顿帧：只放慢施放者的手 / 武器动画与受击者的动画（CActionBase.SetAnimatorSpeedRecover，time 单位 1/100 秒到点还原），不动全局时间
+                    var hsTime = (float)(N(st, "time", 0.06) * 100);
+                    var hsScale = (float)N(st, "scale", 0.05);
+                    CActionBase.SetAnimatorSpeedRecover(Skill, hsScale, hsTime, 1f, GO_ENUM.TARGET_TYPE.AttackHand);
+                    try { CActionBase.SetAnimatorSpeedRecover(Skill, hsScale, hsTime, 1f, GO_ENUM.TARGET_TYPE.Vit); }
+                    catch (Exception e) { SkillDiag.Log($"skill-hitstop-vit-{Row.Sid}", $"skill hitstop vit-skip sid={Row.Sid}: {e.Message}", 3); }
                     break;
                 case "jump":
                     var motor = CharacterMotionManager.HMMJS;
@@ -733,7 +780,7 @@ sealed class SkillRun
             if (fovUsed) FovTween.Release(0.15f);
             if (jumpUsed) SkillTicker.Later(0.6f, ResetJump);
             if (savedGravity != null) Hover(false, -1);
-            if (MarkRing.Owner == this) MarkRing.Hide("skill-" + why);
+            if (AimIndicator.MarkOwner == this) AimIndicator.EndMark(this, "skill-" + why);
             SkillConfirm.Disarm(this);
         }
         catch (Exception e)
@@ -742,27 +789,6 @@ sealed class SkillRun
         }
 
         SkillDiag.Log($"skill-finish-{Row.Sid}-{why}", $"skill finish sid={Row.Sid} why={why} ctrl={Ctrl} weaponRestored={weaponDown}", 10);
-    }
-}
-
-/// <summary>顿帧：把本机 Time.timeScale 临时降到 scale，按真实时间 time 秒后还原（期间别的代码改过 timeScale 就不还原，以它为准）。</summary>
-static class HitStop
-{
-    static float until = -1, saved = 1, applied = 1;
-
-    public static void Start(float time, float scale)
-    {
-        if (until < 0) saved = Time.timeScale;
-        applied = Mathf.Clamp01(scale);
-        Time.timeScale = applied;
-        until = Time.unscaledTime + Mathf.Max(0.01f, time);
-    }
-
-    public static void Tick()
-    {
-        if (until < 0 || Time.unscaledTime < until) return;
-        if (Mathf.Abs(Time.timeScale - applied) < 1e-4f) Time.timeScale = saved;
-        until = -1;
     }
 }
 

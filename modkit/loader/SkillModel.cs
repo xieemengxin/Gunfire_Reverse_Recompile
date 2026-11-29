@@ -1,6 +1,7 @@
 // @skill 的纯托管部分（不碰游戏类型，离线可测）：节点号、蓄力插值、按键状态机、技能栏数字、击飞的抛物线与消息格式。
 // 与逻辑层同一规格的常量与公式见 runtime/gfmod/_skillspec.py（CHARGE_KEY、node_id、node_values）与 _fx.py（消息格式）。
 using System;
+using System.Text.Json;
 using System.Collections.Generic;
 using System.Globalization;
 
@@ -54,8 +55,8 @@ public static class SkillMath
             if (i == 0 && NeedsHit(n)) return "第一个节点不能要求上一个节点命中";
             if (i == 0 && n.Str.TryGetValue("center", out var c0) && c0 == "prev_end") return "第一个节点不能以上一个节点的终点为中心";
             if (n.Kind == "JumpAttack" && n.Str.TryGetValue("toward", out var tw) && tw == "mark" &&
-                !row.Nodes.GetRange(0, i).Exists(m => m.Kind == "Timer" && m.Num.TryGetValue("mark", out var mk) && mk > 0))
-                return $"节点 {i} 朝落点圈冲刺，但前面没有带落点圈（mark > 0）的 Timer 节点";
+                row.Aim == null && !row.Nodes.GetRange(0, i).Exists(m => m.Kind == "Timer" && m.Num.TryGetValue("mark", out var mk) && mk > 0))
+                return $"节点 {i} 朝落点冲刺，但技能没有落点指示器（aim）、前面也没有带落点圈（mark > 0）的 Timer 节点";
             foreach (var list in n.Show.Values)
             foreach (var st in list)
                 if (Array.IndexOf(Steps, st.Do) < 0) return $"表现步骤 '{st.Do}' 不认识";
@@ -66,6 +67,8 @@ public static class SkillMath
             if (Array.IndexOf(Steps, st.Do) < 0) return $"表现步骤 '{st.Do}' 不认识";
         if (row.ChargeTime <= 0) return "charge_time 必须大于 0";
         if (row.Charges < 1 || row.Charges > 20) return $"charges {row.Charges} 不在 1-20 内";
+        if (row.Aim != null && (row.Aim.MaxRange <= 0 || row.Aim.Radius <= 0 || (row.Aim.Shape != "circle" && row.Aim.Shape != "sector")))
+            return "aim 的 max_range / radius 必须大于 0，shape 只能是 circle / sector";
         return null;
     }
 
@@ -97,6 +100,39 @@ public static class SkillMath
         if (d <= range || d < 1e-6) return (px, pz);
         return (sx + dx / d * range, sz + dz / d * range);
     }
+
+    /// <summary>
+    ///     落点（水平面上）：准星打到的点离自己水平超过 maxRange 时拉回到 maxRange；没打到（指向天空）时取准星水平方向 maxRange 处；
+    ///     轻点（tap）时取准星水平方向 maxRange × tapRatio 处。返回 (x, z)，高度之后再贴地。
+    /// </summary>
+    public static (double X, double Z) AimPoint(double sx, double sz, (double X, double Z)? hit, double fx, double fz, double maxRange, bool tap, double tapRatio)
+    {
+        var n = Math.Sqrt(fx * fx + fz * fz);
+        if (n < 1e-6) { fx = 0; fz = 1; n = 1; }
+        fx /= n;
+        fz /= n;
+        if (tap) return (sx + fx * maxRange * tapRatio, sz + fz * maxRange * tapRatio);
+        if (hit is not (double hx, double hz)) return (sx + fx * maxRange, sz + fz * maxRange);
+        return ClampHorizontal(sx, sz, hx, hz, maxRange);
+    }
+
+    /// <summary>扇形轮廓的折线点（水平面，相对圆心）：圆心 -> 一侧边 -> 弧 -> 另一侧边 -> 圆心。facing 为水平朝向（弧度，绕 y，0 = +z）。</summary>
+    public static List<(double X, double Z)> SectorOutline(double radius, double angleDeg, double facing, int arcSegments)
+    {
+        var pts = new List<(double, double)> { (0, 0) };
+        var half = angleDeg * Math.PI / 360.0;
+        for (var k = 0; k <= arcSegments; k++)
+        {
+            var a = facing - half + 2 * half * k / arcSegments;
+            pts.Add((Math.Sin(a) * radius, Math.Cos(a) * radius));
+        }
+
+        pts.Add((0, 0));
+        return pts;
+    }
+
+    /// <summary>冲向落点的时长：不超过 time，到点即停（距离 / 速度 再留 0.06 秒）。</summary>
+    public static double DashTimeToPoint(double dist, double speed, double time) => speed <= 0 ? time : Math.Min(time, dist / speed + 0.06);
 
     /// <summary>资源满时的提示字。</summary>
     public static string ReadyText(string lang) => lang switch
@@ -454,5 +490,30 @@ public static class ResourceMsg
         if (!int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out max)) return false;
         id = parts[0];
         return max > 0 && value >= 0 && value <= max;
+    }
+}
+
+/// <summary>逻辑层每局重新登记 mod 的结果（gfmod/_round.py 写的 round_status.json）。</summary>
+public static class RoundStatus
+{
+    public const string File = "round_status.json";
+
+    public static bool TryParse(string json, out int seq, out bool ok, out string error)
+    {
+        seq = 0;
+        ok = true;
+        error = "";
+        try
+        {
+            var root = JsonDocument.Parse(json).RootElement;
+            seq = root.TryGetProperty("seq", out var s) && s.ValueKind == JsonValueKind.Number ? s.GetInt32() : 0;
+            ok = !root.TryGetProperty("ok", out var o) || o.ValueKind != JsonValueKind.False;
+            error = root.TryGetProperty("error", out var e) && e.ValueKind == JsonValueKind.String ? e.GetString() : "";
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
     }
 }

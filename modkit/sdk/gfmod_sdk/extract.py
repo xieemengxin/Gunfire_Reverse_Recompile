@@ -21,7 +21,7 @@ _HERO_PARAMS = ("sid", "base", "name", "desc", "skills", "start_weapon", "extra_
 _MODE_PARAMS = ("id", "enter", "keys", "exit_key", "forbid", "show")   # 与运行时 gfmod.mode 的参数次序相同
 _LEVEL_PARAMS = ("id", "map", "rooms", "layer", "slot", "weight", "exclusive", "like", "info", "topology", "name", "insert_before")
 _GAME_MAP_PARAMS = ("id", "dir")
-_SKILL_PARAMS = ("sid", "key", "name", "cooldown", "desc", "icon", "hold", "charge_time", "charges", "interval", "cost")
+_SKILL_PARAMS = ("sid", "key", "name", "cooldown", "desc", "icon", "hold", "charge_time", "charges", "interval", "cost", "aim")
 _RESOURCE_PARAMS = ("id", "max", "gain", "only_in_mode", "decay", "decay_delay", "reset_on_death", "name")   # 与运行时 gfmod.resource 的参数次序相同   # 与运行时 gfmod.skill 的参数次序相同
 _EXTRA_KEY_RESERVED = ("W", "A", "S", "D", "E", "Q", "R", "F")      # 与运行时 _hero.EXTRA_KEY_RESERVED / 加载器同值
 _EXTRA_KEY_RE = re.compile(r"^([A-Z]|F([1-9]|1[0-2])|Mouse[3-6]|Keypad[0-9]|Alpha[5-9])$")
@@ -503,6 +503,7 @@ def _skill(call, cls, path, lineno):
     if isinstance(interval, bool) or not isinstance(interval, (int, float)) or not 0 <= interval <= 10:
         raise DeclarationError(path, lineno, "skill 的 interval 必须是 [0, 10] 内的秒数（两次使用的最小间隔）")
     cost = _cost(args.get("cost"), path, lineno)
+    aim = _spec_call(path, lineno, S.check_aim, "skill %s" % sid, args.get("aim"))
     icon = args.get("icon")
     if icon is not None and (not isinstance(icon, str) or not icon.lower().endswith(".png")):
         raise DeclarationError(path, lineno, "skill 的 icon 必须是 mod 目录里的 PNG 路径（相对 mod 根目录）")
@@ -535,9 +536,9 @@ def _skill(call, cls, path, lineno):
     if nodes[0]["params"].get("center") == "prev_end":
         raise DeclarationError(path, nodes[0]["lineno"], "skill %d 的第一个节点不能写 center=\"prev_end\"（它前面没有节点）" % sid)
     for i, n in enumerate(nodes):
-        if n["kind"] == "JumpAttack" and n["params"].get("toward") == "mark" and \
+        if n["kind"] == "JumpAttack" and n["params"].get("toward") == "mark" and aim is None and \
                 not any(m["kind"] == "Timer" and m["params"].get("mark", 0) > 0 for m in nodes[:i]):
-            raise DeclarationError(path, n["lineno"], "skill %d 的节点 %s 写了 toward=\"mark\"，但前面没有 mark > 0 的 Timer 节点（落点圈）" % (sid, n["name"]))
+            raise DeclarationError(path, n["lineno"], "skill %d 的节点 %s 写了 toward=\"mark\"，但技能没有 aim=、前面也没有 mark > 0 的 Timer 节点（落点圈）" % (sid, n["name"]))
     if nodes[0]["params"].get("when") == "after_hit":
         raise DeclarationError(path, nodes[0]["lineno"], "skill %d 的第一个节点不能写 when=\"after_hit\"（它前面没有节点）" % sid)
     if not hold:
@@ -566,6 +567,7 @@ def _skill(call, cls, path, lineno):
         "charges": charges,
         "interval": float(interval),
         "cost": cost,
+        "aim": aim,
         "forbid_rule": forbid,
         "show": show,
         "nodes": nodes,

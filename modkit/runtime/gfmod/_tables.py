@@ -42,11 +42,38 @@ def end_journal():
     g_Journal = None
 
 
+ABSENT = object()      # 日志里"原来没有这个属性"的记号：回滚时删掉
+
+
 def rollback():
     global g_Journal
     lJournal, g_Journal = g_Journal or [], None
     for oOwner, sName, oOld in reversed(lJournal):
-        setattr(oOwner, sName, oOld)
+        if oOld is ABSENT:
+            if sName in getattr(oOwner, '__dict__', {}):
+                delattr(oOwner, sName)
+        else:
+            setattr(oOwner, sName, oOld)
+
+
+def _record_attr(owner, name):
+    if g_Journal is not None:
+        dOwn = getattr(owner, '__dict__', None)
+        if isinstance(owner, type) and dOwn is not None:
+            g_Journal.append((owner, name, dOwn.get(name, ABSENT)))        # 类属性：记类自己 __dict__ 里的（继承来的不算"有"）
+        else:
+            g_Journal.append((owner, name, getattr(owner, name, ABSENT)))
+
+
+def set_attr(owner, name, value):
+    """有日志的 setattr：一轮 apply 出错时 rollback() 还原。"""
+    _record_attr(owner, name)
+    setattr(owner, name, value)
+
+
+def del_attr(owner, name):
+    _record_attr(owner, name)
+    delattr(owner, name)
 
 
 def _bind(module, name, value):

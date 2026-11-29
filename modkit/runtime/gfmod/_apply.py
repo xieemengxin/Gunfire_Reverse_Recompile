@@ -5,6 +5,7 @@ import importlib
 import sys
 import types
 
+from . import _log
 from . import _registry
 from . import _tables
 from . import _monster
@@ -358,9 +359,9 @@ def _restore(oOnlyCls=None):
         oVal = g_Saved[key]
         if oVal is _ABSENT:
             if sName in oCls.__dict__:
-                delattr(oCls, sName)
+                _tables.del_attr(oCls, sName)
         else:
-            setattr(oCls, sName, oVal)
+            _tables.set_attr(oCls, sName, oVal)
 
 
 def restore_patches():
@@ -414,7 +415,7 @@ def apply_patch_weapon(decl):
         dNew['m_Name'] = sName
     for k, v in dNew.items():
         _remember(oCls, k)
-        setattr(oCls, k, v)
+        _tables.set_attr(oCls, k, v)
     try:
         _check_bullet(getattr(oCls, 'm_ComponentAttr', None), iSID)
     except ValueError:
@@ -476,3 +477,11 @@ def rollback_round():
     _level.rollback_round()
     _act.rollback_round()
     _map.rollback_round()
+
+
+def after_rollback():
+    # 表与登记表已回到上一轮结束时：不经 _tables 的副作用按登记表重新同步（地图资源包表由 install_resources 整体写，出错时可能停在原表）
+    try:
+        _map.install_resources(True)        # 资源包表 = 原表 + 登记表里的地图（上一轮的）；失败的这一轮可能已经写过它
+    except Exception:
+        _log.write('GFDIAG round resync-error map resources')

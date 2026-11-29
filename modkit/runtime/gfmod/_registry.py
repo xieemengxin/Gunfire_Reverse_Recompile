@@ -49,20 +49,22 @@ def add_finalizer(key, fn):
 
 
 def apply():
+    # 全有或全无（见 _round）：出错时游戏的表、类属性与本平台各模块的登记表一起回到这一轮开始前（= 上一轮结束时）的状态
     from . import _apply
     from . import _tables
     del g_Finalizers[:]
-    _apply.begin_round()
     lOrder = list(_apply.KIND_ORDER)
     lOrdered = sorted(g_Decls, key=lambda d: lOrder.index(d['kind']) if d['kind'] in lOrder else len(lOrder))
     for dDecl in lOrdered:
         if dDecl['kind'] not in _apply.HANDLERS:
             raise ValueError('unknown declaration kind: %r' % (dDecl['kind'],))
-    # 先把怪物、关卡声明全部校验并建好（不写任何表），任何一个有问题就整轮不动
-    _apply.prepare(lOrdered)
+    oSnap = _round.snapshot()
     lSids = []
     _tables.begin_journal()
     try:
+        _apply.begin_round()
+        # 先把怪物、关卡声明全部校验并建好（不写任何表），任何一个有问题就整轮不动
+        _apply.prepare(lOrdered)
         for dDecl in lOrdered:
             _apply.HANDLERS[dDecl['kind']](dDecl)
             lSids.append(dDecl['sid'])
@@ -72,7 +74,9 @@ def apply():
             fn()
     except BaseException:
         _tables.rollback()
-        _apply.rollback_round()
+        _round.restore(oSnap)
+        del g_Finalizers[:]
+        _apply.after_rollback()
         raise
     _tables.end_journal()
     return lSids
@@ -118,3 +122,6 @@ def state():
         'maps': [d['sid'] for d in g_Decls if d['kind'] == 'game_map'],
         'mods': lMods,
     }
+
+
+from . import _round  # noqa: E402  放在末尾：apply 时用（_round 反过来按需用到本模块）

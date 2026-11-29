@@ -128,3 +128,25 @@ def test_toward_mark_needs_mark_timer(game):
     declare_skill(game, nodes=[('Aim', 'Timer', {'time': 1.0}), ('Dive', 'JumpAttack', {'toward': 'mark'})])
     with pytest.raises(ValueError, match='toward="mark"'):
         apply(game)
+
+
+def test_skill_aim_allows_toward_mark_and_is_validated(game):
+    declare_skill(game, nodes=[('Hop', 'JumpAttack', {'toward': 'mark', 'lift': 1.3, 'stop_on_hit': False, 'time': 0.15}),
+                               ('Dive', 'JumpAttack', {'toward': 'mark', 'speed': 32.0, 'time': 0.6}),
+                               ('Hit', 'DirectPos', {'shape': 'sector', 'facing': 'dash', 'angle': 140.0})])
+    game.gfmod._registry.g_Decls[-1]['meta']['aim'] = {'max_range': 15.0, 'shape': 'sector', 'radius': 5.0}
+    apply(game)
+    spec = game.gfmod._registry.g_Decls[-1]['spec']
+    assert spec['aim'] == {'max_range': 15.0, 'shape': 'sector', 'radius': 5.0, 'angle': 120.0, 'tap': 0.5, 'tap_time': 0.2}
+    oMod = module(game, 9081)
+    skill = FakeSkill()
+    oMod.Action(skill)
+    assert skill.m_Shown[0][1] == (0, 0, 15, 15, 30.0, 1.0)       # 起跳：不停在命中上，最短时长 = 总时长
+
+
+@pytest.mark.parametrize('aim,msg', [({'max_range': 0}, '超出范围'), ({'shape': 'cone'}, '之一'), ({'range': 3}, '没有参数'), ('far', 'aim 必须是')])
+def test_skill_aim_invalid(game, aim, msg):
+    declare_skill(game)
+    game.gfmod._registry.g_Decls[-1]['meta']['aim'] = aim
+    with pytest.raises(ValueError, match=msg):
+        apply(game)

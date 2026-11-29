@@ -337,7 +337,7 @@ RES_SRC = MODE_SRC.replace("from gfmod import hero, mode, node, skill", "from gf
 class Rage:
     pass
 
-@skill(9093, name="终结", cooldown=1, cost={"rage": "full"})
+@skill(9084, name="终结", cooldown=1, cost={"rage": "full"})
 class Fin:
     class Rise(node.JumpAttack):
         toward = "up"
@@ -356,11 +356,11 @@ def test_resource_and_finisher(tmp_path):
     decls = read_declarations(w(tmp_path, RES_SRC))
     r = [d for d in decls if d["kind"] == "resource"][0]
     assert r["sid"] == "rage" and r["max"] == 100 and r["gain"] == {"damage": 0.002, "kill": 3.0} and r["name"] == {"SimpleCN": "拳意"}
-    fin = [d for d in decls if d["kind"] == "skill" and d["sid"] == 9093][0]
+    fin = [d for d in decls if d["kind"] == "skill" and d["sid"] == 9084][0]
     assert fin["cost"] == {"rage": "full"} and fin["nodes"][2]["params"]["toward"] == "mark" and fin["nodes"][1]["params"]["confirm"] == "Mouse0"
     c = build_mod(tmp_path / "b", {"logic/m.py": RES_SRC})
     assert c["resources"] == [{"id": "rage", "max": 100, "name": {"SimpleCN": "拳意"}, "only_in_mode": "fist"}]
-    assert [s for s in c["skills"] if s["sid"] == 9093][0]["cost"] == {"rage": -1}
+    assert [s for s in c["skills"] if s["sid"] == 9084][0]["cost"] == {"rage": -1}
 
 
 @pytest.mark.parametrize("old,new,msg", [
@@ -380,3 +380,48 @@ def test_resource_build_checks(tmp_path):
         build_mod(tmp_path / "a", {"logic/m.py": RES_SRC.replace('only_in_mode="fist"', 'only_in_mode="palm"')})
     with pytest.raises(DeclarationError, match="没有在本 mod 里用 @resource 声明"):
         build_mod(tmp_path / "b", {"logic/m.py": RES_SRC.replace('cost={"rage": "full"}', 'cost={"mana": 5}')})
+
+
+def test_occupied_skill_sid_rejected(tmp_path):
+    src = 'from gfmod import node, skill\n@skill(9093, name="x", cooldown=1)\nclass A:\n    class W(node.Timer):\n        time = 0.2\n'
+    with pytest.raises(DeclarationError, match="已被游戏占用"):
+        build_mod(tmp_path / "a", {"logic/a.py": src})
+
+
+def test_game_ids_generator(tmp_path):
+    from gfmod_sdk import game_ids
+    src = tmp_path / "clientlogic"
+    for rel, text in (("cl_perform/load.py", "g_PerformPath = { }\ng_PerformPath[6101] = 'x'\n"),
+                      ("cl_platformdata/pc/__init__.py", "g_PerformPath[9002] = 'attack'\ng_PerformPath[9003] = 'attack'\n"),
+                      ("cl_platformdata/mobile/__init__.py", ""), ("cl_platformdata/pc/attack/p9093.py", "")):
+        (src / rel).parent.mkdir(parents=True, exist_ok=True)
+        (src / rel).write_text(text, encoding="utf-8")
+    ids = game_ids.generate(str(src))
+    assert ids == {6101, 9002, 9003, 9093}
+    out = tmp_path / "ids.json"
+    game_ids.write(ids, str(out))
+    import json
+    assert json.loads(out.read_text(encoding="utf-8"))["skill_ranges"] == [[6101, 6101], [9002, 9003], [9093, 9093]]
+    real = game_ids.skill_sids()
+    assert 9093 in real and 9084 not in real and 9081 not in real      # 入库清单：9093 被游戏占用，示例用的号是空号
+
+
+def test_skill_aim_extracted(tmp_path):
+    src = '''from gfmod import node, skill
+@skill(9082, name="砸地", cooldown=7, aim={"max_range": 15, "shape": "sector", "radius": 5, "angle": 140})
+class Slam:
+    class Hop(node.JumpAttack):
+        toward = "mark"
+        lift = 1.3
+        stop_on_hit = False
+    class Hit(node.DirectPos):
+        shape = "sector"
+        facing = "dash"
+'''
+    d = read_declarations(w(tmp_path, src))[0]
+    assert d["aim"] == {"max_range": 15.0, "shape": "sector", "radius": 5.0, "angle": 140.0, "tap": 0.5, "tap_time": 0.2}
+    assert d["nodes"][0]["params"]["lift"] == 1.3 and d["nodes"][1]["params"]["facing"] == "dash"
+    c = build_mod(tmp_path / "b", {"logic/s.py": src})
+    assert c["skills"][0]["aim"]["shape"] == "sector"
+    assert "之一" in err(tmp_path, src.replace('"shape": "sector", "radius"', '"shape": "cone", "radius"'))
+    assert "落点" in err(tmp_path, src.replace(', aim={"max_range": 15, "shape": "sector", "radius": 5, "angle": 140}', ''))

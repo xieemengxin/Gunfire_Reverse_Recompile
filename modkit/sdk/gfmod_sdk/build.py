@@ -7,6 +7,7 @@ import shutil
 import tempfile
 
 from . import mesh
+from . import game_ids
 from .errors import BuildError
 from .extract import DeclarationError, read_declarations
 
@@ -112,6 +113,12 @@ def _validate(decls):
                                    "%s %d 超出%s区间 [%d, %d]" % (what, d["sid"], label, lo, hi))
         if d["kind"] == "patch_weapon":
             continue        # 同一 mod 内可对同一 sid 写多个 patch，按声明顺序叠加
+        if d["kind"] in ("skill", "attack"):
+            occupied = game_ids.skill_sids()
+            if occupied is None:
+                raise BuildError("缺少游戏已占用技能号清单 %s（python3 -m gfmod_sdk.game_ids --src <反编译目录>/clientlogic 生成）" % game_ids.DATA_PATH)
+            if d["sid"] in occupied:
+                raise DeclarationError(d["path"], d["lineno"], "技能号 %d 已被游戏占用（游戏的 g_PerformPath / 技能模块里有它），请换一个空号" % d["sid"])
         if d["kind"] not in ("level", "game_map", "skill") and not _is_int(d["base"]):
             raise DeclarationError(d["path"], d["lineno"], "base 必须是整数")
         if d["sid"] in seen[d["kind"]]:
@@ -762,6 +769,7 @@ def build(src_dir, out_dir, compile_file=None):
         {"sid": d["sid"], "key": d["key"], "name": d["name"], "desc": d["desc"], "icon": d["icon"], "cooldown": d["cooldown"],
          "hold": d["hold"], "charge_time": d["charge_time"], "charges": d["charges"], "interval": d["interval"],
          **({"cost": {k: (-1 if v == "full" else v) for k, v in d["cost"].items()}} if d["cost"] else {}),
+         **({"aim": d["aim"]} if d["aim"] else {}),
          "forbid_rule": d["forbid_rule"], "show": d["show"],
          "nodes": [{"index": n["index"], "name": n["name"], "kind": n["kind"], "params": n["params"], "charge": n["charge"], "show": n["show"]}
                    for n in d["nodes"]]}

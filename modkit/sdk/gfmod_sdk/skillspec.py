@@ -39,6 +39,22 @@ def key_ok(key, allow_override=False):
     return bool(re.match(KEY_RE, key)) and key not in KEY_RESERVED
 
 
+def check_aim(where, aim):
+    """技能的 aim：None 或 {参数: 值}；返回补齐缺省后的 dict（或 None）。"""
+    if aim is None:
+        return None
+    if not isinstance(aim, dict):
+        raise SpecError('%s 的 aim 必须是 {"max_range": …, "shape": "circle"|"sector", "radius": …, "angle": …}' % where)
+    dOut = {}
+    for sName in sorted(aim):
+        if sName not in AIM:
+            raise SpecError('%s 的 aim 没有参数 %r（可用 %s）' % (where, sName, ' / '.join(sorted(AIM))))
+    for sName, (sType, oDef, oRange) in sorted(AIM.items()):
+        v = aim.get(sName, oDef)
+        dOut[sName] = _check_value(where + ' 的 aim', sName, (sType, oDef, False, oRange), v)
+    return dOut
+
+
 def check_key_binding(where, key, value, allow_none=False):
     """形态 / 英雄的按键绑定：值是技能 SID，或 {"skill": SID, "fallback": "swallow"|"vanilla"}；allow_none 时 None 表示只吃掉这个键（不放技能）。
     返回 {"skill": SID 或 None, "fallback": ...}。"""
@@ -95,6 +111,7 @@ PRIMITIVES = {
         'angle': ('float', 90.0, True, (1.0, 360.0)),         # 扇形全角（度）
         'height': ('float', 2.0, False, (0.1, 20.0)),         # 扇形高度（米）
         'center': ('enum', 'self', False, ('self', 'front', 'prev_end')),   # prev_end：上一个节点的终点（射线命中点 / 冲刺终点）
+        'facing': ('enum', 'aim', False, ('aim', 'dash')),    # 扇形 / 方向：aim = 准星水平方向；dash = 本次施放最近一次 JumpAttack 的水平方向
         'offset': ('float', 0.0, True, (0.0, 20.0)),          # center=front 时，中心在准星水平方向前方多远
         'target': ('enum', 'enemy', False, ('enemy', 'all')),
         'pierce_static': ('bool', False, False, None),
@@ -112,7 +129,8 @@ PRIMITIVES = {
         'aim': ('bool', False, False, None),                  # True：按准星落点算水平速度（落在准星处，不超过 h_speed）
     },
     'JumpAttack': {                                # 三维冲刺（不受重力）：朝上 / 朝下 / 朝准星 / 朝落点圈选定的点；碰到地形或敌人（stop_on_hit）或到时间结束
-        'toward': ('enum', 'aim', False, ('aim', 'up', 'down', 'mark')),   # mark：前面带落点圈（Timer mark>0）的节点选定的点
+        'toward': ('enum', 'aim', False, ('aim', 'up', 'down', 'mark')),   # mark：选定的落点（技能的 aim 指示器，或前面 Timer mark>0 的落点圈）；到点即停
+        'lift': ('float', 0.0, False, (0.0, 3.0)),            # 在地面上起冲时，方向 = 水平朝目标 + 向上 × lift（短促的起跳）；人在空中时不加
         'speed': ('float', 30.0, True, (5.0, 80.0)),          # 米/秒（原版上限约 50）
         'time': ('float', 0.5, True, (0.05, 3.0)),            # 最长时间（秒）
         'radius': ('float', 0.6, False, (0.1, 3.0)),
@@ -149,6 +167,17 @@ STEPS = {
     'jump': {'height': ('float', 2.0, (0.2, 8.0))},
 }
 STEP_DELAY = ('float', 0.0, (0.0, 10.0))
+
+# 技能的落点指示器（@skill(aim=...)，只有客户端用）：有它时按住键瞄准（地面显示范围，跟准星、受最远距离限制，人物照常移动），松开释放；
+# 按住不到 tap_time 秒就松开 = 轻点：落点取准星水平方向 max_range × tap。落点交给 JumpAttack(toward="mark")。
+AIM = {
+    'max_range': ('float', 15.0, (1.0, 60.0)),
+    'shape': ('enum', 'circle', ('circle', 'sector')),
+    'radius': ('float', 4.0, (0.5, 20.0)),
+    'angle': ('float', 120.0, (10.0, 360.0)),
+    'tap': ('float', 0.5, (0.0, 1.0)),
+    'tap_time': ('float', 0.2, (0.05, 1.0)),
+}
 RESERVED_STEPS = ('hand_anim', 'effect', 'sound')
 
 

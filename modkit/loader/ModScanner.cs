@@ -129,6 +129,7 @@ public sealed class SkillRow
     public double ChargeTime = 1.0;              // 蓄满的秒数
     public int Charges = 1;                      // 充能格数（MaxCover）
     public Dictionary<string, double> Cost = new(StringComparer.Ordinal);   // 花费的资源：id -> 数量（-1 = 要求满、扣到 0）
+    public AimSpec Aim;                          // 落点指示器（按住瞄准、松开释放）；null = 没有
     public double Interval;                      // 两次使用的最小间隔（秒）
     public int ForbidRule;                       // skillinfo.ForbidRule
     public Dictionary<string, List<SkillStep>> Show = new(StringComparer.Ordinal);   // start / end
@@ -141,6 +142,13 @@ public sealed class KeyBind
 {
     public int? Skill;
     public string Fallback = "swallow";
+}
+
+/// <summary>技能的落点指示器（@skill(aim=...)）。</summary>
+public sealed class AimSpec
+{
+    public double MaxRange = 15, Radius = 4, Angle = 120, Tap = 0.5, TapTime = 0.2;
+    public string Shape = "circle";
 }
 
 /// <summary>英雄的资源条（@resource）：逻辑层权威计数，客户端技能栏显示。</summary>
@@ -437,6 +445,16 @@ public static class ModScanner
             ModDir = dir
         };
         ReadShow(k, row.Show);
+        if (k.TryGetProperty("aim", out var aim) && aim.ValueKind == JsonValueKind.Object)
+        {
+            double D(string n, double def) => aim.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : def;
+            row.Aim = new AimSpec
+            {
+                MaxRange = D("max_range", 15), Radius = D("radius", 4), Angle = D("angle", 120), Tap = D("tap", 0.5), TapTime = D("tap_time", 0.2),
+                Shape = Str(aim, "shape") ?? "circle"
+            };
+        }
+
         if (k.TryGetProperty("cost", out var cost) && cost.ValueKind == JsonValueKind.Object)
             foreach (var c in cost.EnumerateObject())
                 if (c.Value.ValueKind == JsonValueKind.Number) row.Cost[c.Name] = c.Value.GetDouble();

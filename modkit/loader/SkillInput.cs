@@ -24,6 +24,7 @@ public class SkillTicker : MonoBehaviour
     void Update()
     {
         if (!Plugin.Active) return;
+        RoundNotice.Tick();
         try
         {
             SkillInput.Tick();
@@ -48,8 +49,7 @@ public class SkillTicker : MonoBehaviour
         try
         {
             FovTween.LateTick();
-            HitStop.Tick();
-            MarkRing.Tick();
+            AimIndicator.Tick();
             LaunchFx.LateTick();
             SkillBar.Tick();
             HudHide.Tick(HeroWar.Active);
@@ -75,6 +75,7 @@ sealed class SkillBinding
 static class SkillInput
 {
     static readonly Dictionary<int, double> pendingCharge = new();
+    static readonly Dictionary<int, Vector3> pendingAim = new();
     public static readonly List<SkillBinding> Bindings = new();
     static int boundHero = -1;
     static string boundMode;
@@ -85,9 +86,19 @@ static class SkillInput
         boundHero = -1;
         boundMode = null;
         pendingCharge.Clear();
+        pendingAim.Clear();
+        if (AimIndicator.Previewing) AimIndicator.EndPreview(false, "reset");
         InputGate.Clear();
         ResourceState.Clear();
         SkillBar.Rebuild();
+    }
+
+    /// <summary>技能的 aim 指示器松开时定下的落点（只取一次）。</summary>
+    public static Vector3? TakePendingAim(int sid)
+    {
+        if (!pendingAim.TryGetValue(sid, out var p)) return null;
+        pendingAim.Remove(sid);
+        return p;
     }
 
     /// <summary>InitSkill 同步执行技能委托时，解释器从这里取这次的蓄力比例（只取一次）。</summary>
@@ -136,6 +147,7 @@ static class SkillInput
 
     static void Rebind(HeroRow hero, string mode)
     {
+        if (AimIndicator.Previewing) AimIndicator.EndPreview(false, "rebind");
         Bindings.Clear();
         InputGate.Clear();
         boundHero = hero.Sid;
@@ -287,17 +299,28 @@ static class SkillInput
                 SkillDiag.Log($"skill-key-refused-{b.Row?.Sid}-{why}", $"skill key refused sid={b.Row?.Sid} key={b.KeyName} why={why}", 10);
 
             if (b.Row == null) continue;
-            var d = SkillInputLogic.Step(b.State, down, up, can, b.Row.Hold, b.Row.ChargeTime, now, out var ratio);
+            // 有落点指示器（aim）的技能：按住瞄准、松开释放（不论 hold）；没有蓄力参数时蓄力比例无用
+            var aimed = b.Row.Aim != null;
+            var d = SkillInputLogic.Step(b.State, down, up, can, b.Row.Hold || aimed, b.Row.ChargeTime, now, out var ratio);
             switch (d)
             {
                 case SkillDecision.StartCharge:
                     SkillDiag.Log("skill-charge-" + b.Row.Sid, $"skill charge-start sid={b.Row.Sid} key={b.KeyName}", 10);
+                    if (aimed) AimIndicator.BeginPreview(b.Row);
                     break;
                 case SkillDecision.Cancel:
                     SkillDiag.Log("skill-cancel-" + b.Row.Sid, $"skill charge-cancel sid={b.Row.Sid} reason={why}", 10);
+                    if (aimed) AimIndicator.EndPreview(false, why ?? "cancel");
                     break;
                 case SkillDecision.Fire:
+                    if (aimed)
+                    {
+                        var p = AimIndicator.EndPreview(true, "release");
+                        if (p is Vector3 pv) pendingAim[b.Row.Sid] = pv;
+                    }
+
                     Fire(b, ratio);
+                    pendingAim.Remove(b.Row.Sid);
                     break;
             }
         }

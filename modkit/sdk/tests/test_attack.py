@@ -180,10 +180,18 @@ def test_attack_sid_out_of_range(tmp_path, sid):
     assert e.value.lineno == 3 and "9000" in e.value.message
 
 
-@pytest.mark.parametrize("sid", [9000, 9999])
+@pytest.mark.parametrize("sid", [9000, 9995])        # 9999 在区间内，但已被游戏占用（见 test_occupied_sid_rejected）
 def test_attack_sid_range_edges(tmp_path, sid):
     assert ATTACK_SID_RANGE == (9000, 9999)
     run_build(tmp_path, {"logic/a.py": ATK % (sid, 1)})
+
+
+@pytest.mark.parametrize("sid", [9093, 9999, 9002])
+def test_occupied_sid_rejected(tmp_path, sid):
+    # 游戏已占用的技能号（入库清单 gfmod_sdk/data/game_skill_sids.json）在构建期就拦住，不等到游戏里才报
+    with pytest.raises(DeclarationError) as e:
+        run_build(tmp_path, {"logic/a.py": ATK % (sid, 1)})
+    assert "已被游戏占用" in e.value.message
 
 
 def test_attack_non_int_sid_and_base(tmp_path):

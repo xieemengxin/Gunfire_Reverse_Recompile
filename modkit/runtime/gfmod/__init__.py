@@ -84,18 +84,19 @@ def hero(sid, base, name, desc=None, skills=None, start_weapon=None, extra_skill
 node = _skill.NodeApi()
 
 
-def skill(sid, key=None, name=None, cooldown=None, desc=None, icon=None, hold=False, charge_time=1.0, charges=1, interval=0.0, cost=None):
+def skill(sid, key=None, name=None, cooldown=None, desc=None, icon=None, hold=False, charge_time=1.0, charges=1, interval=0.0, cost=None, aim=None):
     # 从零实现的主动技能（不克隆原版技能）。sid 取 9001–9999 的空号（与 @attack 共用号段）；key：作为额外技能时的按键（Unity KeyCode 名，不能用 W/A/S/D/E/Q/R/F；
     # 只经 @mode / @hero(keys=...) 绑定的技能可以不写）；name、cooldown 必填；
     # cooldown：冷却秒数（换算成 m_BaseAttrData['ColdTime']，类体可覆盖）；hold=True：按住蓄力、松开释放，charge_time 秒蓄满；
     # charges：充能格数（MaxCover，一格冷却完接着下一格，每格 cooldown 秒）；interval：两次使用的最小间隔（UseInterval，秒）。
+    # aim：落点指示器 {"max_range", "shape": "circle"|"sector", "radius", "angle", "tap", "tap_time"}（只有客户端用）：按住瞄准、松开释放，落点交给 JumpAttack(toward="mark")。
     # cost：花费的资源 {"rage": "full" | 数量}（@resource；不够时放不出，放出时扣除，full = 要求满、扣到 0）。
     # icon：技能栏图标（mod 目录里的 PNG，只有客户端用）；desc 只有客户端用。
     # 类体：m_* 是 CPerform 属性（m_BaseAttrData 与缺省值合并）；内部类是节点（按声明顺序编号、依次运行）；show 是表现时间线（只有客户端用）。
     def deco(cls):
         _registry.declare('skill', _mod_id_of(cls), sid, None, cls,
                           {'key': key, 'name': name, 'desc': desc, 'icon': icon, 'cooldown': cooldown, 'hold': hold, 'charge_time': charge_time,
-                           'charges': charges, 'interval': interval, 'cost': cost})
+                           'charges': charges, 'interval': interval, 'cost': cost, 'aim': aim})
         return cls
     return deco
 

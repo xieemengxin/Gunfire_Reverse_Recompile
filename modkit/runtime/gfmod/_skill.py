@@ -195,10 +195,14 @@ def collect(decl):
         raise ValueError('skill %d: the first node cannot use when="after_hit"' % iSID)
     if lNodes[0]['fixed'].get('center') == 'prev_end':
         raise ValueError('skill %d: the first node cannot use center="prev_end"' % iSID)
+    try:
+        dAim = S.check_aim('skill %d' % iSID, dMeta.get('aim'))
+    except S.SpecError as e:
+        raise ValueError(str(e))
     for i, dNode in enumerate(lNodes):
-        if dNode['kind'] == 'JumpAttack' and dNode['fixed'].get('toward') == 'mark' and \
+        if dNode['kind'] == 'JumpAttack' and dNode['fixed'].get('toward') == 'mark' and dAim is None and \
                 not any(d['kind'] == 'Timer' and d['fixed'].get('mark', 0) > 0 for d in lNodes[:i]):
-            raise ValueError('skill %d: node %s uses toward="mark" but no earlier Timer node has mark > 0' % (iSID, dNode['name']))
+            raise ValueError('skill %d: node %s uses toward="mark" but the skill has no aim= and no earlier Timer node has mark > 0' % (iSID, dNode['name']))
     if not bHold:
         for dNode in lNodes:
             if dNode['charge']:
@@ -212,7 +216,7 @@ def collect(decl):
         raise ValueError('skill %d: m_BaseAttrData must be a dict' % iSID)
     decl['spec'] = {'nodes': lNodes, 'attrs': dAttrs, 'callbacks': dCallbacks, 'show': dShow,
                     'cooldown': float(fCool), 'hold': bHold, 'charge_time': float(fChargeTime),
-                    'charges': iCharges, 'interval': float(fInterval), 'cost': dCost}
+                    'charges': iCharges, 'interval': float(fInterval), 'cost': dCost, 'aim': dAim}
     return decl['spec']
 
 

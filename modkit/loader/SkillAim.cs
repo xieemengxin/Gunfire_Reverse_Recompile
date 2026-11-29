@@ -1,103 +1,233 @@
-// 落点圈（Timer mark>0）与节点确认键（Timer confirm）：只在施放者自己的客户端。
-// 落点圈：LineRenderer 画的地面圆，每帧跟着准星落点（GetSceneCenterPosition，离自己太远时水平拉回 mark_range 以内，再 GetGroundPos 贴地），
-// 节点结束时定下（SkillRun.MarkPoint），JumpAttack toward="mark" 朝它冲刺。日志关键字 GFDIAG skill mark。
+// 落点指示器（通用）：只在施放者自己的客户端。两种来源共用一套：
+//   * 技能的 aim（@skill(aim=...)）：按住键时预览（技能还没放、没有技能对象），松开时定下落点交给技能；
+//   * Timer 节点的 mark（悬停选点）：节点期间显示，节点结束时定下落点。
+// 落点：镜头中心射线打地面（掩码同游戏的落地检测 0xC1000001：层 0 / 24 / 30 / 31），离自己水平超过最远距离时拉回，指向天空时取准星水平方向最远处；
+// 再从上方向下打一条射线贴地。画法：优先用原版落点预制体 Res/Effects/Prefabs/common/landing_point（投掷物落点用的，按半径缩放）做地面效果，
+// 再用 LineRenderer 画精确的范围边界（圆 / 扇形）与从自己指向落点的线。取不到预制体时只用 LineRenderer。日志关键字 GFDIAG skill aim。
+// 落点交给 SkillRun.MarkPoint，JumpAttack(toward="mark") 朝它冲刺。
 using System;
 using SkillBolt;
 using UnityEngine;
 
 namespace GFMod.Loader;
 
-static class MarkRing
+static class AimIndicator
 {
-    const int Segments = 48;
-    public static SkillRun Owner;
+    const string PrefabPath = "Res/Effects/Prefabs/common/landing_point";
+    const int GroundMask = unchecked((int)0xC1000001);
+    const int CircleSegments = 48, ArcSegments = 24;
+
+    // 当前显示的是谁的：预览（技能的 aim）或落点圈（Timer mark）
+    static SkillRow previewRow;
+    static float previewStart;
+    public static SkillRun MarkOwner;
+    static float radius, range, angle;
+    static bool sector;
     public static Vector3 Point;
-    static TimerCartoon cartoon;
-    static float radius, range;
-    static GameObject go;
-    static LineRenderer line;
+    public static Vector3 Facing = Vector3.forward;
 
-    public static void Show(SkillRun run, TimerCartoon t, float r, float maxRange)
+    static Transform prefab;
+    static bool prefabTried;
+    static GameObject lineGo;
+    static LineRenderer edge, arrow;
+
+    public static bool Previewing => previewRow != null;
+
+    public static void BeginPreview(SkillRow row)
     {
-        try
-        {
-            Owner = run;
-            cartoon = t;
-            radius = r;
-            range = maxRange;
-            if (go == null)
-            {
-                go = new GameObject("gfmod_mark_ring");
-                UnityEngine.Object.DontDestroyOnLoad(go);
-                line = go.AddComponent<LineRenderer>();
-                line.useWorldSpace = true;
-                line.loop = true;
-                line.positionCount = Segments;
-                line.widthMultiplier = 0.12f;
-                string used = null;
-                foreach (var name in new[] { "Sprites/Default", "UI/Default", "Unlit/Color" })
-                {
-                    var sh = Shader.Find(name);
-                    if (sh == null) continue;
-                    line.material = new Material(sh);
-                    used = name;
-                    break;
-                }
-
-                var c = new Color(1f, 0.55f, 0.1f, 0.9f);
-                line.startColor = c;
-                line.endColor = c;
-                SkillDiag.Log("skill-mark-shader", $"skill mark ring created shader={used ?? "(none: default material)"}", 3);
-            }
-
-            go.SetActive(true);
-            Place();
-            SkillDiag.Log("skill-mark-show-" + run.Row.Sid, $"skill mark show sid={run.Row.Sid} radius={r:0.0} range={maxRange:0.0} at={Point}", 10);
-        }
-        catch (Exception e)
-        {
-            SkillDiag.Error("mark show", e);
-        }
+        previewRow = row;
+        previewStart = Time.time;
+        Configure((float)row.Aim.Radius, (float)row.Aim.MaxRange, (float)row.Aim.Angle, row.Aim.Shape == "sector");
+        SkillDiag.Log("skill-aim-begin-" + row.Sid, $"skill aim preview sid={row.Sid} shape={row.Aim.Shape} radius={row.Aim.Radius:0.0} range={row.Aim.MaxRange:0.0} prefab={(prefab != null)}", 10);
     }
 
-    static void Place()
+    /// <summary>结束预览；fire 时返回最终落点（按住不到 tap_time 秒 = 轻点：准星水平方向 max_range × tap）。</summary>
+    public static Vector3? EndPreview(bool fire, string why)
     {
-        var skill = Owner.Skill;
-        var self = CArgBase.CrtArgSelfPos(skill);
-        var aim = CArgBase.GetSceneCenterPosition(skill, cartoon, false);
-        var (x, z) = SkillMath.ClampHorizontal(self.x, self.z, aim.x, aim.z, range);
-        Point = CArgBase.GetGroundPos(skill, new Vector3((float)x, Math.Max(aim.y, self.y) + 0.5f, (float)z));
-        for (var k = 0; k < Segments; k++)
+        var row = previewRow;
+        previewRow = null;
+        Vector3? result = null;
+        if (row != null && fire)
         {
-            var a = k * Mathf.PI * 2f / Segments;
-            line.SetPosition(k, Point + new Vector3(Mathf.Cos(a) * radius, 0.05f, Mathf.Sin(a) * radius));
+            var held = Time.time - previewStart;
+            var tap = held < row.Aim.TapTime;
+            if (Place(tap, (float)row.Aim.Tap)) result = Point;
+            SkillDiag.Log($"skill-aim-fire-{row.Sid}-{tap}", $"skill aim fire sid={row.Sid} held={held:0.00} tap={tap} point={Point} dist={Flat(Point - Self()).magnitude:0.0}", 20);
         }
+        else if (row != null) SkillDiag.Log($"skill-aim-cancel-{row.Sid}-{why}", $"skill aim cancel sid={row.Sid} why={why}", 10);
+
+        if (MarkOwner == null) SetVisible(false);
+        return result;
+    }
+
+    public static void BeginMark(SkillRun run, float r, float maxRange)
+    {
+        MarkOwner = run;
+        Configure(r, maxRange, 360f, false);
+        SkillDiag.Log("skill-aim-mark-" + run.Row.Sid, $"skill aim mark sid={run.Row.Sid} radius={r:0.0} range={maxRange:0.0} prefab={(prefab != null)} at={Point}", 10);
+    }
+
+    public static Vector3? EndMark(SkillRun run, string why)
+    {
+        if (MarkOwner != run) return null;
+        MarkOwner = null;
+        SetVisible(false);
+        SkillDiag.Log($"skill-aim-mark-end-{run.Row.Sid}-{why}", $"skill aim mark-end sid={run.Row.Sid} why={why} point={Point}", 10);
+        return Point;
     }
 
     public static void Tick()
     {
-        if (Owner == null) return;
-        if (Owner.Finished)
-        {
-            Hide("finished");
-            return;
-        }
-
-        try { Place(); }
+        if (MarkOwner != null && MarkOwner.Finished) EndMark(MarkOwner, "finished");
+        if (previewRow == null && MarkOwner == null) return;
+        try { Place(false, 0f); }
         catch (Exception e)
         {
-            SkillDiag.Error("mark tick", e);
-            Hide("error");
+            SkillDiag.Error("aim tick", e);
+            previewRow = null;
+            MarkOwner = null;
+            SetVisible(false);
         }
     }
 
-    public static void Hide(string why)
+    // ---- 计算 ----
+    static Vector3 Self()
     {
-        if (Owner != null) SkillDiag.Log("skill-mark-hide-" + why, $"skill mark hide why={why} at={Point}", 10);
-        Owner = null;
-        cartoon = null;
-        try { if (go != null) go.SetActive(false); }
+        var t = CharacterMotionManager.HeroTran;
+        return t != null ? t.position : Vector3.zero;
+    }
+
+    static Vector3 Flat(Vector3 v) => new(v.x, 0, v.z);
+
+    static bool Place(bool tap, float tapRatio)
+    {
+        var self = Self();
+        var cam = CameraManager.MainCameraCom ?? Camera.main;
+        Vector3 fwd;
+        (double, double)? hit = null;
+        var hitY = self.y;
+        if (cam != null)
+        {
+            var ray = cam.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
+            fwd = ray.direction;
+            if (Physics.Raycast(ray, out var h, range * 3f + 20f, GroundMask))
+            {
+                hit = (h.point.x, h.point.z);
+                hitY = h.point.y;
+            }
+        }
+        else fwd = CharacterMotionManager.HeroTran != null ? CharacterMotionManager.HeroTran.forward : Vector3.forward;
+
+        var (x, z) = SkillMath.AimPoint(self.x, self.z, hit, fwd.x, fwd.z, range, tap, tapRatio);
+        var top = new Vector3((float)x, Math.Max(self.y, hitY) + 3f, (float)z);
+        Point = Physics.Raycast(top, Vector3.down, out var g, 60f, GroundMask) ? g.point : new Vector3((float)x, self.y, (float)z);
+        var face = Flat(Point - self);
+        Facing = face.sqrMagnitude > 0.25f ? face.normalized : (Flat(fwd).sqrMagnitude > 1e-6f ? Flat(fwd).normalized : Vector3.forward);
+        Draw(self);
+        return true;
+    }
+
+    // ---- 画 ----
+    static void Configure(float r, float maxRange, float ang, bool isSector)
+    {
+        radius = r;
+        range = maxRange;
+        angle = ang;
+        sector = isSector;
+        EnsureObjects();
+        SetVisible(true);
+        try { Place(false, 0f); }
+        catch (Exception e) { SkillDiag.Error("aim place", e); }
+    }
+
+    static void EnsureObjects()
+    {
+        if (!prefabTried)
+        {
+            prefabTried = true;
+            try
+            {
+                prefab = ObjectPoolManager.Instance?.CreatePersistGameObject(PrefabPath);
+                if (prefab != null) UnityEngine.Object.DontDestroyOnLoad(prefab.gameObject);
+                SkillDiag.Log("skill-aim-prefab", $"skill aim prefab {PrefabPath} loaded={(prefab != null)}", 3);
+            }
+            catch (Exception e)
+            {
+                prefab = null;
+                SkillDiag.Log("skill-aim-prefab", $"skill aim prefab {PrefabPath} failed: {e.Message} (line ring only)", 3);
+            }
+        }
+
+        if (lineGo != null) return;
+        lineGo = new GameObject("gfmod_aim_indicator");
+        UnityEngine.Object.DontDestroyOnLoad(lineGo);
+        edge = NewLine(lineGo, "edge", new Color(1f, 0.55f, 0.1f, 0.95f), 0.1f);
+        var arrowGo = new GameObject("arrow");
+        arrowGo.transform.SetParent(lineGo.transform, false);
+        arrow = NewLine(arrowGo, "arrow", new Color(1f, 0.85f, 0.3f, 0.7f), 0.06f);
+    }
+
+    static LineRenderer NewLine(GameObject go, string what, Color c, float width)
+    {
+        var line = go.AddComponent<LineRenderer>();
+        line.useWorldSpace = true;
+        line.widthMultiplier = width;
+        string used = null;
+        foreach (var name in new[] { "Sprites/Default", "UI/Default", "Unlit/Color" })
+        {
+            var sh = Shader.Find(name);
+            if (sh == null) continue;
+            line.material = new Material(sh);
+            used = name;
+            break;
+        }
+
+        line.startColor = c;
+        line.endColor = c;
+        SkillDiag.Log("skill-aim-line-" + what, $"skill aim line {what} shader={used ?? "(none: default material)"}", 3);
+        return line;
+    }
+
+    static void SetVisible(bool on)
+    {
+        try
+        {
+            if (lineGo != null) lineGo.SetActive(on);
+            if (prefab != null) prefab.gameObject.SetActive(on);
+        }
         catch { }
+    }
+
+    static void Draw(Vector3 self)
+    {
+        var y = 0.06f;
+        if (sector && angle < 359f)
+        {
+            var facing = Math.Atan2(Facing.x, Facing.z);
+            var pts = SkillMath.SectorOutline(radius, angle, facing, ArcSegments);
+            edge.loop = false;
+            edge.positionCount = pts.Count;
+            for (var k = 0; k < pts.Count; k++) edge.SetPosition(k, Point + new Vector3((float)pts[k].X, y, (float)pts[k].Z));
+        }
+        else
+        {
+            edge.loop = true;
+            edge.positionCount = CircleSegments;
+            for (var k = 0; k < CircleSegments; k++)
+            {
+                var a = k * Mathf.PI * 2f / CircleSegments;
+                edge.SetPosition(k, Point + new Vector3(Mathf.Sin(a) * radius, y, Mathf.Cos(a) * radius));
+            }
+        }
+
+        arrow.positionCount = 2;
+        arrow.SetPosition(0, new Vector3(self.x, Point.y + y, self.z));
+        arrow.SetPosition(1, Point + new Vector3(0, y, 0));
+        if (prefab != null)
+        {
+            prefab.position = Point + new Vector3(0, 0.02f, 0);
+            prefab.localScale = new Vector3(radius * 2f, 1f, radius * 2f);      // 预制体约半径 0.5（推测）：缩放 = 2 × 半径；精确边界看 LineRenderer
+        }
     }
 }
 

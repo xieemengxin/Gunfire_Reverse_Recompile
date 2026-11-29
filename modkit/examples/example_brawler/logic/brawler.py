@@ -2,7 +2,7 @@
 # 形态内禁用武器（开火、换枪、开镜、装填、投掷都不交给原版），按键改为：
 #   右键 = 崩拳（按住蓄力、松开冲拳：冲刺命中第一个敌人即停 -> 拳击把面前的敌人沿出拳方向打飞）
 #   Shift = 冲天拳（前方命中的敌人被击飞，自己跃起）；冲天拳冷却中时 Shift 交还原版冲刺
-#   E = 砸地（朝准星处跃起，落地冲击：伤害、向外推开、硬直）
+#   E = 砸地（按住瞄准：地面扇形指示器跟准星、最远 15 米；松开后弧线突进扑向落点，落地扇形冲击；轻点直接砸向前方）
 #   左键 = 手炮（瞬发命中扫描 + 命中点爆炸；4 发充能、逐发恢复，最小间隔 0.33 秒）
 #   Q = 毁天灭地（拳意满时：升空 -> 悬停选点（地面圆圈，左键确认或超时）-> 俯冲砸下；空中免伤）
 #   拳意：只在拳法形态内、按造成的伤害与击杀增长，死亡清零；技能栏上方显示，满时提示"就绪"
@@ -43,12 +43,14 @@ CANNON = {                          # 手炮（形态内左键）：4 发充能�
     "direct_att": 1.0, "blast_att": 0.7,              # 直击 / 爆炸伤害 = 技能 Att x 倍数
     "blast_radius": 3.0, "blast_knock": 3.0,          # 爆炸半径、把周围敌人向外推多远（米）
 }
-SLAM = {                            # 砸地（形态内 E）：朝准星跃起，落地砸出冲击
+SLAM = {                            # 砸地（形态内 E）：按住瞄准（地面扇形指示器，跟准星），松开后弧线突进扑向落点，落地冲击
     "cooldown": 7.0,
-    "up_speed": 9.0, "max_h_speed": 16.0, "down_speed": 18.0,    # 起跳竖直速度、水平速度上限（按准星落点算，不超过它）、过最高点后的额外下落速度
-    "radius": 5.5, "att": 1.4,                                    # 冲击半径、伤害倍数
-    "knock_distance": 6.0, "knock_time": 0.35, "knock_lift": 0.8, "stun": 0.9,
-    "shake_amp": 7.0,
+    "max_range": 15.0, "tap": 0.5,                                # 最远落点距离（米）；轻点 E 时落点取准星方向最远距离的几成
+    "hop_speed": 14.0, "hop_time": 0.15, "hop_lift": 1.3,         # 起跳：速度、时长（秒）、向上分量（只在地面上起冲时加；人在空中直接俯冲）
+    "dive_speed": 32.0, "dive_time": 0.6,                         # 扑向落点：速度（米/秒）、最长时间（到点即停）
+    "radius": 5.0, "angle": 140.0, "height": 3.0, "att": 1.4,     # 冲击：朝突进方向的扇形（半径、全角、高度）、伤害倍数
+    "knock_distance": 7.0, "knock_time": 0.35, "knock_lift": 1.1, "stun": 0.9,   # 命中的敌人被向前上方击退并硬直
+    "shake_amp": 8.0,
 }
 FINALE = {                          # 终结技"毁天灭地"（形态内 Q，拳意满时）
     "rage_max": 100, "rage_per_damage": 0.002, "rage_per_kill": 3.0,   # 拳意上限；每点伤害 / 每次击杀加多少（只在拳法形态内增长，死亡清零）
@@ -104,35 +106,45 @@ class CollapsingFist:
 
 
 @skill(sid=9082, cooldown=SLAM["cooldown"],
+       aim={"max_range": SLAM["max_range"], "shape": "sector", "radius": SLAM["radius"], "angle": SLAM["angle"], "tap": SLAM["tap"]},
        name={"SimpleCN": "砸地", "TraditionCN": "砸地", "English": "Ground Slam"},
-       desc={"SimpleCN": "朝准星处跃起，落地砸出冲击：周围的敌人受到伤害、被向外推开并硬直。",
-             "English": "Leap toward the crosshair and slam down: nearby enemies are hit, pushed outward and staggered."})
+       desc={"SimpleCN": "按住瞄准落点，松开后跃起扑向落点、砸地：前方扇形内的敌人受到伤害，被向前上方击退并硬直。轻点直接砸向前方。",
+             "English": "Hold to aim, release to leap at the spot and slam: enemies in the cone ahead are hit, knocked up and forward, and staggered. Tap to slam straight ahead."})
 class GroundSlam:
     m_BaseAttrData = {"Att": 50000}
-    m_ForbidRule = 0                                   # 跳跃期间不加禁止规则
+    m_ForbidRule = 0                                   # 突进期间不加禁止规则
 
-    class Leap(node.JumpCrash):                        # 抛物线起跳，落在准星处（水平速度不超过上限），落地结束
-        up_speed = SLAM["up_speed"]
-        h_speed = SLAM["max_h_speed"]
-        down_speed = SLAM["down_speed"]
-        aim = True
+    class Hop(node.JumpAttack):                        # 短促的弧线起跳（受控突进，不靠重力）；人在空中时直接朝落点
+        toward = "mark"
+        lift = SLAM["hop_lift"]
+        speed = SLAM["hop_speed"]
+        time = SLAM["hop_time"]
+        stop_on_hit = False
 
-    class Impact(node.DirectPos):                      # 落地点（此刻自己的位置）的冲击
+    class Dive(node.JumpAttack):                       # 高速直扑落点：碰到地面 / 敌人或到点即停
+        toward = "mark"
+        speed = SLAM["dive_speed"]
+        time = SLAM["dive_time"]
+
+    class Impact(node.DirectPos):                      # 落地瞬间：以落点为中心、朝突进方向的扇形
+        shape = "sector"
         radius = SLAM["radius"]
+        angle = SLAM["angle"]
+        height = SLAM["height"]
         center = "self"
+        facing = "dash"
         target = "enemy"
         show = {"start": [{"do": "camera_shake", "time": 0.35, "speed": 14.0, "amp": [0.0, 0.0, SLAM["shake_amp"]]},
-                          {"do": "hitstop", "time": 0.05, "scale": 0.1}]}
+                          {"do": "hitstop", "time": 0.06, "scale": 0.05}]}
 
         @classmethod
         def Hit(cls, skill):
             cl_action.PerformDamage(skill, {"Att": int(skill.m_Cache["Att"] * SLAM["att"])})
-            vCenter = cls.origin(skill) or skill.GetAttack().GetPos()      # 冲击中心（客户端报的球心；没有时用自己的位置）
-            fx.knockback(skill, away_from=vCenter, distance=SLAM["knock_distance"], time=SLAM["knock_time"],
+            fx.knockback(skill, dir=cls.direction(skill), distance=SLAM["knock_distance"], time=SLAM["knock_time"],
                          stun=SLAM["stun"], lift=SLAM["knock_lift"])
 
     class Recover(node.Timer):                         # 收招
-        time = 0.3
+        time = 0.25
 
 
 @skill(sid=9083, cooldown=SKYWARD["cooldown"],

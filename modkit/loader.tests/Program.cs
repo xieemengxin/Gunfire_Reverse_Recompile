@@ -702,6 +702,9 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
         var tmp = NewRoot();
         CopyDir(Path.Combine(built, "example_brawler"), Path.Combine(tmp, "example_brawler"));
         var ex = ModScanner.Scan(tmp);
+        var slam = ex.Ok ? ex.Mods[0].Skills.Find(k => k.Sid == 9082) : null;
+        Check("示例 example_brawler：砸地按住瞄准（扇形指示器）+ 弧线突进 + 扇形冲击", slam != null && slam.Aim != null && slam.Aim.Shape == "sector" &&
+              string.Join(",", slam.Nodes.ConvertAll(n => n.Kind)) == "JumpAttack,JumpAttack,DirectPos,Timer" && slam.Nodes[2].Str["facing"] == "dash", ex.Error);
         Check("示例 example_brawler：@skill、拳法形态与英雄按键覆盖", ex.Ok && ex.Mods[0].Skills.Count >= 4 && ex.Mods[0].ModeRows.Count == 1 &&
               ex.Mods[0].Heroes[0].Modes[0] == "fist" && ex.Mods[0].Heroes[0].Keys["E"].Skill == 9090 && ex.Mods[0].ModeRows[0].Keys["LeftShift"].Fallback == "vanilla", ex.Error);
     }
@@ -821,6 +824,26 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
     Check("花费：资源没声明", !ModScanner.Scan(root).Ok);
     File.WriteAllText(Path.Combine(d, "client.json"), Client("{\"id\":\"rage\",\"max\":100,\"name\":{},\"only_in_mode\":\"palm\"}", ""));
     Check("资源：形态没声明", !ModScanner.Scan(root).Ok);
+}
+
+// ---- 落点指示器、到点即停、每局结果、重做的砸地 ----
+{
+    var (x1, z1) = SkillMath.AimPoint(0, 0, (30, 40), 0, 1, 15, false, 0.5);
+    Check("落点：准星打到的点太远时拉回最远距离", Math.Abs(x1 - 9) < 1e-9 && Math.Abs(z1 - 12) < 1e-9);
+    var (x2, z2) = SkillMath.AimPoint(0, 0, null, 3, 4, 15, false, 0.5);
+    Check("落点：指向天空时取准星水平方向最远处", Math.Abs(x2 - 9) < 1e-9 && Math.Abs(z2 - 12) < 1e-9);
+    var (x3, z3) = SkillMath.AimPoint(0, 0, (1, 1), 0, 1, 15, true, 0.5);
+    Check("落点：轻点取准星方向最远距离的一半", Math.Abs(x3) < 1e-9 && Math.Abs(z3 - 7.5) < 1e-9);
+    Check("落点：近处的点原样", SkillMath.AimPoint(0, 0, (2, 3), 0, 1, 15, false, 0.5) == (2, 3));
+    var sec = SkillMath.SectorOutline(5, 90, 0, 4);
+    Check("扇形轮廓：圆心 -> 弧 -> 圆心，两边对称", sec.Count == 7 && sec[0] == (0, 0) && sec[6] == (0, 0) && Math.Abs(sec[1].X + sec[5].X) < 1e-9 && Math.Abs(sec[3].Z - 5) < 1e-9);
+    Check("冲向落点：到点即停，不超过最长时间", Math.Abs(SkillMath.DashTimeToPoint(16, 32, 0.6) - 0.56) < 1e-9 && SkillMath.DashTimeToPoint(40, 32, 0.6) == 0.6);
+    Check("每局结果：失败 / 成功", RoundStatus.TryParse("{\"seq\":3,\"ok\":false,\"error\":\"ValueError: x\"}", out var sq, out var ok, out var er) && sq == 3 && !ok && er == "ValueError: x" &&
+          RoundStatus.TryParse("{\"seq\":4,\"ok\":true,\"error\":\"\"}", out _, out var ok2, out _) && ok2 && !RoundStatus.TryParse("not json", out _, out _, out _));
+    var aimRow = new SkillRow { Sid = 9082, Aim = new AimSpec(), Nodes = { new SkillNodeRow { Index = 0, Kind = "JumpAttack", Str = { ["toward"] = "mark" } } } };
+    Check("有落点指示器的技能可以朝落点冲刺", SkillMath.Check(aimRow) == null, SkillMath.Check(aimRow));
+    aimRow.Aim.Shape = "cone";
+    Check("落点指示器的形状不认识", SkillMath.Check(aimRow) != null);
 }
 
 void CopyDir(string from, string to)
