@@ -25,7 +25,7 @@ _HERO_PARAMS = ("sid", "base", "name", "desc", "skills", "start_weapon", "extra_
                 "career", "shape", "model", "slots", "attrs", "defend", "career_skills", "trees", "passives")   # 与运行时 gfmod.hero 的参数次序相同
 _AWAKEN_PARAMS = ("sid", "hero", "name", "desc", "icon", "max_level", "weight", "tree")   # 与运行时 gfmod.awaken 的参数次序相同
 _GRADE_PARAMS = ("sid", "hero", "level", "name", "desc")                                 # 与运行时 gfmod.grade 的参数次序相同
-_MODE_PARAMS = ("id", "enter", "keys", "exit_key", "forbid", "show")   # 与运行时 gfmod.mode 的参数次序相同
+_MODE_PARAMS = ("id", "enter", "keys", "exit_key", "forbid", "show", "crosshair")   # 与运行时 gfmod.mode 的参数次序相同
 _LEVEL_PARAMS = ("id", "map", "rooms", "layer", "slot", "weight", "exclusive", "like", "info", "topology", "name", "insert_before")
 _GAME_MAP_PARAMS = ("id", "dir")
 _SKILL_PARAMS = ("sid", "key", "name", "cooldown", "desc", "icon", "hold", "charge_time", "charges", "interval", "cost", "aim", "blocking", "cancel_by",
@@ -492,6 +492,60 @@ def _resource(call, cls, path, lineno):
     }
 
 
+# 形态准星（@mode(crosshair=...)，只有客户端用）：参数、缺省值与范围（与加载器 CrosshairModel 相同）
+_CROSSHAIR_STYLES = ("ring",)
+_CROSSHAIR_EMPTY = ("shake", "flash", "both", "none")
+_CROSSHAIR_MAX_SEGMENTS = 12
+_CROSSHAIR_RANGES = {"size": (8, 80, 22.0), "thickness": (1, 8, 2.0), "gap": (0, 30, 8.0), "dot": (0, 12, 3.0), "outline": (0, 3, 1.0),
+                     "spread": (0, 30, 5.0), "recover": (0.02, 1.0, 0.15)}
+_CROSSHAIR_COLORS = {"color": ("auto", True), "hit_color": ("auto", True), "empty_color": ("#FFFFFF38", False),
+                     "outline_color": ("#000000A0", False), "warn_color": ("#FF5040", False)}     # 参数 -> (缺省, 能不能写 auto)
+_COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$")
+
+
+def _crosshair(value, mid, keys, path, lineno):
+    """@mode(crosshair={"style": "ring", "skill": SID, "segments": "charges", ...}) -> 补齐缺省值的字典（client.json 原样带上）。"""
+    if value is None:
+        return None
+    where = "mode %s 的 crosshair" % mid
+    if not isinstance(value, dict):
+        raise DeclarationError(path, lineno, "%s 必须是字典：{\"style\": \"ring\", \"skill\": SID, ...}" % where)
+    known = {"style", "skill", "segments", "hit", "empty"} | set(_CROSSHAIR_RANGES) | set(_CROSSHAIR_COLORS)
+    for k in value:
+        if k not in known:
+            raise DeclarationError(path, lineno, "%s 没有参数 %r（可用：%s）" % (where, k, "、".join(sorted(known))))
+    style = value.get("style", "ring")
+    if style not in _CROSSHAIR_STYLES:
+        raise DeclarationError(path, lineno, "%s 的 style 必须是 %s 之一" % (where, " / ".join(_CROSSHAIR_STYLES)))
+    sid = value.get("skill")
+    bound = sorted({b["skill"] for b in keys.values() if b.get("skill") is not None})
+    if not _is_int(sid) or sid not in bound:
+        raise DeclarationError(path, lineno, "%s 的 skill 必须是这个形态 keys 里绑定的技能（%s）" % (where, "、".join(str(x) for x in bound) or "keys 为空"))
+    seg = value.get("segments", "charges")
+    if seg != "charges" and not (_is_int(seg) and 1 <= seg <= _CROSSHAIR_MAX_SEGMENTS):
+        raise DeclarationError(path, lineno, "%s 的 segments 必须是 \"charges\"（跟随技能当前的充能格数）或 1–%d 的整数" % (where, _CROSSHAIR_MAX_SEGMENTS))
+    out = {"style": style, "skill": sid, "segments": seg}
+    for k, (lo, hi, dv) in sorted(_CROSSHAIR_RANGES.items()):
+        v = value.get(k, dv)
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not lo <= v <= hi:
+            raise DeclarationError(path, lineno, "%s 的 %s 必须是 [%s, %s] 内的数" % (where, k, lo, hi))
+        out[k] = float(v)
+    hit = value.get("hit", True)
+    if not isinstance(hit, bool):
+        raise DeclarationError(path, lineno, "%s 的 hit 必须是 True / False（命中时中心闪光）" % where)
+    out["hit"] = hit
+    empty = value.get("empty", "both")
+    if empty not in _CROSSHAIR_EMPTY:
+        raise DeclarationError(path, lineno, "%s 的 empty 必须是 %s 之一（没有充能时按键的反馈）" % (where, " / ".join(_CROSSHAIR_EMPTY)))
+    out["empty"] = empty
+    for k, (dv, auto) in sorted(_CROSSHAIR_COLORS.items()):
+        v = value.get(k, dv)
+        if not (auto and v == "auto") and not (isinstance(v, str) and _COLOR_RE.match(v)):
+            raise DeclarationError(path, lineno, "%s 的 %s 必须是 \"#RRGGBB\" / \"#RRGGBBAA\"%s" % (where, k, " 或 \"auto\"（原版准星设置里的颜色）" if auto else ""))
+        out[k] = v
+    return out
+
+
 def _mode(call, cls, path, lineno):
     args = _parse_args("mode", _MODE_PARAMS, ("id", "enter"), call, path, lineno)
     mid = args["id"]
@@ -521,6 +575,7 @@ def _mode(call, cls, path, lineno):
         "keys": out_keys,
         "forbid": _spec_call(path, lineno, S.check_mode_forbid, "mode %s" % mid, args.get("forbid")),
         "show": _spec_call(path, lineno, S.check_show, "mode %s" % mid, args.get("show"), S.MODE_SHOW_EVENTS),
+        "crosshair": _crosshair(args.get("crosshair"), mid, out_keys, path, lineno),
         "class_name": cls.name,
         "lineno": lineno,
     }

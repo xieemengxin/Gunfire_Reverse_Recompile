@@ -904,6 +904,25 @@
             "delay": 0.0
           }
         ]
+      },
+      "crosshair": {
+        "style": "ring",
+        "skill": 9091,
+        "segments": "charges",
+        "dot": 3.0,
+        "gap": 10.0,
+        "outline": 1.0,
+        "recover": 0.16,
+        "size": 22.0,
+        "spread": 6.0,
+        "thickness": 2.0,
+        "hit": true,
+        "empty": "both",
+        "color": "auto",
+        "empty_color": "#FFFFFF38",
+        "hit_color": "auto",
+        "outline_color": "#000000A0",
+        "warn_color": "#FF5040"
       }
     }
   ],

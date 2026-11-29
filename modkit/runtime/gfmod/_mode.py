@@ -54,6 +54,9 @@ def collect(decl):
         raise ValueError('%s: keys must be {key: skill sid or {"skill": sid, "fallback": ...}}' % sWhere)
     if sExit is not None and sExit in dKeys:
         raise ValueError('%s: exit_key %s is also bound in keys' % (sWhere, sExit))
+    oCross = dMeta.get('crosshair')        # 形态准星只有客户端用（构建时已逐项校验）；逻辑层只认得它、不用它
+    if oCross is not None and not isinstance(oCross, dict):
+        raise ValueError('%s: crosshair must be a dict like {"style": "ring", "skill": SID}' % sWhere)
     decl['spec'] = {'enter': iEnter, 'exit_key': sExit, 'forbid': lForbid, 'keys': dKeys, 'show': dShow}
     return decl['spec']
 

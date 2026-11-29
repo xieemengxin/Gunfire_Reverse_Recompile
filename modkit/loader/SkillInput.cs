@@ -59,6 +59,7 @@ public class SkillTicker : MonoBehaviour
             LaunchFx.LateTick();
             DizzyFx.LateTick();
             SkillBar.Tick();
+            ModCrosshair.Tick();
             HudHide.Tick(HeroWar.Active);
         }
         catch (Exception e)
@@ -230,9 +231,35 @@ static class SkillInput
         catch { return Remaining(row); }
     }
 
+    /// <summary>
+    ///     客户端技能属性里同步过来的充能格数上限（逻辑层技能的 MaxCover，m_ExtSynAttr 同步；觉醒的 AttrChange、秘卷的 CommonChangeCareerPerformAttr 都改在它上面）：
+    ///     ItemPropCache.GetPropByItem(施放实例号).MaxCover——原版 E 技能 HUD（HeroSKillLogicBase.RefreshViewSkillMaxCover）同一个读法。没有时 0。
+    /// </summary>
+    public static int SyncedMaxCover(int sid)
+    {
+        try
+        {
+            var map = HeroCtrlMgr.HeroObj?.PlayerCom?.Sid2Id;
+            if (map == null || !map.ContainsKey(sid)) return 0;
+            var prop = ItemPropCache.GetPropByItem(map[sid]);
+            return prop != null ? prop.MaxCover : 0;
+        }
+        catch { return 0; }
+    }
+
+    /// <summary>当前的充能格数上限：同步过来的 MaxCover，没有时用技能行（声明值 + 觉醒修正）。技能栏、本地能否施放、形态准星共用。</summary>
+    public static int MaxCharges(SkillRow row)
+    {
+        var synced = SyncedMaxCover(row.Sid);
+        return synced > 0 ? synced : row.Charges;
+    }
+
     /// <summary>当前可用格数（不是充能技能时 0 或 1）。</summary>
-    public static int ChargesLeft(SkillRow row) =>
-        row.Charges > 1 ? SkillMath.ChargesAvailable(TotalRemaining(row), row.Cooldown, row.Charges) : (Remaining(row) > 0.01 ? 0 : 1);
+    public static int ChargesLeft(SkillRow row)
+    {
+        var max = MaxCharges(row);
+        return max > 1 ? SkillMath.ChargesAvailable(TotalRemaining(row), row.Cooldown, max) : (Remaining(row) > 0.01 ? 0 : 1);
+    }
 
     /// <summary>这个绑定的技能此刻能不能放（原版入口在没收到本帧决定时也用它）。</summary>
     public static bool CanFire(SkillBinding b, out string why)
@@ -304,6 +331,7 @@ static class SkillInput
             if (viewKey != null && b.KeyName == viewKey && (down || up)) continue;            // 这一下是视角切换键
             if (!down && !up && !b.State.Charging) continue;
             var can = CanFire(b, out var why);
+            if (down && !can && why == "cooling" && b.Row != null) ModCrosshair.OnEmpty(b.Row.Sid);     // 空仓按键：形态准星的反馈
             if (down && b.Action != null)
             {
                 // 原版键：这一下按下交给谁，在原版分发（LateUpdate）之前定好，up 沿用
@@ -397,6 +425,7 @@ static class SkillInput
             if (skill != null)
             {
                 lastFire[sid] = Time.time;
+                ModCrosshair.OnFire(sid);
                 ModeState.OnSkillFired(sid);       // enter 切换技能：先在本地切换（逻辑层的广播随后确认）
             }
         }
@@ -480,7 +509,7 @@ static class SkillBar
                 bar.anchoredPosition = new Vector2(-Size / 2, 0);
                 barBack.gameObject.SetActive(false);
                 Text charges = null;
-                if (b.Row != null && b.Row.Charges > 1)
+                if (b.Row != null && (b.Row.Charges > 1 || SkillInput.MaxCharges(b.Row) > 1))
                     charges = UiKit.NewText(root, "charges", b.Row.Charges.ToString(), 16, new Color(0.6f, 0.95f, 1f), new Vector2(Size - 6, 18), new Vector2(0, -Size / 2 + 10), TextAnchor.LowerRight);
                 slots.Add(new Slot { B = b, Mask = mask, Count = count, Key = key, Charges = charges, Bar = bar, BarBack = barBack.gameObject });
             }
@@ -543,10 +572,11 @@ static class SkillBar
             if (s.B.Row == null) continue;
             double rem;
             double total;
-            if (s.B.Row.Charges > 1)
+            var maxCharges = SkillInput.MaxCharges(s.B.Row);
+            if (maxCharges > 1)
             {
                 var all = SkillInput.TotalRemaining(s.B.Row);
-                var left = SkillMath.ChargesAvailable(all, s.B.Row.Cooldown, s.B.Row.Charges);
+                var left = SkillMath.ChargesAvailable(all, s.B.Row.Cooldown, maxCharges);
                 rem = left > 0 ? 0 : SkillMath.NextChargeRemaining(all, s.B.Row.Cooldown);
                 total = s.B.Row.Cooldown;
                 if (s.Charges != null) s.Charges.text = left.ToString();

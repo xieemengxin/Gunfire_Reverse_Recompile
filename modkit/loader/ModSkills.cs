@@ -814,6 +814,7 @@ sealed partial class SkillRun
 
                 NodeRays[i] = rays;
                 NodeHits[i] = hitsAt;
+                if (hitsAt.Count > 0) ModCrosshair.OnHit(Row.Sid, "pellets");      // 本地判定的弹丸命中：准星立刻闪（逻辑层的命中回来再闪一次）
                 SkillDiag.Log($"skill-pellets-{Row.Sid}", $"skill pellets sid={Row.Sid} node={i} n={pellets} spread={V(n, "spread", 4.5):0.0} monster-hits={hitsAt.Count}", 20);
             }
 
@@ -982,6 +983,7 @@ sealed partial class SkillRun
         hits.TryGetValue(i, out var count);
         hits[i] = count + 1;
         SkillDiag.Log($"skill-hit-{Row.Sid}-{i}", $"skill node hit sid={Row.Sid} node={i} victim={victim} ctrl={Ctrl} n={count + 1}", 40);
+        if (Ctrl) ModCrosshair.OnHit(Row.Sid, "node" + i);    // 形态准星的命中闪光（只认自己放的）
         if (count == 0) Steps(n.Show, "hit", $"node{i}");     // hit 时间线每个节点只执行一次（第一次命中）
     }
 

@@ -54,6 +54,7 @@ static class ModeState
             Current = id;
             currentRow = Row(id);
             if (currentRow != null) OnEnter();
+            ModCrosshair.Refresh(why);          // 形态准星：进入时隐藏原版准星、退出（含死亡 / 复活 / 换关）时还原
             SkillDiag.Log($"mode-set-{id ?? "-"}-{why}", $"mode state={id ?? "-"} why={why} hero={HeroWar.Active?.Sid}", 40);
         }
         catch (Exception e)

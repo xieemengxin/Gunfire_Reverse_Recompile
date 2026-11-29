@@ -1,0 +1,556 @@
+// 形态准星（@mode(crosshair={"style": "ring", "skill": SID, "segments": "charges", ...})）：进入形态时隐藏原版武器准星、显示 mod 准星，退出时还原。
+//
+// 原版准星（IDA：HeroEquipWeapon.SwitchSight / HideSightUI / ShowSightUI / SetSightParentActive、UI.CUIManager.SetSightCanvasActive / SetAllCanvasEnabled）：
+//   按手持武器的外形实例化 Res/UI/War/Prefabs/Sight/Panel_Sight<皮肤准星号>，挂在 HeroEquipWeapon.m_SightParent（= CUIManager.SightCanvas 的 transform）下，
+//   存进 m_weaponSightDict[客户端位置]；别的位置的面板 SetActive(false)。原版的显隐有四层：
+//     1) SightCanvas 这个 Canvas 的 enabled（SetSightCanvasActive / SetAllCanvasEnabled：隐藏 UI、过场等）；
+//     2) SightCanvas 物体的激活（ShowSightUI 会 SetActive(true)）；
+//     3) 当前面板上 Animator 的 bool "Hide"（HideSightUI / ShowSightUI；调用者：UISceneRule.HideWarUI / ShowWarUI（全屏界面）、
+//        FakeDeadCamera / RelifeCamera（死亡 / 复活镜头，经 SetSightParentActive）、CGCS.Exit（过场结束）、信号轮盘、部分技能（Skill_SetSightActive）；
+//        Sight_logic.CrossHairEvent 的 HideCrossHair / ShowCrossHair 只由扫描模式 ScanManager.SetScanState 发）；
+//     4) 面板自己的 CanvasGroup alpha（Sight_logic.SetDontFireAlpha：不能开火时的半透明）。
+// 隐藏：在 SightCanvas 物体上挂一个我们自己的 CanvasGroup、alpha = 0（与上面四层都正交：原版照常改它自己的状态，我们只是在外面乘一个 0）；
+//   退出形态时把它的 alpha 设回 1（组件留着，下次进形态复用），原版的显隐状态原样保留（死亡镜头、过场、开着的界面期间退出也一致）。SightCanvas 上原本就有 CanvasGroup 时改它的 alpha、退出时还原。
+// mod 准星的显隐跟随原版"此刻该不该显示准星"：上面 1)–3) 任一为隐藏就不显示（读 Canvas.enabled、activeInHierarchy、Animator.GetBool("Hide")），
+//   另外死亡、开着界面（PCWarPanelManager.HadPanelShow）、鼠标没锁定、俯视镜头时不显示。
+// 数据：技能栏同一个来源——CoolDownManager 的冷却（GetTotalRemainTime / GetCD / GetSumTime）、每格冷却 row.Cooldown（觉醒修正），
+//   格数上限 SkillInput.MaxCharges（客户端技能属性同步的 MaxCover，觉醒 / 秘卷改过的值；没有时用技能行）。
+// 画法：UGUI Image（Filled / Radial360）+ 运行时生成的圆环 / 圆点贴图；每段三层：描边、底槽、亮段。日志关键字 GFDIAG crosshair。
+using System;
+using System.Collections.Generic;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace GFMod.Loader;
+
+static class ModCrosshair
+{
+    sealed class Seg
+    {
+        public Image Outline, Track, Fill;
+    }
+
+    static Canvas canvas;
+    static RectTransform root, ring;
+    static Image dotOutline, dot;
+    static readonly List<Image> ticks = new();
+    static readonly List<Seg> segs = new();
+    static CrosshairSpec spec, builtFor;     // builtFor：画好的圆环 / 圆点贴图属于哪个声明（再次进入同一个形态直接复用，不重新生成贴图）
+    static ModeRow specMode;
+    static SkillRow skill;
+    static int builtN = -1, lastLeft = -1, lastMax = -1, lastSynced = -2;
+    static bool shown;
+    static string hiddenWhy;
+    static readonly CrosshairFx fx = new();
+    static Sprite ringSprite, outlineSprite, discSprite, discOutlineSprite;
+    static float half;                       // 圆环图的半边长（1080p 像素）
+    static Color colLit, colTrack, colOutline, colHit, colWarn;
+
+    /// <summary>形态状态变了（ModeState.Set 末尾调）：立刻切换，不等下一帧。</summary>
+    public static void Refresh(string why)
+    {
+        try { Apply(Wanted(), why); }
+        catch (Exception e) { SkillDiag.Error("crosshair refresh", e); }
+    }
+
+    static ModeRow Wanted()
+    {
+        if (HeroWar.Active == null || HeroCtrlMgr.HeroObj == null) return null;
+        var row = ModeState.Row(ModeState.Current);
+        return row?.Crosshair != null ? row : null;
+    }
+
+    static void Apply(ModeRow want, string why)
+    {
+        if (want == specMode && (want == null || spec == want.Crosshair)) return;
+        if (specMode != null) Off(why);
+        if (want != null) On(want, why);
+    }
+
+    static void On(ModeRow row, string why)
+    {
+        spec = row.Crosshair;
+        specMode = row;
+        skill = ModSkills.Find(spec.Skill);
+        fx.Reset();
+        fx.Recover = spec.Recover;
+        lastLeft = lastMax = builtN = -1;
+        lastSynced = -2;
+        shown = false;
+        hiddenWhy = null;
+        if (builtFor != spec || canvas == null || root == null) Build();
+        else ReadColors();
+        if (builtFor == spec) VanillaSight.Hide("enter-" + row.Id);      // 没建成（异常已记）就不藏原版准星：宁可两个都没换，也不能一个都没有
+        else SkillDiag.Log("crosshair-build-failed-" + row.Id, $"crosshair build failed mode={row.Id}: vanilla crosshair kept", 10);
+        SkillDiag.Log($"crosshair-built-{row.Id}", $"crosshair built mode={row.Id} why={why} style={spec.Style} skill={spec.Skill}{(skill == null ? "(missing)" : "")} segments={(spec.Segments > 0 ? spec.Segments.ToString() : "charges")} " +
+                                                   $"size={spec.Size} thickness={spec.Thickness} gap={spec.Gap} dot={spec.Dot} outline={spec.Outline} spread={spec.Spread} recover={spec.Recover} hit={spec.Hit} empty={spec.Empty} " +
+                                                   $"color={spec.Color} hit_color={spec.HitColor}", 40);
+    }
+
+    static void Off(string why)
+    {
+        var id = specMode?.Id;
+        VanillaSight.Restore("exit-" + why);
+        if (canvas != null) canvas.gameObject.SetActive(false);
+        spec = null;
+        specMode = null;
+        skill = null;
+        shown = false;
+        SkillDiag.Log($"crosshair-off-{id}-{why}", $"crosshair off mode={id} why={why}", 40);
+    }
+
+    // ---- 构建 ----
+
+    static void Build()
+    {
+        try
+        {
+            if (canvas == null)
+            {
+                canvas = UiKit.NewOverlayCanvas("gfmod_crosshair", 2);
+                root = UiKit.NewRect(canvas.transform, "root", new Vector2(10, 10), Vector2.zero);
+            }
+
+            UiKit.Clear(root);
+            segs.Clear();
+            ticks.Clear();
+            builtN = -1;
+            var r = (float)spec.Size;
+            var t = (float)spec.Thickness;
+            var o = (float)spec.Outline;
+            half = r + t / 2 + o + 2;
+            ringSprite = RingSprite(r - t / 2, r + t / 2, half);
+            outlineSprite = o > 0 ? RingSprite(r - t / 2 - o, r + t / 2 + o, half) : null;
+            ring = UiKit.NewRect(root, "ring", new Vector2(half * 2, half * 2), Vector2.zero);
+            ReadColors();
+
+            // 命中角标：四个斜 45° 的短线（原版命中准星的样子），平时透明
+            for (var k = 0; k < 4; k++)
+            {
+                var ang = 45f + 90f * k;
+                var rad = ang * Math.PI / 180;
+                var dist = Math.Max(5f, r * 0.42f);
+                var pos = new Vector2((float)(Math.Sin(rad) * dist), (float)(Math.Cos(rad) * dist));
+                var back = UiKit.NewImage(root, "hit_back" + k, null, new Color(0, 0, 0, 0), new Vector2(2.6f + o * 2, 7f + o * 2), pos, -ang);
+                var fore = UiKit.NewImage(root, "hit" + k, null, new Color(1, 1, 1, 0), new Vector2(2.2f, 6.5f), pos, -ang);
+                ticks.Add(back);
+                ticks.Add(fore);
+            }
+
+            if (spec.Dot > 0)
+            {
+                var d = (float)spec.Dot;
+                var h = d / 2 + o + 1.5f;
+                discSprite = RingSprite(-1, d / 2, h);
+                discOutlineSprite = o > 0 ? RingSprite(-1, d / 2 + o, h) : null;
+                if (discOutlineSprite != null) dotOutline = UiKit.NewImage(root, "dot_outline", discOutlineSprite, colOutline, new Vector2(h * 2, h * 2), Vector2.zero);
+                dot = UiKit.NewImage(root, "dot", discSprite, colLit, new Vector2(h * 2, h * 2), Vector2.zero);
+            }
+            else dot = dotOutline = null;
+
+            builtFor = spec;
+            canvas.gameObject.SetActive(false);
+        }
+        catch (Exception e)
+        {
+            SkillDiag.Error("crosshair build", e);
+        }
+    }
+
+    /// <summary>圆环（inner &lt; 0 时是实心圆）的白色贴图：边缘 1 个贴图像素的抗锯齿，按 1080p 像素的 3 倍采样（4K 下仍有 1.5 倍）。</summary>
+    static Sprite RingSprite(float inner, float outer, float halfSize)
+    {
+        var size = 32;
+        while (size < halfSize * 2 * 3 && size < 512) size *= 2;
+        var scale = size / (halfSize * 2);
+        var px = new Il2CppStructArray<Color32>(size * size);
+        var c = (size - 1) / 2f;
+        for (var y = 0; y < size; y++)
+        for (var x = 0; x < size; x++)
+        {
+            var dx = x - c;
+            var dy = y - c;
+            var d = (float)Math.Sqrt(dx * dx + dy * dy) / scale;     // 1080p 像素
+            var a = Clamp01((outer - d) * scale + 0.5f);
+            if (inner >= 0) a = Math.Min(a, Clamp01((d - inner) * scale + 0.5f));
+            px[y * size + x] = new Color32(255, 255, 255, (byte)Math.Round(a * 255));
+        }
+
+        var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+        tex.wrapMode = TextureWrapMode.Clamp;
+        tex.filterMode = FilterMode.Bilinear;
+        tex.SetPixels32(px);
+        tex.Apply();
+        return Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect);
+    }
+
+    static float Clamp01(float v) => v < 0 ? 0 : v > 1 ? 1 : v;
+
+    /// <summary>颜色插值（自己算，不调 Color.Lerp）。</summary>
+    static Color Lerp(Color a, Color b, float t)
+    {
+        t = Clamp01(t);
+        return new Color(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, a.a + (b.a - a.a) * t);
+    }
+
+    static Color ParseOr(string s, Color fallback) => CrosshairModel.TryColor(s, out var c) ? new Color(c.R, c.G, c.B, c.A) : fallback;
+
+    /// <summary>颜色：auto 取玩家在设置里选的原版准星 / 命中颜色（SightPanelManager），读不到用浅黄白 / 红。</summary>
+    static void ReadColors()
+    {
+        var pale = new Color(1f, 0.96f, 0.84f, 1f);
+        var red = new Color(1f, 0.25f, 0.2f, 1f);
+        colLit = spec.Color == "auto" ? Vanilla(() => SightPanelManager.GetDefaultColor(), pale) : ParseOr(spec.Color, pale);
+        colHit = spec.HitColor == "auto" ? Vanilla(() => SightPanelManager.GetHitColor(), red) : ParseOr(spec.HitColor, red);
+        colTrack = ParseOr(spec.EmptyColor, new Color(1, 1, 1, 0.22f));
+        colOutline = ParseOr(spec.OutlineColor, new Color(0, 0, 0, 0.63f));
+        colWarn = ParseOr(spec.WarnColor, red);
+    }
+
+    static Color Vanilla(Func<Color> get, Color fallback)
+    {
+        try
+        {
+            var c = get();
+            return c.a < 0.05f ? fallback : new Color(c.r, c.g, c.b, 1f);
+        }
+        catch { return fallback; }
+    }
+
+    static void BuildSegments(int n)
+    {
+        foreach (var s in segs)
+        {
+            if (s.Outline != null) UnityEngine.Object.Destroy(s.Outline.gameObject);
+            UnityEngine.Object.Destroy(s.Track.gameObject);
+            UnityEngine.Object.Destroy(s.Fill.gameObject);
+        }
+
+        segs.Clear();
+        var size = new Vector2(half * 2, half * 2);
+        for (var i = 0; i < n; i++)
+        {
+            var (start, span) = CrosshairModel.Arc(i, n, spec.Gap);
+            var seg = new Seg
+            {
+                Outline = outlineSprite != null ? Filled(UiKit.NewImage(ring, "outline" + i, outlineSprite, colOutline, size, Vector2.zero, -(float)start), span) : null,
+                Track = Filled(UiKit.NewImage(ring, "track" + i, ringSprite, colTrack, size, Vector2.zero, -(float)start), span),
+                Fill = Filled(UiKit.NewImage(ring, "fill" + i, ringSprite, colLit, size, Vector2.zero, -(float)start), 0)
+            };
+            segs.Add(seg);
+        }
+
+        // 描边整圈都在底下：先建的在下层，所以描边 -> 底槽 -> 亮段的顺序按层重排
+        foreach (var s in segs) s.Outline?.transform.SetAsFirstSibling();
+        builtN = n;
+    }
+
+    static Image Filled(Image img, double spanDeg)
+    {
+        img.type = Image.Type.Filled;
+        img.fillMethod = Image.FillMethod.Radial360;
+        img.fillOrigin = 2;           // Radial360：0 下 1 右 2 上 3 左
+        img.fillClockwise = true;
+        img.fillAmount = (float)(spanDeg / 360.0);
+        return img;
+    }
+
+    // ---- 每帧 ----
+
+    static int tickErrors;
+
+    /// <summary>每帧（SkillTicker.LateUpdate，技能栏之后）：跟随形态开关、保持原版隐藏、显隐、充能与反馈。异常只记前几次，不影响后面的 HUD 处理。</summary>
+    public static void Tick()
+    {
+        try { TickInner(); }
+        catch (Exception e)
+        {
+            if (tickErrors++ < 3) SkillDiag.Error("crosshair tick", e);
+        }
+    }
+
+    static void TickInner()
+    {
+        Apply(Wanted(), "tick");
+        if (spec == null || canvas == null || builtFor != spec) return;
+        VanillaSight.Hide("keep");
+        var why = HiddenBecause();
+        var show = why == null;
+        if (show != shown || (!show && why != hiddenWhy))
+        {
+            SkillDiag.Log($"crosshair-visible-{show}-{why}", $"crosshair visible={show}{(show ? "" : " reason=" + why)} mode={specMode?.Id}", 30);
+            if (show) ReadColors();               // 回到可见时重读颜色（设置界面里可能改了准星颜色）
+            shown = show;
+            hiddenWhy = why;
+        }
+
+        if (canvas.gameObject.activeSelf != show) canvas.gameObject.SetActive(show);
+        if (skill == null) return;
+
+        // 充能：与技能栏同一套数据（格数上限 = SkillInput.MaxCharges 的同一个算法，这里拆开是为了日志里带上同步值）
+        var synced = SkillInput.SyncedMaxCover(skill.Sid);
+        var max = synced > 0 ? synced : skill.Charges;
+        double rem, per;
+        if (max > 1)
+        {
+            rem = SkillInput.TotalRemaining(skill);
+            per = skill.Cooldown;
+        }
+        else
+        {
+            rem = SkillInput.Remaining(skill);
+            per = SkillInput.Total(skill);
+        }
+
+        var (left, progress) = CrosshairModel.ChargeState(rem, per, max);
+        var n = CrosshairModel.SegmentCount(spec, max);
+        var now = Time.time;
+        if (n != builtN)
+        {
+            BuildSegments(n);
+            SkillDiag.Log($"crosshair-segments-{n}-{max}", $"crosshair segments n={n} max={max} synced={synced} row={skill.Charges} sid={skill.Sid}", 30);
+        }
+
+        if (synced != lastSynced)
+        {
+            if (synced > 0 && synced != skill.Charges)
+                SkillDiag.Log($"crosshair-max-differs-{synced}-{skill.Charges}", $"crosshair max-charges synced={synced} row={skill.Charges} sid={skill.Sid} (uses synced)", 10);
+            lastSynced = synced;
+        }
+
+        if (left != lastLeft || max != lastMax)
+        {
+            if (lastLeft >= 0 && left > lastLeft && max == lastMax)
+                for (var g = lastLeft; g < left && g < n; g++) fx.Gained(g, now);
+            SkillDiag.Log($"crosshair-charge-{left}-{max}", $"crosshair charge sid={skill.Sid} left={left}/{max} next={progress:0.00} per={per:0.00}s was={(lastLeft < 0 ? "-" : lastLeft + "/" + lastMax)}", 200);
+            lastLeft = left;
+            lastMax = max;
+        }
+
+        if (!show) return;
+        var f = fx.Sample(now, spec.Empty);
+        var fills = CrosshairModel.Fills(n, max, left, progress);
+        var warn = (float)f.Warn;
+        var empty = left == 0;
+        for (var i = 0; i < segs.Count; i++)
+        {
+            var s = segs[i];
+            var (_, span) = CrosshairModel.Arc(i, n, spec.Gap);
+            s.Fill.fillAmount = (float)(span / 360.0 * fills[i]);
+            var pop = (float)fx.Pop(i, now);
+            var lit = Lerp(colLit, new Color(1f, 1f, 1f, 1f), pop * 0.7f);
+            lit.a = Clamp01(colLit.a * (fills[i] >= 1 ? 1f : 0.85f) + pop * 0.3f);
+            s.Fill.color = Lerp(lit, colWarn, warn * 0.8f);
+            s.Track.color = Lerp(colTrack, new Color(colWarn.r, colWarn.g, colWarn.b, Math.Max(colTrack.a, 0.55f)), warn);
+            if (s.Outline != null) s.Outline.color = colOutline;
+        }
+
+        var scale = 1f + (float)(spec.Spread * f.Spread / Math.Max(1.0, spec.Size));
+        ring.localScale = new Vector3(scale, scale, 1f);
+        root.anchoredPosition = new Vector2((float)f.ShakeX, 0f);
+        var hit = spec.Hit ? (float)f.Hit : 0f;
+        if (dot != null)
+        {
+            var dc = Lerp(empty ? Lerp(colLit, colTrack, 0.35f) : colLit, colHit, hit);
+            dot.color = Lerp(dc, colWarn, warn * 0.8f);
+            var ds = 1f + hit * 0.8f;
+            dot.rectTransform.localScale = new Vector3(ds, ds, 1f);
+            if (dotOutline != null) dotOutline.rectTransform.localScale = dot.rectTransform.localScale;
+        }
+
+        for (var k = 0; k < ticks.Count; k++)
+        {
+            var c = k % 2 == 0 ? colOutline : colHit;
+            c.a *= hit;
+            ticks[k].color = c;
+        }
+    }
+
+    /// <summary>mod 准星此刻不该显示的原因（null = 显示）。</summary>
+    static string HiddenBecause()
+    {
+        var obj = HeroCtrlMgr.HeroObj;
+        if (obj == null) return "no-hero";
+        var prop = obj.playerProp;
+        if (prop != null && prop.Dead != 0) return "dead";
+        if (PCWarPanelManager.HadPanelShow()) return "panel";
+        if (Cursor.lockState != CursorLockMode.Locked) return "cursor";
+        if (CameraRig.Active) return "topdown";
+        return VanillaSight.HiddenByVanilla();
+    }
+
+    // ---- 事件（SkillInput / SkillRun 调） ----
+
+    static bool Bound(int sid) => spec != null && spec.Skill == sid;
+
+    public static void OnFire(int sid)
+    {
+        if (!Bound(sid)) return;
+        fx.Fire(Time.time);
+        SkillDiag.Log("crosshair-fire-" + sid, $"crosshair fire sid={sid} spread={spec.Spread}", 10);
+    }
+
+    public static void OnEmpty(int sid)
+    {
+        if (!Bound(sid)) return;
+        fx.Empty(Time.time);
+        SkillDiag.Log("crosshair-empty-" + sid, $"crosshair empty sid={sid} feedback={spec.Empty}", 10);
+    }
+
+    public static void OnHit(int sid, string src)
+    {
+        if (!Bound(sid) || !spec.Hit) return;
+        fx.Hit(Time.time);
+        SkillDiag.Log($"crosshair-hit-{sid}-{src}", $"crosshair hit sid={sid} src={src}", 10);
+    }
+}
+
+/// <summary>原版武器准星的隐藏 / 还原（见文件头）。</summary>
+static class VanillaSight
+{
+    static GameObject target;
+    static CanvasGroup group, own;           // own：我们挂过的那个（还原时只把 alpha 设回 1、不删，免得同一帧删了又取到）
+    static bool added;
+    static float savedAlpha = 1f;
+    static string lastFail;
+
+    static Transform Root()
+    {
+        try
+        {
+            var t = HeroEquipWeapon.m_SightParent;
+            if (t != null) return t;
+        }
+        catch { }
+
+        try
+        {
+            var c = UI.CUIManagerInstance.Instance?.SightCanvas;
+            return c != null ? c.transform : null;
+        }
+        catch { return null; }
+    }
+
+    /// <summary>挂上 / 保持 alpha 0（每帧调：SightCanvas 换了对象就先还原旧的再挂新的；已挂好时只核对 alpha）。</summary>
+    public static void Hide(string why)
+    {
+        try
+        {
+            var r = Root();
+            if (r == null)
+            {
+                Fail("no-sight-canvas", why);
+                return;
+            }
+
+            var go = r.gameObject;
+            if (target != null && go == target && group != null)
+            {
+                if (group.alpha != 0f) group.alpha = 0f;
+                return;
+            }
+
+            if (target != null || group != null) Restore("retarget");
+            group = go.GetComponent<CanvasGroup>();
+            added = group == null || (own != null && group == own);
+            if (group == null) group = own = go.AddComponent<CanvasGroup>();
+            else if (!added) savedAlpha = group.alpha;
+            group.alpha = 0f;
+            target = go;
+            lastFail = null;
+            var ignoring = CountIgnoreParent(r);
+            SkillDiag.Log($"crosshair-vanilla-hide-{why}", $"crosshair vanilla-hide {(ignoring == 0 ? "ok" : "partial")} target={go.name} group={(added ? "added" : $"existing(alpha={savedAlpha:0.00})")} " +
+                                                         $"ignoreParentGroups={ignoring} canvasEnabled={CanvasOn(r)} active={go.activeInHierarchy} why={why}", 20);
+        }
+        catch (Exception e)
+        {
+            Fail("exception:" + e.GetType().Name, why);
+            SkillDiag.Error("crosshair vanilla-hide", e);
+        }
+    }
+
+    static void Fail(string reason, string why)
+    {
+        if (reason == lastFail) return;
+        lastFail = reason;
+        SkillDiag.Log($"crosshair-vanilla-hide-failed-{reason}", $"crosshair vanilla-hide failed reason={reason} why={why}", 10);
+    }
+
+    public static void Restore(string why)
+    {
+        if (target == null && group == null) return;
+        var name = "?";
+        try
+        {
+            if (target != null) name = target.name;
+            if (group != null) group.alpha = added ? 1f : savedAlpha;
+            SkillDiag.Log($"crosshair-vanilla-restore-{why}", $"crosshair vanilla-restore ok target={name} group={(added ? "own alpha=1" : $"existing alpha={savedAlpha:0.00}")} why={why}", 20);
+        }
+        catch (Exception e)
+        {
+            SkillDiag.Error("crosshair vanilla-restore", e);
+        }
+
+        target = null;
+        group = null;
+        added = false;
+        savedAlpha = 1f;
+    }
+
+    static string CanvasOn(Transform r)
+    {
+        var c = r.GetComponent<Canvas>();
+        return c == null ? "none" : c.enabled ? "true" : "false";
+    }
+
+    /// <summary>子树里 ignoreParentGroups 的 CanvasGroup（它们不吃我们的 alpha 0）；手动遍历，最多 4 层 / 400 个节点。</summary>
+    static int CountIgnoreParent(Transform r)
+    {
+        var n = 0;
+        var seen = 0;
+        var stack = new Stack<(Transform T, int Depth)>();
+        stack.Push((r, 0));
+        while (stack.Count > 0 && seen < 400)
+        {
+            var (t, depth) = stack.Pop();
+            seen++;
+            if (depth > 0)
+            {
+                var g = t.GetComponent<CanvasGroup>();
+                if (g != null && g.ignoreParentGroups) n++;
+            }
+
+            if (depth >= 4) continue;
+            for (var i = 0; i < t.childCount; i++) stack.Push((t.GetChild(i), depth + 1));
+        }
+
+        return n;
+    }
+
+    /// <summary>原版此刻是否在隐藏准星（null = 不隐藏）：SightCanvas 关了 / 物体没激活 / 当前面板的 Animator "Hide" 为真。</summary>
+    public static string HiddenByVanilla()
+    {
+        try
+        {
+            var r = Root();
+            if (r == null) return null;
+            var c = r.GetComponent<Canvas>();
+            if (c != null && !c.enabled) return "vanilla-canvas-off";
+            if (!r.gameObject.activeInHierarchy) return "vanilla-canvas-inactive";
+            var dict = HeroEquipWeapon.m_weaponSightDict;
+            var pos = HeroEquipWeapon.CurPos;
+            if (dict == null || !dict.ContainsKey(pos)) return null;
+            var panel = dict[pos];
+            if (panel == null) return null;
+            var an = panel.GetComponent<Animator>();
+            if (an != null && an.isActiveAndEnabled && an.GetBool("Hide")) return "vanilla-hide";
+            return null;
+        }
+        catch (Exception e)
+        {
+            SkillDiag.Log("crosshair-vanilla-state-error", $"crosshair vanilla-state error {e.GetType().Name}: {e.Message}", 3);
+            return null;
+        }
+    }
+}

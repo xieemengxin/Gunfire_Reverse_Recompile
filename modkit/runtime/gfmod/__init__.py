@@ -136,14 +136,15 @@ def skill(sid, key=None, name=None, cooldown=None, desc=None, icon=None, hold=Fa
     return deco
 
 
-def mode(id, enter, keys=None, exit_key=None, forbid=None, show=None):
+def mode(id, enter, keys=None, exit_key=None, forbid=None, show=None, crosshair=None):
     # 英雄的形态（姿态）。enter：进入 / 退出的切换技能（@skill；形态外按它的键进入，形态内按 exit_key 退出）；
     # keys：形态内的按键 -> 技能（{键: SID} 或 {键: {"skill": SID, "fallback": "swallow"|"vanilla"}}，键可以是原版键 Mouse0 / Mouse1 / E / Q / LeftShift / F / R）；
     # forbid：形态内禁止的原版操作（fire / reload / switch_weapon / aim / weapon_skill / grenade / dash / jump / drop_weapon）；show：enter / exit 的表现时间线。
+    # crosshair：形态内的准星（只有客户端用，构建时逐项校验后写进 client.json），例如 {"style": "ring", "skill": 9091, "segments": "charges"}。
     # 英雄用 @hero(modes=[id]) 挂上；死亡、换关时自动退出。
     def deco(cls):
         _registry.declare('mode', _mod_id_of(cls), id, None, cls,
-                          {'enter': enter, 'keys': keys, 'exit_key': exit_key, 'forbid': forbid, 'show': show})
+                          {'enter': enter, 'keys': keys, 'exit_key': exit_key, 'forbid': forbid, 'show': show, 'crosshair': crosshair})
         return cls
     return deco
 

@@ -58,6 +58,13 @@ CANNON = {                          # 手炮（形态内左键，霰弹）：4 �
     "pellet_att": 3.0 / 12,                           # 每发伤害 = 技能 Att x 这个倍数（12 发全中 = 3 倍 Att：贴脸是很疼的一枪；远处按 falloff 衰减）
     "recoil": 2.5,                                    # 开火的镜头后坐（震屏幅度）
 }
+CROSSHAIR = {                       # 拳法形态的准星（替换原版武器准星）：圆环按手炮的充能格数分段（觉醒"弹仓"加格数时跟着变），
+    "style": "ring", "skill": 9091, "segments": "charges",   # 亮段 = 可用的发数，正在恢复的那段沿弧填充，打空时全暗
+    "size": 22, "thickness": 2.0, "gap": 10, "dot": 3,       # 半径 / 线宽（1080p 像素，随分辨率缩放）、段间空隙（度）、中心点直径
+    "spread": 6, "recover": 0.16,                            # 开火时圆环外扩的像素与收回时间（秒）
+    "hit": True, "empty": "both",                            # 命中时中心闪光；没子弹时按左键：抖动 + 变红
+    "color": "auto",                                         # auto = 玩家在设置里选的原版准星颜色（缺省浅黄白）
+}
 SLAM = {                            # 砸地（形态内 E）：按住瞄准（落点处向前铺开的宽扇形指示器），松开后弧线突进扑向落点，落地冲击
     "cooldown": 7.0,
     "max_range": 25.0, "tap": 0.5, "tap_time": 0.15,             # 最远落点距离（米）；轻点（按住不到 tap_time 秒）时落点取最远距离的几成
@@ -405,7 +412,8 @@ class FistStanceToggle:                               # 形态的 enter 切换�
       keys={"Mouse0": 9091, "Mouse1": 9081, "LeftShift": {"skill": 9083, "fallback": "vanilla"}, "E": 9082, "Q": 9084},
       show={"enter": [{"do": "weapon_down", "time": 0.15}, {"do": "fov", "delta": -4.0, "time": 0.15, "back": 0.2},
                       {"do": "hand_anim", "state": "Enter", "fade": 0.05}],            # 举起拳套（接 FormIdle）
-            "exit": [{"do": "weapon_up", "time": 0.25}, {"do": "hand_anim", "state": "Exit", "fade": 0.05}]})   # 收走（接 Hidden）
+            "exit": [{"do": "weapon_up", "time": 0.25}, {"do": "hand_anim", "state": "Exit", "fade": 0.05}]},   # 收走（接 Hidden）
+      crosshair=CROSSHAIR)                             # 形态内隐藏原版武器准星，显示手炮的充能圆环；退出（含死亡 / 换关）还原
 class FistStance:
     pass
 

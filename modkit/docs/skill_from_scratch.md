@@ -385,6 +385,71 @@ class FistStance:
   每次按下 `GFDIAG skill press key=… action=… decision=Fire|Swallow|Vanilla|Exit why=…`；原版入口被挡 `GFDIAG mode gate action=… down|up blocked by=press:…|bind|mode`；
   状态 `GFDIAG mode state=fist why=predict|server|die|relife|level|out-war`、`GFDIAG mode enter id=… forbid=[…] holstered=True`。
 
+### 形态准星（`@mode(crosshair=...)`）
+
+形态里换掉原版武器准星（收了枪，原版准星没有意义）：进入形态时隐藏原版准星、显示 mod 准星，退出（含死亡 / 复活 / 换关 / 离开战斗）时还原。只有客户端用：
+`gfmod build` 逐项校验、补齐缺省值后写进 client.json 的 `modes[].crosshair`；运行时的 `@mode` 只收下这个参数（必须是字典），逻辑层不用它。
+
+```python
+@mode(id="fist", enter=9090, keys={"Mouse0": 9091, ...},
+      crosshair={"style": "ring", "skill": 9091, "segments": "charges", "size": 22, "gap": 10, "spread": 6, "empty": "both"})
+```
+
+| 参数 | 缺省 | 含义 |
+|---|---|---|
+| `style` | `"ring"` | 样式。目前只有 `ring`：中心点 + 外圈分成 N 段弧 |
+| `skill` | 必填 | 绑定的技能，必须是这个形态 `keys` 里绑定的技能 |
+| `segments` | `"charges"` | `"charges"` = N 跟随技能**当前**的充能格数（觉醒 / 秘卷改了格数就跟着变）；或 1–12 的固定格数（技能格数更多时多出来的不显示） |
+| `size` / `thickness` | 22 / 2 | 圆环半径 / 线宽（1920x1080 下的像素，随分辨率缩放；8–80 / 1–8） |
+| `gap` | 8 | 相邻两段之间的空隙（度，0–30；只有一段时是整圈） |
+| `dot` | 3 | 中心点直径（0 = 不画；0–12） |
+| `outline` / `outline_color` | 1 / `"#000000A0"` | 描边宽度（0–3）与颜色 |
+| `color` | `"auto"` | 亮段与中心点颜色；`auto` = 玩家在设置里选的原版准星颜色（`SightPanelManager.GetDefaultColor`），读不到用浅黄白 |
+| `empty_color` | `"#FFFFFF38"` | 没充能的底槽 |
+| `spread` / `recover` | 5 / 0.15 | 开火时圆环外扩的像素（0–30，连发叠加、上限 1.6 倍）与收回时间（秒，0.02–1） |
+| `hit` / `hit_color` | True / `"auto"` | 命中时中心点闪光放大 + 四个斜向命中角标；`auto` = 原版命中准星颜色 |
+| `empty` / `warn_color` | `"both"` / `"#FF5040"` | 没有充能时按键的反馈：`shake` 左右抖动、`flash` 变警示色、`both`、`none` |
+
+颜色写 `"#RRGGBB"` 或 `"#RRGGBBAA"`。显示：前 `left` 段亮（可用的发数），第 `left` 段沿弧从起点顺时针按恢复进度填充，其余暗；打空时全暗、中心点也变暗；某一格充满时这一段短暂提亮。
+
+**数据**：与 mod 技能栏同一个来源，不另开通道。冷却 = `CoolDownManager.GetTotalRemainTime`（充能技能）/ `GetCD`、`GetSumTime`（单格技能），每格冷却 = 技能行的 `cooldown`（含觉醒修正）；
+格数上限 = `SkillInput.MaxCharges`：客户端技能属性同步过来的 `MaxCover`（`ItemPropCache.GetPropByItem(施放实例号).MaxCover`，原版 E 技能 HUD `HeroSKillLogicBase.RefreshViewSkillMaxCover` 同一个读法；
+逻辑层的觉醒 `AttrChange` 与秘卷 `CommonChangeCareerPerformAttr` 都改在这个属性上），没有时用技能行的 `charges`。技能栏的格数、本地能否施放也改用它，三者一致。
+开火（`SkillInput.Fire` 里 `InitSkill` 成功）、空仓（按下时 `CanFire` 拒绝、原因 `cooling`）、命中（本地施放的节点命中回调，霰弹另有本地弹丸判定命中）由加载器转给准星。
+
+**原版准星的显示机制（IDA）**：`HeroEquipWeapon.SwitchSight(位置, 武器, 外形, …)` 按武器外形取皮肤准星号（`PCWeaponInfoManager.GetWeaponSkinSightID`），实例化
+`Res/UI/War/Prefabs/Sight/Panel_Sight<号>`（脚本 `Sight_logic`），改名 `Panel_Sight_<号>_<位置>`、挂在 `HeroEquipWeapon.m_SightParent` 下（= `CUIManager.SightCanvas` 的 transform，`StartHero` 里取），
+存进 `m_weaponSightDict[客户端位置]`，别的位置的面板 `SetActive(false)`。显隐有四层：
+
+1. `SightCanvas` 这个 Canvas 的 `enabled`：`CUIManager.SetSightCanvasActive`、`SetAllCanvasEnabled`（隐藏界面、过场等）；
+2. `SightCanvas` 物体的激活：`ShowSightUI` 会 `SetActive(true)`；
+3. 当前面板 Animator 的 bool `Hide`：`HideSightUI`（遍历字典全部设 `Hide = true`）/ `ShowSightUI`（当前位置的面板设 `false`）。调用者：`UISceneRule.HideWarUI / ShowWarUI`（全屏界面）、
+   `SetSightParentActive`（`FakeDeadCamera` / `RelifeCamera` 死亡与复活镜头、信号轮盘、`CActionBase.Skill_SetSightActive` 部分原版技能、火球 / 天袭枪的瞄准界面）、`CGCS.Exit`（过场结束）；
+   `Sight_logic.CrossHairEvent` 的 `HideCrossHair / ShowCrossHair` 只由扫描模式 `ScanManager.SetScanState` 发；收枪（`AllDown_MianWeapon`）不碰它；
+4. 面板自己的 `CanvasGroup.alpha`：`Sight_logic.SetDontFireAlpha`（不能开火时的半透明，设置里的"不可开火透明度"）。
+
+**隐藏做法**：在 `SightCanvas` 物体上挂一个我们自己的 `CanvasGroup`、`alpha = 0`。它与上面四层都正交——原版照常改它自己的状态，我们只是在外面乘一个 0；退出形态时把 alpha 设回 1（组件留着复用），
+原版此刻的显隐原样生效（死亡镜头、过场、开着的界面期间退出也一致）。每帧核对：`SightCanvas` 换了对象（新的一局）就先还原旧的再挂新的。`SightCanvas` 上原本就有 `CanvasGroup` 时改它的 alpha、退出时还原原值。
+子节点里 `ignoreParentGroups` 的 `CanvasGroup` 不吃这个 alpha：挂上时数一遍（最多 4 层），日志里 `partial` 就是这种情况。
+
+**mod 准星的显隐**跟随原版"此刻该不该显示准星"：上面 1–3 任一为隐藏（`Canvas.enabled`、`activeInHierarchy`、当前面板 `Animator.GetBool("Hide")`）就不显示；另外死亡、开着界面（`PCWarPanelManager.HadPanelShow`）、
+鼠标没锁定、俯视镜头（`view="topdown"`）时不显示。画在自己的覆盖层 Canvas（`gfmod_crosshair`，参考分辨率 1920x1080）上：UGUI `Image`（`Filled / Radial360`，从正上方顺时针）+ 运行时生成的圆环 / 圆点贴图（3 倍采样、1 像素抗锯齿）；
+每段三层：描边、底槽、亮段。纯逻辑（解析校验、分段数、每段填充、弧、扩散 / 空仓 / 命中 / 提亮的状态机）在 `loader/CrosshairModel.cs`，`loader.tests` 覆盖；画法与原版隐藏在 `loader/ModCrosshair.cs`。
+
+**以后：作者自己的贴图**。`style` 留了扩展位：计划加 `style="texture"`（`ring` 换成 mod 目录里的 PNG：`ring="assets/xhair/ring.png"`、`dot=...`、`segment=...`，按同样的 Radial360 填充与旋转画每一段，
+颜色用贴图原色乘 `color`）。贴图读法同技能图标（`ImageConversion.LoadImage`），校验加在 SDK 的 `_crosshair` 与 `CrosshairModel.Check` 两处。
+
+**日志**（关键字 `GFDIAG crosshair`）：
+
+- `crosshair built mode=fist why=… style=ring skill=9091 segments=charges size=… …`：进入形态、准星建好（`skill=9091(missing)` = 绑定的技能没找到）；
+- `crosshair vanilla-hide ok target=<SightCanvas 物体名> group=added|existing(alpha=…) ignoreParentGroups=0 canvasEnabled=… active=… why=enter-fist|keep`；
+  `vanilla-hide partial …`（有子节点不吃 alpha）、`vanilla-hide failed reason=no-sight-canvas|exception:…`（还没进战斗或取不到，之后每帧重试）；
+- `crosshair vanilla-restore ok target=… group=own alpha=1|existing alpha=… why=exit-<原因>`：退出形态还原（原因 `toggle / server / die / relife / level / out-war / tick`）；
+- `crosshair segments n=4 max=4 synced=4 row=4 sid=9091`（分段数变化时重建）、`crosshair max-charges synced=5 row=4 …`（同步值与技能行不一致，以同步值为准）；
+- `crosshair charge sid=9091 left=3/4 next=0.25 per=0.80s was=4/4`：每次可用格数变化；
+- `crosshair visible=false reason=panel|cursor|dead|topdown|vanilla-hide|vanilla-canvas-off|vanilla-canvas-inactive mode=fist` / `visible=true`：显隐变化；
+- `crosshair fire sid=…`、`crosshair empty sid=… feedback=both`、`crosshair hit sid=… src=node0|pellets`；`crosshair off mode=fist why=…`。
+
 ## 平台效果：击退（`gfmod.fx.knockback`）
 
 **用法**：`fx.knockback(skill, victim=None, dir=None, distance=6.0, time=0.4, lift=0.0, stun=0.3, wall_att=0, wall_stun=0.6, falloff=None, anim=True)`，在节点的 `Hit` 里调用。

@@ -229,6 +229,7 @@ public sealed class ModeRow
     public SortedDictionary<string, KeyBind> Keys = new(StringComparer.Ordinal);
     public List<string> Forbid = new();
     public Dictionary<string, List<SkillStep>> Show = new(StringComparer.Ordinal);   // enter / exit
+    public CrosshairSpec Crosshair;              // 形态准星（没有 = 形态内照常显示原版准星）
 }
 
 public sealed class SkillNodeRow
@@ -411,6 +412,7 @@ public static class ModScanner
                     };
                     ReadKeyBinds(m, "keys", row.Keys);
                     ReadShow(m, row.Show);
+                    if (m.TryGetProperty("crosshair", out var ch) && ch.ValueKind != JsonValueKind.Null) row.Crosshair = CrosshairModel.Parse(ch);
                     mod.ModeRows.Add(row);
                 }
 

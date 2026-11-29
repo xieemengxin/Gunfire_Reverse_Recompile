@@ -6,11 +6,12 @@ from test_hero import declare_hero, install
 from test_skill import FakeSkill, apply, declare_skill, module
 
 
-def declare_mode(game, mid='fist', mod='alpha', enter=9090, keys=None, exit_key='F', forbid=None, show=None):
+def declare_mode(game, mid='fist', mod='alpha', enter=9090, keys=None, exit_key='F', forbid=None, show=None, crosshair=None):
     cls = type('Mode_%s' % mid, (object,), {'__module__': 'gfmods.%s.x' % mod})
     game.gfmod._registry.declare('mode', mod, mid, None, cls,
                                  {'enter': enter, 'keys': keys if keys is not None else {'Mouse1': 9081, 'LeftShift': {'skill': 9083, 'fallback': 'vanilla'}},
-                                  'exit_key': exit_key, 'forbid': forbid if forbid is not None else ['fire', 'aim', 'switch_weapon'], 'show': show})
+                                  'exit_key': exit_key, 'forbid': forbid if forbid is not None else ['fire', 'aim', 'switch_weapon'], 'show': show,
+                                  'crosshair': crosshair})
     return cls
 
 
@@ -104,6 +105,7 @@ def test_die_and_leave_scene_exit_mode(game):
     ({'keys': {'F': 9081}}, 'also bound'),
     ({'forbid': ['fire', 'fly']}, '未知项'),
     ({'exit_key': 'Space'}, 'exit_key'),
+    ({'crosshair': 'ring'}, 'crosshair must be a dict'),
 ])
 def test_mode_invalid(game, kw, msg):
     declare_skill(game, sid=9090, key='X', cooldown=0.5, nodes=[('Wait', 'Timer', {'time': 0.2})])
@@ -168,3 +170,16 @@ def test_shell_career_and_throw_refused_in_logic(game):
     plain.m_HeroPerform = {'Career': 1302}
     assert war.UsePerform(plain, Pf(1302), {}) == 1
     assert [c[1].m_SID for c in war.calls] == [1410, 9081, 1302]
+
+
+def test_mode_crosshair_is_client_only(game):
+    # 形态准星只有客户端用：装饰器收下（构建时已校验），逻辑层的形态规则、按键、技能都不受影响
+    cls = type('FistX', (object,), {'__module__': 'gfmods.alpha.x'})
+    game.gfmod.mode(id='fist', enter=9090, keys={'Mouse1': 9081}, crosshair={'style': 'ring', 'skill': 9081, 'segments': 'charges'})(cls)
+    decl = [d for d in game.gfmod._registry.g_Decls if d['kind'] == 'mode'][-1]
+    assert decl['meta']['crosshair'] == {'style': 'ring', 'skill': 9081, 'segments': 'charges'}
+    declare_skill(game, sid=9090, key='X', cooldown=0.5, nodes=[('Wait', 'Timer', {'time': 0.2})])
+    declare_skill(game, sid=9081, key='Z')
+    apply(game)
+    M = importlib.import_module('gfmod._mode')
+    assert M.g_Rules['fist'] == 19000 and 'crosshair' not in decl['spec']

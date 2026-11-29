@@ -1377,7 +1377,8 @@ def build(src_dir, out_dir, compile_file=None, hero_check=_default_hero_check):
     skills = [_skill_client(d) for d in sorted((d for d in decls if d["kind"] == "skill"), key=lambda d: d["sid"])]
     if skills:                             # 没有 @skill 的 mod 的 client.json 保持不变
         client["skills"] = skills
-    modes = [{"id": d["sid"], "enter": d["enter"], "exit_key": d["exit_key"], "keys": d["keys"], "forbid": d["forbid"], "show": d["show"]}
+    modes = [dict({"id": d["sid"], "enter": d["enter"], "exit_key": d["exit_key"], "keys": d["keys"], "forbid": d["forbid"], "show": d["show"]},
+                  **({"crosshair": d["crosshair"]} if d.get("crosshair") else {}))        # 没写准星的形态 client.json 保持不变
              for d in sorted((d for d in decls if d["kind"] == "mode"), key=lambda d: d["sid"])]
     if modes:
         client["modes"] = modes

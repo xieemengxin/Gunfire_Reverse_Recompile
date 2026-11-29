@@ -850,6 +850,8 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
               Math.Abs(cannon.Nodes[0].Num["pellets"] - 12) < 1e-9 && fist != null && fist.Nodes[0].Num["carry_air"] > 0.3 && fist.Nodes[0].Num["air_distance_scale"] > 1, ex.Error);
         Check("示例 example_brawler：@skill、拳法形态与英雄按键覆盖", ex.Ok && ex.Mods[0].Skills.Count >= 4 && ex.Mods[0].ModeRows.Count == 1 &&
               ex.Mods[0].Heroes[0].Modes[0] == "fist" && ex.Mods[0].Heroes[0].Keys["E"].Skill == 9090 && ex.Mods[0].ModeRows[0].Keys["LeftShift"].Fallback == "vanilla", ex.Error);
+        var xh = ex.Ok ? ex.Mods[0].ModeRows[0].Crosshair : null;
+        Check("示例 example_brawler：拳法形态的准星是圆环、绑手炮 9091、按充能格数分段", xh != null && xh.Style == "ring" && xh.Skill == 9091 && xh.Segments == 0, ex.Error);
     }
     else Console.WriteLine("skip 示例 example_brawler：没有 examples/build/example_brawler（先 gfmod build）");
 }
@@ -1222,6 +1224,7 @@ failures += StateTests.Run(NewRoot);
 failures += InitSafetyTests.Run();
 failures += FireTests.Run(NewRoot);
 failures += MonsterSkillTests.Run(NewRoot);
+failures += CrosshairTests.Run(NewRoot);
 
 Console.WriteLine(failures == 0 ? "ALL PASSED" : $"{failures} FAILED");
 return failures == 0 ? 0 : 1;
