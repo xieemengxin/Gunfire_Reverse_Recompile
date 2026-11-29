@@ -14,8 +14,9 @@
 命令行（作者机器上，读本地游戏资源包）：
   python3 -m gfassets.herobody template [--model 110] -o template.json
       模板骨架（All_Root 及以下的 Bip001* 节点，局部变换 = 绑定姿势）、骨盆高度、5 种第三人称预制体的布局、可用 clip。
-  python3 -m gfassets.herobody clips --body body.json -o <目录> [--model 110] [--prefix pugilist] [--keys a,b,...]
-      按 body.json（骨架与骨盆高度）把模板 clip 转好写成 <目录>/<前缀>_<键>.anim，并写 <目录>/manifest.json。
+  python3 -m gfassets.herobody clips --body body.json -o <目录> [--model 110] [--prefix pugilist] [--roles a,b,...]
+      按 body.json（骨架与骨盆高度）把模板 clip 按角色转好、对齐站位（ROLE_SPECS），写成 <目录>/<前缀>_<角色>_<键>.anim，
+      并写 <目录>/manifest.json（含每个角色站位修正前后的脚点与朝向）。
 """
 from __future__ import annotations
 
@@ -30,6 +31,7 @@ import tempfile
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 from . import animclip, export_core, paths
+from . import herocheck_body as _hc
 from .index import Index
 
 TEMPLATE_DEFAULT = "110"
@@ -61,6 +63,28 @@ CLIP_KEYS: Dict[str, str] = {
     "show_win": "{m}_Show_Stand", "show_lose": "{m}_Show_Fail", "show_lose_loop": "{m}_Show_Fail_Stand",
     "idle": "{m}_Show_02",
 }
+
+_TEAMMATE_KEYS = [k for k in CLIP_KEYS if k not in ("show_win", "show_lose", "show_lose_loop", "idle")]
+
+# 每种预制体：controller 里用哪些 clip、拿哪个当站位参考（第 0 帧）、站位目标。
+#   target "template"：角色在预制体父节点下的脚点 / 朝向与模板英雄（用它自己这个角色的 clip）一致。
+#                      原版的根 / Animator 节点偏移是和它自己的 clip 里的位移配套的（例如 110_Show_Home 的
+#                      Bip001 常量位移、110_Select_Home+ 的补偿位移），换了 clip 就必须重新对齐。
+#   target "origin"  ：脚点在根的原点、脸朝根的 +Z（选人：加载器自己建槽位，把预制体根放在脚点、朝向镜头）。
+#   target None      ：不修正（站位就是转换后 clip 本身的）。
+#   zero_root_pos    ：根的位置由代码定（队友），模板站位按"相对根"取。
+# 对齐的修正是一个常量刚体变换，叠进该角色全部 clip 的 All_Root 曲线（原版展示 clip 本来就用 All_Root 摆放角色），
+# 所以同一个 controller 内各 clip 之间的衔接不变；预制体节点的变换照 layout。
+ROLE_SPECS = {
+    "teammate": {"keys": _TEAMMATE_KEYS, "ref": "pistol_stand", "tpl_clip": "{m}_Pistol_Stand", "target": "template",
+                 "zero_root_pos": True},
+    "body": {"keys": ["idle"], "ref": "idle", "tpl_clip": "{m}_Show_02", "target": "template"},
+    "show": {"keys": ["show_win", "show_lose", "show_lose_loop"], "ref": "show_win", "tpl_clip": "{m}_Show_Stand",
+             "target": "template"},
+    "show_home": {"keys": ["idle"], "ref": "idle", "tpl_clip": "{m}_Show_Home", "target": "template"},
+    "selecthome": {"keys": ["idle"], "ref": "idle", "tpl_clip": None, "target": "origin"},
+}
+TOE_JOINTS = _hc.TOE_JOINTS
 
 KEEP_POSITION_NAMES = ("Bip001 Prop1", "Bip001 Prop2")   # 武器握持偏移：位置曲线原样保留
 ROOT_NAME = "All_Root"
@@ -187,12 +211,34 @@ class Template:
                    "hasAnimatorChild": anim_child is not None,
                    "childPos": [float(v) for v in (anim_child or {}).get("pos", [0, 0, 0])],
                    "childRot": [float(v) for v in (anim_child or {}).get("rot", [0, 0, 0, 1])]}
-            if role == "teammate":
-                ent["pos"] = [0.0, 0.0, 0.0]    # 原版 (0,0,-2.145) 是摆放残留；实例化时由代码定位
+            if ROLE_SPECS[role].get("zero_root_pos"):
+                ent["pos"] = [0.0, 0.0, 0.0]    # 队友：原版 (0,0,-2.145) 是摆放残留；实例化时由代码定位
+            if ROLE_SPECS[role]["target"] == "origin":
+                # 选人：原版根偏移 (-1.282,-0.304,0.137) yaw -90° 是和 110_Select_Home+ 里的补偿位移配套的；
+                # 加载器自己建槽位，所以根与 Animator 节点都是单位变换，站位交给 clip 的 All_Root（见 ROLE_SPECS）
+                ent.update(pos=[0.0, 0.0, 0.0], rot=[0.0, 0.0, 0.0, 1.0], childPos=[0.0, 0.0, 0.0], childRot=[0.0, 0.0, 0.0, 1.0])
             out.append(ent)
         order = list(ROLE_PREFABS)
         out.sort(key=lambda e: order.index(e["role"]))
         return out
+
+    def rest_toe_height(self) -> float:
+        """绑定姿势下脚趾关节离地高度（模板自身尺寸，未乘预制体缩放）。"""
+        sk = self.skeleton()
+        w = world_transforms(sk)
+        return min(w[i][0][1] for i, b in enumerate(sk) if b["name"] in TOE_JOINTS)
+
+    def stance(self, role: str) -> Tuple[List[float], float]:
+        """模板英雄在该角色预制体里、用它自己这个角色的 clip（第 0 帧）时的站位：(脚点, 头朝向 yaw 度)，预制体父节点坐标。"""
+        spec = ROLE_SPECS[role]
+        tree = copy.deepcopy(self.trees[role])
+        if spec.get("zero_root_pos"):
+            tree["local"]["position"] = [0.0, 0.0, 0.0]
+        anim = tree if _has(tree, "Animator") else tree["children"][0]
+        clip = self.clips[spec["tpl_clip"].format(m=self.model)]
+        W = _hc.world_matrices(tree, _sample(clip, 0.0), anim["path"])
+        scale = float(tree["local"]["scale"][0]) * (1.0 if anim is tree else float(anim["local"]["scale"][0]))
+        return _stance(W, self.rest_toe_height() * scale)
 
     def to_json(self) -> dict:
         sk = self.skeleton()
@@ -307,29 +353,169 @@ def body_paths(body: dict) -> List[str]:
     return out
 
 
-def write_clips(tpl: Template, body: dict, outdir: str, prefix: str, keys: Optional[Sequence[str]] = None) -> dict:
-    """把 keys（默认 CLIP_KEYS 全部）对应的模板 clip 转好写成 .anim；返回清单（也写到 outdir/manifest.json）。"""
+def _sample(clip: animclip.Clip, t: float) -> Dict[str, dict]:
+    ov: Dict[str, dict] = {}
+    for c in clip.curves:
+        if c.path is None or c.type_id != animclip.TYPE_TRANSFORM or c.kind not in ("position", "rotation", "scale"):
+            continue
+        ov.setdefault(c.path, {})[c.kind] = animclip.sample_curve(c, t)
+    return ov
+
+
+def _stance(W: Dict[str, List[float]], rest_toe: float) -> Tuple[List[float], float]:
+    return _hc.stance_of(W, rest_toe)
+
+
+def body_tree(body: dict, le: dict) -> Tuple[dict, str]:
+    """body.json 的骨架 + layout 的根 / Animator 节点 -> 预制体层级（herocheck_body.world_matrices 能吃的结构）与 Animator 节点路径。"""
+    def node(name, path, pos, rot, scale=(1.0, 1.0, 1.0)):
+        return {"name": name, "path": path, "children": [],
+                "local": {"position": list(pos), "rotation": list(rot), "scale": list(scale)}}
+    root = node("root", "root", le["pos"], le["rot"])
+    anim = root
+    if le.get("hasAnimatorChild"):
+        anim = node("anim", "root/anim", le["childPos"], le["childRot"])
+        root["children"].append(anim)
+    made: List[dict] = []
+    for b in body["bones"]:
+        par = anim if b["parent"] < 0 else made[b["parent"]]
+        n = node(b["name"], par["path"] + "/" + b["name"], b["pos"], b["rot"], b.get("scale") or (1, 1, 1))
+        par["children"].append(n)
+        made.append(n)
+    return root, anim["path"]
+
+
+def body_rest_toe(body: dict) -> float:
+    w = world_transforms([{"parent": None if b["parent"] < 0 else b["parent"], "pos": b["pos"], "rot": b["rot"]}
+                          for b in body["bones"]])
+    return min(w[i][0][1] for i, b in enumerate(body["bones"]) if b["name"] in TOE_JOINTS)
+
+
+def _rigid(q: Sequence[float], t: Sequence[float]) -> List[float]:
+    return _hc.mat_trs(t, q, [1.0, 1.0, 1.0])
+
+
+def _rigid_inv(M: Sequence[float]) -> List[float]:
+    R = [[M[0], M[1], M[2]], [M[4], M[5], M[6]], [M[8], M[9], M[10]]]
+    t = [M[3], M[7], M[11]]
+    Rt = [[R[c][r] for c in range(3)] for r in range(3)]
+    ti = [-sum(Rt[r][c] * t[c] for c in range(3)) for r in range(3)]
+    return [Rt[0][0], Rt[0][1], Rt[0][2], ti[0], Rt[1][0], Rt[1][1], Rt[1][2], ti[1],
+            Rt[2][0], Rt[2][1], Rt[2][2], ti[2], 0.0, 0.0, 0.0, 1.0]
+
+
+def _mat_quat(M: Sequence[float]) -> List[float]:
+    m00, m01, m02, m10, m11, m12, m20, m21, m22 = M[0], M[1], M[2], M[4], M[5], M[6], M[8], M[9], M[10]
+    tr = m00 + m11 + m22
+    if tr > 0:
+        s = math.sqrt(tr + 1.0) * 2
+        q = [(m21 - m12) / s, (m02 - m20) / s, (m10 - m01) / s, s / 4]
+    elif m00 > m11 and m00 > m22:
+        s = math.sqrt(1.0 + m00 - m11 - m22) * 2
+        q = [s / 4, (m01 + m10) / s, (m02 + m20) / s, (m21 - m12) / s]
+    elif m11 > m22:
+        s = math.sqrt(1.0 + m11 - m00 - m22) * 2
+        q = [(m01 + m10) / s, s / 4, (m12 + m21) / s, (m02 - m20) / s]
+    else:
+        s = math.sqrt(1.0 + m22 - m00 - m11) * 2
+        q = [(m02 + m20) / s, (m12 + m21) / s, s / 4, (m10 - m01) / s]
+    return qnorm(q)
+
+
+def _map_curve(c: animclip.Curve, fv, fs) -> animclip.Curve:
+    """对一条向量曲线逐关键帧做线性 / 仿射变换：fv 作用于值，fs 作用于切线（同一套关键帧时刻，分段三次 Hermite 精确保持）。"""
+    times = animclip._union_times(c.comps)
+    rows = [[animclip.eval_keys_with_slopes(keys, t) for keys in c.comps] for t in times]
+    n = len(c.comps)
+    out = [[] for _ in range(n)]
+    for t, row in zip(times, rows):
+        v = fv([r[0] for r in row])
+        ins = [r[1] for r in row]
+        outs = [r[2] for r in row]
+        vi = fs(ins) if all(math.isfinite(x) for x in ins) else [math.inf] * n
+        vo = fs(outs) if all(math.isfinite(x) for x in outs) else [math.inf] * n
+        for d in range(n):
+            out[d].append(animclip.Key(t, v[d], vi[d], vo[d]))
+    nc = copy.deepcopy(c)
+    nc.comps = out
+    return nc
+
+
+def fold_root(clip: animclip.Clip, q: Sequence[float], t: Sequence[float], rest: Tuple[List[float], List[float]]) -> None:
+    """把常量刚体变换 (q, t)（Animator 节点坐标）叠到 clip 的 All_Root 曲线上：All_Root' = C · All_Root(t)。缺曲线时按绑定姿势补常量。"""
+    for kind, attr, n, val in (("position", animclip.ATTR_POSITION, 3, rest[0]), ("rotation", animclip.ATTR_ROTATION, 4, rest[1])):
+        c = next((x for x in clip.curves if x.path == ROOT_NAME and x.kind == kind), None)
+        if c is None:
+            c = animclip.Curve(path_hash=animclip.path_hash(ROOT_NAME), attribute=attr,
+                               comps=[[animclip.Key(clip.start_time, float(v))] for v in val[:n]])
+            c.path = ROOT_NAME
+            clip.curves.append(c)
+        if kind == "position":
+            nc = _map_curve(c, lambda v: [a + b for a, b in zip(qrot(q, v), t)], lambda s: qrot(q, s))
+        else:
+            nc = _map_curve(c, lambda v: qmul(q, v), lambda s: qmul(q, s))
+        clip.curves[clip.curves.index(c)] = nc
+
+
+def write_clips(tpl: Template, body: dict, outdir: str, prefix: str, roles: Optional[Sequence[str]] = None) -> dict:
+    """按角色把模板 clip 转好、对齐站位、写成 <prefix>_<角色>_<键>.anim；返回清单（也写到 outdir/manifest.json）。"""
     os.makedirs(outdir, exist_ok=True)
     k = float(body["pelvis_height"]) / tpl.pelvis_height()
     targets = body_paths(body)
-    man = {"format": 1, "template": tpl.model, "k": k, "clips": [], "missing": []}
-    for key in (keys or list(CLIP_KEYS)):
-        src_name = CLIP_KEYS[key].format(m=tpl.model)
-        src = tpl.clips.get(src_name)
-        if src is None:
-            man["missing"].append({"key": key, "source": src_name})
-            continue
-        name = "%s_%s" % (prefix, key)
-        clip, rep = convert_clip(src, targets, k, name)
-        text, skipped = animclip.write_anim(clip, name)
-        if skipped:
-            raise ValueError("%s 有写不出的曲线: %s" % (name, skipped[:3]))
-        fname = name + ".anim"
-        with open(os.path.join(outdir, fname), "w", encoding="utf-8", newline="\n") as f:
-            f.write(text)
-        man["clips"].append({"key": key, "name": name, "file": fname, "source": src_name, "length": round(clip.length, 4),
-                             "loop": bool(int(clip.settings.get("m_LoopTime", 0))), "curves": len(clip.curves),
-                             "report": rep})
+    layout = {e["role"]: e for e in tpl.layout()}
+    rest_toe = body_rest_toe(body)
+    rest_root = (list(body["bones"][0]["pos"]), list(body["bones"][0]["rot"]))
+    man = {"format": 2, "template": tpl.model, "k": k, "clips": [], "missing": [], "placement": {}}
+    for role in (roles or list(ROLE_SPECS)):
+        spec = ROLE_SPECS[role]
+        conv = {}
+        for key in spec["keys"]:
+            src_name = CLIP_KEYS[key].format(m=tpl.model)
+            src = tpl.clips.get(src_name)
+            if src is None:
+                man["missing"].append({"role": role, "key": key, "source": src_name})
+                continue
+            conv[key] = convert_clip(src, targets, k, "%s_%s_%s" % (prefix, role, key)) + (src_name,)
+        if spec["ref"] not in conv:
+            raise ValueError("%s：站位参考 clip %s 不存在" % (role, spec["ref"]))
+        tree, anim_path = body_tree(body, layout[role])
+        ref = conv[spec["ref"]][0]
+        before = _stance(_hc.world_matrices(tree, _sample(ref, 0.0), anim_path), rest_toe)
+        if spec["target"] == "template":
+            target = tpl.stance(role)
+        elif spec["target"] == "origin":
+            target = ([0.0, 0.0, 0.0], 0.0)
+        else:                       # None：不修正，站位就是 clip 本身的（节点变换照 layout）
+            target = before
+        # 父节点坐标里的修正：绕脚点转 Δyaw，再把脚点挪到目标
+        Cp = _hc.mat_mul(_rigid([0, 0, 0, 1], target[0]),
+                         _hc.mat_mul(_rigid(qaxis([0, 1, 0], target[1] - before[1]), [0, 0, 0]),
+                                     _rigid([0, 0, 0, 1], [-v for v in before[0]])))
+        N = _hc.world_matrices(tree)[anim_path]
+        CA = _hc.mat_mul(_rigid_inv(N), _hc.mat_mul(Cp, N))
+        cq, ct = _mat_quat(CA), [CA[3], CA[7], CA[11]]
+        for key, (clip, rep, src_name) in conv.items():
+            fold_root(clip, cq, ct, rest_root)
+            text, skipped = animclip.write_anim(clip, clip.name)
+            if skipped:
+                raise ValueError("%s 有写不出的曲线: %s" % (clip.name, skipped[:3]))
+            fname = clip.name + ".anim"
+            with open(os.path.join(outdir, fname), "w", encoding="utf-8", newline="\n") as f:
+                f.write(text)
+            man["clips"].append({"role": role, "key": key, "name": clip.name, "file": fname, "source": src_name,
+                                 "length": round(clip.length, 4), "loop": bool(int(clip.settings.get("m_LoopTime", 0))),
+                                 "curves": len(clip.curves), "report": rep})
+        after = _stance(_hc.world_matrices(tree, _sample(conv[spec["ref"]][0], 0.0), anim_path), rest_toe)
+        err = max(abs(a - b) for a, b in zip(after[0], target[0]))
+        dyaw = (after[1] - target[1] + 180.0) % 360.0 - 180.0
+        if err > 1e-3 or abs(dyaw) > 0.05:
+            raise ValueError("%s 站位对齐失败：脚点差 %.4f，朝向差 %.3f°" % (role, err, dyaw))
+        r3 = lambda v: [round(x, 4) for x in v]  # noqa: E731
+        man["placement"][role] = {"target_kind": spec["target"], "reference": spec["ref"],
+                                  "before": {"feet": r3(before[0]), "yaw": round(before[1], 2)},
+                                  "target": {"feet": r3(target[0]), "yaw": round(target[1], 2)},
+                                  "after": {"feet": r3(after[0]), "yaw": round(after[1], 2)},
+                                  "correction": {"rotation": r3(cq), "translation": r3(ct)}}
     with open(os.path.join(outdir, "manifest.json"), "w", encoding="utf-8") as f:
         json.dump(man, f, ensure_ascii=False, indent=1)
     return man
@@ -348,7 +534,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     b.add_argument("--body", required=True)
     b.add_argument("-o", "--out", required=True)
     b.add_argument("--prefix", default=None, help="clip 名前缀（默认取 body.json 的 name）")
-    b.add_argument("--keys", default=None, help="逗号分隔的逻辑键（默认全部）")
+    b.add_argument("--roles", default=None, help="逗号分隔的角色（默认全部）")
     b.add_argument("--workdir", default=None)
     args = ap.parse_args(argv)
     tpl = load_template(args.model, args.workdir)
@@ -360,11 +546,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return 0
     with open(args.body, encoding="utf-8") as f:
         body = json.load(f)
-    keys = args.keys.split(",") if args.keys else None
-    man = write_clips(tpl, body, args.out, args.prefix or body["name"], keys)
+    roles = args.roles.split(",") if args.roles else None
+    man = write_clips(tpl, body, args.out, args.prefix or body["name"], roles)
     print("clips: %d 个（k=%.4f），缺 %d 个 -> %s" % (len(man["clips"]), man["k"], len(man["missing"]), args.out))
     for m in man["missing"]:
-        print("  缺 %s（%s）" % (m["key"], m["source"]))
+        print("  缺 %s/%s（%s）" % (m["role"], m["key"], m["source"]))
+    for role, pl in man["placement"].items():
+        print("  站位 %-10s 参考 %-12s 脚点 %s yaw %.1f -> %s yaw %.1f（目标 %s）" % (
+            role, pl["reference"], pl["before"]["feet"], pl["before"]["yaw"], pl["after"]["feet"], pl["after"]["yaw"],
+            pl["target_kind"]))
     return 0
 
 

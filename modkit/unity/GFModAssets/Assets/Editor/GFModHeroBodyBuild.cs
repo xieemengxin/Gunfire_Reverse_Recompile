@@ -12,7 +12,7 @@ using UnityEngine;
 //   body.json            骨架（每骨局部 TRS，局部旋转 = 模板英雄绑定姿势）、网格元信息、材质
 //   mesh.bin             顶点 / 权重 / 索引（模型空间 = Animator 节点局部）
 //   layout.json          5 种预制体的根 / Animator 节点变换、层、tag（gfassets.herobody template）
-//   clips/manifest.json  转换好的 clip（gfassets.herobody clips），clips/*.anim
+//   clips/manifest.json  转换好的 clip（gfassets.herobody clips），clips/*.anim；按角色分组（各角色的站位修正已叠进 All_Root 曲线）
 //   *.png                贴图
 // 生成物在 Assets/GFModHeroBodyGen/（每次重建）。结构依据 modkit/dev/build/research_shell/body/NOTES.md §2 与 110 原版预制体。
 public static class GFModHeroBodyBuild
@@ -30,7 +30,7 @@ public static class GFModHeroBodyBuild
     [Serializable] class BodySpec { public int format; public string name; public string variant; public float pelvis_height; public int heroSid; public BoneSpec[] bones; public MeshSpec mesh; public MatSpec[] materials; }
     [Serializable] class LayoutEntry { public string role; public string template; public int layer; public string tag; public float[] pos; public float[] rot; public bool hasAnimatorChild; public float[] childPos; public float[] childRot; }
     [Serializable] class LayoutSpec { public LayoutEntry[] layout; }
-    [Serializable] class ClipEntry { public string key; public string name; public string file; public float length; public bool loop; }
+    [Serializable] class ClipEntry { public string role; public string key; public string name; public string file; public float length; public bool loop; }
     [Serializable] class ClipManifest { public string template; public float k; public ClipEntry[] clips; }
 
     static string Arg(string name)
@@ -107,9 +107,11 @@ public static class GFModHeroBodyBuild
     }
 
     // ------------------------------------------------------------------ clip / 材质 / 网格
-    static Dictionary<string, AnimationClip> ImportClips(string specDir, ClipManifest man)
+    // 角色 -> (逻辑键 -> clip)
+    static Dictionary<string, Dictionary<string, AnimationClip>> ImportClips(string specDir, ClipManifest man)
     {
-        var d = new Dictionary<string, AnimationClip>();
+        var d = new Dictionary<string, Dictionary<string, AnimationClip>>();
+        int n = 0;
         foreach (var c in man.clips)
         {
             string dst = Src + "/clips/" + c.file;
@@ -117,9 +119,12 @@ public static class GFModHeroBodyBuild
             AssetDatabase.ImportAsset(dst, ImportAssetOptions.ForceSynchronousImport);
             var clip = AssetDatabase.LoadAssetAtPath<AnimationClip>(dst);
             if (clip == null) throw new Exception("clip import failed: " + dst);
-            d[c.key] = clip;
+            if (string.IsNullOrEmpty(c.role)) throw new Exception("clips/manifest.json entry without role: " + c.file);
+            if (!d.ContainsKey(c.role)) d[c.role] = new Dictionary<string, AnimationClip>();
+            d[c.role][c.key] = clip;
+            n++;
         }
-        Debug.Log("GFModHeroBodyBuild clips: " + d.Count);
+        Debug.Log("GFModHeroBodyBuild clips: " + n);
         return d;
     }
 
@@ -228,7 +233,7 @@ public static class GFModHeroBodyBuild
 
     // ------------------------------------------------------------------ 预制体
     static GameObject MakePrefab(string role, string addr, LayoutEntry le, BodySpec body, Mesh mesh, Material[] mats,
-                                 Dictionary<string, AnimationClip> clips)
+                                 Dictionary<string, Dictionary<string, AnimationClip>> clipsByRole)
     {
         var root = new GameObject(addr);
         root.transform.localPosition = V3(le.pos);
@@ -264,6 +269,8 @@ public static class GFModHeroBodyBuild
         smr.localBounds = new Bounds(Vector3.zero, new Vector3(2.6f, 2.6f, 2.6f));
 
         var anim = animNode.gameObject.AddComponent<Animator>();
+        Dictionary<string, AnimationClip> clips;
+        if (!clipsByRole.TryGetValue(role, out clips)) throw new Exception("no clips for role " + role);
         anim.runtimeAnimatorController = MakeController(role, addr, clips);
         anim.applyRootMotion = false;
         anim.cullingMode = AnimatorCullingMode.CullUpdateTransforms;
@@ -544,7 +551,7 @@ public static class GFModHeroBodyBuild
         Debug.Log("GFModHeroBodyBuild wrote " + dest + " (" + new FileInfo(dest).Length + " bytes)");
     }
 
-    static void WriteReport(string file, string bundleFile, BodySpec body, List<string> addrs, Dictionary<string, AnimationClip> clips)
+    static void WriteReport(string file, string bundleFile, BodySpec body, List<string> addrs, Dictionary<string, Dictionary<string, AnimationClip>> clips)
     {
         var sb = new StringBuilder();
         sb.Append("{\n  \"bundle\": \"").Append(bundleFile).Append("\",\n  \"unityVersion\": \"").Append(Application.unityVersion)
@@ -552,7 +559,7 @@ public static class GFModHeroBodyBuild
         for (int i = 0; i < addrs.Count; i++) sb.Append(i > 0 ? ", " : "").Append("\"").Append(addrs[i]).Append("\"");
         sb.Append("],\n  \"clips\": [");
         int j = 0;
-        foreach (var kv in clips) sb.Append(j++ > 0 ? ", " : "").Append("\"").Append(kv.Value.name).Append("\"");
+        foreach (var r in clips) foreach (var kv in r.Value) sb.Append(j++ > 0 ? ", " : "").Append("\"").Append(kv.Value.name).Append("\"");
         sb.Append("],\n  \"vertices\": ").Append(body.mesh.vertexCount).Append("\n}\n");
         File.WriteAllText(file, sb.ToString(), new UTF8Encoding(false));
     }

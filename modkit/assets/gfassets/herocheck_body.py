@@ -33,6 +33,10 @@ TEAMMATE_PARAMS = {"IsMove": 4, "Fire": 9, "MoveDir": 1, "Speed": 1, "WeaponType
                    "Jump": 4, "ShotCnt": 3}
 PTYPE = {1: "Float", 3: "Int", 4: "Bool", 9: "Trigger"}
 BINDPOSE_TOL = 1e-3
+FOOT_JOINTS = ("Bip001 L Foot", "Bip001 R Foot", "Bip001 L Toe0", "Bip001 R Toe0")
+TOE_JOINTS = ("Bip001 L Toe0", "Bip001 R Toe0")
+SELECT_FEET_TOL = 0.05     # 选人：脚点离根原点（米）
+SELECT_YAW_TOL = 5.0       # 选人：头朝向偏离 +Z（度）
 
 
 # ---------------------------------------------------------------- 4x4（行主序 16 元）
@@ -232,6 +236,51 @@ def world_matrices(root: dict, overrides: Optional[Dict[str, dict]] = None, base
     return out
 
 
+def stance_of(W: Dict[str, List[float]], rest_toe: float):
+    """世界矩阵表 -> (脚点, 头朝向 yaw 度)。脚点 = 双脚踝与双脚趾关节的水平中点、地面高度（最低脚趾关节 - 绑定姿势脚趾离地高度）；
+    朝向 = 头骨局部 +Y（Biped 模板绑定姿势里是角色正前方）在水平面上的方向，yaw = atan2(x, z)（0 = +Z）。"""
+    by = {p.rsplit("/", 1)[-1]: M for p, M in W.items()}
+    fs = [by[n] for n in FOOT_JOINTS]
+    x = sum(M[3] for M in fs) / len(fs)
+    z = sum(M[11] for M in fs) / len(fs)
+    y = min(by[n][7] for n in TOE_JOINTS) - rest_toe
+    H = by["Bip001 Head"]
+    return [x, y, z], math.degrees(math.atan2(H[1], H[9]))
+
+
+def default_clip(an: dict):
+    """Animator 第 0 层默认状态的第一个 clip（混合树取第一个子 clip）。"""
+    ctrl = an.get("controller")
+    if not ctrl or not ctrl["layers"]:
+        return None
+    l0 = ctrl["layers"][0]
+    st = l0["states"][l0["default_state"]] if 0 <= l0["default_state"] < len(l0["states"]) else None
+    return ctrl["clips"][st["clips"][0]] if st and st["clips"] else None
+
+
+def prefab_stance(pf: dict, t: float = 0.0):
+    """预制体用自己 Animator 默认状态的 clip（时刻 t）时，角色在预制体父节点坐标里的站位 (脚点, 头朝向 yaw)。"""
+    an = pf["animators"][0]
+    base = an["node"]
+    rel = {}
+    for p in pf["nodes"]:
+        r = p if base == "" else (p[len(base) + 1:] if p.startswith(base + "/") else None)
+        if r:
+            rel[zlib.crc32(r.encode("utf-8")) & 0xFFFFFFFF] = r
+    ov: Dict[str, dict] = {}
+    clip = default_clip(an)
+    if clip is not None:
+        for c in clip.curves:
+            r = rel.get(c.path_hash)
+            if r is not None and c.type_id == animclip.TYPE_TRANSFORM and c.kind in ("position", "rotation", "scale"):
+                ov.setdefault(r, {})[c.kind] = animclip.sample_curve(c, t)
+    rest = world_matrices(pf["root"])
+    anim_w = rest[base]
+    inv_y = lambda M: M[7] - anim_w[7]  # noqa: E731  绑定姿势下脚趾离 Animator 节点所在地面的高度
+    rest_toe = min(inv_y(M) for p, M in rest.items() if p.rsplit("/", 1)[-1] in TOE_JOINTS)
+    return stance_of(world_matrices(pf["root"], ov, base), rest_toe)
+
+
 def find_by_name(root: dict, name: str) -> Optional[dict]:
     """Transform 递归按名找（深度优先，自身先）。"""
     if root["name"] == name:
@@ -397,6 +446,22 @@ def check_prefab_data(pf: dict, role: str, prefab_name: str) -> List[str]:
                 for nm in ("Win", "Lose"):
                     if ps.get(nm, {}).get("type") != 9:
                         errs.append("%s：GetChild(0) 的 controller 缺 Trigger %s" % (label, nm))
+    if role == "selecthome":
+        # 加载器自己建选人槽位，把预制体根放在脚点、朝向镜头：根（与带 Animator 的第 0 个子节点）必须是单位变换，
+        # 角色用默认 clip 第 0 帧时脚点在根原点、脸朝 +Z
+        nodes = [root] + ([root["children"][0]] if root["children"] and root["children"][0]["path"] in anims_by_node else [])
+        for n in nodes:
+            L = n["local"]
+            d = max([abs(v) for v in L["position"]] + [abs(v) for v in L["rotation"][:3]] + [abs(abs(L["rotation"][3]) - 1)]
+                    + [abs(v - 1) for v in L["scale"]])
+            if d > 1e-4:
+                errs.append("%s：%s 不是单位变换（选人槽位由加载器建）" % (label, n["path"] or "根"))
+        if pf["animators"] and pf["smrs"]:
+            feet, yaw = prefab_stance(pf)
+            if max(abs(v) for v in feet) > SELECT_FEET_TOL:
+                errs.append("%s：脚点 (%.3f, %.3f, %.3f) 不在根原点" % ((label,) + tuple(feet)))
+            if abs(yaw) > SELECT_YAW_TOL:
+                errs.append("%s：头朝向 yaw %.1f°，应朝根的 +Z" % (label, yaw))
     if role in ("teammate", "body", "selecthome") and "" not in anims_by_node:
         errs.append("%s：根上缺 Animator" % label)
     if role == "show_home" and not ("" in anims_by_node or (root["children"] and root["children"][0]["path"] in anims_by_node)):

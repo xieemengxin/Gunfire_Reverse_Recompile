@@ -27,5 +27,6 @@
     <Reference Include="$(Interop)/UnityEngine.TextRenderingModule.dll" Private="false" />
     <Reference Include="$(Interop)/Unity.TextMeshPro.dll" Private="false" />
     <Reference Include="$(Interop)/UnityEngine.ScreenCaptureModule.dll" Private="false" />
+    <Reference Include="$(Interop)/Sirenix.Serialization.dll" Private="false" />
   </ItemGroup>
 </Project>
