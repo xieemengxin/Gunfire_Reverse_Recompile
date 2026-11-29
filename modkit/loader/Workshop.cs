@@ -18,6 +18,14 @@ public static class Workshop
 
     /// <summary>打开面板的热键；缺省不绑定（None）。配置 Workshop.OpenKey 写 KeyCode 名（如 F6）才启用。</summary>
     public static KeyCode Hotkey = KeyCode.None;
+    /// <summary>市场服务器地址（配置 Workshop.ServerUrl；空 = 未配置，市场页给出配置方法）。只允许 https:// 与本机开发的 http://127.0.0.1 / localhost。</summary>
+    public static string ServerUrl = "";
+    public static string LoaderVersion = "0.1.0";   // 与 Plugin 的 [BepInPlugin] 版本保持一致（用于 User-Agent 与 min_loader 比较）
+    static readonly System.Collections.Concurrent.ConcurrentQueue<Action> MainQueue = new();
+
+    /// <summary>后台线程把结果交回主线程（Tick 里执行）。</summary>
+    public static void PostMain(Action a) => MainQueue.Enqueue(a);
+
     public static string EntryFontName = "Art_font SDF";
     public static string PanelSpriteName = "bg_popup";
     /// <summary>本次启动时生效的禁用集（扫描用的就是它）；与 NowDisabled 的差别就是"重启后生效"的变更。</summary>
@@ -59,6 +67,7 @@ public static class Workshop
                 else Plugin.L.LogWarning($"GFDIAG workshop bad-hotkey '{keyName}' -> none");
             }
 
+            ServerUrl = config.Bind("Workshop", "ServerUrl", "", "创意工坊市场的服务器地址（只允许 https://，开发时可用 http://127.0.0.1:端口）。空 = 不使用市场。接口约定见 modkit/docs/workshop_api.md。").Value.Trim();
             EntryFontName = config.Bind("Workshop", "EntryFont", "Art_font SDF", "主界面入口文字用的 TMP 字体资源名（可选：Art_font SDF / FZSSKS SDF / NotoSerifSC-Black SDF / NotoSerifSC-Medium SDF，见 workshop_sprites 清单文件头）。").Value;
             PanelSpriteName = config.Bind("Workshop", "PanelSprite", "bg_popup", "面板本体用的原版精灵名（九宫格，见 workshop_sprites 清单）；none = 纯色底 + 金边。").Value;
             ModalInput.Install();
@@ -188,6 +197,12 @@ public static class Workshop
     {
         try
         {
+            while (MainQueue.TryDequeue(out var job))
+            {
+                try { job(); }
+                catch (Exception e) { Plugin.L.LogError($"GFDIAG workshop main-job-failed {e}"); }
+            }
+
             if (Hotkey != KeyCode.None && Input.GetKeyDown(Hotkey)) { Toggle(); return; }
             if (Open)
             {

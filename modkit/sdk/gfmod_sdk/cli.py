@@ -307,5 +307,7 @@ def main(argv=None):
     g = sub.add_parser("game-ids", help="从反编译的逻辑层目录重新生成游戏已占用技能号清单（入库，构建期检查用）")
     g.add_argument("--src", required=True, help="反编译目录下的 clientlogic")
     g.set_defaults(fn=cmd_game_ids)
+    from . import market as _market
+    _market.register(sub)
     args = p.parse_args(argv)
     return args.fn(args)

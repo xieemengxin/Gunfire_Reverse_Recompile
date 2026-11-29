@@ -118,3 +118,17 @@
 * **资源缺失提示的修订结论**：`IsLoseResource` 的真实条件是 `loseResourceCount >= maxloseResourceCount || needShowLoseResource`；`maxloseResourceCount` 与 `needShowLoseResource` 在 `DYResourceManager` / `UIScriptManager` / `UISceneRule` 的全部 106 个函数里都**没有写入点**（只有 `LoseResource` 写 count、`ClearLoseResource` 清零），所以上一版只挂 `LoseResource` 抓不到（日志 count=0 与此相符）。
   现在 `ShowLoseResTips` 与 `IsLoseResource` 的补丁直接 dump 三个静态量与 `loseResources` 字典的键：`GFDIAG integrity-warning … fields: loseResourceCount= maxloseResourceCount= needShowLoseResource= dictCount= keys=[…]`、`GFDIAG integrity-check IsLoseResource=…`（状态变化才记）。
   判读：`maxloseResourceCount=0`（未初始化）则 `count>=max` 恒真；`needShowLoseResource=True` 说明别处（其它插件或原版其它类）设了它。下一轮日志即可定论。
+
+## 市场页（"已安装" | "市场" 页签）
+
+接口约定、压缩包格式、安装校验、冲突判定见 [workshop_api.md](workshop_api.md)。客户端：`WorkshopMarketView.cs`（页面）、`MarketModel.cs`（纯逻辑）、`MarketInstaller.cs`（HttpClient / 解压 / 安装，.NET 自带，不用 UnityWebRequest）。
+
+* **配置**：`Workshop.ServerUrl`（`BepInEx/config/gfmod.loader.cfg`）；空 = 市场页显示"未配置服务器"和配置方法。只允许 https://，开发时 `http://127.0.0.1[:端口]` / `http://localhost`。
+* **页面**：顶部搜索框（回车或"搜索"）/ 标签（点一下循环）/ 排序（最近更新、下载量、评分、名称）/ 刷新；每页 12 个，上一页 / 下一页；左侧卡片列表（缩略图、名称、版本 / 作者 / 大小、状态徽标：未安装 / 已安装 / 可更新 / 与已安装内容冲突 / 加载器版本过低 / 依赖缺失 / 游戏版本不符、简介）；
+  右侧详情（长描述、截图、依赖、**冲突详情（具体到"与 <已装 mod> 的 <种类> <编号> 冲突"）**、内容清单（declares）、版本列表与更新说明）和操作按钮：安装 / 更新到 x / 仍然安装但保持禁用（有冲突时）/ 安装（含依赖）/ 取消下载 / 卸载 / 重新校验。
+  底部提示："mod 含可执行的游戏逻辑脚本，只从信任的来源安装"。
+* **安装**（后台线程；进度显示在状态行）：取齐缺的依赖 -> 按 `MarketLogic.PlanInstall` 排依赖在前 -> 逐个判冲突（目标可"仍然安装但保持禁用"，依赖不可）-> `MarketInstaller.InstallAsync`（下载 / size / sha256 / 条目检查 / 逐条解压 / mod.json 与指纹校验 / 原子替换，旧版本进 `BepInEx/gfmod/trash/`）。装好后提示"重启游戏后生效"；"保持禁用"会写进 `mods_enabled.json`。
+  本次会话装 / 卸过的 mod 记在内存里（`Plugin.Scan` 是启动时的快照），状态与冲突判定据此计算。
+* **缩略图 / 截图**：异步加载，`BepInEx/gfmod/cache/thumbs/` 磁盘缓存（≤ 300 个文件 / 60 MB，按最旧优先清理），内存里留 Sprite；> 512 KB 的丢弃。
+* **日志**：`GFDIAG workshop market-list / market-detail-failed / market-installed / market-install-failed / market-uninstalled / market-verify / market-thumb-failed …`，所有失败带原因（`network` / `timeout` / `bad_format` / 服务端 code）。
+* **没做**：评分 / 评论 / 上传 / 账号 / 自动更新；游戏已占用编号表（`MarketLogic.FindConflicts` 的 `occupied` 参数留了口，客户端目前只用 mod 区间与已装 mod 比对）；市场页的手柄导航。

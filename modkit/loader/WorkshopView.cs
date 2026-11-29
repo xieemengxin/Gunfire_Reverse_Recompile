@@ -16,14 +16,14 @@ namespace GFMod.Loader;
 static class WorkshopView
 {
     // 配色：近黑深蓝底 + 金色线条（原版面板的深色调）；正文接近白色，次要信息浅灰，状态色提亮到在深底上清晰可读
-    static readonly Color Ink = new(0.045f, 0.055f, 0.085f, 1f);
-    static readonly Color Panel2 = new(0.085f, 0.10f, 0.15f, 1f);
-    static readonly Color Gold = new(0.95f, 0.80f, 0.46f, 1f);
-    static readonly Color Text = new(0.98f, 0.97f, 0.93f, 1f);
-    static readonly Color Dim = new(0.80f, 0.82f, 0.86f, 1f);
-    static readonly Color Good = new(0.50f, 0.95f, 0.60f, 1f);
-    static readonly Color Bad = new(1f, 0.55f, 0.50f, 1f);
-    static readonly Color Warn = new(1f, 0.82f, 0.40f, 1f);
+    internal static readonly Color Ink = new(0.045f, 0.055f, 0.085f, 1f);
+    internal static readonly Color Panel2 = new(0.085f, 0.10f, 0.15f, 1f);
+    internal static readonly Color Gold = new(0.95f, 0.80f, 0.46f, 1f);
+    internal static readonly Color Text = new(0.98f, 0.97f, 0.93f, 1f);
+    internal static readonly Color Dim = new(0.80f, 0.82f, 0.86f, 1f);
+    internal static readonly Color Good = new(0.50f, 0.95f, 0.60f, 1f);
+    internal static readonly Color Bad = new(1f, 0.55f, 0.50f, 1f);
+    internal static readonly Color Warn = new(1f, 0.82f, 0.40f, 1f);
 
     const float RowH = 108f;
 
@@ -35,6 +35,10 @@ static class WorkshopView
     static TextMeshProUGUI summary, fingerprint, footer, hint;
     static string fingerprintFull = "";
     static TextMeshProUGUI banner, disableAllLabel;
+    static RectTransform inst;
+    static Image tabInstalledImg, tabMarketImg;
+    internal static bool MarketTab;
+    internal static RectTransform Root => root;
     static float confirmDisableUntil;
     static bool firstListDraw = true;
     static ScrollRect listScroll, detailScroll;
@@ -44,7 +48,7 @@ static class WorkshopView
     static TMP_FontAsset boldFont;
 
     // 面板底板 / 按钮底：取自原版（见 workshop_sprites 清单）。UIbase 是游戏通用的 5px 九宫格纯底（界面里到处用，染色后当底板），btn_common2 是游戏通用按钮底（九宫格 33,29,34,29）。
-    static Sprite BaseSprite() => UiKit.FindSprite("UIbase");
+    internal static Sprite BaseSprite() => UiKit.FindSprite("UIbase");
     static Sprite ButtonSprite() => UiKit.FindSprite("btn_common2");
 
     /// <summary>入口按钮克隆时顺手记下原版菜单按钮上的精灵（诊断用）。</summary>
@@ -65,7 +69,7 @@ static class WorkshopView
         }
     }
 
-    static string Tr(string zh, string en) => Workshop.IsZh ? zh : en;
+    internal static string Tr(string zh, string en) => Workshop.IsZh ? zh : en;
 
     static TMP_FontAsset Bold()
     {
@@ -78,7 +82,7 @@ static class WorkshopView
     }
 
     /// <summary>文字：游戏的 TMP 中文字体；bold = 用 NotoSerifSC-Black（更粗）。不加描边（描边会吃字形）。</summary>
-    static TextMeshProUGUI T(Transform parent, string name, string text, float size, Color color, Vector2 area, Vector2 pos, TextAlignmentOptions align, bool bold = false)
+    internal static TextMeshProUGUI T(Transform parent, string name, string text, float size, Color color, Vector2 area, Vector2 pos, TextAlignmentOptions align, bool bold = false)
     {
         var t = UiKit.NewTmp(parent, name, text, size, color, area, pos);
         if (bold && Bold() != null) t.font = Bold();
@@ -86,13 +90,13 @@ static class WorkshopView
         return t;
     }
 
-    static Image Slice(Image img, Sprite sprite)
+    internal static Image Slice(Image img, Sprite sprite)
     {
         if (sprite != null) { img.sprite = sprite; img.type = Image.Type.Sliced; }
         return img;
     }
 
-    static Image Box(Transform parent, string name, Color color, Vector2 size, Vector2 pos)
+    internal static Image Box(Transform parent, string name, Color color, Vector2 size, Vector2 pos)
     {
         var img = Slice(UiKit.NewImage(parent, name, null, color, size, pos), BaseSprite());
         img.raycastTarget = false;
@@ -135,25 +139,34 @@ static class WorkshopView
         Diamond(root, "dia_r", new Vector2(240, 424));
         MakeButton(root, "close", "×", new Vector2(76, 60), new Vector2(812, 424), () => Workshop.Close("button"), 40f);
 
+        // 页签：已安装 | 市场
+        var tabA = MakeButton(root, "tab_installed", Tr("已安装", "Installed"), new Vector2(180, 56), new Vector2(-765, 358), () => SetTab(false), 28f);
+        var tabB = MakeButton(root, "tab_market", Tr("市场", "Market"), new Vector2(180, 56), new Vector2(-575, 358), () => SetTab(true), 28f);
+        tabInstalledImg = tabA.GetComponent<Image>();
+        tabMarketImg = tabB.GetComponent<Image>();
+
+        // "已安装"页的所有控件放在 inst 下，切到"市场"页时整组隐藏
+        inst = UiKit.NewRect(root, "installed", new Vector2(1740, 960), Vector2.zero);
+
         // 汇总行 + 操作按钮（右对齐成一排，宽度与间距固定）
-        summary = T(root, "summary", "", 32f, Text, new Vector2(520, 50), new Vector2(-590, 358), TextAlignmentOptions.Left, true);
-        MakeButton(root, "open_folder", Tr("打开 mods 文件夹", "Open mods folder"), new Vector2(300, 56), new Vector2(278, 358), OpenModsFolder, 28f);
-        MakeButton(root, "all_on", Tr("全部启用", "Enable all"), new Vector2(190, 56), new Vector2(580, 358), () => { Workshop.SetAll(true); Redraw(); }, 28f);
-        var offBtn = MakeButton(root, "all_off", Tr("全部禁用", "Disable all"), new Vector2(190, 56), new Vector2(784, 358), OnDisableAll, 28f);
+        summary = T(inst, "summary", "", 30f, Text, new Vector2(420, 50), new Vector2(-240, 358), TextAlignmentOptions.Left, true);
+        MakeButton(inst, "open_folder", Tr("打开 mods 文件夹", "Open mods folder"), new Vector2(300, 56), new Vector2(278, 358), OpenModsFolder, 28f);
+        MakeButton(inst, "all_on", Tr("全部启用", "Enable all"), new Vector2(190, 56), new Vector2(580, 358), () => { Workshop.SetAll(true); Redraw(); }, 28f);
+        var offBtn = MakeButton(inst, "all_off", Tr("全部禁用", "Disable all"), new Vector2(190, 56), new Vector2(784, 358), OnDisableAll, 28f);
         disableAllLabel = offBtn.transform.Find("label").GetComponent<TextMeshProUGUI>();
 
         // 指纹：单独一行小字（只显示前 16 位），点击复制完整值
-        var fpHit = UiKit.NewImage(root, "fingerprint_hit", null, new Color(1, 1, 1, 0.001f), new Vector2(1000, 36), new Vector2(-340, 303));
+        var fpHit = UiKit.NewImage(inst, "fingerprint_hit", null, new Color(1, 1, 1, 0.001f), new Vector2(1000, 36), new Vector2(-340, 303));
         fpHit.raycastTarget = true;
         fpHit.gameObject.AddComponent<Button>().onClick.AddListener((UnityEngine.Events.UnityAction)(() => CopyFingerprint()));
         fingerprint = T(fpHit.transform, "fingerprint", "", 22f, Dim, new Vector2(990, 34), Vector2.zero, TextAlignmentOptions.Left);
         fingerprint.raycastTarget = false;
 
         // 左：列表；右：详情（各自垫一层不透明的暗底）
-        Box(root, "list_bg", Panel2, new Vector2(640, 630), new Vector2(-530, -55));
-        listScroll = MakeScroll(root, "list", new Vector2(640, 630), new Vector2(-530, -55), out listContent);
-        Box(root, "detail_bg", Panel2, new Vector2(1040, 630), new Vector2(330, -55));
-        detailScroll = MakeScroll(root, "detail", new Vector2(1040, 630), new Vector2(330, -55), out detailContent);
+        Box(inst, "list_bg", Panel2, new Vector2(640, 630), new Vector2(-530, -55));
+        listScroll = MakeScroll(inst, "list", new Vector2(640, 630), new Vector2(-530, -55), out listContent);
+        Box(inst, "detail_bg", Panel2, new Vector2(1040, 630), new Vector2(330, -55));
+        detailScroll = MakeScroll(inst, "detail", new Vector2(1040, 630), new Vector2(330, -55), out detailContent);
 
         // "重启后生效"醒目条 + 状态条
         banner = T(root, "banner", "", 30f, Warn, new Vector2(1700, 44), new Vector2(0, -396), TextAlignmentOptions.Left, true);
@@ -163,6 +176,19 @@ static class WorkshopView
         hint = T(root, "hint", "", 20f, Dim, new Vector2(1700, 30), new Vector2(0, -462), TextAlignmentOptions.Left);
         builtFor = null;
         firstListDraw = true;
+        MarketTab = false;
+        SetTab(false, redraw: false);
+    }
+
+    /// <summary>切换页签：已安装 / 市场。</summary>
+    internal static void SetTab(bool market, bool redraw = true)
+    {
+        MarketTab = market;
+        if (inst != null) inst.gameObject.SetActive(!market);
+        if (tabInstalledImg != null) tabInstalledImg.color = market ? Color.white : new Color(0.75f, 0.60f, 0.25f, 1f);
+        if (tabMarketImg != null) tabMarketImg.color = market ? new Color(0.75f, 0.60f, 0.25f, 1f) : Color.white;
+        WorkshopMarketView.Show(market);
+        if (redraw && !market) Redraw();
     }
 
     /// <summary>"全部禁用"要二次确认：第一次点击把按钮改成"再点一次确认"，3 秒内再点才执行。</summary>
@@ -194,7 +220,8 @@ static class WorkshopView
         if (canvas == null) return;
         UnityEngine.Object.Destroy(canvas.gameObject);
         canvas = null; root = null; listContent = null; detailContent = null; listScroll = null; detailScroll = null;
-        previewImage = null;
+        previewImage = null; inst = null; tabInstalledImg = null; tabMarketImg = null;
+        WorkshopMarketView.Destroy();
     }
 
     public static void Tick()
@@ -208,6 +235,7 @@ static class WorkshopView
             disableAllLabel.color = Text;
         }
 
+        if (MarketTab) { WorkshopMarketView.Tick(); return; }
         Wheel();
         var err = Workshop.RuntimeError(out var reported);
         var key = (reported ? "r" : "-") + (err ?? "");
@@ -229,7 +257,7 @@ static class WorkshopView
         ScrollBy(listScroll, listContent, pos, wheel, page);
     }
 
-    static void ScrollBy(ScrollRect scroll, RectTransform content, Vector2 mouse, float wheel, int page)
+    internal static void ScrollBy(ScrollRect scroll, RectTransform content, Vector2 mouse, float wheel, int page)
     {
         if (scroll == null || content == null) return;
         var holder = scroll.GetComponent<RectTransform>();
@@ -416,7 +444,7 @@ static class WorkshopView
     // ------------------------------------------------------------ 小部件
 
     /// <summary>面板按钮：原版通用按钮底 btn_common2（九宫格）+ 我们自己的粗体 TMP 文字（克隆菜单按钮在这个尺寸下文字发虚，已弃用）。</summary>
-    static GameObject MakeButton(Transform parent, string name, string label, Vector2 size, Vector2 pos, Action onClick, float fontSize)
+    internal static GameObject MakeButton(Transform parent, string name, string label, Vector2 size, Vector2 pos, Action onClick, float fontSize)
     {
         var img = UiKit.NewImage(parent, name, null, Color.white, size, pos);
         var sprite = ButtonSprite();
@@ -433,13 +461,13 @@ static class WorkshopView
         return img.gameObject;
     }
 
-    static void Line(Transform parent, string name, Vector2 size, Vector2 pos, Color color) =>
+    internal static void Line(Transform parent, string name, Vector2 size, Vector2 pos, Color color) =>
         UiKit.NewImage(parent, name, null, color, size, pos).raycastTarget = false;
 
     static void Diamond(Transform parent, string name, Vector2 pos) =>
         UiKit.NewImage(parent, name, null, Gold, new Vector2(12, 12), pos, 45f).raycastTarget = false;
 
-    static ScrollRect MakeScroll(Transform parent, string name, Vector2 size, Vector2 pos, out RectTransform content)
+    internal static ScrollRect MakeScroll(Transform parent, string name, Vector2 size, Vector2 pos, out RectTransform content)
     {
         var holder = UiKit.NewImage(parent, name, null, new Color(0, 0, 0, 0.01f), size, pos);
         holder.raycastTarget = true;
@@ -460,7 +488,7 @@ static class WorkshopView
         return scroll;
     }
 
-    static Color StatusColor(ModStatus s) => s switch
+    internal static Color StatusColor(ModStatus s) => s switch
     {
         ModStatus.Enabled => Good,
         ModStatus.Disabled => Dim,
@@ -468,7 +496,9 @@ static class WorkshopView
         _ => Bad,
     };
 
-    static string Esc(string s) => (s ?? "").Replace("<", "‹");
+    internal static void SetHint(string text) { if (hint != null) hint.text = text; }
+
+    internal static string Esc(string s) => (s ?? "").Replace("<", "‹");
 
     static void OpenModsFolder()
     {

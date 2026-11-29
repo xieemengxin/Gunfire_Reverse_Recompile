@@ -285,7 +285,7 @@ public static class ModScanner
     /// <summary>对一组 mod 做全部校验（id、依赖、各类 SID 冲突…），返回第一个错误；没错返回 null。</summary>
     public static string ValidateSet(List<ModInfo> mods) => Validate(mods);
 
-    static ModInfo ReadMod(string dir)
+    internal static ModInfo ReadMod(string dir)
     {
         var folder = Path.GetFileName(dir);
         JsonElement root;
