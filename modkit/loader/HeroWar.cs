@@ -4,6 +4,9 @@
 using System;
 using System.Collections.Generic;
 using HarmonyLib;
+using System.Runtime.InteropServices;
+using Il2CppInterop.Runtime;
+using Il2CppInterop.Runtime.InteropTypes;
 using SkillBolt;
 
 namespace GFMod.Loader;
@@ -75,14 +78,21 @@ static class HeroWar
         if (Active == null || p == null) return;
         try
         {
-            string D(string name, AttackSkillBase o) => o == null ? $"{name}=-" : $"{name}={o.GetType().Name}({o.PerformSID})";
+            string D(string name, AttackSkillBase o) => o == null ? $"{name}=-" : $"{name}={ClassName(o)}({o.PerformSID})";
             Diag("slots", $"{when}: {D("E", p.PlayerSkillAttInfo)} {D("Left", p.LeftMouseASSlot)} {D("Right", p.RightMouseASSlot)} " +
-                          $"{D("Reload", p.ReloadMouseASSlot)} {D("Space", p.SpaceASSlot)} {D("Q", p.ThrowAttInfo)}", 80);
+                          $"{D("Reload", p.ReloadMouseASSlot)} {D("Space", p.SpaceASSlot)} {D("Q", p.ThrowAttInfo)}", 300);
         }
         catch (Exception e)
         {
             Plugin.L.LogError($"GFDIAG 技能位记录失败: {e.Message}");
         }
+    }
+
+    /// <summary>对象在游戏里的真实类名（interop 的 GetType() 只给声明类型 AttackSkillBase）。</summary>
+    public static string ClassName(Il2CppObjectBase o)
+    {
+        try { return Marshal.PtrToStringAnsi(IL2CPP.il2cpp_class_get_name(IL2CPP.il2cpp_object_get_class(o.Pointer))) ?? "?"; }
+        catch { return "?"; }
     }
 
     public static int PerformSid(int performId)
@@ -175,9 +185,23 @@ static class CreateCareerAttInfoPatch
         }
     }
 
-    static void Postfix(OCPlayerBase __instance, (NewItemProp prop, int own) __state)
+    static void Postfix(OCPlayerBase __instance, int performid, (NewItemProp prop, int own) __state)
     {
-        if (__state.prop != null) __state.prop.SID = __state.own;
+        if (__state.prop != null)
+        {
+            __state.prop.SID = __state.own;
+            // 输入对象的构造函数读到的是 base 的 SID（上面临时换的）；对象记的技能 SID 写回自己的，performid 本来就是自己的
+            try
+            {
+                foreach (var o in new AttackSkillBase[] { __instance.PlayerSkillAttInfo, __instance.PlayerUnitSkillInfo })
+                    if (o != null && o.PerformID == performid) o.PerformSID = __state.own;
+            }
+            catch (Exception e)
+            {
+                Plugin.L.LogError($"GFDIAG 写回技能 SID 失败: {e.Message}");
+            }
+        }
+
         HeroWar.DiagSlots("after CreateCareerAttInfo", __instance);
     }
 
@@ -289,4 +313,123 @@ static class CareerMouseStatePatch
 static class CareerSpaceStatePatch
 {
     static void Postfix(ASCareerSpace __instance) => SkillState.Alias(__instance.skillsid2state);
+}
+
+
+// ---- 创建期的英雄编号别名 ----
+// 客户端创建本地英雄的各个子系统时，有不少地方内联读 PlayerProp 的 SID 做写死的比较 / 取名（例如 HeroHandSkinCtrl.Init：201 -> 手部节点名 hero_fpp_102_A、205 -> hero_fpp_101_A，
+// 其它英雄按 herodata 的 Career 拼 hero_fpp_<Career>_A；Career 102 恰是 201 的名字，所以以 205 为底的 mod 英雄找不到手部节点，ChangeHandSkin 抛 NRE，SetHeroCtrl 中断）。
+// 这些读取是内联字段访问，没法逐处别名；统一做法：在这些创建函数执行期间，本地英雄的 PlayerProp.SID 临时是 base 的，返回（或抛异常）后还原成 mod 的。
+// 创建完成后的稳态（按 herodata 取技能位、开局武器、名字）仍用 mod 编号。CurWarHeroSID 同样在 SetHeroCtrl 之后还原成 mod 编号。
+static class SidScope
+{
+    public readonly struct State
+    {
+        public readonly PlayerProp Prop;
+        public readonly int Own;
+        public readonly bool Restore;
+        public State(PlayerProp prop, int own, bool restore) { Prop = prop; Own = own; Restore = restore; }
+    }
+
+    public static State Enter(PlayerProp prop, string where)
+    {
+        try
+        {
+            if (prop == null) return default;
+            var own = prop.SID;
+            var h = HeroAlias.FindMod(own);
+            if (h == null) return default;
+            prop.SID = h.Base;
+            HeroWar.Diag("sid-scope", $"{where}: PlayerProp.SID {own} -> {h.Base} (only while it runs)", 40);
+            return new State(prop, own, true);
+        }
+        catch (Exception e)
+        {
+            Plugin.L.LogError($"GFDIAG sid-scope enter 失败（{where}）: {e.Message}");
+            return default;
+        }
+    }
+
+    public static void Leave(State s)
+    {
+        if (!s.Restore) return;
+        try { s.Prop.SID = s.Own; }
+        catch (Exception e) { Plugin.L.LogError($"GFDIAG sid-scope leave 失败: {e.Message}"); }
+    }
+}
+
+[HarmonyPatch(typeof(HeroCtrlMgr), nameof(HeroCtrlMgr.SetHeroCtrl))]
+static class SetHeroCtrlScopePatch
+{
+    [HarmonyPriority(Priority.First)]
+    static void Prefix(NewPlayerObject playerobj, out SidScope.State __state) =>
+        __state = SidScope.Enter(playerobj?.playerProp, "SetHeroCtrl");
+
+    // 兜底：创建本地英雄时抛异常会让后面的初始化全部跳过，玩家卡在局内（鼠标焦点、Esc 菜单都坏）。mod 英雄时记下异常并吞掉，让调用方继续往下走。
+    static Exception Finalizer(Exception __exception, SidScope.State __state)
+    {
+        SidScope.Leave(__state);
+        if (__state.Restore)
+        {
+            HeroCtrlMgr.CurWarHeroSID = __state.Own;
+            if (__exception != null)
+            {
+                Plugin.L.LogError($"GFDIAG SetHeroCtrl-exception（mod 英雄 {__state.Own}，已吞掉，后续初始化可能不完整）: {__exception}");
+                return null;
+            }
+        }
+
+        return __exception;
+    }
+}
+
+[HarmonyPatch]
+static class HandSkinScopePatch
+{
+    static System.Collections.Generic.IEnumerable<System.Reflection.MethodBase> TargetMethods()
+    {
+        foreach (var name in new[] { "Init", "InitSeasonHand", "ChangeHeroHand", "ChangeWeaponHand", "ChangeHandSkin", "GetHandSkinned", "TryInitInstallationHand", "InitInstallationHand" })
+            yield return AccessTools.Method(typeof(HeroHandSkinCtrl), name);
+    }
+
+    static void Prefix(out SidScope.State __state) => __state = SidScope.Enter(HeroHandSkinCtrl.playerProp, "HeroHandSkinCtrl");
+
+    static Exception Finalizer(Exception __exception, SidScope.State __state)
+    {
+        SidScope.Leave(__state);
+        return __exception;
+    }
+}
+
+
+// ---- E 位（ASFormShift）与第三人称相机的诊断 ----
+// ASFormShift.OnDown / CheckCanUse 先查 OCTransformation 的 Normal 形态的 IsCanShiftForm：需要 HeroCtrlMgr 控制器下有 TPSCamBoom（CameraBoom 组件）、
+// 场景里有 tag 为 TPSCamera 的物体（CameraManager.TpsCameraCom），再做头顶 / 周围的空间检测；任何一项不满足都是静默返回 false（没有 DoAction、没有报错）。
+static class FormDiag
+{
+    public static void Log(string where, bool result)
+    {
+        if (HeroWar.Active == null) return;
+        try
+        {
+            var tag = UnityEngine.GameObject.FindGameObjectWithTag("TPSCamera") != null;
+            HeroWar.Diag("form-shift", $"{where}={result} map={GameSceneManager.GetMapId()} tag(TPSCamera)={tag} TpsCameraCom={(CameraManager.TpsCameraCom != null)}", 30);
+        }
+        catch (Exception e)
+        {
+            HeroWar.Diag("form-shift", $"{where}={result} （读相机状态失败 {e.Message}）", 30);
+        }
+    }
+}
+
+[HarmonyPatch(typeof(ASFormShift), nameof(ASFormShift.OnDown))]
+static class FormShiftOnDownDiag { static void Postfix(bool __result) => FormDiag.Log("ASFormShift.OnDown", __result); }
+
+[HarmonyPatch(typeof(ASFormShift), nameof(ASFormShift.CheckCanUse))]
+static class FormShiftCanUseDiag { static void Postfix(bool __result) => FormDiag.Log("ASFormShift.CheckCanUse", __result); }
+
+[HarmonyPatch(typeof(HeroCtrlMgr), nameof(HeroCtrlMgr.SetHeroCtrl))]
+static class HeroWarCameraDiag
+{
+    static void Postfix() => FormDiag.Log("after SetHeroCtrl", true);
 }

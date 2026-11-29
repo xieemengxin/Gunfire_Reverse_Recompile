@@ -112,6 +112,29 @@ Career 号（如 118）与英雄 SID（220）、模型号 Shape（1018）是三�
 | `HeroCtrlMgr.CurWarHeroSID` 的其它读取方（`OCHero220Sound`、`LionHeroRotate`、`Hero219PropMonitor_Logic`、相机、`HeroHandSkinCtrl` 等按英雄号建的组件） | `CurWarHeroSID` 是静态字段，读取点是内联偏移访问，`client_xrefs` 无法列全；已知的 `IsLion/IsOwl` 之外的比较**未覆盖** | **未覆盖，待实机诊断**（见 GFDIAG）。若发现具体组件按 220 建，再按"入口别名"逐个补；备选是 `CurWarHeroSID` 局内保存 base 而 `herodata` 取 mod 行，但那会回到行替换方案，与"自己注册"的要求冲突 |
 | 按 `PerformSubType` / 技能 SID 常量选输入类（`CreateCareerAttInfo` 里 1334 → `ASHulkStrengthen`、1342 → `ASXianYinNormal`…） | 派生技能走子类型默认分支（`ASCareerNormal`） | 子类型 1 的派生技能与原版同走默认；1334 的派生（退出姿态）**不会**得到 `ASHulkStrengthen`（未覆盖，影响退出姿态的 E 位表现） |
 
+### 创建期的英雄编号别名（SidScope，实机故障 A：炮手 560 进局没有手）
+- **根因**：`HeroHandSkinCtrl.Init`（0x17c76e0）内联读本地英雄 `PlayerProp.SID`：201 → 手部节点 `hero_fpp_102_A_L/R`，205 → `hero_fpp_101_A_L/R`（两个特例，名字互换），其它英雄按 `herodata[sid]` 的 Career（行内 +0x1c）拼 `hero_fpp_<Career>_A_L/R`。
+  以 205 为底的 mod 英雄（560）不在特例里，走通用分支，Career 102 恰是 201 的手部名，在 205 的手部预制体里 `Transform.Find` 找不到 → 左右手 SkinnedMeshRenderer 为空 → `InitSeasonHand → ChangeHandSkin` NRE → `SetHeroCtrl` 中断，后面的子系统都没初始化（Esc/Tab 的 `ASSelectManager.ChangeState` NRE、鼠标焦点拿不回来）。
+  拳师 501（底 220）走通用分支且 Career 118 与 220 一致，所以没出问题。与武器 1960（没有 `model=`）和加载器的资源别名无关（`GetHeroData` 的行克隆是对的，错的是硬编码的 201/205 特例）。
+- **统一修法**：这类读取是内联字段访问，不能逐处别名；创建函数执行期间把本地英雄的 `PlayerProp.SID` 临时换成 base 的，返回（或抛异常，Finalizer）后还原成 mod 的：
+  `SetHeroCtrl`（整个本地英雄创建，含 `CurWarHeroSID`——执行期间是 base，之后写回 mod 编号）与 `HeroHandSkinCtrl` 的 8 个方法（`Init / InitSeasonHand / ChangeHeroHand / ChangeWeaponHand / ChangeHandSkin / GetHandSkinned / TryInitInstallationHand / InitInstallationHand`，换手 / 换武器时还会再进）。
+  稳态（`AddClientSkill / CreateMouseCareer` 按 herodata 取技能位、开局武器、名字）仍用 mod 编号。日志 `GFDIAG sid-scope`。
+- **兜底**：`SetHeroCtrl` 的 Finalizer 对 mod 英雄抛出的异常记 `GFDIAG SetHeroCtrl-exception` 并吞掉，让调用方继续往下走（不至于卡在局内退不出）；后续初始化可能不完整，以日志为准。
+  没有做“按 base 重跑一次”：执行期间 SID 已经是 base，重跑得到同样的结果。
+
+### E 位不能变身（实机故障 B）的静态分析
+- **技能加两遍是原版行为**：日志里 560（原版结构的 205）也是同一批技能加两遍、顺序相同（`performid 2/4/5` 重复）。每遍里 `CreateCareerAttInfo` 对主技能按顺序执行，最后一个写 `+0x98`（E 位）的就是最终 E 位：
+  拳师两遍的顺序都是 `9067(as 1334) … 9064(as 1329)`，所以最终 E 位是 1329 的 `ASFormShift`——日志最后一条 `slots` 也是 `E=…(1329)`。1334 的 `ASHulkStrengthen` 写的是同一个字段，先于 1329 写，被覆盖；这与原版一致（原版 1334 同样排在列表最前）。
+- **按 E 没有 `DoAction` 也没有报错 = `ASFormShift.OnDown` 静默返回 false**（`ASFormShift$$OnDown @0x1677140`）：先 `ForbidManager.IsForbidBySkill`，再 `NewPlayerManager.GetPlayer(...)` → `+0x2b8` 的 `OCTransformation.GetState(Normal)` → `HulkNormalForm.IsCanShiftForm`（0xa4c060，2160 字节）。
+  `OCTransformation` 对所有英雄都建（`PFHero.InitHeroCom` 里无条件），不是按 SID。`IsCanShiftForm` 需要：`HeroCtrlMgr` 控制器下的 `TPSCamBoom`（`CameraBoom` 组件）、场景里 tag 为 `TPSCamera` 的物体（`CameraManager.SetTpsCamera` 用 `FindGameObjectWithTag`）、头顶与周围的盒检测（`GetBoxCastHitList` / `GetMoreRaycastHitList`，不通过会 `ClientFastCommonnotify` 弹提示）。任何一项不满足都是静默 false。
+  第一次实机的 `CameraManager.TpsCameraCom` 为空与此吻合。**这些条件没有一项读英雄 SID**；实机每一轮都在 mod 地图 8000101（`example_stage` 的 exclusive 关，每局必进）里，`TPSCamera` 物体是否存在于 mod 地图的场景里没有证据。
+- **请先在原版地图上复测 E**（不装 `example_stage` / `example_act` / `example_temple`，或进原版关）。如果原版地图上 E 正常变身，根因是 mod 地图缺 `TPSCamera`（补进地图构建的必选对象）；如果仍不能，看 `GFDIAG form-shift`。
+- **诊断**（`GFDIAG form-shift`，只在本局有 mod 英雄时）：`ASFormShift.OnDown / CheckCanUse` 的返回值，以及当时的地图号、`tag(TPSCamera)` 是否存在、`TpsCameraCom` 是否为空；`after SetHeroCtrl` 同样记一次。`slots` 现在打真实类名（`ASFormShift` 等，经 `il2cpp_class_get_name`）。
+- **对象里记的技能 SID**：`CreateCareerAttInfo` 返回后把 E 位对象的 `PerformSID` 写回自己的编号（performid 本来就是自己的）。`ASFormShift` 的 `OnDown` 经 `SkillManager.InitSkill(attid, actnum, perform(performid), …)` 放技能，由 performid 定位技能，不依赖对象里的 SID，所以这不是“按 E 没反应”的原因，只是让记录与实际一致。
+- 另两类报错（output_log）与英雄 SID 无关的证据：`SmoothCameraMovement.FixedUpdate`（`List<GameObject>.ForEach` 里有已销毁 / 空的物体，138 次，出现在第一次进局之前，没有读英雄的任何东西）；
+  `DropManager.Update → HandleDropAddPacket → CreatePlayerObject → NewPlayerObject.SetInit → CreateModel`（4 次）是**掉落物**创建模型（走 `WeaponDefine.IsWeapon / GetWeaponDropModel / GetModelData`，找不到时记 `modelPath is null`），掉落的是 mod 武器（1901/1902/1903/1950/1960 的外形号查模型表）而不是英雄；
+  本轮 output_log 里没有 `modelPath is null` 的行，具体是哪个 SID 没法从日志确定。**未确认原因**，需要看 `modelPath is null` 的 SID 与外形号。
+
 ### 附带技能链与 E 位（实机根因与修复）
 - **分流条件**（`OCPlayerBase.AddPerform @0x18ffdb0`）：类型 0x8001（生涯技能）且**位置 != 2（PERFORM_POS_EXT）**走 `CreateCareerAttInfo`（建 E 位输入对象，按 SID 常量选类）；位置 == 2（附带技能）走 `AddClientSkill`（→ `CreateMouseCareer` 建 Left/Right/Reload、Space）。
   位置来自逻辑层 `CPerform.GetPerformPos()`：`m_MainPerform`（被别的技能当附带技能拉进来）非空即 EXT（`cl_perform/mobject.py:352`）。
