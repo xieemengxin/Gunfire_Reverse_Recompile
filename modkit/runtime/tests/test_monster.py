@@ -412,3 +412,20 @@ def test_model_write_failure_rolls_back_modeldefine(game, tmp_path):
         A.HANDLERS['monster'] = handler
     assert game.cl_modeldefine.g_ModelDefine == before
     assert 40011 not in game.cl_wardata.CWarData.m_MonsterData
+
+
+def test_model_motion_comes_from_client_json_in_built_product(game, tmp_path):
+    # 打包产物里没有 model.json，只有 client.json；运行时必须能从它得到动作模板的模型号
+    mod_dir = tmp_path / 'alpha'
+    mod_dir.mkdir()
+    (mod_dir / 'client.json').write_text(__import__('json').dumps(
+        {'monsters': [{'sid': 40012, 'model': {'motion': 9999}},
+                      {'sid': 40011, 'base': 21013, 'model': {'motion': 2101, 'materials': {}}}]}), encoding='utf-8')
+    game.gfmod._registry.set_mod_dirs([{'id': 'alpha', 'dir': str(mod_dir)}])
+    from gfmod import _monster
+    decl = {'sid': 40011, 'mod_id': 'alpha', 'meta': {'model': 'assets/grunt'}}
+    assert _monster._read_motion(decl) == 2101
+    # client.json 里没有这只怪、也没有 model.json：报错而不是静默
+    decl2 = {'sid': 40013, 'mod_id': 'alpha', 'meta': {'model': 'assets/grunt'}}
+    with pytest.raises(ValueError):
+        _monster._read_motion(decl2)

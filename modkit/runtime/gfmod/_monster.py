@@ -52,6 +52,21 @@ def _model_define():
     return _a()._game(MODEL_DEFINE)
 
 
+def _motion_from_client_json(sDir, iSID):
+    try:
+        with io.open(os.path.join(sDir, 'client.json'), 'r', encoding='utf-8') as f:
+            dDoc = json.loads(f.read())
+    except (IOError, OSError, ValueError):
+        return None
+    lMonsters = dDoc.get('monsters') if isinstance(dDoc, dict) else None
+    for dItem in lMonsters if isinstance(lMonsters, list) else ():
+        if isinstance(dItem, dict) and dItem.get('sid') == iSID:
+            dModel = dItem.get('model')
+            iMotion = dModel.get('motion') if isinstance(dModel, dict) else None
+            return iMotion if _is_int(iMotion) else None
+    return None
+
+
 def _read_motion(decl):
     # 模型目录的 model.json 里的 motion：动作 / 骨架沿用哪个原版模型号（逻辑层的碰撞胶囊、寻路半径等也沿用它的定义）
     sMod, sRel = decl['mod_id'], decl['meta'].get('model')
@@ -63,6 +78,11 @@ def _read_motion(decl):
     sNorm = os.path.normpath(sRel)
     if sNorm == '..' or sNorm.startswith('..' + os.sep) or sNorm == '.':
         raise ValueError('monster %d: model path escapes the mod directory: %r' % (decl['sid'], sRel))
+    # 打包产物里不带 model.json（只带改过的资源），但 client.json 的 monsters 项里有 model.motion；先读它。
+    # 没有 client.json（直接从源码目录跑）时再读模型目录里的 model.json。
+    iFromClient = _motion_from_client_json(sDir, decl['sid'])
+    if iFromClient is not None:
+        return iFromClient
     sFile = os.path.join(sDir, sNorm, 'model.json')
     try:
         with io.open(sFile, 'r', encoding='utf-8') as f:
