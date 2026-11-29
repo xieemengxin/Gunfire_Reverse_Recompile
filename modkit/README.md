@@ -160,3 +160,9 @@ python3 -m pytest modkit/runtime/tests -q
 python3 -m pytest modkit/sdk/tests -q
 (cd modkit/loader.tests && dotnet run)
 ```
+
+## 开发控制台
+
+调试用：在运行中的游戏逻辑层执行任意 Python（缺省关闭；`Dev.Console = true` 或放标记文件 `BepInEx/gfmod/dev_console`）。
+`gfmod run 脚本.py --game <游戏目录>` / `gfmod run -c "表达式"`；游戏机上把 `.py` 放进 `BepInEx/gfmod/exec/`（先 `gfmod install-devtools <游戏目录>`）；游戏内 F8 输入框。
+详见 [docs/dev_console.md](docs/dev_console.md)，示例脚本在 `examples/dev_scripts/`。

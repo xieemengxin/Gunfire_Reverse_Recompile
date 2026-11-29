@@ -190,6 +190,48 @@ def cmd_export_level(args):
     return 0
 
 
+def cmd_run(args):
+    from . import devrun
+    if args.code is not None and args.script:
+        return _fail("错误: 脚本文件与 -c 只能给一个")
+    if args.code is None and not args.script:
+        return _fail("错误: 需要 <脚本.py> 或 -c \"<一行代码>\"")
+    try:
+        game_dir = devrun.resolve_game_dir(args.game)
+        if args.code is not None:
+            source, dfile = devrun.source_for_code(args.code), "cmdline.py"
+        else:
+            with open(args.script, encoding="utf-8") as f:
+                source = f.read()
+            dfile = os.path.basename(args.script)
+        name = devrun.deliver(game_dir, source, dfile)
+    except (BuildError, OSError) as e:
+        return _fail("错误: %s" % e)
+    if not os.path.isfile(os.path.join(devrun.exec_dir(game_dir), "enabled")):
+        print("提示: exec/enabled 不存在（游戏还没有以开启开发口的方式启动过）；若游戏正在启动会照常执行。", file=sys.stderr)
+    text = devrun.wait_result(game_dir, name, args.timeout)
+    if text is None:
+        withdraw = devrun.withdraw(game_dir, name)
+        print(devrun.TIMEOUT_HINT % game_dir, file=sys.stderr)
+        if withdraw:
+            print("（已撤回本次投递）", file=sys.stderr)
+        return 2
+    output, ok = devrun.split_result(text)
+    if output:
+        print(output)
+    return 0 if ok else 1
+
+
+def cmd_install_devtools(args):
+    from . import devtools
+    try:
+        dest = devtools.install_devtools(args.game_dir)
+    except BuildError as e:
+        return _fail("错误: %s" % e)
+    print("已安装开发工具到 %s（游戏里可直接把 .py 放进 BepInEx/gfmod/exec/ 执行，或按 F8 输入）" % dest)
+    return 0
+
+
 def cmd_game_ids(args):
     from . import game_ids
     try:
@@ -239,6 +281,15 @@ def main(argv=None):
     el.add_argument("-o", "--output", required=True, help="输出目录")
     el.add_argument("--extracted", help="解包数据目录（缺省为仓库里的 extracted/）")
     el.set_defaults(fn=cmd_export_level)
+    idt = sub.add_parser("install-devtools", help="把 Windows 版编译器复制到游戏目录，让游戏机本地能编译 .py（开发口用）")
+    idt.add_argument("game_dir")
+    idt.set_defaults(fn=cmd_install_devtools)
+    r = sub.add_parser("run", help="开发用：在运行中的游戏逻辑层执行一段脚本（需开启 Dev.Console，见 docs/dev_console.md）")
+    r.add_argument("script", nargs="?", help="脚本 .py")
+    r.add_argument("-c", dest="code", help="直接给一行代码（是表达式就打印它的值）")
+    r.add_argument("--game", help="游戏目录（缺省取环境变量 GFMOD_GAME_DIR）")
+    r.add_argument("--timeout", type=float, default=30.0, help="等结果的秒数（缺省 30）")
+    r.set_defaults(fn=cmd_run)
     g = sub.add_parser("game-ids", help="从反编译的逻辑层目录重新生成游戏已占用技能号清单（入库，构建期检查用）")
     g.add_argument("--src", required=True, help="反编译目录下的 clientlogic")
     g.set_defaults(fn=cmd_game_ids)

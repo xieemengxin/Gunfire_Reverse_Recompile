@@ -864,6 +864,28 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
     Check("俯视镜头：落点正上方偏后", cam == (10, 16, 13));
     Check("倒计时比例", SkillMath.Remaining01(0, 4, 1) == 0.75 && SkillMath.Remaining01(0, 4, 9) == 0 && SkillMath.Remaining01(0, 4, -1) == 1);
     Check("特效别名 -> 路径，其它原样", SkillMath.FxPath("explosion") == "Res/Effects/Prefabs/hero/1409/1409_explosion" && SkillMath.FxPath("Res/X/y") == "Res/X/y");
+    Check("音效别名：205 外壳自己的爆炸 / 砸地声与通用命中声", SkillMath.FxPath("sound_explosion") == "Res/Sound/HeroSkill_1302_Explode_1p" &&
+          SkillMath.FxPath("sound_slam") == "Res/Sound/HeroSkill_1410_Explode" && SkillMath.FxPath("sound_hit") == "Res/Sound/commoneffect/WeaponHit_Common_Body_1p");
+    // 霰弹散布：与逻辑层 _skillspec.pellet_dirs 同一组数（runtime tests/test_control.py 断言同一个值）
+    var p0 = SkillMath.PelletDir(0, 0, 2, 0, 12, 5.0);
+    var p5 = SkillMath.PelletDir(0, 0, 2, 5, 12, 5.0);
+    var p11 = SkillMath.PelletDir(0, 0, 2, 11, 12, 5.0);
+    Check("霰弹：第 0 发在准星，第 5 发与逻辑层同值，最后一发在散布边缘", Math.Abs(p0.Z - 1) < 1e-12 &&
+          Math.Abs(p5.X - 0.04961) < 1e-4 && Math.Abs(p5.Y + 0.03156) < 1e-4 && Math.Abs(p5.Z - 0.99827) < 1e-4 &&
+          Math.Abs(Math.Acos(p11.Z) * 180 / Math.PI - 5.0) < 1e-6);
+    Check("路径安全：挡住时夹到 命中距离 - 余量，不小于 0；没挡到原样", SkillMath.SafeDistance(18, 7.2, 0.5) == 6.7 && SkillMath.SafeDistance(18, 0.2, 0.5) == 0 &&
+          SkillMath.SafeDistance(18, null, 0.5) == 18 && SkillMath.SafeDistance(5, 9, 0.5) == 5);
+    Check("路径安全：往下走碰到可站立的面算落地；水平 / 往上不算", SkillMath.IsLanding(-0.9, 0.95) && !SkillMath.IsLanding(0, 0.95) && !SkillMath.IsLanding(-0.9, 0.1) && !SkillMath.IsLanding(0.9, -1));
+    var (tu, trest) = SkillMath.ThrustState(30, 15, 0);
+    var (tu2, trest2) = SkillMath.ThrustState(30, 15, 0.5);
+    Check("受力位移：初速 √(60d) 对应的距离；t 时刻速度与剩余距离（线性减速），到时为 0", Math.Abs(SkillMath.ThrustDistance(30) - 15) < 1e-9 &&
+          Math.Abs(tu - 30) < 1e-4 && Math.Abs(trest - 15) < 1e-4 && Math.Abs(tu2 - 15) < 1e-4 && Math.Abs(trest2 - 3.75) < 1e-4 && SkillMath.ThrustState(30, 15, 1.0) == (0f, 0f));
+    var cone = SkillMath.ConeOutline(9.5, 120, 1.8, 0, 8);
+    var coneFar = cone.Max(q => Math.Sqrt(q.X * q.X + q.Z * q.Z));
+    var coneBack = cone.Where(q => q.Z < -1e-6).Select(q => Math.Sqrt(q.X * q.X + q.Z * q.Z)).DefaultIfEmpty(0).Max();
+    Check("cone 轮廓：前方弧半径 = 长度、身后只到近身圈；全角 360 退化为圆", cone.Count == 18 && Math.Abs(coneFar - 9.5) < 1e-9 && Math.Abs(coneBack - 1.8) < 1e-9 &&
+          Math.Abs(cone[4].Z - 9.5) < 1e-9 && SkillMath.ConeOutline(9.5, 360, 1.8, 0, 8).All(q => Math.Abs(Math.Sqrt(q.X * q.X + q.Z * q.Z) - 9.5) < 1e-9));
+    Check("场景层：0/24/30/31 是场景，其它算活物", SkillMath.IsSceneLayer(0) && SkillMath.IsSceneLayer(24) && SkillMath.IsSceneLayer(31) && !SkillMath.IsSceneLayer(11) && !SkillMath.IsSceneLayer(16));
     var root = NewRoot();
     var d = Path.Combine(root, "a");
     Directory.CreateDirectory(Path.Combine(d, "logic"));
@@ -884,6 +906,55 @@ void CopyDir(string from, string to)
     Directory.CreateDirectory(to);
     foreach (var f in Directory.GetFiles(from)) File.Copy(f, Path.Combine(to, Path.GetFileName(f)));
     foreach (var d in Directory.GetDirectories(from)) CopyDir(d, Path.Combine(to, Path.GetFileName(d)));
+}
+
+// ---- 开发口的纯逻辑 ----
+{
+    var names = new[] { "20260101-000002.pyc", "20260101-000001.pyc", "20260101-000003.pyc.tmp", "enabled", "out", "x.PYC" };
+    var p = DevConsolePolicy.Pending(names);
+    Check("开发口：只认 .pyc，按名字升序，不看 .tmp", string.Join(",", p) == "20260101-000001.pyc,20260101-000002.pyc,x.PYC", string.Join(",", p));
+    Check("开发口：缺省关闭，配置或标记文件任一开启", !DevConsolePolicy.IsEnabled(false, false) && DevConsolePolicy.IsEnabled(true, false) && DevConsolePolicy.IsEnabled(false, true));
+    var t = new DevConsolePolicy.Tracker();
+    var gu = new List<string>();
+    Check("开发口：没有待执行文件不送", !t.Decide(new List<string>(), 0f, gu));
+    Check("开发口：有待执行文件就送", t.Decide(new[] { "a.pyc" }, 1f, gu));
+    Check("开发口：重试要隔开", !t.Decide(new[] { "a.pyc" }, 1.5f, gu) && t.Decide(new[] { "a.pyc" }, 3.1f, gu) && t.Decide(new[] { "a.pyc" }, 5.2f, gu));
+    gu.Clear();
+    Check("开发口：送满次数仍在就放弃", !t.Decide(new[] { "a.pyc" }, 7.5f, gu) && gu.SequenceEqual(new[] { "a.pyc" }));
+    gu.Clear();
+    Check("开发口：别的文件不受影响，文件被取走后记录清掉", t.Decide(new[] { "a.pyc", "b.pyc" }, 10f, gu) && gu.Count == 1);
+    Check("开发口：取走后新文件重新计数", !t.Decide(new List<string>(), 11f, gu) && t.Decide(new[] { "a.pyc" }, 13f, new List<string>()));
+}
+
+// ---- 开发口：源码编译与 F8 面板的纯逻辑 ----
+{
+    var names = new[] { "a.py", "b.pyc", "c.src.py", "A2.PY", "x.txt" };
+    Check("开发口：待编译只认 .py（不含 .src.py）", string.Join(",", DevConsolePolicy.PendingSources(names)) == "A2.PY,a.py", string.Join(",", DevConsolePolicy.PendingSources(names)));
+    var have = new HashSet<string>();
+    Check("开发口：没装编译器 -> null", DevConsolePolicy.ToolPaths("t", f => have.Contains(f)) == null);
+    foreach (var f in new[] { Path.Combine("t", "python.exe"), Path.Combine("t", "compile_one.py"), Path.Combine("t", "home", "Lib", "os.py") }) have.Add(f);
+    var tp = DevConsolePolicy.ToolPaths("t", f => have.Contains(f));
+    Check("开发口：装齐了给出路径", tp != null && tp.Value.Home == Path.Combine("t", "home"));
+    var env = DevConsolePolicy.CompileEnv("h");
+    Check("开发口：编译环境变量", env["M1LOGIC_CUSTOM_MARSHAL"] == "1" && env["PYTHONHOME"] == "h" && env["PYTHONPATH"] == Path.Combine("h", "Lib") && env["PYTHONHASHSEED"] == "0");
+    Check("开发口：结果文本格式", DevConsolePolicy.ResultText("oops", false) == "oops\n=== gfmod exec done: error ===\n" && DevConsolePolicy.ResultText("", true) == "=== gfmod exec done: ok ===\n");
+
+    var m = new DevPanelModel();
+    m.Type("print(1)\b2\n"); 
+    Check("面板：输入 / 退格 / 忽略回车字符", m.Text == "print(12", m.Text);
+    m.Clear(); m.Type("x = 1"); m.NewLine(); m.Type("print(x)");
+    Check("面板：多行", m.Text == "x = 1\nprint(x)");
+    Check("面板：提交返回源码并清空", m.Submit() == "x = 1\nprint(x)" && m.Text == "" && m.Submit() == null);
+    m.Type("a"); m.Submit(); m.Type("a"); m.Submit(); m.Type("b"); m.Submit();
+    Check("面板：历史不重复相邻项", m.History.Count == 3, m.History.Count.ToString());
+    m.Type("draft");
+    m.HistoryUp(); var h1 = m.Text; m.HistoryUp(); var h2 = m.Text; m.HistoryUp(); var h3 = m.Text;
+    Check("面板：上键翻历史到头停住", h1 == "b" && h2 == "a" && h3 == "x = 1\nprint(x)", h1 + h2 + h3);
+    m.HistoryDown(); var d1 = m.Text; m.HistoryDown();
+    Check("面板：下键往更新的翻", d1 == "a" && m.Text == "b", d1);
+    var o = new DevPanelModel();
+    for (var i = 0; i < 20; i++) o.AddOutput($"l{i}\nm{i}");
+    Check("面板：输出只留最近若干行", o.Output.Count == DevPanelModel.MaxOutputLines && o.Output.Last() == "m19");
 }
 
 // ---- Harmony 补丁目标核对：读 interop 程序集的元数据，目标方法必须存在，且没写参数类型时不能有重载（否则运行时 Ambiguous match，PatchAll 中断）----
