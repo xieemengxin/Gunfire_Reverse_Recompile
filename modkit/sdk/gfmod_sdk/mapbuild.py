@@ -69,11 +69,11 @@ def load_map_source(map_dir):
         raise BuildError("%s 必须是 JSON 对象" % path)
     if desc.get("format", MAP_FORMAT) != MAP_FORMAT:
         raise BuildError("%s 的 format 必须是 %d" % (path, MAP_FORMAT))
-    unknown = sorted(set(desc) - {"format", "name", "like", "areas", "walkable", "boxes", "scene", "client", "levelinfo"})
+    unknown = sorted(set(desc) - {"format", "name", "like", "areas", "walkable", "boxes", "meshes", "nav", "prebuilt", "scene", "client", "levelinfo"})
     if unknown:
         raise BuildError("%s 里有不认识的键: %s" % (path, ", ".join(unknown)))
     try:
-        spec = build_map.MapSpec(desc)
+        spec = build_map.MapSpec(desc, map_dir)
     except build_map.MapError as e:
         raise BuildError("%s: %s" % (path, e))
     return desc, spec
@@ -109,8 +109,9 @@ def build_map_product(src_dir, decl):
         raise DeclarationError(*where, "%s/map.json 的 name 必须是 str 或 {语言: 文本}" % rel)
 
     try:
-        nm, _ = build_map.build_navmesh(spec)
         files = build_map.build_map(spec, mid)
+        from gfmaps.navmesh import NavMesh
+        nm = NavMesh.from_bytes(files["%d.map3dnavmesh" % mid])
     except build_map.MapError as e:
         raise DeclarationError(*where, "地图 %d 的逻辑层数据生成失败: %s" % (mid, e))
     entries = sorted(files)
@@ -191,11 +192,18 @@ def check_line_points(product, line, line_name):
     """线路里的出生点、刷怪点、NPC / 传送位置都必须落在这张地图的导航网格上（xz 在多边形里，y 与地面相差不超过 1m）。返回问题列表。"""
     build_map, _ = _gfmaps()
     q = build_map.NavQuery(product["nav"])
-    floor_y = product["spec"].floor_y
+    spec = product["spec"]
+    floor_y = spec.floor_y
+    if floor_y is None:                      # 烘焙导航：多边形有高低，按点所在多边形的高度判断
+        from gfmaps import navgraph
+        polys, _ = navgraph.build_graph(product["nav"])
     bad = []
     for what, pos in _points(line):
         if not (isinstance(pos, list) and len(pos) == 3 and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in pos)):
             bad.append("%s 的坐标格式不对: %r" % (what, pos))
+        elif floor_y is None:
+            if navgraph.find_poly(polys, pos[0], pos[1], pos[2], 1.0) is None:
+                bad.append("%s = (%.2f, %.2f, %.2f) 不在可行走区域里（xz 在多边形内且高度相差不超过 1m）" % (what, pos[0], pos[1], pos[2]))
         elif q.poly_at(pos[0], pos[2]) is None:
             bad.append("%s = (%.2f, %.2f, %.2f) 不在可行走区域里" % (what, pos[0], pos[1], pos[2]))
         elif abs(pos[1] - floor_y) > 1.0:

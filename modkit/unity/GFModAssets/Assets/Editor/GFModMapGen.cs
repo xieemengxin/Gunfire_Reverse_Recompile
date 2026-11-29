@@ -54,6 +54,12 @@ public static class GFModMapGen
         public Vector3 Center, Size, Rotation;
     }
 
+    class MeshDesc
+    {
+        public string Name; public int Area; public string Mode; public string Kind; public string File;
+        public Vector3 Position, Rotation, Scale;
+    }
+
     static float F(object o)
     {
         if (o is double) return (float)(double)o;
@@ -81,11 +87,11 @@ public static class GFModMapGen
         return d != null && d.TryGetValue(key, out v) ? v : null;
     }
 
-    static List<BoxDesc> ReadBoxes(Dictionary<string, object> root)
+    static List<BoxDesc> ReadBoxes(Dictionary<string, object> root, bool required)
     {
         var list = new List<BoxDesc>();
         var boxes = Get(root, "boxes") as List<object>;
-        if (boxes == null) throw new Exception("map.json has no boxes");
+        if (boxes == null) { if (required) throw new Exception("map.json has no boxes"); return list; }
         int i = 0;
         foreach (var b in boxes)
         {
@@ -104,11 +110,71 @@ public static class GFModMapGen
         return list;
     }
 
+    static List<MeshDesc> ReadMeshes(Dictionary<string, object> root)
+    {
+        var list = new List<MeshDesc>();
+        var meshes = Get(root, "meshes") as List<object>;
+        if (meshes == null) return list;
+        int i = 0;
+        foreach (var o in meshes)
+        {
+            var d = (Dictionary<string, object>)o;
+            var m = new MeshDesc();
+            m.Name = Get(d, "name") as string ?? ("mesh" + i);
+            m.File = Get(d, "file") as string;
+            if (string.IsNullOrEmpty(m.File)) throw new Exception("meshes[" + i + "].file missing");
+            m.Area = Get(d, "area") != null ? (int)(double)Get(d, "area") : 1;
+            m.Mode = Get(d, "mode") as string ?? "BLOCK";
+            m.Kind = Get(d, "kind") as string ?? "wall";
+            m.Position = V3(Get(d, "position"), Vector3.zero);
+            m.Rotation = V3(Get(d, "rotation"), Vector3.zero);
+            var sc = Get(d, "scale");
+            m.Scale = sc is double ? Vector3.one * (float)(double)sc : V3(sc, Vector3.one);
+            list.Add(m);
+            i++;
+        }
+        return list;
+    }
+
+    // OBJ 约定（与 modkit/maps/gfmaps/meshio.py 一致）：文件里的 (x, y, z) 是 Unity 局部坐标 (-x, y, z)，三角形绕序反向。
+    public static Mesh LoadObj(string path)
+    {
+        var verts = new List<Vector3>();
+        var tris = new List<int>();
+        foreach (var raw in File.ReadAllLines(path))
+        {
+            var p = raw.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+            if (p.Length == 0) continue;
+            if (p[0] == "v" && p.Length >= 4)
+                verts.Add(new Vector3(-float.Parse(p[1], CultureInfo.InvariantCulture), float.Parse(p[2], CultureInfo.InvariantCulture), float.Parse(p[3], CultureInfo.InvariantCulture)));
+            else if (p[0] == "f")
+            {
+                var idx = new List<int>();
+                for (int k = 1; k < p.Length; k++)
+                {
+                    int i = int.Parse(p[k].Split('/')[0], CultureInfo.InvariantCulture);
+                    idx.Add(i > 0 ? i - 1 : verts.Count + i);
+                }
+                for (int k = 1; k + 1 < idx.Count; k++) { tris.Add(idx[0]); tris.Add(idx[k + 1]); tris.Add(idx[k]); }
+            }
+        }
+        if (verts.Count == 0 || tris.Count == 0) throw new Exception("no geometry in " + path);
+        var mesh = new Mesh();
+        if (verts.Count > 65000) mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
+        mesh.SetVertices(verts);
+        mesh.SetTriangles(tris, 0);
+        mesh.RecalculateNormals();
+        mesh.RecalculateBounds();
+        return mesh;
+    }
+
     // ------------------------------------------------------------------ 构建
     static void Build(string jsonPath, string id, string outDir)
     {
         var root = (Dictionary<string, object>)MiniJson.Parse(File.ReadAllText(jsonPath, Encoding.UTF8));
-        var boxes = ReadBoxes(root);
+        var boxes = ReadBoxes(root, false);
+        var meshDescs = ReadMeshes(root);
+        string mapDir = Path.GetDirectoryName(Path.GetFullPath(jsonPath));
         var areaList = new List<int>();
         var areasRaw = Get(root, "areas") as List<object>;
         if (areasRaw != null) foreach (var a in areasRaw) areaList.Add((int)(double)a);
@@ -128,6 +194,15 @@ public static class GFModMapGen
         var mesh = BuildCube();
         mesh.name = "gfmap_box";
         AssetDatabase.CreateAsset(mesh, gen + "/shared/gfmap_box.asset");
+        var meshAssets = new Dictionary<string, Mesh>();
+        foreach (var m in meshDescs)
+        {
+            if (meshAssets.ContainsKey(m.File)) continue;
+            var mm = LoadObj(Path.Combine(mapDir, m.File));
+            mm.name = "gfmap_mesh_" + meshAssets.Count;
+            AssetDatabase.CreateAsset(mm, gen + "/shared/" + mm.name + ".asset");
+            meshAssets[m.File] = mm;
+        }
         var shader = Shader.Find("Lightweight Render Pipeline/M1/Scene");
         if (shader == null) throw new Exception("placeholder shader 'Lightweight Render Pipeline/M1/Scene' not found");
         var mats = new Dictionary<string, Material>();
@@ -165,6 +240,12 @@ public static class GFModMapGen
                 AddBox(go.transform, b, mesh, mats.ContainsKey(b.Kind) ? mats[b.Kind] : mats["wall"], true, LayerDefault);
                 n++;
             }
+            foreach (var m in meshDescs)
+            {
+                if (m.Area != area || m.Mode != "BLOCK") continue;
+                AddMesh(go.transform, m, meshAssets[m.File], mats.ContainsKey(m.Kind) ? mats[m.Kind] : mats["wall"], true, LayerDefault);
+                n++;
+            }
             string res = "Res/ArtMapRootPrefab/" + id + "/Area" + area;
             SavePrefab(go, gen, res, assetPaths, addrs);
             counts["Area" + area] = n;
@@ -178,6 +259,12 @@ public static class GFModMapGen
             {
                 if (b.Mode != "AIRWALL") continue;
                 AddBox(go.transform, b, mesh, null, false, LayerAirWall);
+                n++;
+            }
+            foreach (var m in meshDescs)
+            {
+                if (m.Mode != "AIRWALL") continue;
+                AddMesh(go.transform, m, meshAssets[m.File], null, false, LayerAirWall);
                 n++;
             }
             string res = "Res/MapRootPrefab/" + id + "/AirWall/AirWall";
@@ -272,6 +359,28 @@ public static class GFModMapGen
         var col = go.AddComponent<BoxCollider>();
         col.size = Vector3.one;
         col.center = Vector3.zero;
+    }
+
+    static void AddMesh(Transform parent, MeshDesc m, Mesh mesh, Material mat, bool visible, int layer)
+    {
+        var go = new GameObject(m.Name);
+        go.layer = layer;
+        go.transform.SetParent(parent, false);
+        go.transform.localPosition = m.Position;
+        go.transform.localRotation = Quaternion.Euler(m.Rotation);
+        go.transform.localScale = m.Scale;
+        if (visible)
+        {
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var mr = go.AddComponent<MeshRenderer>();
+            mr.sharedMaterial = mat;
+            mr.lightProbeUsage = UnityEngine.Rendering.LightProbeUsage.Off;
+            mr.reflectionProbeUsage = UnityEngine.Rendering.ReflectionProbeUsage.BlendProbes;
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+            mr.receiveShadows = true;
+            mr.motionVectorGenerationMode = MotionVectorGenerationMode.Object;
+        }
+        go.AddComponent<MeshCollider>().sharedMesh = mesh;
     }
 
     static void BuildScene(string scenePath, string id, List<int> areas, Dictionary<string, object> cfg)

@@ -1,0 +1,17 @@
+{
+  "format": 1,
+  "name": "SelfTest",
+  "like": 1230111,
+  "areas": [1, 99],
+  "nav": {"mode": "bake", "areas": {"99": [-1.5, -2, -55.40002, 22.00001, 7, 11]}},
+  "boxes": [
+    {"name": "airwall", "area": 1, "kind": "wall", "mode": "AIRWALL", "center": [0, 3, 0], "size": [1, 6, 20], "rotation": [0, 0, 0]},
+    {"name": "floor_main", "area": 1, "kind": "floor", "mode": "BLOCK", "center": [10, -0.5, 0], "size": [20, 1, 20], "rotation": [0, 0, 0]}
+  ],
+  "meshes": [
+    {"name": "pillar", "file": "meshes/builtin_capsule.obj", "area": 1, "kind": "wall", "mode": "BLOCK", "position": [13, 2, 5], "rotation": [0, 0, 0], "scale": [0.4999999, 1, 0.4999999]},
+    {"name": "ball", "file": "meshes/builtin_sphere.obj", "area": 1, "kind": "wall", "mode": "BLOCK", "position": [10, 1, 5], "rotation": [0, 0, 0], "scale": [1.5, 1.5, 1.5]},
+    {"name": "ramp", "file": "meshes/ramp_mesh_2.obj", "area": 1, "kind": "wall", "mode": "BLOCK", "position": [11, 0, 2], "rotation": [0, 90, 0], "scale": [2, 2, 2]}
+  ],
+  "scene": {}
+}

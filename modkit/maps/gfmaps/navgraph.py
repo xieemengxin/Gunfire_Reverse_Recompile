@@ -99,3 +99,32 @@ def _inside(vs, x, z):
                 return False
             s = 1
     return True
+
+
+def surface_gaps(nm, verts, tris):
+    """每个导航多边形顶点到碰撞几何的竖直距离：取 (x, z) 处所有三角形里高度最接近该顶点的表面，返回 |dy| 列表；
+    顶点下方（xz 上）没有任何三角形的算作 None。"""
+    import numpy as np
+    V = np.array(verts, dtype=float)
+    T = np.array(tris, dtype=int)
+    a, b, c = V[T[:, 0]], V[T[:, 1]], V[T[:, 2]]
+    out = []
+    for t in nm.tiles:
+        for p in t.polys:
+            if (p[5] >> 6) != 0:
+                continue
+            for i in p[1][:p[4]]:
+                x, y, z = t.verts[i]
+                den = (b[:, 2] - c[:, 2]) * (a[:, 0] - c[:, 0]) + (c[:, 0] - b[:, 0]) * (a[:, 2] - c[:, 2])
+                ok = np.abs(den) > 1e-12
+                den = np.where(ok, den, 1.0)
+                l1 = ((b[:, 2] - c[:, 2]) * (x - c[:, 0]) + (c[:, 0] - b[:, 0]) * (z - c[:, 2])) / den
+                l2 = ((c[:, 2] - a[:, 2]) * (x - c[:, 0]) + (a[:, 0] - c[:, 0]) * (z - c[:, 2])) / den
+                l3 = 1 - l1 - l2
+                m = ok & (l1 >= -1e-6) & (l2 >= -1e-6) & (l3 >= -1e-6)
+                if not m.any():
+                    out.append(None)
+                    continue
+                ys = l1[m] * a[m, 1] + l2[m] * b[m, 1] + l3[m] * c[m, 1]
+                out.append(float(np.min(np.abs(ys - y))))
+    return out

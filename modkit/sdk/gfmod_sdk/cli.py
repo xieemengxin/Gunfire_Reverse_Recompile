@@ -79,22 +79,40 @@ def cmd_build(args):
 
 
 def cmd_build_map(args):
-    """只生成地图的逻辑层数据（pxsc / 导航 / 掩体点），并打印自检报告。用来调地图描述，不需要 mod 目录。"""
+    """只生成地图的逻辑层数据（pxsc / 导航 / 掩体点），并打印自检报告。用来调地图描述，不需要 mod 目录。
+    --prebuilt：把 pxsc 与导航存成地图目录里的预构建文件。"""
     from .mapbuild import MAP_ID_RANGE, _gfmaps, load_map_source
+    if not args.out and not args.prebuilt:
+        return _fail("错误: 需要 -o <输出目录> 或 --prebuilt")
     try:
         build_map, _ = _gfmaps()
         _, spec = load_map_source(args.map_dir)
-        files = build_map.build_map(spec, args.id)
+        if args.prebuilt:
+            if not spec.prebuilt:
+                return _fail("错误: map.json 没有 prebuilt（预构建文件所在的相对目录）")
+            data = build_map.write_prebuilt(spec, args.id, args.game_dir)
+            d = os.path.join(args.map_dir, spec.prebuilt)
+            os.makedirs(d, exist_ok=True)
+            for name, b in data.items():
+                with open(os.path.join(d, name), "wb") as f:
+                    f.write(b)
+            print("已写入预构建文件 %s：%s" % (d, ", ".join(sorted(data))))
+            spec.prebuilt = None            # 下面的自检用刚生成的（等价于重新走一遍预构建读取，更严：这里直接用真实结果）
+            files = {"%s.pxsc" % args.id: data[build_map.PREBUILT_PXSC], "%s.map3dnavmesh" % args.id: data[build_map.PREBUILT_NAV],
+                     "%s.hidepos" % args.id: build_map.build_hidepos(spec, args.id)}
+        else:
+            files = build_map.build_map(spec, args.id, args.game_dir)
         report = build_map.verify(files, spec, args.id)
     except BuildError as e:
         return _fail("错误: %s" % e)
     except ValueError as e:                  # MapError 是 ValueError 的子类
         return _fail("错误: %s" % e)
-    os.makedirs(args.out, exist_ok=True)
-    for name, data in files.items():
-        with open(os.path.join(args.out, name), "wb") as f:
-            f.write(data)
-    print("已生成 %s：%s" % (args.out, ", ".join(sorted(files))))
+    if args.out:
+        os.makedirs(args.out, exist_ok=True)
+        for name, data in files.items():
+            with open(os.path.join(args.out, name), "wb") as f:
+                f.write(data)
+        print("已生成 %s：%s" % (args.out, ", ".join(sorted(files))))
     print("导航：%d 个瓦片、%d 个多边形，连通块 %d" % (report["tiles"], report["polys"], report["components"]))
     for w in report["warnings"]:
         print("警告: %s" % w)
@@ -175,7 +193,10 @@ def main(argv=None):
     bm = sub.add_parser("build-map", help="只生成地图的逻辑层数据（调地图描述用）")
     bm.add_argument("map_dir", help="地图目录（里面有 map.json）")
     bm.add_argument("id", type=int, help="地图号")
-    bm.add_argument("-o", "--out", required=True, help="输出目录")
+    bm.add_argument("-o", "--out", help="输出目录（生成 pxsc / 导航 / 掩体点三个文件）")
+    bm.add_argument("--prebuilt", action="store_true",
+                    help="把 pxsc 与导航写成地图目录里的预构建文件（map.json 的 prebuilt 指向的目录），之后没有外部工具也能 gfmod build")
+    bm.add_argument("--game-dir", help="游戏目录（烘焙导航要用其中的 RecastTool64.dll；也可设环境变量 GFMOD_GAME_DIR）")
     bm.set_defaults(fn=cmd_build_map)
     i = sub.add_parser("install", help="安装到游戏目录")
     i.add_argument("built_mod_dir")

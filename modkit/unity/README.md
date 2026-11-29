@@ -71,4 +71,15 @@ Unity.exe -batchmode -nographics -quit -projectPath <GFModAssets> -executeMethod
 
 输出 `scene.bundle`（只含场景 `<地图号>.unity`）、`assets.bundle`（预制体及依赖）、`map_client.json`。拷到地图目录的 `client/` 下即可。
 场景节点布局、`ScenePrefabComponent` 的字段值、层（地面/墙/掩体 0，AirWall 24）、光照与雾的数值都照原版 1230111。`Assets/GFMapGen/` 是生成物（每次重建）。
+`map.json` 里的 `meshes`（OBJ 网格碰撞）生成 `MeshFilter` + `MeshRenderer` + `MeshCollider`（OBJ 按 `gfmaps/meshio.py` 的约定读：X 取反、绕序反向）。
+
+### 从场景导出（GFModMapExport）
+
+```
+Unity.exe -batchmode -nographics -quit -projectPath <GFModAssets> -executeMethod GFModMapExport.Run \
+    -gfmodScene Assets/MyScene.unity -gfmodOut <输出目录> [-gfmodLike 1230111] [-gfmodName 名字] -logFile <日志>
+```
+
+菜单 `GFMod/Export Map From Open Scene` 同样。导出规则见 `modkit/docs/map_format.md`「从 Unity 场景导出」；`-executeMethod GFModMapExport.SelfTest -gfmodOut <目录> -gfmodObj <OBJ>` 是自测。
+
 场景脚本桩 `ScenePrefabComponent`（`GameStubs/`，字段 `PrefabPath`、`AreaID`）由 `stubs/gen_stubs.py --roots ScenePrefabComponent` 生成。

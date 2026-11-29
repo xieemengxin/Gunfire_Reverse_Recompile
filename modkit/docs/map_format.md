@@ -26,15 +26,36 @@ maps/room/
 |---|---|
 | `like` | 必需。一张原版地图的地图号：客户端各表里按地图/场景名查的行克隆它的（目前是 `layerculldistancedata`） |
 | `name` | 可选。str 或 `{语言: 文本}` |
-| `areas` | 区域号列表，缺省 = walkable 里出现的 area + 99。场景里每个 area 对应 `MapRoot/Area<N>`，逻辑层 `Scene_Load` 的 `Areas` 取自关卡的 `arealine`（地图声明的、没有线路的区域如 99 会自动补成空占位） |
-| `walkable` | `[{area, rect:[x0,z0,x1,z1], y}]`：可行走的矩形。所有矩形的 `y` 必须相同（只做单层平面导航）；矩形小于 `2*0.6+0.1` 米会报错 |
+| `areas` | 区域号列表，缺省 = walkable / boxes / meshes 里出现的 area + 99。场景里每个 area 对应 `MapRoot/Area<N>`，逻辑层 `Scene_Load` 的 `Areas` 取自关卡的 `arealine`（地图声明的、没有线路的区域如 99 会自动补成空占位） |
+| `walkable` | `[{area, rect:[x0,z0,x1,z1], y}]`：可行走的矩形，只用于 `nav.mode = "flat"`。所有矩形的 `y` 必须相同（单层平面导航）；矩形小于 `2*0.6+0.1` 米会报错 |
+| `meshes` | `[{name, file, area, kind, mode, position, rotation, scale, nav}]`：三角网格碰撞体（任意模型：斜坡、高低差、不规则几何）。`file` 是地图目录里的 OBJ（相对路径，不能出目录）；`position` / `rotation`（Unity 欧拉角）/ `scale`（数或 3 个数，必须为正）缺省为 0 / 0 / 1；`mode`、`area`、`kind`、`nav` 同盒子。需要 `nav.mode = "bake"` |
+| `nav` | `{mode, areas, settings}`。`mode`：`"flat"`（缺省，上面的平面生成）或 `"bake"`（把 boxes + meshes 的碰撞几何交给游戏自带的 `RecastTool64.dll` 烘焙，可以有斜坡与高低差；此时不写 `walkable`）。`areas`：`{"99": [x0,y0,z0,x1,y1,z1]}` 给没有几何的区域（如 99）指定包围盒，缺省取全图包围盒。`settings`：覆盖烘焙参数（`agentMaxSlope` 等，见 `maps/tools/navbake/README.md`） |
+| `prebuilt` | 相对目录。里面有预先生成好的 `map.pxsc`、`map.map3dnavmesh`、`prebuilt.json`（`gfmod build-map <地图目录> <地图号> --prebuilt` 生成）。有它时 `gfmod build` 不需要 cooking / 烘焙工具，直接用这些文件（pxsc 内嵌的地图号改写成实际地图号）；`prebuilt.json` 里存着 map.json 几何部分与网格文件的指纹，作者改了几何却没重新生成会报"预构建文件已过期" |
 | `boxes` | `[{name, area, kind, mode, center:[x,y,z], size:[x,y,z], rotation:[x,y,z]}]`：盒子碰撞体。`mode`：`BLOCK`（缺省，进 `Area<N>` 预制体，层 0）、`AIRWALL`（进 `AirWall` 预制体，层 24，不画）、`IMPENETRABLE`；`kind`：`floor/wall/cover`，只决定颜色；`rotation` 是 Unity 欧拉角（度）；`nav:false` 让它不参与导航 |
 | `scene` | 可选。`colors:{floor,wall,cover}`、`light_color`、`light_intensity`、`ambient_sky/equator/ground`、`ambient_intensity`、`fog_color/fog_start/fog_end`。缺省取原版 1230111 的光照与雾 |
 | `client` | 可选。`{scene, assets}` 改包的路径 |
 
+### 网格碰撞与烘焙导航（`nav.mode = "bake"`）
+
+- **OBJ 约定**：与 Blender / Maya 的 Y 向上右手系 OBJ 导出一致——文件里的 `(x, y, z)` 是 Unity 局部坐标 `(-x, y, z)`，三角形绕序反向（和 Unity 自己导入 OBJ 的结果一致）。`gfmaps/meshio.py` 与 Unity 工具 `GFModMapGen` 用同一约定，所以两边几何一致（`sdk/tests/test_example_map_bundles.py` 用包里网格的包围盒核对）。
+- **pxsc**：每个不同的 OBJ 文件 cook 成一个 `TriangleMeshPrefab`（`gfcook`，PhysX 4.0，BVH33 / RTree，`eFORCE_32BIT_INDICES`，与原版 cooked 流逐字节同一套参数，见 `maps/tools/gfcook/README.md`），每个 `meshes` 项一个 `TriangleMeshCollider`（type 5，位置、缩放、四元数、材质 2）。`hashid` 取 cooked 流的内容哈希。
+- **导航**：boxes（12 个三角形）+ meshes（按位姿缩放）按区域分组交给 `RecastTool64.dll`（`gfmaps/bake.py` → `tools/navbake`）：agent 1.8 / 0.6 / 0.5、最大坡度 45°、体素 0.1、瓦片 7.2m，与原版头部一致；AIRWALL 与 `nav:false` 的碰撞体不参与；网格原点 = 参与烘焙的几何的最小角；`areaindex` 每个区域一张表，另外每个区域（99 除外）补一张 区域+1000 的表。
+  可行走面 = 法线与 +Y 夹角不超过最大坡度的面，在 agent 半径 0.6 内缩；斜坡、台阶（爬升 ≤ 0.5m）、多层都能走。**顶面 y 相差 > 0.5m 的相邻表面不连通**——高台要靠斜坡上去（示例就是这样）。
+  掩体、墙顶这类"够不到的高处表面"也会被烘成独立的可行走块（连通块数在自检里以警告提示，线路里的出生点 / 刷怪点应放在主连通块里）。
+- 自检（`gfmod build-map`）：解析回来并回环、链接对称、瓦片数；线路里的出生点 / 刷怪点 / NPC 要落在导航多边形里（xz 在多边形内、高度与多边形相差 ≤ 1m）。
+
+### 从 Unity 场景导出
+
+`Assets/Editor/GFModMapExport.cs`（菜单 `GFMod/Export Map From Open Scene`；批处理 `-executeMethod GFModMapExport.Run -gfmodScene <.unity> -gfmodOut <目录> [-gfmodLike <原版地图号>] [-gfmodName <名字>]`）：
+把场景里的碰撞体导出成 `map.json` + `meshes/*.obj`。BoxCollider → `boxes`；MeshCollider → `meshes`；Sphere / Capsule → 内置球 / 胶囊网格加缩放（近似）；层 24 → AIRWALL，其它 BLOCK；触发器忽略；
+沿父节点找名为 `Area<N>` 的节点定区域（缺省 1）；名字含 floor / cover 的标对应 kind（只影响占位外观的颜色）。导出的 `map.json` 默认 `nav.mode = "bake"`，补上 `prebuilt` 与 `like` 即可 `gfmod build-map`。
+`GFModMapExport.SelfTest` 在代码里搭一个带各类碰撞体的场景再导出，`maps/tests/fixtures/export_scene` 就是它在 Unity 2018.4 里的输出。
+
+### 平面导航（`nav.mode = "flat"`，纯 Python，不需要外部工具）
+
 导航由 boxes + walkable 生成（`gfmaps/build_map.py`）：竖直范围与 `[地面+0.5, 地面+1.8]` 相交的盒子挡路（地面盒子顶面正好在地面上，不挡）；
 可行走格 = 矩形内、不在挡路盒子投影里、且离它们与矩形边缘不到 agent 半径 0.6 的格子（0.1m 格，方形腐蚀）。旋转盒子：只绕 Y 轴旋转时按有向矩形，
-其它旋转按外接矩形（保守）。非 90° 的偏航盒子会产生阶梯状多边形，数量变多但正确。`gfmod build-map <地图目录> <地图号> -o <目录>` 只生成三个逻辑层文件并打印自检报告。
+其它旋转按外接矩形（保守）。非 90° 的偏航盒子会产生阶梯状多边形，数量变多但正确。`gfmod build-map <地图目录> <地图号> -o <目录>` 只生成三个逻辑层文件并打印自检报告（`--prebuilt` 写预构建文件，`--game-dir` 指游戏目录）。
 
 ## 产物（`<mod>/maps/<地图号>/`）与 `client.json`
 

@@ -9,7 +9,10 @@ tests/test_navbuild.py 在生成结果上逐条断言；链接（dtLink）由 na
 只做"单层平面"：同一张地图所有可行走矩形共用一个地面高度（`y`），一个格子在平面里只有一层。
 接口留的位置：walkable 条目以后可以加 `layer` / 台阶；boxes 以后可以加 mesh 类型。
 """
+import hashlib
+import json
 import math
+import os
 
 import numpy as np
 
@@ -17,6 +20,7 @@ from . import pb, fastlz
 from .hidepos import HidePos
 from .navlink import f32, link_tiles
 from .navmesh import (CacheTile, DT_TILECACHE_MAGIC, DT_NAVMESH_MAGIC, MeshTile, NavMesh)
+from . import meshio
 from .pxscene import PxScene, enc_v3, enc_v4
 
 import struct
@@ -144,6 +148,68 @@ class Box:
         return (xs >= lo[0]) & (xs <= hi[0]) & (zs >= lo[2]) & (zs <= hi[2])
 
 
+class MeshCollider:
+    """map.json 的 meshes 项：引用地图目录里的 OBJ（约定见 meshio.py），带位姿、缩放、mode。"""
+
+    def __init__(self, d, idx, base_dir):
+        w = 'meshes[%d]' % idx
+        if not isinstance(d, dict):
+            raise MapError('%s must be an object' % w)
+        self.index = idx
+        self.name = str(d.get('name', 'mesh%d' % idx))
+        f = d.get('file')
+        if not isinstance(f, str) or not f or os.path.isabs(f) or '..' in f.replace('\\', '/').split('/'):
+            raise MapError('%s.file must be a relative path inside the map directory, got %r' % (w, f))
+        self.file = f
+        self.base_dir = base_dir
+        self.position = _vec(d.get('position', [0, 0, 0]), 3, w + '.position')
+        self.rotation = _vec(d.get('rotation', [0, 0, 0]), 3, w + '.rotation')
+        sc = d.get('scale', 1.0)
+        self.scale = (_num(sc, w + '.scale'),) * 3 if isinstance(sc, (int, float)) and not isinstance(sc, bool) else _vec(sc, 3, w + '.scale')
+        if min(self.scale) <= 0:
+            raise MapError('%s.scale must be positive (mirrored meshes are not supported)' % w)
+        mode = d.get('mode', 'BLOCK')
+        if mode not in MODES:
+            raise MapError('%s.mode must be one of %s, got %r' % (w, sorted(MODES), mode))
+        self.mode = mode
+        self.area = d.get('area', 1)
+        if isinstance(self.area, bool) or not isinstance(self.area, int) or self.area <= 0:
+            raise MapError('%s.area must be a positive integer' % w)
+        self.kind = d.get('kind', 'wall')
+        if self.kind not in ('floor', 'wall', 'cover'):
+            raise MapError('%s.kind must be floor/wall/cover, got %r' % (w, self.kind))
+        self.nav = bool(d.get('nav', True))
+        self.quat = euler_to_quat(self.rotation)
+        self._geom = None
+
+    def path(self):
+        if self.base_dir is None:
+            raise MapError('meshes need the map directory to resolve %r' % self.file)
+        return os.path.join(self.base_dir, self.file)
+
+    def geometry(self):
+        """局部坐标的 (verts, tris)（缓存）。"""
+        if self._geom is None:
+            try:
+                self._geom = meshio.load_obj(self.path())
+            except meshio.MeshError as e:
+                raise MapError(str(e))
+        return self._geom
+
+    def world_geometry(self):
+        v, t = self.geometry()
+        m = _quat_matrix(self.quat)
+        out = []
+        for p in v:
+            q = (p[0] * self.scale[0], p[1] * self.scale[1], p[2] * self.scale[2])
+            out.append(tuple(self.position[i] + sum(m[i][j] * q[j] for j in range(3)) for i in range(3)))
+        return out, t
+
+    def file_bytes(self):
+        with open(self.path(), 'rb') as f:
+            return f.read()
+
+
 class Walk:
     def __init__(self, d, idx):
         w = 'walkable[%d]' % idx
@@ -160,20 +226,52 @@ class Walk:
 
 
 class MapSpec:
-    def __init__(self, d):
+    def __init__(self, d, base_dir=None):
         if not isinstance(d, dict):
             raise MapError('map description must be an object')
+        self.base_dir = base_dir
         self.boxes = [Box(b, i) for i, b in enumerate(d.get('boxes') or [])]
+        self.meshes = [MeshCollider(m, i, base_dir) for i, m in enumerate(d.get('meshes') or [])]
         self.walk = [Walk(w, i) for i, w in enumerate(d.get('walkable') or [])]
-        if not self.walk:
-            raise MapError('walkable must have at least one rect')
-        ys = {w.y for w in self.walk}
-        if len(ys) != 1:
-            raise MapError('walkable: all rects must share one ground height y (single-plane navigation), got %r' % sorted(ys))
-        self.floor_y = ys.pop()
+        nav = d.get('nav') or {}
+        if not isinstance(nav, dict):
+            raise MapError('nav must be an object')
+        unknown = sorted(set(nav) - {'mode', 'areas', 'settings'})
+        if unknown:
+            raise MapError('nav has unknown keys: %s' % ', '.join(unknown))
+        self.nav_mode = nav.get('mode', 'flat')
+        if self.nav_mode not in ('flat', 'bake'):
+            raise MapError('nav.mode must be "flat" or "bake", got %r' % (self.nav_mode,))
+        self.nav_settings = nav.get('settings') or {}
+        if not isinstance(self.nav_settings, dict):
+            raise MapError('nav.settings must be an object')
+        self.nav_area_bounds = {}
+        for k, v in (nav.get('areas') or {}).items():
+            try:
+                a = int(k)
+            except ValueError:
+                raise MapError('nav.areas keys must be area numbers, got %r' % k)
+            self.nav_area_bounds[a] = _vec(v, 6, 'nav.areas[%s]' % k)
+        pre = d.get('prebuilt')
+        if pre is not None and (not isinstance(pre, str) or not pre or os.path.isabs(pre) or '..' in pre.replace('\\', '/').split('/')):
+            raise MapError('prebuilt must be a relative directory inside the map directory, got %r' % (pre,))
+        self.prebuilt = pre
+        if self.nav_mode == 'flat':
+            if not self.walk:
+                raise MapError('walkable must have at least one rect (or set nav.mode to "bake")')
+            if self.meshes:
+                raise MapError('meshes need nav.mode "bake" (the flat navigation generator only knows boxes)')
+            ys = {w.y for w in self.walk}
+            if len(ys) != 1:
+                raise MapError('walkable: all rects must share one ground height y (single-plane navigation), got %r' % sorted(ys))
+            self.floor_y = ys.pop()
+        else:
+            if self.walk:
+                raise MapError('walkable is only used with nav.mode "flat"; with "bake" the navigation comes from the collision geometry')
+            self.floor_y = None
         areas = d.get('areas')
         if areas is None:
-            areas = sorted({w.area for w in self.walk} | {99})
+            areas = sorted({w.area for w in self.walk} | {b.area for b in self.boxes} | {m.area for m in self.meshes} | {99})
         if not isinstance(areas, list) or not areas or any(isinstance(a, bool) or not isinstance(a, int) or a <= 0 for a in areas):
             raise MapError('areas must be a non-empty list of positive integers')
         if len(set(areas)) != len(areas):
@@ -185,11 +283,33 @@ class MapSpec:
         for b in self.boxes:
             if b.area not in self.areas:
                 raise MapError('box %r area %d is not declared in areas %r' % (b.name, b.area, self.areas))
-        if not any(b.mode == 'BLOCK' for b in self.boxes):
-            raise MapError('boxes needs at least one BLOCK box (the floor)')
+        for m in self.meshes:
+            if m.area not in self.areas:
+                raise MapError('mesh %r area %d is not declared in areas %r' % (m.name, m.area, self.areas))
+        for a in self.nav_area_bounds:
+            if a not in self.areas:
+                raise MapError('nav.areas has area %d which is not declared in areas %r' % (a, self.areas))
+        if not any(b.mode == 'BLOCK' for b in self.boxes) and not any(m.mode == 'BLOCK' for m in self.meshes):
+            raise MapError('need at least one BLOCK box or mesh (the floor)')
+
+    def source_hash(self):
+        """影响逻辑层导航 / 碰撞产物的全部输入的指纹（预构建文件用它判断是否过期）。"""
+        h = hashlib.sha256()
+        h.update(b'gfmap-prebuilt-1')
+        def part(o):
+            h.update(json.dumps(o, sort_keys=True, ensure_ascii=False).encode('utf-8'))
+        part([(b.name, b.area, b.mode, b.nav, b.center, b.size, b.rotation) for b in self.boxes])
+        part([(m.name, m.area, m.mode, m.nav, m.position, m.rotation, m.scale, m.file) for m in self.meshes])
+        for m in self.meshes:
+            h.update(m.file_bytes())
+        part([self.nav_mode, self.nav_settings, sorted((a, list(v)) for a, v in self.nav_area_bounds.items()), self.areas,
+              [(w.area, w.x0, w.z0, w.x1, w.z1, w.y) for w in self.walk]])
+        return h.hexdigest()
 
     def world_aabb(self):
         pts = [c for b in self.boxes for c in b.corners()]
+        for m in self.meshes:
+            pts += m.world_geometry()[0]
         lo = tuple(min(p[i] for p in pts) for i in range(3))
         hi = tuple(max(p[i] for p in pts) for i in range(3))
         return lo, hi
@@ -213,9 +333,30 @@ def room(rect, y=0.0, wall_height=4.0, wall_thickness=1.0, area=1, name='room'):
 # pxsc
 # ----------------------------------------------------------------------------------------------------------------
 
-def build_pxsc(spec, map_id):
+def _cook_meshes(spec):
+    """把 meshes 引用的每个 OBJ（按文件去重）cook 成 PhysX 流。返回 {file: cooked bytes}。"""
+    files = sorted({m.file for m in spec.meshes})
+    if not files:
+        return {}
+    from . import cook
+    reqs, order = [], []
+    for f in files:
+        m = next(x for x in spec.meshes if x.file == f)
+        v, t = m.geometry()
+        reqs.append(('mesh', v, t)); order.append(f)
+    try:
+        return dict(zip(order, cook.cook_many(reqs)))
+    except cook.CookToolMissing as e:
+        raise MapError('meshes need the PhysX cooking tool: %s' % e)
+    except cook.CookError as e:
+        raise MapError('cooking a mesh failed: %s' % e)
+
+
+def build_pxsc(spec, map_id, cooked=None):
     lo, hi = spec.world_aabb()
     bounds = pb.encode([(1, 2, enc_v3((lo[0] - 1, lo[1] - 1, lo[2] - 1))), (2, 2, enc_v3((hi[0] + 1, hi[1] + 1, hi[2] + 1)))])
+    cooked = cooked if cooked is not None else _cook_meshes(spec)
+    prefab_id = {f: i + 1 for i, f in enumerate(sorted(cooked))}
     area_msgs = []
     cid = 0
     for a in spec.areas:
@@ -226,11 +367,23 @@ def build_pxsc(spec, map_id):
             cid += 1
             f.append((5, 2, pb.encode([(1, 0, cid), (2, 0, 3), (3, 0, MODES[b.mode]), (4, 2, enc_v3(b.half)),
                                        (5, 2, enc_v3(b.center)), (6, 2, enc_v4(b.quat)), (7, 0, MATERIAL_ID)])))
+        for m in spec.meshes:
+            if m.area != a:
+                continue
+            cid += 1
+            f.append((7, 2, pb.encode([(1, 0, cid), (2, 0, 5), (3, 0, MODES[m.mode]), (4, 0, prefab_id[m.file]),
+                                       (5, 2, enc_v3(m.position)), (6, 2, enc_v3(m.scale)), (7, 2, enc_v4(m.quat)),
+                                       (8, 0, MATERIAL_ID)])))
         f.append((9, 2, bounds))
         area_msgs.append((6, 2, pb.encode(f)))
+    prefabs = []
+    for fname in sorted(cooked):
+        sd = cooked[fname]
+        hid = int.from_bytes(hashlib.sha1(sd).digest()[:7], 'little')          # 内容哈希（原版是每个预制体一个唯一的 int64）
+        prefabs.append((5, 2, pb.encode([(1, 0, prefab_id[fname]), (2, 0, hid), (3, 2, sd)])))
     ps = PxScene()
     ps.version = [(1, 0, 104), (2, 0, 140), (3, 0, 104)]
-    ps.fields = [(2, 2, str(map_id).encode()), (3, 2, MATERIAL)] + area_msgs
+    ps.fields = [(2, 2, str(map_id).encode()), (3, 2, MATERIAL)] + prefabs + area_msgs
     return ps.to_bytes()
 
 
@@ -286,8 +439,68 @@ def _breaks(changed, n):
     return sorted(out)
 
 
-def build_navmesh(spec):
-    """返回 (NavMesh, info)。info 里有 origin/mask/blocks，供自检。"""
+def build_navmesh(spec, game_dir=None):
+    """返回 (NavMesh, info)。flat：纯 Python 平面生成（info 里有 origin/mask/blocks，供自检）；bake：碰撞几何交给 RecastTool64 烘焙。"""
+    if spec.nav_mode == 'bake':
+        return bake_navmesh_for(spec, game_dir), None
+    return _build_navmesh_flat(spec)
+
+
+def collision_blocks(spec):
+    """参与导航烘焙的碰撞几何，按区域分组：[(area, verts, tris)]。盒子 12 个三角形，网格按位姿缩放；AIRWALL 不参与；nav:false 的不参与。"""
+    from .geom import box_triangles
+    from .pxscene import quat_rotate
+    by_area = {}
+    for b in spec.boxes:
+        if b.mode == 'AIRWALL' or not b.nav:
+            continue
+        vs, ts = box_triangles(b.half)
+        m = _quat_matrix(b.quat)
+        w = [tuple(b.center[i] + sum(m[i][j] * v[j] for j in range(3)) for i in range(3)) for v in vs]
+        by_area.setdefault(b.area, ([], []))
+        V, T = by_area[b.area]
+        base = len(V); V.extend(w); T.extend((base + a, base + c, base + d) for a, c, d in ts)
+    for mm in spec.meshes:
+        if mm.mode == 'AIRWALL' or not mm.nav:
+            continue
+        w, ts = mm.world_geometry()
+        by_area.setdefault(mm.area, ([], []))
+        V, T = by_area[mm.area]
+        base = len(V); V.extend(w); T.extend((base + a, base + c, base + d) for a, c, d in ts)
+    return [(a, V, T) for a, (V, T) in sorted(by_area.items())]
+
+
+def bake_navmesh_for(spec, game_dir=None):
+    from . import bake
+    blocks = collision_blocks(spec)
+    if not blocks:
+        raise MapError('no collision geometry takes part in navigation')
+    allv = [v for _, V, _ in blocks for v in V]
+    glo = tuple(min(v[i] for v in allv) for i in range(3))
+    ghi = tuple(max(v[i] for v in allv) for i in range(3))
+    bounds = {a: (tuple(min(v[i] for v in V) for i in range(3)), tuple(max(v[i] for v in V) for i in range(3))) for a, V, _ in blocks}
+    areas = []
+    for a in spec.areas:
+        if a in spec.nav_area_bounds:
+            b = spec.nav_area_bounds[a]
+            bb = (tuple(b[:3]), tuple(b[3:]))
+        else:
+            bb = bounds.get(a, (glo, ghi))
+        if a not in bounds or a in spec.nav_area_bounds:
+            areas.append((a, bb[0], bb[1]))
+        if a != 99:
+            areas.append((a + 1000, bb[0], bb[1]))      # 原版每个区域还有一张 区域+1000 的瓦片表
+    try:
+        raw = bake.bake_navmesh(blocks, areas, game_dir=game_dir, settings=spec.nav_settings)
+    except bake.BakeToolMissing as e:
+        raise MapError('nav.mode "bake" needs the baking tool: %s' % e)
+    except bake.BakeError as e:
+        raise MapError('baking the navigation failed: %s' % e)
+    return NavMesh.from_bytes(raw)
+
+
+def _build_navmesh_flat(spec):
+    """纯 Python 平面导航。"""
     (ox, oy, oz), mask, area_masks = nav_grid(spec)
     gz, gx = mask.shape
     if not mask.any():
@@ -418,11 +631,14 @@ def build_navmesh(spec):
 
 def build_hidepos(spec, map_id):
     lo, hi = spec.world_aabb()
-    x0 = min(w.x0 for w in spec.walk)
-    z0 = min(w.z0 for w in spec.walk)
-    x1 = max(w.x1 for w in spec.walk)
-    z1 = max(w.z1 for w in spec.walk)
-    y = spec.floor_y
+    if spec.walk:
+        x0 = min(w.x0 for w in spec.walk)
+        z0 = min(w.z0 for w in spec.walk)
+        x1 = max(w.x1 for w in spec.walk)
+        z1 = max(w.z1 for w in spec.walk)
+        y = spec.floor_y
+    else:
+        x0, z0, x1, z1, y = lo[0], lo[2], hi[0], hi[2], lo[1]
 
     def v3(x, yy, z):
         return pb.encode([(1, 5, pb.pf32(x)), (2, 5, pb.pf32(yy)), (3, 5, pb.pf32(z))])
@@ -436,12 +652,45 @@ def build_hidepos(spec, map_id):
     return hp.to_bytes()
 
 
+def _bake_mapinfo(spec, nm):
+    """烘焙导航的默认 mapinfo：每个有几何的区域一个 eventpos / bossrewardpos，取该区域几何包围盒中心附近、在最大连通块里的多边形中心。"""
+    from . import navgraph
+    polys, adj = navgraph.build_graph(nm)
+    main = set(navgraph.components(polys, adj)[0])
+    info = {'bossrewardpos': {}, 'eventpos': {}, 'hideob': {}, 'hinderob': {}, 'intervalpos': {}, 'newconfig': 1,
+            'regrouprelicpos': None, 'rewardpos': {}, 'shoppos': {}, 'staypos': {}, 'supplypos': {}}
+    for a, V, _ in collision_blocks(spec):
+        if a == 99:
+            continue
+        cx = (min(v[0] for v in V) + max(v[0] for v in V)) / 2
+        cz = (min(v[2] for v in V) + max(v[2] for v in V)) / 2
+        best = None
+        for k in main:
+            vs = polys[k]
+            px = sum(v[0] for v in vs) / len(vs); pz = sum(v[2] for v in vs) / len(vs)
+            d = (px - cx) ** 2 + (pz - cz) ** 2
+            if best is None or d < best[0]:
+                best = (d, px, sum(v[1] for v in vs) / len(vs), pz)
+        if best is None:
+            continue
+        pos = [round(best[1], 3), round(best[2], 3), round(best[3], 3)]
+        info['eventpos'].setdefault(str(a), []).append({'Area': a, 'Facing': [0.0, 0.0, 1.0], 'Pos': pos})
+        info['bossrewardpos'].setdefault(str(a), []).append({'Area': a, 'Facing': [0.0, 0.0, 1.0], 'Pos': pos, 'RangeX': 5.0, 'RangeZ': 5.0})
+        if info['regrouprelicpos'] is None:
+            info['regrouprelicpos'] = {'Facing': [0.0, 0.0, 1.0], 'Pos': pos}
+    if info['regrouprelicpos'] is None:
+        del info['regrouprelicpos']
+    return info
+
+
 def default_mapinfo(spec, nm=None):
     """mapinfo.json 的默认内容（形状同原版小地图 1020101）：每个有可行走区域的 area 一个 eventpos / bossrewardpos（取该区域里能走的、
     离矩形中心最近的点），其余表空。nm 是生成好的 NavMesh（用来找能走的点）；缺省时现算。"""
     if nm is None:
         nm, _ = build_navmesh(spec)
     q = NavQuery(nm)
+    if spec.nav_mode == 'bake':
+        return _bake_mapinfo(spec, nm)
     info = {'bossrewardpos': {}, 'eventpos': {}, 'hideob': {}, 'hinderob': {}, 'intervalpos': {}, 'newconfig': 1,
             'regrouprelicpos': None, 'rewardpos': {}, 'shoppos': {}, 'staypos': {}, 'supplypos': {}}
     for w in spec.walk:
@@ -468,14 +717,50 @@ def default_mapinfo(spec, nm=None):
     return info
 
 
-def build_map(desc, map_id):
+PREBUILT_PXSC, PREBUILT_NAV, PREBUILT_META = 'map.pxsc', 'map.map3dnavmesh', 'prebuilt.json'
+
+
+def read_prebuilt(spec, map_id):
+    """读 spec.prebuilt 目录里的 map.pxsc / map.map3dnavmesh（作者预先生成好的），校验与 map.json 一致，返回 (pxsc 字节, 导航字节)。
+    pxsc 里内嵌地图号，这里改成 map_id（其余逐字节不变）。"""
+    if spec.base_dir is None:
+        raise MapError('prebuilt needs the map directory')
+    d = os.path.join(spec.base_dir, spec.prebuilt)
+    try:
+        with open(os.path.join(d, PREBUILT_PXSC), 'rb') as f:
+            px = f.read()
+        with open(os.path.join(d, PREBUILT_NAV), 'rb') as f:
+            nav = f.read()
+        with open(os.path.join(d, PREBUILT_META), encoding='utf-8') as f:
+            meta = json.load(f)
+    except (OSError, ValueError) as e:
+        raise MapError('cannot read the prebuilt files in %s: %s' % (d, e))
+    if meta.get('source_hash') != spec.source_hash():
+        raise MapError('the prebuilt files in %s are out of date: map.json / mesh files changed since they were generated. '
+                       'Regenerate them with `gfmod build-map <map dir> <id> --prebuilt` (needs the cooking and baking tools)' % d)
+    ps = PxScene.from_bytes(px)
+    ps.fields = [(2, 2, str(map_id).encode()) if n == 2 else (n, w, v) for n, w, v in ps.fields]
+    return ps.to_bytes(), nav
+
+
+def write_prebuilt(spec, map_id, game_dir=None):
+    """用真实工具生成逻辑层文件并存成预构建文件（返回 {文件名: 字节}，由调用方写盘）。"""
+    nm, _ = build_navmesh(spec, game_dir)
+    return {PREBUILT_PXSC: build_pxsc(spec, map_id), PREBUILT_NAV: nm.to_bytes(),
+            PREBUILT_META: (json.dumps({'source_hash': spec.source_hash(), 'note': 'generated by gfmod build-map --prebuilt'}, indent=2) + '\n').encode()}
+
+
+def build_map(desc, map_id, game_dir=None):
     """desc：map.json 里的描述（dict）或 MapSpec。返回 {'<id>.pxsc': bytes, '<id>.map3dnavmesh': bytes, '<id>.hidepos': bytes}，
-    并先对结果做自检（verify），有硬错误就抛 MapError。"""
+    并先对结果做自检（verify），有硬错误就抛 MapError。spec.prebuilt 存在时直接用预构建的 pxsc / 导航（不需要外部工具）。"""
     spec = desc if isinstance(desc, MapSpec) else MapSpec(desc)
-    nm, _ = build_navmesh(spec)
-    files = {'%s.pxsc' % map_id: build_pxsc(spec, map_id),
-             '%s.map3dnavmesh' % map_id: nm.to_bytes(),
-             '%s.hidepos' % map_id: build_hidepos(spec, map_id)}
+    if spec.prebuilt:
+        px, nav = read_prebuilt(spec, map_id)
+    else:
+        nm, _ = build_navmesh(spec, game_dir)
+        nav = nm.to_bytes()
+        px = build_pxsc(spec, map_id)
+    files = {'%s.pxsc' % map_id: px, '%s.map3dnavmesh' % map_id: nav, '%s.hidepos' % map_id: build_hidepos(spec, map_id)}
     verify(files, spec, map_id)
     return files
 
@@ -565,7 +850,8 @@ def verify(files, spec, map_id):
     if len(nm.cache_tiles) != len(nm.tiles):
         raise MapError('cache tile count %d != nav tile count %d' % (len(nm.cache_tiles), len(nm.tiles)))
     q = NavQuery(nm)
-    blockers = [b for b in spec.boxes if b.blocks_nav(spec.floor_y)]
+    flat = spec.nav_mode == 'flat'
+    blockers = [b for b in spec.boxes if b.blocks_nav(spec.floor_y)] if flat else []
     for t in nm.tiles:
         for p in t.polys:
             if p[4] > 6 or p[4] < 3:
@@ -573,7 +859,7 @@ def verify(files, spec, map_id):
     for ref in q.polys:
         r = q.poly_rect(ref)
         cxm, czm = (r[0] + r[2]) / 2, (r[1] + r[3]) / 2
-        if not any(w.x0 - 1e-4 <= cxm <= w.x1 + 1e-4 and w.z0 - 1e-4 <= czm <= w.z1 + 1e-4 for w in spec.walk):
+        if flat and not any(w.x0 - 1e-4 <= cxm <= w.x1 + 1e-4 and w.z0 - 1e-4 <= czm <= w.z1 + 1e-4 for w in spec.walk):
             raise MapError('navigation polygon outside every walkable rect at (%.2f, %.2f)' % (cxm, czm))
         for b in blockers:
             lo, hi = b.aabb()
