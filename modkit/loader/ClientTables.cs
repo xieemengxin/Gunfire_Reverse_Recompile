@@ -98,15 +98,20 @@ static class ClientTables
     ///     赛季表 newseasondata 的 HeroIDLst 是每个赛季（含"经典模式"）可用英雄的白名单；不在里面的英雄
     ///     在选人界面会提示"当前赛季无法使用 xx"。mod 英雄跟随 base：base 能用的赛季它也能用。
     /// </summary>
+    const int SeasonKeyMin = 0, SeasonKeyMax = 4000;
+
     public static void InjectSeasonHeroes(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.newseasondataclass> table, string source)
     {
         if (!Plugin.Active || table == null) return;
         try
         {
             var added = 0;
-            foreach (var kv in table)
+            // 不用 foreach 遍历游戏的字典：interop 下值类型枚举器会让进程直接崩（实机在登录时闪退）。
+            // 赛季表的键是连续的小整数段，按范围探测即可。
+            for (var key = SeasonKeyMin; key <= SeasonKeyMax; key++)
             {
-                var lst = kv.Value?.HeroIDLst;
+                if (!table.ContainsKey(key)) continue;
+                var lst = table[key]?.HeroIDLst;
                 if (lst == null) continue;
                 foreach (var mod in Plugin.Scan.Mods)
                 foreach (var h in mod.Heroes)
