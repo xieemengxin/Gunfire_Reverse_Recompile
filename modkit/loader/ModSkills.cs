@@ -1,0 +1,634 @@
+// @skill（从零写的主动技能）在客户端的一半：
+//   表行   —— careerpfdata 补一行从零构造的 attackdataclass（GetAllSkillData 取不到就空引用；SID 在 9001–9999 时禁止类型取它的 FobidType），
+//            skillinfo 补一行（技能期间的禁止规则；没有这行每次放技能都会刷错误日志）；
+//   委托   —— CSkillLoad.m_SkillAction / m_SkillEnd / m_SkillHalt[sid] 指向通用解释器：按 client.json 的节点图建同号节点
+//            （节点 i：m_SID = i，序号 0，节点号 i << 8，与逻辑层生成的节点类一一对应），本机施放调 EnableCtrl（并把蓄力比例写进节点数据），
+//            别人施放的调 EnableShow；表现时间线只在本机施放时执行；结束 / 打断时恢复武器、镜头。
+// 每个回调都 try/catch 并记日志（关键字 GFDIAG skill）。
+using System;
+using System.Collections.Generic;
+using System.IO;
+using HarmonyLib;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
+using SkillBolt;
+using UnityEngine;
+
+namespace GFMod.Loader;
+
+static class SkillDiag
+{
+    static readonly DiagLimiter limiter = new();
+
+    public static void Log(string key, string text, int max = 20)
+    {
+        if (limiter.Allow(key, max)) Plugin.L.LogMessage($"GFDIAG {text}");
+    }
+
+    public static void Error(string where, Exception e) => Plugin.L.LogError($"GFDIAG skill error {where}: {e}");
+}
+
+static class ModSkills
+{
+    static Dictionary<int, SkillRow> rows;
+    static readonly Dictionary<IntPtr, SkillRun> runs = new();
+    static bool registered;
+
+    public static Dictionary<int, SkillRow> Rows
+    {
+        get
+        {
+            if (rows != null) return rows;
+            rows = new Dictionary<int, SkillRow>();
+            if (Plugin.Active)
+                foreach (var mod in Plugin.Scan.Mods)
+                foreach (var k in mod.Skills)
+                    rows[k.Sid] = k;
+            return rows;
+        }
+    }
+
+    public static SkillRow Find(int sid) => Rows.TryGetValue(sid, out var r) ? r : null;
+
+    /// <summary>本机正在放的 mod 技能（一次只放一个）。</summary>
+    public static bool BusyLocal
+    {
+        get
+        {
+            foreach (var r in runs.Values)
+                if (r.Ctrl && !r.Finished) return true;
+            return false;
+        }
+    }
+
+    // ---- 表行 ----
+    public static void InjectAttackRows(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.attackdataclass> table, string source)
+    {
+        if (!Plugin.Active || table == null || Rows.Count == 0) return;
+        try
+        {
+            var lang = ClientTables.CurrentLanguageCode();
+            var added = 0;
+            foreach (var row in Rows.Values)
+            {
+                if (table.ContainsKey(row.Sid)) continue;
+                table[row.Sid] = NewAttackRow(row, lang);
+                added++;
+            }
+
+            if (added > 0) SkillDiag.Log("skill-table-" + source, $"skill table {source}: added {added} rows ({string.Join(",", Rows.Keys)})", 3);
+        }
+        catch (Exception e)
+        {
+            SkillDiag.Error("table " + source, e);
+        }
+    }
+
+    public static void InjectSkillInfo(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.skillinfoclass> table, string source)
+    {
+        if (!Plugin.Active || table == null || Rows.Count == 0) return;
+        try
+        {
+            var lang = ClientTables.CurrentLanguageCode();
+            foreach (var row in Rows.Values)
+            {
+                if (table.ContainsKey(row.Sid)) continue;
+                var info = new DataHelper.skillinfoclass();
+                info.ID = row.Sid;
+                info.Name = Text(row.Name, lang) ?? row.Sid.ToString();
+                info.ForbidRule = row.ForbidRule;
+                info.BreakInRule = new Il2CppSystem.Collections.Generic.List<int>();
+                info.PassRule = new Il2CppSystem.Collections.Generic.List<int>();
+                info.ShieldWarning = 0;
+                table[row.Sid] = info;
+            }
+        }
+        catch (Exception e)
+        {
+            SkillDiag.Error("skillinfo " + source, e);
+        }
+    }
+
+    static DataHelper.attackdataclass NewAttackRow(SkillRow row, string lang)
+    {
+        // 所有集合字段都初始化：游戏里有遍历它们的地方，留 null 会空引用
+        var r = new DataHelper.attackdataclass();
+        r.ID = row.Sid;
+        r.Name = Text(row.Name, lang) ?? row.Sid.ToString();
+        r.Desc = Text(row.Desc, lang) ?? "";
+        r.SimpleDesc = "";
+        r.VideoPath = "";
+        r.DamageType = "DAM_TYPE_NORMAL";
+        r.EatBullet = 0;
+        r.FobidType = 1013;                       // FORBID_USECAREERPF：眩晕 / 沉默时不能放（_skillspec.DEFAULT_CHECK_FORBID）
+        r.SecondaryPerformCD = 0;
+        r.AttackSpeedRatio = 0;
+        r.SkillDis = 0;
+        r.IconID = 0;
+        r.SyncPerformCnt = 0;
+        r.PerformType = "";
+        r.PassRule = new Il2CppSystem.Collections.Generic.List<int>();
+        var prop = new DataHelper.SCommonProp();
+        prop.CoolingTime = (int)Math.Round(row.Cooldown * 100);
+        prop.Radius = 0;
+        prop.Duration = 0;
+        prop.Atk = 0;
+        prop.ErrorRate = 0;
+        var common = new Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.SCommonProp>();
+        common[0] = prop;
+        r.CommonProp = common;
+        r.ExAddSkill = new Il2CppSystem.Collections.Generic.List<int>();
+        r.CareerPerformSubType = 1;
+        r.HurtTypeLst = new Il2CppSystem.Collections.Generic.List<int>();
+        r.CanHitFlaw = 0;
+        r.MaxPFBullet = 0;
+        r.UsePFBullet = 0;
+        r.PerformProp = new Il2CppSystem.Collections.Generic.Dictionary<string, int>();
+        r.IsInitiative = 0;
+        r.HitExtraSkill = new Il2CppSystem.Collections.Generic.List<int>();
+        return r;
+    }
+
+    public static string Text(Dictionary<string, string> texts, string lang)
+    {
+        if (texts == null || texts.Count == 0) return null;
+        if (lang != null && texts.TryGetValue(lang, out var t)) return t;
+        if (texts.TryGetValue("SimpleCN", out t)) return t;
+        if (texts.TryGetValue("default", out t)) return t;
+        foreach (var v in texts.Values) return v;
+        return null;
+    }
+
+    // ---- 委托 ----
+    public static void ResetRegistration() => registered = false;
+
+    /// <summary>幂等。CSkillLoad.Init 之后（或第一次 DoAction 之前）把每个 @skill 的三个委托指向解释器。</summary>
+    public static void Register(string when)
+    {
+        if (registered || !Plugin.Active || Rows.Count == 0) return;
+        try
+        {
+            var act = CSkillLoad.m_SkillAction;
+            var end = CSkillLoad.m_SkillEnd;
+            var halt = CSkillLoad.m_SkillHalt;
+            if (act == null || end == null || halt == null) return;    // 游戏还没初始化到这一步
+            foreach (var row in Rows.Values)
+            {
+                act[row.Sid] = (CSkillLoad.SkillAction)(Action<CSkillBase>)OnAction;
+                end[row.Sid] = (CSkillLoad.SkillAction)(Action<CSkillBase>)OnEnd;
+                halt[row.Sid] = (CSkillLoad.SkillAction)(Action<CSkillBase>)OnHalt;
+            }
+
+            registered = true;
+            SkillDiag.Log("skill-register", $"skill register when={when} sids={string.Join(",", Rows.Keys)}", 5);
+        }
+        catch (Exception e)
+        {
+            SkillDiag.Error("register " + when, e);
+        }
+    }
+
+    static void OnAction(CSkillBase skill)
+    {
+        try
+        {
+            var row = Find(skill.SkillID);
+            if (row == null) return;
+            var ctrl = skill.IsCtrl;
+            var charge = ctrl ? SkillInput.TakePendingCharge(row.Sid) : 0;
+            var run = new SkillRun(row, skill, ctrl, charge);
+            runs[skill.Pointer] = run;
+            SkillDiag.Log("skill-action-" + row.Sid, $"skill action sid={row.Sid} ctrl={ctrl} act={skill.ActNum} att={skill.AttID} charge={charge:0.000}", 10);
+            run.Start();
+        }
+        catch (Exception e)
+        {
+            SkillDiag.Error("action", e);
+        }
+    }
+
+    static void OnEnd(CSkillBase skill) => Finish(skill, "end");
+
+    static void OnHalt(CSkillBase skill) => Finish(skill, "halt");
+
+    static void Finish(CSkillBase skill, string why)
+    {
+        try
+        {
+            if (skill == null || !runs.TryGetValue(skill.Pointer, out var run)) return;
+            runs.Remove(skill.Pointer);
+            run.Finish(why);
+        }
+        catch (Exception e)
+        {
+            SkillDiag.Error("finish " + why, e);
+        }
+    }
+
+    /// <summary>每帧：推进延时步骤；超时（结束委托没来）的技能也收尾。</summary>
+    public static void Tick(float now)
+    {
+        if (runs.Count == 0) return;
+        List<IntPtr> stale = null;
+        foreach (var kv in runs)
+        {
+            kv.Value.Tick(now);
+            if (now - kv.Value.Born > 20f) (stale ??= new List<IntPtr>()).Add(kv.Key);
+        }
+
+        if (stale == null) return;
+        foreach (var k in stale)
+        {
+            var run = runs[k];
+            runs.Remove(k);
+            run.Finish("timeout");
+        }
+    }
+
+    /// <summary>离开战斗：所有还在跑的技能都收尾。</summary>
+    public static void ClearAll(string why)
+    {
+        foreach (var run in new List<SkillRun>(runs.Values)) run.Finish(why);
+        runs.Clear();
+    }
+}
+
+/// <summary>一次施放：按节点图依次建节点（上一个结束时建下一个），执行表现时间线，结束时恢复。</summary>
+sealed class SkillRun
+{
+    public readonly SkillRow Row;
+    public readonly CSkillBase Skill;
+    public readonly bool Ctrl;
+    public readonly double Charge;
+    public readonly float Born;
+    public bool Finished;
+
+    readonly List<(float At, SkillStep Step, string Where)> later = new();
+    bool weaponDown, fovUsed, jumpUsed;
+
+    public SkillRun(SkillRow row, CSkillBase skill, bool ctrl, double charge)
+    {
+        Row = row;
+        Skill = skill;
+        Ctrl = ctrl;
+        Charge = charge;
+        Born = Time.time;
+    }
+
+    public void Start()
+    {
+        Steps(Row.Show, "start", "skill");
+        StartNode(0);
+    }
+
+    void StartNode(int i)
+    {
+        if (Finished || i >= Row.Nodes.Count) return;
+        var n = Row.Nodes[i];
+        CCartoonBase c;
+        switch (n.Kind)
+        {
+            case "WinkPos":
+            {
+                var w = new WinkPosCartoon();
+                w.m_InitSuccessAct = (Il2CppSystem.Action<int>)(Action<int>)(_ => Guard("InitSuccess", i, () => EnableWink(i, n, w)));
+                c = w;
+                break;
+            }
+            case "DirectPos":
+            {
+                var d = new DirectPosCartoon();
+                d.m_InitSuccessAct = (Il2CppSystem.Action<int>)(Action<int>)(_ => Guard("InitSuccess", i, () => EnableDirect(i, n, d)));
+                c = d;
+                break;
+            }
+            case "Timer":
+            {
+                var t = new TimerCartoon();
+                t.m_InitSuccessAct = (Il2CppSystem.Action<int>)(Action<int>)(_ => Guard("InitSuccess", i, () => EnableTimer(i, n, t)));
+                t.m_TriggerAct = (Il2CppSystem.Action)(Action)(() => SkillDiag.Log($"skill-trigger-{Row.Sid}-{i}", $"skill node trigger sid={Row.Sid} node={i}", 5));
+                c = t;
+                break;
+            }
+            default:
+                SkillDiag.Log("skill-kind-" + n.Kind, $"skill node unknown kind={n.Kind} sid={Row.Sid}", 3);
+                return;
+        }
+
+        c.m_SID = i;
+        c.m_HitAct = (Il2CppSystem.Action)(Action)(() => Guard("Hit", i, () => OnHit(i, n)));
+        c.m_EndAct = (Il2CppSystem.Action)(Action)(() => Guard("End", i, () => OnNodeEnd(i, n)));
+        c.Init(Skill, c, 1, 0);
+        SkillDiag.Log($"skill-node-{Row.Sid}-{i}", $"skill node init sid={Row.Sid} node={i} kind={n.Kind} id={SkillMath.NodeId(i)} ctrl={Ctrl}", 10);
+    }
+
+    void Guard(string what, int i, Action body)
+    {
+        try { body(); }
+        catch (Exception e) { SkillDiag.Error($"sid={Row.Sid} node={i} {what}", e); }
+    }
+
+    static Il2CppSystem.Collections.Generic.List<float> Args(params float[] values)
+    {
+        var l = new Il2CppSystem.Collections.Generic.List<float>();
+        foreach (var v in values) l.Add(v);
+        return l;
+    }
+
+    static GO_ENUM.OBJ_TYPE Target(SkillNodeRow n) =>
+        n.Str.TryGetValue("target", out var t) && t == "all" ? GO_ENUM.OBJ_TYPE.OBJ_ALL : GO_ENUM.OBJ_TYPE.OBJ_ENEMY;
+
+    static bool Flag(SkillNodeRow n, string name) => n.Flag.TryGetValue(name, out var b) && b;
+
+    float V(SkillNodeRow n, string name, double fallback = 0) => (float)SkillMath.Value(n, name, Charge, fallback);
+
+    /// <summary>准星的水平方向（拿不到时用角色朝向）。</summary>
+    Vector3 AimFlat()
+    {
+        var dir = CArgBase.CalCameraDir(Skill, true);
+        dir.y = 0;
+        if (dir.sqrMagnitude < 1e-6f && Skill.AttTran != null) dir = Skill.AttTran.forward;
+        dir.y = 0;
+        return dir.sqrMagnitude < 1e-6f ? Vector3.forward : dir.normalized;
+    }
+
+    void MarkCharge(CCartoonBase c)
+    {
+        // 蓄力比例随节点数据报给逻辑层（Dict[ChargeKey] = 千分比），逻辑层的同号节点按它插值参数
+        var send = c.m_NetSend;
+        if (send != null) send.SetDictData(SkillMath.ChargeKey, SkillMath.ToWire(Charge));
+    }
+
+    void EnableWink(int i, SkillNodeRow n, WinkPosCartoon w)
+    {
+        var sphere = !n.Str.TryGetValue("shape", out var sh) || sh != "line";
+        var args = sphere ? Args(V(n, "radius", 1.2)) : Args();
+        var ignore = new Il2CppSystem.Collections.Generic.List<ServerDefine.FightType>();
+        var shape = sphere ? GO_ENUM.ATT_SHAPE.ATT_SHAPE_SPHERE : GO_ENUM.ATT_SHAPE.ATT_SHAPE_LINE;
+        var speed = V(n, "speed", 20);
+        if (Ctrl)
+        {
+            MarkCharge(w);
+            var dist = V(n, "distance", 5);
+            var end = CArgBase.CrtArgSelfPos(Skill) + AimFlat() * dist;
+            w.EnableCtrl(Skill, end, 0f, speed, args, ignore, shape, V(n, "acceleration", 1), V(n, "decrease", 2), Target(n),
+                         Flag(n, "hit_over"), false, V(n, "up_speed"), false, 0f);
+            SkillDiag.Log($"skill-init-{Row.Sid}-{i}", $"skill node InitSuccess sid={Row.Sid} node={i} kind=WinkPos ctrl=True dist={dist:0.00} speed={speed:0.00} charge={Charge:0.000}", 10);
+        }
+        else
+            w.EnableShow(Skill, 0f, speed, args, ignore, shape, V(n, "acceleration", 1), V(n, "decrease", 2), Target(n), Flag(n, "hit_over"), false, V(n, "up_speed"));
+
+        Steps(n.Show, "start", $"node{i}");
+    }
+
+    void EnableDirect(int i, SkillNodeRow n, DirectPosCartoon d)
+    {
+        var args = Args(V(n, "radius", 3));
+        if (Ctrl)
+        {
+            MarkCharge(d);                         // 先写：DirectPos 在 EnableCtrl 里当场检测、可能当场结束
+            var dir = AimFlat();
+            var center = CArgBase.CrtArgSelfPos(Skill);
+            if (n.Str.TryGetValue("center", out var cen) && cen == "front") center += dir * V(n, "offset");
+            SkillDiag.Log($"skill-init-{Row.Sid}-{i}", $"skill node InitSuccess sid={Row.Sid} node={i} kind=DirectPos ctrl=True radius={args[0]:0.00} charge={Charge:0.000}", 10);
+            Steps(n.Show, "start", $"node{i}");
+            d.EnableCtrl(Skill, center, center + dir, args, GO_ENUM.ATT_SHAPE.ATT_SHAPE_SPHERE, Target(n), Flag(n, "pierce_static"), false,
+                         GO_ENUM.EXT_CHECK.CRT_EXTCHECK_NONE, false, 0);
+        }
+        else
+        {
+            Steps(n.Show, "start", $"node{i}");
+            d.EnableShow(Skill, args, GO_ENUM.ATT_SHAPE.ATT_SHAPE_SPHERE, Target(n), Flag(n, "pierce_static"), false, false, 0);
+        }
+    }
+
+    void EnableTimer(int i, SkillNodeRow n, TimerCartoon t)
+    {
+        var wait = (int)Math.Round(V(n, "time", 0.1) * 100);
+        var times = (int)Math.Round(V(n, "times", 1));
+        if (Ctrl)
+        {
+            MarkCharge(t);
+            t.EnableCtrl(Skill, wait, times);
+        }
+        else t.EnableShow(Skill, wait, times);
+
+        SkillDiag.Log($"skill-init-{Row.Sid}-{i}", $"skill node InitSuccess sid={Row.Sid} node={i} kind=Timer ctrl={Ctrl} wait={wait} times={times}", 10);
+        Steps(n.Show, "start", $"node{i}");
+    }
+
+    void OnHit(int i, SkillNodeRow n)
+    {
+        int victim = 0;
+        try { victim = Skill.NowHitInfo?.victimID ?? 0; }
+        catch { }
+        SkillDiag.Log($"skill-hit-{Row.Sid}-{i}", $"skill node hit sid={Row.Sid} node={i} victim={victim} ctrl={Ctrl}", 20);
+        Steps(n.Show, "hit", $"node{i}");
+    }
+
+    void OnNodeEnd(int i, SkillNodeRow n)
+    {
+        SkillDiag.Log($"skill-end-{Row.Sid}-{i}", $"skill node end sid={Row.Sid} node={i}", 10);
+        Steps(n.Show, "end", $"node{i}");
+        StartNode(i + 1);
+    }
+
+    void Steps(Dictionary<string, List<SkillStep>> show, string ev, string where)
+    {
+        if (!Ctrl || Finished || show == null || !show.TryGetValue(ev, out var list)) return;   // 表现只在施放者自己的客户端
+        foreach (var st in list)
+        {
+            if (st.Delay > 0) later.Add((Time.time + (float)st.Delay, st, where));
+            else Do(st, where);
+        }
+    }
+
+    public void Tick(float now)
+    {
+        for (var k = later.Count - 1; k >= 0; k--)
+        {
+            if (later[k].At > now) continue;
+            var (_, st, where) = later[k];
+            later.RemoveAt(k);
+            Do(st, where);
+        }
+    }
+
+    static double N(SkillStep st, string name, double fallback) => st.Num.TryGetValue(name, out var v) ? v : fallback;
+
+    void Do(SkillStep st, string where)
+    {
+        if (Finished) return;
+        try
+        {
+            switch (st.Do)
+            {
+                case "weapon_down":
+                    CActionBase.AllWeaponDown(Skill, (float)(N(st, "time", 0.1) * 100));
+                    weaponDown = true;
+                    break;
+                case "weapon_up":
+                    CActionBase.AllWeaponUp(Skill, (float)(N(st, "time", 0.2) * 100), false);
+                    weaponDown = false;
+                    break;
+                case "camera_shake":
+                    var amp = st.Vec is { Length: 3 } ? new Vector3((float)st.Vec[0], (float)st.Vec[1], (float)st.Vec[2]) : new Vector3(0, 0, 3);
+                    CActionBase.CustomCameraShake(Skill, (float)N(st, "speed", 9), (float)N(st, "time", 0.2), amp, GO_ENUM.TARGET_TYPE.Attack);
+                    break;
+                case "fov":
+                    FovTween.To((float)N(st, "delta", 8), (float)N(st, "time", 0.1));
+                    fovUsed = true;
+                    break;
+                case "jump":
+                    var motor = CharacterMotionManager.HMMJS;
+                    if (motor != null) motor.SetJumperHeight((float)N(st, "height", 2));
+                    CharacterMotionManager.OnStartJump(true, 0f, "gfmod.skill");
+                    jumpUsed = true;
+                    SkillTicker.Later(1.2f, ResetJump);       // 跳起后再还原跳跃高度（技能可能在起跳的同一帧就结束了）
+                    break;
+            }
+
+            SkillDiag.Log($"skill-step-{Row.Sid}-{where}-{st.Do}", $"skill step sid={Row.Sid} at={where} do={st.Do}", 5);
+        }
+        catch (Exception e)
+        {
+            SkillDiag.Error($"sid={Row.Sid} step {st.Do}", e);
+        }
+    }
+
+    static void ResetJump()
+    {
+        try { CharacterMotionManager.HMMJS?.ReSetJumperHeight(); }
+        catch (Exception e) { SkillDiag.Error("reset jump", e); }
+    }
+
+    /// <summary>结束 / 打断 / 超时：执行 end 时间线，然后把没收回的东西恢复（武器抬起、FOV 回原值）。</summary>
+    public void Finish(string why)
+    {
+        if (Finished) return;
+        if (Ctrl)
+        {
+            Steps(Row.Show, "end", "skill");
+            for (var k = later.Count - 1; k >= 0; k--) Do(later[k].Step, later[k].Where);     // 还没到点的步骤也执行（多为收招）
+            later.Clear();
+        }
+
+        Finished = true;
+        try
+        {
+            if (Ctrl && weaponDown) CActionBase.AllWeaponUp(Skill, 20f, false);
+            if (fovUsed) FovTween.Release(0.15f);
+            if (jumpUsed) SkillTicker.Later(0.6f, ResetJump);
+        }
+        catch (Exception e)
+        {
+            SkillDiag.Error($"sid={Row.Sid} restore", e);
+        }
+
+        SkillDiag.Log($"skill-finish-{Row.Sid}-{why}", $"skill finish sid={Row.Sid} why={why} ctrl={Ctrl} weaponRestored={weaponDown}", 10);
+    }
+}
+
+/// <summary>主相机 FOV 的临时偏移：技能开始时在原值上加 delta，结束时缓回原值。只有一个相机，所以是全局的。</summary>
+static class FovTween
+{
+    static float baseFov = -1, from, to, t0, dur;
+    static bool releasing;
+
+    static Camera Cam() => CameraManager.MainCameraCom;
+
+    public static void To(float delta, float time)
+    {
+        var cam = Cam();
+        if (cam == null) return;
+        if (baseFov < 0) baseFov = cam.fieldOfView;
+        from = cam.fieldOfView;
+        to = baseFov + delta;
+        t0 = Time.time;
+        dur = Math.Max(0.01f, time);
+        releasing = false;
+    }
+
+    public static void Release(float time)
+    {
+        var cam = Cam();
+        if (cam == null || baseFov < 0) { baseFov = -1; return; }
+        from = cam.fieldOfView;
+        to = baseFov;
+        t0 = Time.time;
+        dur = Math.Max(0.01f, time);
+        releasing = true;
+    }
+
+    public static void LateTick()
+    {
+        if (baseFov < 0) return;
+        var cam = Cam();
+        if (cam == null) { baseFov = -1; return; }
+        var k = Mathf.Clamp01((Time.time - t0) / dur);
+        cam.fieldOfView = Mathf.Lerp(from, to, k);
+        if (releasing && k >= 1) baseFov = -1;
+    }
+}
+
+[HarmonyPatch(typeof(CSkillLoad), nameof(CSkillLoad.Init))]
+static class ModSkillsInitPatch
+{
+    static void Postfix()
+    {
+        ModSkills.ResetRegistration();       // Init 会重建字典：重新登记
+        ModSkills.Register("CSkillLoad.Init");
+    }
+}
+
+[HarmonyPatch(typeof(CSkillLoad), nameof(CSkillLoad.DoAction))]
+static class ModSkillsDoActionPatch
+{
+    static void Prefix() => ModSkills.Register("DoAction");
+}
+
+[HarmonyPatch(typeof(TableData.careerpfdata), nameof(TableData.careerpfdata.GetData))]
+static class SkillCareerGetData
+{
+    static void Postfix(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.attackdataclass> __result) => ModSkills.InjectAttackRows(__result, "careerpfdata.GetData");
+}
+
+[HarmonyPatch(typeof(TableData.careerpfdata), nameof(TableData.careerpfdata.GetNormalData))]
+static class SkillCareerGetNormalData
+{
+    static void Postfix(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.attackdataclass> __result) => ModSkills.InjectAttackRows(__result, "careerpfdata.GetNormalData");
+}
+
+[HarmonyPatch(typeof(TableData.careerpfdata), nameof(TableData.careerpfdata.GetPressData))]
+static class SkillCareerGetPressData
+{
+    static void Postfix(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.attackdataclass> __result) => ModSkills.InjectAttackRows(__result, "careerpfdata.GetPressData");
+}
+
+[HarmonyPatch(typeof(TableData.skillinfo), nameof(TableData.skillinfo.GetData))]
+static class SkillInfoGetData
+{
+    static void Postfix(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.skillinfoclass> __result) => ModSkills.InjectSkillInfo(__result, "skillinfo.GetData");
+}
+
+[HarmonyPatch(typeof(TableData.skillinfo), nameof(TableData.skillinfo.GetNormalData))]
+static class SkillInfoGetNormalData
+{
+    static void Postfix(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.skillinfoclass> __result) => ModSkills.InjectSkillInfo(__result, "skillinfo.GetNormalData");
+}
+
+[HarmonyPatch(typeof(TableData.skillinfo), nameof(TableData.skillinfo.GetPressData))]
+static class SkillInfoGetPressData
+{
+    static void Postfix(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.skillinfoclass> __result) => ModSkills.InjectSkillInfo(__result, "skillinfo.GetPressData");
+}
+
+[HarmonyPatch(typeof(HeroCtrlMgr), nameof(HeroCtrlMgr.OutWarClear))]
+static class ModSkillsOutWarPatch
+{
+    static void Postfix()
+    {
+        ModSkills.ClearAll("out-war");
+        LaunchFx.Clear("out-war");
+        SkillInput.Reset();
+    }
+}

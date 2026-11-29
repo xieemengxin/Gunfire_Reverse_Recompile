@@ -134,7 +134,7 @@ def test_extra_skills_extracted_and_built(tmp_path):
 @pytest.mark.parametrize("extra,msg", [
     ('[{"key": "E", "skill": 1}]', "不可用"), ('[{"key": "z", "skill": 1}]', "不可用"), ('[{"key": "Space", "skill": 1}]', "不可用"),
     ('[{"key": 1, "skill": 1}]', "不可用"), ('[{"key": "Z", "skill": 1}, {"key": "Z", "skill": 2}]', "重复"),
-    ('[{"key": "Z"}]', "每一项"), ('[{"key": "Z", "skill": "1"}]', "必须是技能 SID"), ('{"Z": 1}', "必须是"),
+    ('[{"key": "Z"}]', "每一项"), ('[{"key": "Z", "skill": "1"}]', "每一项"), ('["9081"]', "每一项"), ('{"Z": 1}', "必须是"),
 ])
 def test_extra_skills_bad(tmp_path, extra, msg):
     assert msg in err(tmp_path, '@hero(sid=501, base=220, name="x", extra_skills=%s)\nclass A:\n    pass\n' % extra).message

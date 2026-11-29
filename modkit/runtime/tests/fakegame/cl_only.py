@@ -13,3 +13,5 @@ def ReadOnly(x):
     if isinstance(x, set):
         return frozenset(x)
     return x
+
+GAME_FRAME = 25

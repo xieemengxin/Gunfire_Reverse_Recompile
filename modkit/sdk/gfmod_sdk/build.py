@@ -10,13 +10,15 @@ from . import mesh
 from .errors import BuildError
 from .extract import DeclarationError, read_declarations
 
-__all__ = ["BuildError", "WEAPON_SID_RANGE", "ATTACK_SID_RANGE", "MONSTER_SID_RANGE", "HERO_SID_RANGE", "MONSTER_MODEL_OFFSET", "LEVEL_ID_RANGE", "MAP_ID_RANGE", "ID_RE", "build",
+__all__ = ["BuildError", "WEAPON_SID_RANGE", "ATTACK_SID_RANGE", "SKILL_SID_RANGE", "MONSTER_SID_RANGE", "HERO_SID_RANGE", "MONSTER_MODEL_OFFSET", "LEVEL_ID_RANGE", "MAP_ID_RANGE", "ID_RE", "build",
            "load_mod_json"]
 
 # 客户端按 1001 <= id <= 1999 判断是不是武器，所以只能用这个范围；是否与游戏现有武器冲突在加载时检查
 WEAPON_SID_RANGE = (1001, 1999)
 BASE_WEAPON_SID = 1202        # 原版唯一的基础武器（初始武器位）：熔炉
 ATTACK_SID_RANGE = (9000, 9999)
+# @skill（从零写的主动技能）：与 @attack 共用技能号，号段内 9001 起（见 skillspec.SKILL_SID_MIN）
+SKILL_SID_RANGE = (9001, 9999)
 # 逻辑层英雄 SID 在网络里是 2 字节；官方英雄 201–223，mod 英雄取 500–999（加载器 ModScanner、运行时 _hero 同值）
 HERO_SID_RANGE = (500, 999)
 # 游戏现有怪物实例 SID 最大 39992；mod 怪物 SID 取 40010–49999，沿用 base 的 DataSID（种类编号），所以只要求 SID 不冲突
@@ -77,10 +79,11 @@ def _module_name(rel):
 
 
 def _validate(decls):
-    ranges = {"weapon": ("武器", WEAPON_SID_RANGE), "attack": ("攻击技能", ATTACK_SID_RANGE),
+    ranges = {"weapon": ("武器", WEAPON_SID_RANGE), "attack": ("攻击技能", ATTACK_SID_RANGE), "skill": ("主动技能", SKILL_SID_RANGE),
               "patch_weapon": ("武器", WEAPON_SID_RANGE), "hero": ("英雄", HERO_SID_RANGE), "monster": ("怪物", MONSTER_SID_RANGE),
               "level": ("关卡", LEVEL_ID_RANGE), "game_map": ("地图", MAP_ID_RANGE)}
     seen = {"weapon": {}, "attack": {}, "hero": {}, "monster": {}, "level": {}, "game_map": {}}
+    seen["skill"] = seen["attack"]        # @skill 与 @attack 共用技能号：两边不能重号
     acts = {}
     for d in decls:
         if d["kind"] == "act":
@@ -98,7 +101,7 @@ def _validate(decls):
                                    "%s %d 超出%s区间 [%d, %d]" % (what, d["sid"], label, lo, hi))
         if d["kind"] == "patch_weapon":
             continue        # 同一 mod 内可对同一 sid 写多个 patch，按声明顺序叠加
-        if d["kind"] not in ("level", "game_map") and not _is_int(d["base"]):
+        if d["kind"] not in ("level", "game_map", "skill") and not _is_int(d["base"]):
             raise DeclarationError(d["path"], d["lineno"], "base 必须是整数")
         if d["sid"] in seen[d["kind"]]:
             raise DeclarationError(d["path"], d["lineno"],
@@ -141,11 +144,52 @@ def _validate(decls):
             if cur is None or cur["base"] != BASE_WEAPON_SID:
                 raise DeclarationError(d["path"], d["lineno"],
                                        "weapon %d 声明了 inscribable，但它的 base 链没有通到 %d（只有基础武器能这样用）" % (d["sid"], BASE_WEAPON_SID))
+    _check_extra_skills(decls)
     for d in decls:
         if d["kind"] == "patch_weapon" and d["sid"] in seen["weapon"]:
             raise DeclarationError(d["path"], d["lineno"],
                                    "sid %d 是本 mod 新增的武器（另一处在 %s），新增的武器直接在它自己的声明里写，不用 patch_weapon"
                                    % (d["sid"], seen["weapon"][d["sid"]]))
+
+
+def _check_extra_skills(decls):
+    """英雄的 extra_skills 只能是 @skill（非生涯类型，按键与技能栏由加载器负责）。引用本 mod 的 @attack 直接报错（生涯类型的 MAIN 技能会在客户端抢 E 位）；
+    引用本 mod 的 @skill 时，没写键就取它的 key。引用别的 mod 的技能只能在加载时核对（键缺省也由加载器按那个 @skill 补）。"""
+    skills = {d["sid"]: d for d in decls if d["kind"] == "skill"}
+    attacks = {d["sid"]: d for d in decls if d["kind"] == "attack"}
+    for d in decls:
+        if d["kind"] != "hero":
+            continue
+        keys = {}
+        for one in d["extra_skills"]:
+            sid = one["skill"]
+            if sid in attacks:
+                raise DeclarationError(d["path"], d["lineno"],
+                                       "extra_skills 里的 %d 是 @attack 派生的技能：额外技能只能用 @skill 声明（@attack 派生的技能请放进 skills= 的槽位）" % sid)
+            if one["key"] is None and sid in skills:
+                one["key"] = skills[sid]["key"]
+            key = one["key"]
+            if key is not None:
+                if key in keys:
+                    raise DeclarationError(d["path"], d["lineno"], "extra_skills 的键 %r 重复（技能 %d 与 %d）" % (key, keys[key], sid))
+                keys[key] = sid
+
+
+def _collect_skill_icons(src_dir, decls):
+    """@skill 的图标（mod 目录里的 PNG）原样带进产物。"""
+    out = set()
+    for d in decls:
+        if d["kind"] != "skill" or d["icon"] is None:
+            continue
+        try:
+            norm = _inside(src_dir, d["icon"], "技能图标", "mod 目录")
+        except _ModelError as e:
+            raise DeclarationError(d["path"], d["lineno"], str(e))
+        if not os.path.isfile(os.path.join(src_dir, norm)):
+            raise DeclarationError(d["path"], d["lineno"], "技能图标不存在: %s" % d["icon"])
+        d["icon"] = norm
+        out.add(norm)
+    return sorted(out)
 
 
 def _json_in_mod(src_dir, rel, what, path, lineno):
@@ -613,7 +657,7 @@ def build(src_dir, out_dir, compile_file=None):
 
     modules = sorted(m for m in (_module_name(rel) for _, rel in sources) if m)
     assets, generated = _collect_models(src_dir, decls)
-    assets = sorted(set(assets) | set(_collect_levels(src_dir, decls)))
+    assets = sorted(set(assets) | set(_collect_levels(src_dir, decls)) | set(_collect_skill_icons(src_dir, decls)))
     map_products = _build_maps(src_dir, decls)
     final_meta = dict(meta)
     final_meta["modules"] = modules
@@ -657,6 +701,16 @@ def build(src_dir, out_dir, compile_file=None):
          "extra_skills": d["extra_skills"]}
         for d in sorted((d for d in decls if d["kind"] == "hero"), key=lambda d: d["sid"])
     ]
+    skills = [
+        # 客户端那一半：节点图（种类、固定参数、蓄力区间、表现）、按键、冷却、图标。逻辑层回调（Hit 等）不进 client.json
+        {"sid": d["sid"], "key": d["key"], "name": d["name"], "desc": d["desc"], "icon": d["icon"], "cooldown": d["cooldown"],
+         "hold": d["hold"], "charge_time": d["charge_time"], "forbid_rule": d["forbid_rule"], "show": d["show"],
+         "nodes": [{"index": n["index"], "name": n["name"], "kind": n["kind"], "params": n["params"], "charge": n["charge"], "show": n["show"]}
+                   for n in d["nodes"]]}
+        for d in sorted((d for d in decls if d["kind"] == "skill"), key=lambda d: d["sid"])
+    ]
+    if skills:                             # 没有 @skill 的 mod 的 client.json 保持不变
+        client["skills"] = skills
     if heroes:                             # 没有英雄的 mod 的 client.json 保持不变
         client["heroes"] = heroes
     if map_products:                       # 没有地图的 mod 的 client.json 保持不变

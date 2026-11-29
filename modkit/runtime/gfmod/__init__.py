@@ -14,9 +14,11 @@ from . import _insert
 from . import _log
 from . import _netcheck
 from . import _registry
+from . import _skill
+from . import _fx as fx
 from ._hooks import on_game_end, on_game_start, wrap
 
-__all__ = ['weapon', 'patch_weapon', 'attack', 'hero', 'node', 'monster', 'level', 'act', 'game_map', 'on_game_start', 'on_game_end', 'wrap']
+__all__ = ['weapon', 'patch_weapon', 'attack', 'skill', 'hero', 'node', 'fx', 'charge', 'monster', 'level', 'act', 'game_map', 'on_game_start', 'on_game_end', 'wrap']
 
 
 def _mod_id_of(cls):
@@ -62,7 +64,8 @@ def hero(sid, base, name, desc=None, skills=None, start_weapon=None, extra_skill
     # skills：{技能槽: 技能 SID}，槽是 base 的 m_HeroPerform 里有的键（Career / Throw / Left / Right / Space / Reload / ''）；值是原版或 @attack 派生的技能
     # replace：{base 的技能 SID: 自己的派生技能 SID}，把 base 技能列表里不占技能位的技能（如变身后的 1334 / 1435）也换成自己的；技能别名层据此让
     # 游戏里按 base 技能 SID 写死的判断 / 查表（状态 33604 的 'Career' 切换、遗物 / 天赋对 1330 的加成……）落在派生技能上
-    # extra_skills：额外的主动技能 [{"key": "Z", "skill": 9061}]：逻辑层把技能加进英雄的技能列表（不占 base 的技能位）；按键触发由加载器负责（见 docs/hero_tables.md）
+    # extra_skills：额外的主动技能，只能是 @skill 声明的技能：[9081, {"skill": 9082}, {"key": "Z", "skill": 9083}]。键缺省取 @skill 的 key，写了就按这个英雄改键；
+    # 逻辑层把技能加进英雄的技能列表（不占 base 的技能位），按键、技能栏由加载器负责（见 docs/skill_from_scratch.md）
     # start_weapon：开局武器（顶替熔炉），必须是基础武器类型（以 1202 为 base 的 @weapon）；缺省沿用 base 的。desc 只有客户端用（选人界面的简介）
     def deco(cls):
         _registry.declare('hero', _mod_id_of(cls), sid, base, cls,
@@ -71,10 +74,26 @@ def hero(sid, base, name, desc=None, skills=None, start_weapon=None, extra_skill
     return deco
 
 
-def node(cls, number):
-    # 派生技能的节点方法里取同一个技能里的另一个节点类（节点的方法里 CCartoon6.Init(...) 这类全局名在作者模块里不存在，要经它找到克隆出来的那份）
-    from . import _apply
-    return _apply.find_node(cls, number)
+# node(cls, number)：派生技能（@attack）的节点方法里取同一个技能里的另一个节点类（节点的方法里 CCartoon6.Init(...) 这类全局名在作者模块里不存在，要经它找到克隆出来的那份）。
+# node.WinkPos / node.DirectPos / node.Timer：@skill 的节点原语（节点类继承它们）。
+node = _skill.NodeApi()
+
+
+def skill(sid, key, name, cooldown, desc=None, icon=None, hold=False, charge_time=1.0):
+    # 从零实现的主动技能（不克隆原版技能）。sid 取 9001–9999 的空号（与 @attack 共用号段）；key：按键（Unity KeyCode 名，不能用 W/A/S/D/E/Q/R/F）；
+    # cooldown：冷却秒数（换算成 m_BaseAttrData['ColdTime']，类体可覆盖）；hold=True：按住蓄力、松开释放，charge_time 秒蓄满；
+    # icon：技能栏图标（mod 目录里的 PNG，只有客户端用）；desc 只有客户端用。
+    # 类体：m_* 是 CPerform 属性（m_BaseAttrData 与缺省值合并）；内部类是节点（按声明顺序编号、依次运行）；show 是表现时间线（只有客户端用）。
+    def deco(cls):
+        _registry.declare('skill', _mod_id_of(cls), sid, None, cls,
+                          {'key': key, 'name': name, 'desc': desc, 'icon': icon, 'cooldown': cooldown, 'hold': hold, 'charge_time': charge_time})
+        return cls
+    return deco
+
+
+def charge(skill_obj):
+    # 这次施放的蓄力比例 0..1（@skill 的节点回调里用；没有蓄力为 0）
+    return _skill.charge_of(skill_obj)
 
 
 def monster(sid, base, name=None, model=None):
@@ -165,8 +184,8 @@ def _purge_mod_modules():
 
 def _result(session):
     dState = _registry.state()
-    _log.write('boot ok=%s mods=%s weapons=%s attacks=%s heroes=%s monsters=%s levels=%s maps=%s%s' % (
-        dState['ok'], dState['mods'], dState['weapons'], dState['attacks'], dState['heroes'], dState['monsters'], dState['levels'], dState['maps'],
+    _log.write('boot ok=%s mods=%s weapons=%s attacks=%s skills=%s heroes=%s monsters=%s levels=%s maps=%s%s' % (
+        dState['ok'], dState['mods'], dState['weapons'], dState['attacks'], dState['skills'], dState['heroes'], dState['monsters'], dState['levels'], dState['maps'],
         ('\n' + dState['error']) if dState['error'] else ''))
     dState['fingerprint'] = session.get('fingerprint')
     dState['hook_errors'] = list(_hooks.g_Errors)
@@ -221,6 +240,12 @@ def _result(session):
     try:
         for iSID in dState['heroes']:
             dState['inspect_heroes'][str(iSID)] = _hero.inspect_hero(iSID)
+    except Exception:
+        dState['inspect_error'] = traceback.format_exc()
+    dState['inspect_skills'] = {}
+    try:
+        for iSID in dState['skills']:
+            dState['inspect_skills'][str(iSID)] = _skill.inspect_skill(iSID)
     except Exception:
         dState['inspect_error'] = traceback.format_exc()
     dState['inspect_attacks'] = {}

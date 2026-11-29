@@ -2,6 +2,8 @@
 import ast
 import re
 
+from . import skillspec as S
+
 
 class DeclarationError(Exception):
     def __init__(self, path, lineno, message):
@@ -18,6 +20,7 @@ _MONSTER_PARAMS = ("sid", "base", "name", "model")
 _HERO_PARAMS = ("sid", "base", "name", "desc", "skills", "start_weapon", "extra_skills", "replace")
 _LEVEL_PARAMS = ("id", "map", "rooms", "layer", "slot", "weight", "exclusive", "like", "info", "topology", "name", "insert_before")
 _GAME_MAP_PARAMS = ("id", "dir")
+_SKILL_PARAMS = ("sid", "key", "name", "cooldown", "desc", "icon", "hold", "charge_time")   # 与运行时 gfmod.skill 的参数次序相同
 _EXTRA_KEY_RESERVED = ("W", "A", "S", "D", "E", "Q", "R", "F")      # 与运行时 _hero.EXTRA_KEY_RESERVED / 加载器同值
 _EXTRA_KEY_RE = re.compile(r"^([A-Z]|F([1-9]|1[0-2])|Mouse[3-6]|Keypad[0-9]|Alpha[5-9])$")
 _NODE_RE = re.compile(r"^Node([0-9]+)$")
@@ -213,22 +216,26 @@ def _hero(call, cls, path, lineno):
         if not isinstance(replace, dict) or not all(_is_int(k) and _is_int(v) for k, v in replace.items()):
             raise DeclarationError(path, lineno, "hero 的 replace 必须是 {base 技能 SID: 自己的技能 SID} 字典（都是整数）")
     extra = args.get("extra_skills")
+    extra_out = []
     if extra is not None:
         if not isinstance(extra, (list, tuple)):
-            raise DeclarationError(path, lineno, 'hero 的 extra_skills 必须是 [{"key": 键名, "skill": 技能 SID}] 列表')
+            raise DeclarationError(path, lineno, 'hero 的 extra_skills 必须是 @skill 技能 SID 的列表（每项也可写 {"skill": SID, "key": 键名}）')
         keys = []
         for one in extra:
-            if not isinstance(one, dict) or set(one) != {"key", "skill"}:
-                raise DeclarationError(path, lineno, 'extra_skills 的每一项必须是 {"key": 键名, "skill": 技能 SID}，实际为 %r' % (one,))
-            key = one["key"]
-            if not isinstance(key, str) or not _EXTRA_KEY_RE.match(key) or key in _EXTRA_KEY_RESERVED:
-                raise DeclarationError(path, lineno, "extra_skills 的键 %r 不可用（除 %s 外的字母、F1-F12、Mouse3-6、Keypad0-9、Alpha5-9）"
-                                       % (key, "/".join(_EXTRA_KEY_RESERVED)))
-            if key in keys:
-                raise DeclarationError(path, lineno, "extra_skills 的键 %r 重复" % key)
-            keys.append(key)
-            if not _is_int(one["skill"]):
-                raise DeclarationError(path, lineno, "extra_skills 键 %s 的 skill 必须是技能 SID（整数）" % key)
+            if _is_int(one):
+                sid, key = one, None
+            elif isinstance(one, dict) and "skill" in one and set(one) <= {"key", "skill"} and _is_int(one["skill"]):
+                sid, key = one["skill"], one.get("key")
+            else:
+                raise DeclarationError(path, lineno, 'extra_skills 的每一项必须是 @skill 的技能 SID 或 {"skill": SID, "key": 键名}，实际为 %r' % (one,))
+            if key is not None:
+                if not isinstance(key, str) or not _EXTRA_KEY_RE.match(key) or key in _EXTRA_KEY_RESERVED:
+                    raise DeclarationError(path, lineno, "extra_skills 的键 %r 不可用（除 %s 外的字母、F1-F12、Mouse3-6、Keypad0-9、Alpha5-9）"
+                                           % (key, "/".join(_EXTRA_KEY_RESERVED)))
+                if key in keys:
+                    raise DeclarationError(path, lineno, "extra_skills 的键 %r 重复" % key)
+                keys.append(key)
+            extra_out.append({"key": key, "skill": sid})       # key 为 None：取 @skill 的 key（build 里补上）
     for item in cls.body:
         if (isinstance(item, ast.Assign) and len(item.targets) == 1 and isinstance(item.targets[0], ast.Name)
                 and item.targets[0].id in ("m_SID", "m_Shape", "m_Career")):
@@ -241,8 +248,144 @@ def _hero(call, cls, path, lineno):
         "desc": {} if desc is None else _text_map(desc, path, lineno, "desc"),
         "skills": {} if skills is None else dict(skills),
         "start_weapon": weapon,
-        "extra_skills": [] if extra is None else [{"key": o["key"], "skill": o["skill"]} for o in extra],
+        "extra_skills": extra_out,
         "replace": {} if replace is None else dict(replace),
+        "class_name": cls.name,
+        "lineno": lineno,
+    }
+
+
+_PRIMITIVE_BASES = tuple(sorted(set(S.PRIMITIVES) | set(S.RESERVED_PRIMITIVES)))
+
+
+def _node_kind(item, path):
+    # 节点类的基类必须是 node.<原语>（也接受 gfmod.node.<原语>）
+    if len(item.bases) != 1 or item.keywords:
+        raise DeclarationError(path, item.lineno, "节点类 %s 必须只继承一个 node.WinkPos / node.DirectPos / node.Timer" % item.name)
+    base = item.bases[0]
+    if (isinstance(base, ast.Attribute) and base.attr in _PRIMITIVE_BASES
+            and ((isinstance(base.value, ast.Name) and base.value.id == "node")
+                 or (isinstance(base.value, ast.Attribute) and base.value.attr == "node"))):
+        return base.attr
+    raise DeclarationError(path, item.lineno, "内部类 %s 必须继承节点原语 node.WinkPos / node.DirectPos / node.Timer" % item.name)
+
+
+def _assign_name(item):
+    if isinstance(item, ast.Assign) and len(item.targets) == 1 and isinstance(item.targets[0], ast.Name):
+        return item.targets[0].id
+    if isinstance(item, ast.AnnAssign) and isinstance(item.target, ast.Name) and item.value is not None:
+        return item.target.id
+    return None
+
+
+def _spec_call(path, lineno, fn, *args):
+    try:
+        return fn(*args)
+    except S.SpecError as e:
+        raise DeclarationError(path, lineno, str(e))
+
+
+def _skill_node(item, index, sid, path):
+    kind = _node_kind(item, path)
+    where = "skill %d 的节点 %s" % (sid, item.name)
+    spec = S.PRIMITIVES.get(kind, {})
+    params, charge, show, callbacks = {}, None, None, []
+    for stmt in item.body:
+        name = _assign_name(stmt)
+        if name is not None:
+            if name == "charge":
+                charge = _literal(stmt.value, path, stmt.lineno, "%s.charge" % item.name)
+            elif name == "show":
+                show = _literal(stmt.value, path, stmt.lineno, "%s.show" % item.name)
+            elif name in spec:
+                params[name] = _literal(stmt.value, path, stmt.lineno, "%s.%s" % (item.name, name))
+            elif kind in S.PRIMITIVES:
+                raise DeclarationError(path, stmt.lineno, "%s 没有参数 %r（%s 的参数：%s）" % (where, name, kind, " / ".join(sorted(spec))))
+        elif isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            if stmt.name in S.NODE_CALLBACKS:
+                callbacks.append(stmt.name)
+        elif isinstance(stmt, ast.ClassDef):
+            raise DeclarationError(path, stmt.lineno, "%s 里不能再嵌套类" % where)
+    fixed, charge = _spec_call(path, item.lineno, S.check_node, where, kind, params, charge)
+    show = _spec_call(path, item.lineno, S.check_show, where, show, S.SHOW_EVENTS_NODE)
+    return {"index": index, "name": item.name, "kind": kind, "params": fixed, "charge": charge, "show": show,
+            "callbacks": sorted(callbacks), "lineno": item.lineno}
+
+
+def _skill(call, cls, path, lineno):
+    args = _parse_args("skill", _SKILL_PARAMS, ("sid", "key", "name", "cooldown"), call, path, lineno)
+    sid = args["sid"]
+    if not _is_int(sid):
+        raise DeclarationError(path, lineno, "skill 的 sid 必须是整数")
+    key = args["key"]
+    if not isinstance(key, str) or not re.match(S.KEY_RE, key) or key in S.KEY_RESERVED:
+        raise DeclarationError(path, lineno, "skill 的键 %r 不可用（除 %s 外的字母、F1-F12、Mouse3-6、Keypad0-9、Alpha5-9）"
+                               % (key, "/".join(S.KEY_RESERVED)))
+    cooldown = args["cooldown"]
+    if isinstance(cooldown, bool) or not isinstance(cooldown, (int, float)) or not 0 < cooldown <= 600:
+        raise DeclarationError(path, lineno, "skill 的 cooldown 必须是 (0, 600] 内的秒数")
+    hold = args.get("hold", False)
+    if not isinstance(hold, bool):
+        raise DeclarationError(path, lineno, "skill 的 hold 必须是 True 或 False")
+    charge_time = args.get("charge_time", 1.0)
+    if isinstance(charge_time, bool) or not isinstance(charge_time, (int, float)) or not 0.1 <= charge_time <= 10:
+        raise DeclarationError(path, lineno, "skill 的 charge_time 必须是 [0.1, 10] 内的秒数")
+    icon = args.get("icon")
+    if icon is not None and (not isinstance(icon, str) or not icon.lower().endswith(".png")):
+        raise DeclarationError(path, lineno, "skill 的 icon 必须是 mod 目录里的 PNG 路径（相对 mod 根目录）")
+    nodes, show, forbid, base_attr, callbacks = [], None, S.DEFAULT_FORBID_RULE, {}, []
+    for item in cls.body:
+        name = _assign_name(item)
+        if isinstance(item, ast.ClassDef):
+            nodes.append(_skill_node(item, len(nodes), sid, path))
+        elif name == "show":
+            show = _literal(item.value, path, item.lineno, "show")
+        elif name in ("m_SID", "m_PFType", "m_ActionInfo", "m_HaltActionInfo", "m_EndActionInfo", "m_ExtPerform", "m_Name"):
+            raise DeclarationError(path, item.lineno, "skill 不能设置 %s（由 @skill 决定）" % name)
+        elif name == "m_ForbidRule":
+            forbid = _literal(item.value, path, item.lineno, "m_ForbidRule")
+            if not _is_int(forbid) or forbid < 0:
+                raise DeclarationError(path, item.lineno, "m_ForbidRule 必须是 >= 0 的整数（禁止规则号）")
+        elif name == "m_BaseAttrData":
+            try:
+                base_attr = ast.literal_eval(item.value)
+            except (ValueError, TypeError, SyntaxError):
+                base_attr = None          # 不是字面量：运行时照样合并，SDK 只是拿不到 ColdTime
+            if base_attr is not None and not isinstance(base_attr, dict):
+                raise DeclarationError(path, item.lineno, "m_BaseAttrData 必须是字典")
+        elif isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and item.name in S.SKILL_CALLBACKS:
+            callbacks.append(item.name)
+    if not nodes:
+        raise DeclarationError(path, lineno, "skill %d 至少要有一个节点（继承 node.WinkPos / node.DirectPos / node.Timer 的内部类）" % sid)
+    if len(nodes) > S.MAX_NODES:
+        raise DeclarationError(path, lineno, "skill %d 最多 %d 个节点" % (sid, S.MAX_NODES))
+    if not hold:
+        for n in nodes:
+            if n["charge"]:
+                raise DeclarationError(path, n["lineno"], "skill %d 的节点 %s 写了 charge，但 @skill 没有 hold=True" % (sid, n["name"]))
+    show = _spec_call(path, lineno, S.check_show, "skill %d" % sid, show, S.SHOW_EVENTS_SKILL)
+    if isinstance(base_attr, dict) and "ColdTime" in base_attr:
+        if not _is_int(base_attr["ColdTime"]) or base_attr["ColdTime"] <= 0:
+            raise DeclarationError(path, lineno, "m_BaseAttrData 的 ColdTime 必须是正整数（1/100 秒）")
+        cooldown = base_attr["ColdTime"] / 100.0        # 类体覆盖了冷却：客户端显示也按它
+    desc = args.get("desc")
+    for n in nodes:
+        del n["lineno"]
+    return {
+        "kind": "skill",
+        "sid": sid,
+        "base": None,
+        "key": key,
+        "name": _text_map(args["name"], path, lineno, "name"),
+        "desc": {} if desc is None else _text_map(desc, path, lineno, "desc"),
+        "icon": icon,
+        "cooldown": float(cooldown),
+        "hold": hold,
+        "charge_time": float(charge_time),
+        "forbid_rule": forbid,
+        "show": show,
+        "nodes": nodes,
+        "callbacks": sorted(callbacks),
         "class_name": cls.name,
         "lineno": lineno,
     }
@@ -432,6 +575,8 @@ def read_declarations(py_path):
                 result.append(_attack(deco, node, py_path, deco.lineno))
             elif isinstance(deco, ast.Call) and _deco_name(deco.func) == "hero":
                 result.append(_hero(deco, node, py_path, deco.lineno))
+            elif isinstance(deco, ast.Call) and _deco_name(deco.func) == "skill":
+                result.append(_skill(deco, node, py_path, deco.lineno))
             elif isinstance(deco, ast.Call) and _deco_name(deco.func) == "monster":
                 result.append(_monster(deco, node, py_path, deco.lineno))
     result.sort(key=lambda d: d["lineno"])

@@ -1,0 +1,13 @@
+from .mobject import CBaseCartoon
+
+
+class TimerCartoon(CBaseCartoon):
+    m_NeedCtrlNet = 0
+
+
+class DirectPosCartoon(CBaseCartoon):
+    pass
+
+
+class WinkPosCartoon(CBaseCartoon):
+    pass

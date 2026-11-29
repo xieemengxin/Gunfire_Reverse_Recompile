@@ -1,0 +1,212 @@
+# @skill 声明的规格：节点原语与参数、蓄力插值、表现步骤、节点号规则。
+# 同一份内容放在两处：运行时 gfmod/_skillspec.py 与 SDK gfmod_sdk/skillspec.py（测试核对两份逐字相同）。
+# 纯 Python，不导入游戏模块，兼容 Python 3.6（游戏内嵌解释器）。加载器（C#）读的是 SDK 按本规格算好的 client.json，同名常量见 SkillModel.cs。
+
+SKILL_SID_MIN = 9001
+SKILL_SID_MAX = 9999
+MAX_NODES = 16
+CHARGE_KEY = 0x47460001     # 客户端把蓄力比例（千分比）写进节点数据 Dict 的这个键；逻辑层按它取值
+CHARGE_SCALE = 1000
+DEFAULT_FORBID_RULE = 1044  # 技能运行期间的禁止规则（skillinfo.ForbidRule / CPerform.m_ForbidRule，同原版 1310 冲刺）
+DEFAULT_CHECK_FORBID = 1013  # 放之前查的禁止类型（FORBID_USECAREERPF：眩晕 / 沉默时不能放）；客户端表行 FobidType 同值
+KEY_RESERVED = ('W', 'A', 'S', 'D', 'E', 'Q', 'R', 'F')  # 原版常用键（移动 / 主副技能 / 换弹 / 交互），与 _hero.EXTRA_KEY_RESERVED 同值
+KEY_RE = r'^([A-Z]|F([1-9]|1[0-2])|Mouse[3-6]|Keypad[0-9]|Alpha[5-9])$'  # Unity KeyCode 名
+
+# 节点原语：参数名 -> (类型, 缺省值（None 表示必填）, 能否按蓄力插值, 取值范围或枚举)
+PRIMITIVES = {
+    'WinkPos': {                                   # 冲刺：沿准星水平方向位移，路径上命中；逻辑层登记冲刺校验
+        'distance': ('float', None, True, (0.5, 30.0)),     # 冲刺距离（米）
+        'speed': ('float', 20.0, True, (1.0, 80.0)),        # 速度（米/秒）；两层都按 距离/速度 算时长
+        'radius': ('float', 1.2, True, (0.1, 6.0)),         # 路径命中半径（米，shape=sphere 时有效）
+        'shape': ('enum', 'sphere', False, ('sphere', 'line')),
+        'target': ('enum', 'enemy', False, ('enemy', 'all')),
+        'hit_over': ('bool', False, False, None),            # True：撞到第一个目标就停
+        'up_speed': ('float', 0.0, False, (0.0, 30.0)),
+        'acceleration': ('float', 1.0, False, (0.0, 10.0)),
+        'decrease': ('float', 2.0, False, (0.0, 10.0)),
+    },
+    'DirectPos': {                                 # 瞬时范围检测（球），命中的每个目标调一次 Hit
+        'radius': ('float', 3.0, True, (0.1, 20.0)),
+        'center': ('enum', 'self', False, ('self', 'front')),
+        'offset': ('float', 0.0, True, (0.0, 20.0)),          # center=front 时，球心在准星水平方向前方多远
+        'target': ('enum', 'enemy', False, ('enemy', 'all')),
+        'pierce_static': ('bool', False, False, None),
+    },
+    'Timer': {                                     # 计时：每 time 秒调一次 Trigger，共 times 次；用来延时、维持技能
+        'time': ('float', None, False, (0.04, 30.0)),
+        'times': ('int', 1, False, (1, 100)),
+    },
+}
+RESERVED_PRIMITIVES = ('JumpCrash', 'JumpAttack', 'PowerJump', 'EventTrigger')   # 留给以后的原语
+NODE_CALLBACKS = ('Hit', 'End', 'Trigger', 'Active')    # 节点类里作者可写的逻辑层回调（classmethod，参数 (cls, skill)）
+SKILL_CALLBACKS = ('Start', 'End', 'Halt')              # 技能类里作者可写的逻辑层回调（classmethod，参数 (cls, skill)）
+SHOW_EVENTS_SKILL = ('start', 'end')
+SHOW_EVENTS_NODE = ('start', 'hit', 'end')
+
+# 表现步骤（只在施放者自己的客户端执行）：参数名 -> (类型, 缺省值, 范围)
+STEPS = {
+    'weapon_down': {'time': ('float', 0.1, (0.0, 2.0))},
+    'weapon_up': {'time': ('float', 0.2, (0.0, 2.0))},
+    'camera_shake': {'time': ('float', 0.2, (0.01, 3.0)), 'speed': ('float', 9.0, (0.1, 100.0)),
+                     'amp': ('vec3', [0.0, 0.0, 3.0], (-30.0, 30.0))},
+    'fov': {'delta': ('float', 8.0, (-40.0, 40.0)), 'time': ('float', 0.1, (0.0, 2.0))},
+    'jump': {'height': ('float', 2.0, (0.2, 8.0))},
+}
+STEP_DELAY = ('float', 0.0, (0.0, 10.0))
+RESERVED_STEPS = ('hand_anim', 'effect', 'sound')
+
+
+class SpecError(ValueError):
+    pass
+
+
+def _is_num(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def _check_value(where, name, spec, v):
+    sType, _, _, oRange = spec
+    if sType == 'float':
+        if not _is_num(v):
+            raise SpecError('%s 的 %s 必须是数字，实际为 %r' % (where, name, v))
+        v = float(v)
+    elif sType == 'int':
+        if not isinstance(v, int) or isinstance(v, bool):
+            raise SpecError('%s 的 %s 必须是整数，实际为 %r' % (where, name, v))
+    elif sType == 'bool':
+        if not isinstance(v, bool):
+            raise SpecError('%s 的 %s 必须是 True / False，实际为 %r' % (where, name, v))
+        return v
+    elif sType == 'enum':
+        if v not in oRange:
+            raise SpecError('%s 的 %s 必须是 %s 之一，实际为 %r' % (where, name, ' / '.join(oRange), v))
+        return v
+    lo, hi = oRange
+    if not lo <= v <= hi:
+        raise SpecError('%s 的 %s 超出范围 [%s, %s]：%r' % (where, name, lo, hi, v))
+    return v
+
+
+def check_node(where, kind, params, charge):
+    """校验一个节点的参数。返回 (fixed, charge)：fixed 是补齐缺省后的固定参数（不含 charge 里的），charge 是 {参数: [lo, hi]}。"""
+    if kind in RESERVED_PRIMITIVES:
+        raise SpecError('%s：节点原语 %s 是预留的，尚未实现' % (where, kind))
+    if kind not in PRIMITIVES:
+        raise SpecError('%s：未知的节点原语 %r（可用 %s）' % (where, kind, ' / '.join(sorted(PRIMITIVES))))
+    dSpec = PRIMITIVES[kind]
+    params = dict(params or {})
+    dCharge = {}
+    if charge is not None:
+        if not isinstance(charge, dict) or not charge:
+            raise SpecError('%s 的 charge 必须是非空的 {参数: [最小蓄力时的值, 满蓄力时的值]}' % where)
+        for sName in sorted(charge):
+            oRange = charge[sName]
+            if sName not in dSpec:
+                raise SpecError('%s 的 charge 里有未知参数 %r' % (where, sName))
+            if not dSpec[sName][2]:
+                raise SpecError('%s 的参数 %s 不能随蓄力变化' % (where, sName))
+            if sName in params:
+                raise SpecError('%s 的参数 %s 同时写在类属性和 charge 里，只能写一处' % (where, sName))
+            if not isinstance(oRange, (list, tuple)) or len(oRange) != 2:
+                raise SpecError('%s 的 charge[%r] 必须是 [最小值, 最大值] 两个数' % (where, sName))
+            dCharge[sName] = [_check_value(where, sName, dSpec[sName], oRange[0]),
+                              _check_value(where, sName, dSpec[sName], oRange[1])]
+    dFixed = {}
+    for sName in sorted(params):
+        if sName not in dSpec:
+            raise SpecError('%s 没有参数 %r（%s 的参数：%s）' % (where, sName, kind, ' / '.join(sorted(dSpec))))
+        dFixed[sName] = _check_value(where, sName, dSpec[sName], params[sName])
+    for sName in sorted(dSpec):
+        if sName in dFixed or sName in dCharge:
+            continue
+        oDefault = dSpec[sName][1]
+        if oDefault is None:
+            raise SpecError('%s 缺少参数 %s' % (where, sName))
+        dFixed[sName] = oDefault
+    return dFixed, dCharge
+
+
+def check_show(where, show, events):
+    """校验表现时间线 {事件: [步骤, ...]}，返回补齐缺省值的副本。步骤是 {"do": 名字, 参数..., "delay": 秒}。"""
+    if show is None:
+        return {}
+    if not isinstance(show, dict):
+        raise SpecError('%s 的 show 必须是 {事件: [步骤, ...]}（事件：%s）' % (where, ' / '.join(events)))
+    dOut = {}
+    for sEvent in sorted(show):
+        if sEvent not in events:
+            raise SpecError('%s 的 show 有未知事件 %r（可用 %s）' % (where, sEvent, ' / '.join(events)))
+        lSteps = show[sEvent]
+        if not isinstance(lSteps, (list, tuple)):
+            raise SpecError('%s 的 show[%r] 必须是步骤列表' % (where, sEvent))
+        lOut = []
+        for dStep in lSteps:
+            if not isinstance(dStep, dict) or 'do' not in dStep:
+                raise SpecError('%s 的 show[%r] 每一步必须是 {"do": 步骤名, ...}，实际为 %r' % (where, sEvent, dStep))
+            sDo = dStep['do']
+            if sDo in RESERVED_STEPS:
+                raise SpecError('%s：表现步骤 %r 是预留的，尚未实现' % (where, sDo))
+            if sDo not in STEPS:
+                raise SpecError('%s：未知的表现步骤 %r（可用 %s）' % (where, sDo, ' / '.join(sorted(STEPS))))
+            dSpec = STEPS[sDo]
+            dNorm = {'do': sDo}
+            for sKey in sorted(dStep):
+                if sKey == 'do':
+                    continue
+                if sKey == 'delay':
+                    dNorm['delay'] = _check_value(where, 'delay', (STEP_DELAY[0], None, False, STEP_DELAY[2]), dStep[sKey])
+                    continue
+                if sKey not in dSpec:
+                    raise SpecError('%s：步骤 %s 没有参数 %r' % (where, sDo, sKey))
+                sType, _, oRange = dSpec[sKey]
+                if sType == 'vec3':
+                    v = dStep[sKey]
+                    if not isinstance(v, (list, tuple)) or len(v) != 3 or not all(_is_num(x) for x in v):
+                        raise SpecError('%s：步骤 %s 的 %s 必须是三个数' % (where, sDo, sKey))
+                    for x in v:
+                        _check_value(where, sKey, ('float', None, False, oRange), x)
+                    dNorm[sKey] = [float(x) for x in v]
+                else:
+                    dNorm[sKey] = _check_value(where, sKey, (sType, None, False, oRange), dStep[sKey])
+            for sKey in sorted(dSpec):
+                if sKey not in dNorm:
+                    oDefault = dSpec[sKey][1]
+                    dNorm[sKey] = list(oDefault) if isinstance(oDefault, list) else oDefault
+            dNorm.setdefault('delay', 0.0)
+            lOut.append(dNorm)
+        dOut[sEvent] = lOut
+    return dOut
+
+
+def clamp01(r):
+    if r < 0.0:
+        return 0.0
+    if r > 1.0:
+        return 1.0
+    return float(r)
+
+
+def lerp(lo, hi, ratio):
+    return lo + (hi - lo) * clamp01(ratio)
+
+
+def node_values(fixed, charge, ratio):
+    """某个蓄力比例下节点的全部参数：固定参数 + 按比例插值的参数。两层用同一条公式（客户端见 SkillMath.Value）。"""
+    dOut = dict(fixed)
+    for sName in charge:
+        lo, hi = charge[sName]
+        dOut[sName] = lerp(lo, hi, ratio)
+    return dOut
+
+
+def charge_to_wire(ratio):
+    return int(round(clamp01(ratio) * CHARGE_SCALE))
+
+
+def charge_from_wire(value):
+    return clamp01(float(value) / CHARGE_SCALE)
+
+
+def node_id(index):
+    """节点号：第 index 个声明的节点（从 0 起）的 m_SID = index，每个节点只建一次（序号 0），节点号 = index << 8。"""
+    return index << 8

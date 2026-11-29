@@ -1,0 +1,176 @@
+// 平台效果"击飞"的客户端一半：逻辑层（gfmod.fx.launch）把怪物定身，再广播 GS2CMonsterActionSM（类型 1 = 设 Trigger，名字 "gfmod:launch:<高度>:<时长>"）。
+// 客户端处理这个包时调 OCAni.SetTrigger(名字)；这里拦下这个名字（不交给 Animator），由统一脚本把这只怪抛起再落下：
+//   * 抬的是怪物根节点（gameTrans）下的各个子节点，不是根节点本身——根节点每帧由移动组件（NMCom 等）按服务器位置写回，直接改会被覆盖；
+//     子节点（模型、骨骼、挂在骨骼上的命中碰撞体、血条挂点、特效挂点）跟着一起抬，所以浮空的怪仍能被子弹和后续技能打中。
+//   * 名字含 "shadow" 的子节点不抬（脚下影子留在地面）。
+//   * 每帧在 LateUpdate（动画求值之后）叠加偏移：子节点被动画写回过就以新值为基准，否则先减去上一帧的偏移，偏移不会累加。
+//   * 死亡：改成从当前高度自由落体；根节点被销毁（死亡回收、场景切换）：直接丢弃；离开战斗：全部复位。
+//   * 同一只怪连续被击飞：从当前高度重新起抛（规则见 LaunchArc.Start）。
+// 逻辑位置始终不变。日志关键字 GFDIAG launch。
+using System;
+using System.Collections.Generic;
+using HarmonyLib;
+using Il2CppInterop.Runtime;
+using UnityEngine;
+
+namespace GFMod.Loader;
+
+static class LaunchFx
+{
+    sealed class Lifted
+    {
+        public Transform T;
+        public Vector3 LastOffset, LastWritten;
+        public bool Has;
+    }
+
+    sealed class State
+    {
+        public int Id;
+        public Transform Root;
+        public OCAni Ani;
+        public LaunchArc Arc;
+        public readonly List<Lifted> Children = new();
+    }
+
+    static readonly Dictionary<int, State> states = new();
+
+    public static void Start(OCAni ani, double height, double time)
+    {
+        var root = ani.gameTrans;
+        if (root == null)
+        {
+            SkillDiag.Log("launch-noroot", "launch skip reason=no-transform", 5);
+            return;
+        }
+
+        var key = root.GetInstanceID();
+        var now = Time.time;
+        if (states.TryGetValue(key, out var st))
+        {
+            st.Arc = LaunchArc.Start(now, height, time, st.Arc);
+            SkillDiag.Log("launch-relaunch-" + ani.ObjectID, $"launch relaunch obj={ani.ObjectID} from={st.Arc.Y0:0.00} peak={st.Arc.Peak:0.00} time={time:0.00}", 10);
+            return;
+        }
+
+        st = new State { Id = ani.ObjectID, Root = root, Ani = ani, Arc = LaunchArc.Start(now, height, time) };
+        var skipped = new List<string>();
+        for (var i = 0; i < root.childCount; i++)
+        {
+            var c = root.GetChild(i);
+            if (c == null) continue;
+            if (c.name.IndexOf("shadow", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                skipped.Add(c.name);
+                continue;
+            }
+
+            st.Children.Add(new Lifted { T = c });
+        }
+
+        states[key] = st;
+        var colliders = 0;
+        try { colliders = root.GetComponentsInChildren(Il2CppType.Of<Collider>(), true).Length; }
+        catch { }
+        SkillDiag.Log("launch-start-" + root.name, $"launch start obj={st.Id} name={root.name} height={height:0.00} time={time:0.00} children={st.Children.Count} " +
+                                                   $"colliders={colliders} skipped=[{string.Join(",", skipped)}]", 10);
+    }
+
+    static void Apply(State st, float h)
+    {
+        var off = st.Root.InverseTransformVector(Vector3.up * h);
+        foreach (var c in st.Children)
+        {
+            if (c.T == null) continue;
+            var cur = c.T.localPosition;
+            var basePos = c.Has && (cur - c.LastWritten).sqrMagnitude < 1e-8f ? cur - c.LastOffset : cur;
+            var next = basePos + off;
+            c.T.localPosition = next;
+            c.LastOffset = off;
+            c.LastWritten = next;
+            c.Has = true;
+        }
+    }
+
+    public static void LateTick()
+    {
+        if (states.Count == 0) return;
+        var now = Time.time;
+        List<int> done = null;
+        foreach (var kv in states)
+        {
+            var st = kv.Value;
+            try
+            {
+                if (st.Root == null)
+                {
+                    (done ??= new List<int>()).Add(kv.Key);
+                    SkillDiag.Log("launch-destroyed", $"launch end obj={st.Id} reason=destroyed", 10);
+                    continue;
+                }
+
+                if (!st.Arc.Dropping && Dead(st))
+                {
+                    st.Arc.Drop(now);
+                    SkillDiag.Log("launch-dead-" + st.Id, $"launch drop obj={st.Id} reason=dead from={st.Arc.DropH0:0.00}", 10);
+                }
+
+                if (st.Arc.Done(now))
+                {
+                    Apply(st, 0f);
+                    (done ??= new List<int>()).Add(kv.Key);
+                    SkillDiag.Log("launch-land-" + st.Id, $"launch land obj={st.Id}", 10);
+                    continue;
+                }
+
+                Apply(st, (float)st.Arc.Height(now));
+            }
+            catch (Exception e)
+            {
+                (done ??= new List<int>()).Add(kv.Key);
+                SkillDiag.Error($"launch obj={st.Id}", e);
+            }
+        }
+
+        if (done != null)
+            foreach (var k in done) states.Remove(k);
+    }
+
+    static bool Dead(State st)
+    {
+        try { return st.Ani?.playerProp != null && st.Ani.playerProp.Dead != 0; }
+        catch { return false; }
+    }
+
+    public static void Clear(string why)
+    {
+        foreach (var st in states.Values)
+        {
+            try { if (st.Root != null) Apply(st, 0f); }
+            catch { }
+        }
+
+        if (states.Count > 0) SkillDiag.Log("launch-clear-" + why, $"launch clear n={states.Count} reason={why}", 5);
+        states.Clear();
+    }
+}
+
+[HarmonyPatch(typeof(OCAni), nameof(OCAni.SetTrigger))]
+static class LaunchTriggerPatch
+{
+    static bool Prefix(OCAni __instance, string aniname)
+    {
+        if (aniname == null || !aniname.StartsWith(LaunchMsg.Prefix, StringComparison.Ordinal)) return true;
+        try
+        {
+            if (LaunchMsg.TryParse(aniname, out var h, out var t)) LaunchFx.Start(__instance, h, t);
+            else SkillDiag.Log("launch-bad", $"launch bad-message text={aniname}", 5);
+        }
+        catch (Exception e)
+        {
+            SkillDiag.Error("launch trigger", e);
+        }
+
+        return false;      // 不交给 Animator（它没有这个参数）
+    }
+}

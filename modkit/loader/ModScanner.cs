@@ -111,6 +111,46 @@ public sealed class MapRow
     public List<string> Prefabs = new();   // 资源包提供的预制体路径（Res/…），资源包里的地址是它们的小写
 }
 
+/// <summary>
+///     从零写的主动技能（@skill）的客户端一半：节点图（按声明顺序编号）、按键、冷却、蓄力、表现时间线。
+///     节点 i 的 m_SID = i、序号 0，节点号 = i &lt;&lt; 8（SkillMath.NodeId），与逻辑层生成的节点类一一对应。
+/// </summary>
+public sealed class SkillRow
+{
+    public int Sid;
+    public string Key;
+    public Dictionary<string, string> Name = new();
+    public Dictionary<string, string> Desc = new();
+    public string Icon;                          // mod 目录内的 PNG；null 表示画名字的第一个字
+    public double Cooldown;                      // 秒（技能栏显示用；真正的冷却由逻辑层下发）
+    public bool Hold;                            // 按住蓄力、松开释放
+    public double ChargeTime = 1.0;              // 蓄满的秒数
+    public int ForbidRule;                       // skillinfo.ForbidRule
+    public Dictionary<string, List<SkillStep>> Show = new(StringComparer.Ordinal);   // start / end
+    public List<SkillNodeRow> Nodes = new();
+    public string ModDir;
+}
+
+public sealed class SkillNodeRow
+{
+    public int Index;
+    public string Name;
+    public string Kind;                          // WinkPos / DirectPos / Timer
+    public Dictionary<string, double> Num = new(StringComparer.Ordinal);
+    public Dictionary<string, string> Str = new(StringComparer.Ordinal);
+    public Dictionary<string, bool> Flag = new(StringComparer.Ordinal);
+    public Dictionary<string, (double Lo, double Hi)> Charge = new(StringComparer.Ordinal);
+    public Dictionary<string, List<SkillStep>> Show = new(StringComparer.Ordinal);   // start / hit / end
+}
+
+public sealed class SkillStep
+{
+    public string Do;
+    public double Delay;
+    public Dictionary<string, double> Num = new(StringComparer.Ordinal);
+    public double[] Vec;                          // amp 等三元组
+}
+
 public sealed class ModInfo
 {
     public string Id;
@@ -121,6 +161,7 @@ public sealed class ModInfo
     public List<string> Modules = new();
     public List<WeaponRow> Weapons = new();
     public List<AttackRow> Attacks = new();
+    public List<SkillRow> Skills = new();
     public List<PatchRow> Patches = new();
     public List<HeroRow> Heroes = new();
     public List<MonsterRow> Monsters = new();
@@ -216,6 +257,10 @@ public static class ModScanner
                         Base = a.GetProperty("base").GetInt32(),
                         Name = StrMap(a, "name")
                     });
+
+            if (client.TryGetProperty("skills", out var skills) && skills.ValueKind == JsonValueKind.Array)
+                foreach (var k in skills.EnumerateArray())
+                    mod.Skills.Add(ReadSkillRow(k, dir));
 
             if (client.TryGetProperty("patches", out var patches))
                 foreach (var p in patches.EnumerateArray())
@@ -313,6 +358,69 @@ public static class ModScanner
         return mod;
     }
 
+    static SkillRow ReadSkillRow(JsonElement k, string dir)
+    {
+        var row = new SkillRow
+        {
+            Sid = k.GetProperty("sid").GetInt32(),
+            Key = Str(k, "key"),
+            Name = StrMap(k, "name"),
+            Desc = StrMap(k, "desc"),
+            Icon = Str(k, "icon"),
+            Cooldown = k.TryGetProperty("cooldown", out var cd) && cd.ValueKind == JsonValueKind.Number ? cd.GetDouble() : 0,
+            Hold = k.TryGetProperty("hold", out var hold) && hold.ValueKind == JsonValueKind.True,
+            ChargeTime = k.TryGetProperty("charge_time", out var ct) && ct.ValueKind == JsonValueKind.Number ? ct.GetDouble() : 1.0,
+            ForbidRule = k.TryGetProperty("forbid_rule", out var fr) && fr.ValueKind == JsonValueKind.Number ? fr.GetInt32() : 0,
+            ModDir = dir
+        };
+        ReadShow(k, row.Show);
+        if (k.TryGetProperty("nodes", out var nodes) && nodes.ValueKind == JsonValueKind.Array)
+            foreach (var n in nodes.EnumerateArray())
+            {
+                var node = new SkillNodeRow { Index = n.GetProperty("index").GetInt32(), Name = Str(n, "name"), Kind = Str(n, "kind") };
+                if (n.TryGetProperty("params", out var ps) && ps.ValueKind == JsonValueKind.Object)
+                    foreach (var p in ps.EnumerateObject())
+                        switch (p.Value.ValueKind)
+                        {
+                            case JsonValueKind.Number: node.Num[p.Name] = p.Value.GetDouble(); break;
+                            case JsonValueKind.String: node.Str[p.Name] = p.Value.GetString(); break;
+                            case JsonValueKind.True: node.Flag[p.Name] = true; break;
+                            case JsonValueKind.False: node.Flag[p.Name] = false; break;
+                        }
+                if (n.TryGetProperty("charge", out var ch) && ch.ValueKind == JsonValueKind.Object)
+                    foreach (var p in ch.EnumerateObject())
+                        node.Charge[p.Name] = (p.Value[0].GetDouble(), p.Value[1].GetDouble());
+                ReadShow(n, node.Show);
+                row.Nodes.Add(node);
+            }
+
+        return row;
+    }
+
+    static void ReadShow(JsonElement owner, Dictionary<string, List<SkillStep>> into)
+    {
+        if (!owner.TryGetProperty("show", out var show) || show.ValueKind != JsonValueKind.Object) return;
+        foreach (var ev in show.EnumerateObject())
+        {
+            var list = new List<SkillStep>();
+            foreach (var st in ev.Value.EnumerateArray())
+            {
+                var step = new SkillStep { Do = Str(st, "do") };
+                foreach (var p in st.EnumerateObject())
+                {
+                    if (p.Name == "do") continue;
+                    if (p.Name == "delay" && p.Value.ValueKind == JsonValueKind.Number) step.Delay = p.Value.GetDouble();
+                    else if (p.Value.ValueKind == JsonValueKind.Number) step.Num[p.Name] = p.Value.GetDouble();
+                    else if (p.Value.ValueKind == JsonValueKind.Array) step.Vec = p.Value.EnumerateArray().Select(x => x.GetDouble()).ToArray();
+                }
+
+                list.Add(step);
+            }
+
+            into[ev.Name] = list;
+        }
+    }
+
     static float[] Floats(JsonElement owner, string key)
     {
         if (!owner.TryGetProperty(key, out var a) || a.ValueKind != JsonValueKind.Array) return null;
@@ -405,10 +513,31 @@ public static class ModScanner
             attackOwner[row.Sid] = mod.Id;
         }
 
+        var skillRows = new Dictionary<int, SkillRow>();
+        foreach (var mod in mods)
+        foreach (var row in mod.Skills)
+        {
+            if (attackOwner.TryGetValue(row.Sid, out var owner))
+                return $"技能 SID {row.Sid} 冲突: '{owner}' 与 '{mod.Id}'";
+            attackOwner[row.Sid] = mod.Id;
+            var bad = SkillMath.Check(row);
+            if (bad != null) return $"mod '{mod.Id}' 的主动技能 {row.Sid}: {bad}";
+            skillRows[row.Sid] = row;
+        }
+
         var heroOwner = new Dictionary<int, string>();
         foreach (var mod in mods)
         foreach (var row in mod.Heroes)
         {
+            // 额外技能只能是 @skill；没写键的取那个 @skill 的 key（SDK 只能补本 mod 的，别的 mod 的在这里补）
+            for (var i = 0; i < row.ExtraSkills.Count; i++)
+            {
+                var (key, sid) = row.ExtraSkills[i];
+                if (!skillRows.TryGetValue(sid, out var sk))
+                    return $"mod '{mod.Id}' 英雄 {row.Sid} 的额外技能 {sid} 不是任何已安装 mod 用 @skill 声明的技能";
+                if (key == null) row.ExtraSkills[i] = (sk.Key, sid);
+            }
+
             if (heroOwner.TryGetValue(row.Sid, out var owner))
                 return $"英雄 SID {row.Sid} 冲突: '{owner}' 与 '{mod.Id}'";
             heroOwner[row.Sid] = mod.Id;

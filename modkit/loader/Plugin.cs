@@ -51,8 +51,12 @@ public class Plugin : BasePlugin
             return;
         }
 
+        SkillBar.AnchorX = Config.Bind("SkillBar", "AnchorX", 0.5f, "自绘技能栏（@skill）的水平锚点：0 = 屏幕左缘，0.5 = 中间，1 = 右缘。").Value;
+        SkillBar.OffsetX = Config.Bind("SkillBar", "OffsetX", 330f, "技能栏第一个格子相对锚点的水平偏移（1920x1080 参考分辨率下的像素）。").Value;
+        SkillBar.OffsetY = Config.Bind("SkillBar", "OffsetY", 110f, "技能栏离屏幕下缘的距离（参考分辨率像素）。").Value;
+
         foreach (var mod in Scan.Mods)
-            L.LogMessage($"mod {mod.Id}@{mod.Version} 新增武器 {mod.Weapons.Count} 把，技能 {mod.Attacks.Count} 个，修改原版武器 {mod.Patches.Count} 处，新增怪物 {mod.Monsters.Count} 个，新增关卡 {mod.Levels.Count} 个，新增地图 {mod.Maps.Count} 张");
+            L.LogMessage($"mod {mod.Id}@{mod.Version} 新增主动技能 {mod.Skills.Count} 个，新增武器 {mod.Weapons.Count} 把，技能 {mod.Attacks.Count} 个，修改原版武器 {mod.Patches.Count} 处，新增怪物 {mod.Monsters.Count} 个，新增关卡 {mod.Levels.Count} 个，新增地图 {mod.Maps.Count} 张");
         L.LogMessage($"指纹 {Scan.Fingerprint}");
 
         Bootstrap.WriteSession();
@@ -69,5 +73,6 @@ public class Plugin : BasePlugin
         AddComponent<LookUpdater>();
         AddComponent<BannerTicker>();
         AddComponent<BagUiTicker>();
+        AddComponent<SkillTicker>();
     }
 }

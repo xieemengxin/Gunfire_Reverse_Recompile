@@ -490,28 +490,7 @@ def test_start_weapon_whose_skill_is_a_mod_attack(game):
     assert game.cl_item.GetItemCls(1950).m_ComponentAttr['Perform']['AttPerform'][0][0] == 9063
 
 
-# ---- 额外技能 ----
-
-def test_extra_skills_added_to_perform_list(game):
-    declare_attack(game, sid=9058, base=1332)
-    declare_attack(game, sid=9059, base=1331)
-    declare_hero(game, extra=[{'key': 'Z', 'skill': 9058}, {'key': 'X', 'skill': 9059}, {'key': 'C', 'skill': 1331}])
-    apply(game)
-    new, base = game.cl_hero.GetHeroData(501), game.cl_hero.GetHeroData(220)
-    assert new.m_PerformList == base.m_PerformList + (9058, 9059)       # 已有的 1331 不重复；技能位（m_HeroPerform）不变
-    assert new.m_HeroPerform == base.m_HeroPerform
-
-
-@pytest.mark.parametrize('extra,msg', [
-    ([{'key': 'E', 'skill': 1331}], 'not allowed'), ([{'key': 'z', 'skill': 1331}], 'not allowed'), ([{'key': 'Z', 'skill': 7}], 'not found'),
-    ([{'key': 'Z', 'skill': 1331}, {'key': 'Z', 'skill': 1332}], 'twice'), ([{'key': 'Z'}], 'each extra skill'), ({'Z': 1}, 'list'),
-    ([{'key': 'Z', 'skill': '1331'}], 'not found'),
-])
-def test_extra_skills_invalid(game, extra, msg):
-    declare_hero(game, extra=extra)
-    with pytest.raises(ValueError, match=msg):
-        apply(game)
-    assert game.cl_hero.GetHeroData(501) is None
+# ---- 额外技能：只接受 @skill，见 test_skill.py ----
 
 
 # ---- replace 与技能别名层 ----

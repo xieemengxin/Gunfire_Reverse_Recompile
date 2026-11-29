@@ -225,7 +225,7 @@ Career 号（如 118）与英雄 SID（220）、模型号 Shape（1018）是三�
 
 ## 拳法技能能否脱离姿态：E / Q / 第三个键（调查结论）
 
-- **逻辑层不挡**：释放技能的客户端包（`cl_perform/net.py:224 C2GSSkillStart`）带的是**技能实例号**（`UnpackInt(2)`），逻辑层只做 `oWarrior.GetPerform(iPerform)`——英雄有没有这个技能——然后 `cl_war.UsePerform`；
+- **逻辑层不挡**：释放技能的客户端包（`cl_perform/net.py:224 C2GSSkillStart`）开头 2 字节是**技能 SID**（`UnpackInt(2)`，客户端 `C2FSSkillStart` 写的是 `skill.Perform`，即 `InitSkill` 的第三个参数 `PerformSID`；之后才是动作号 2 字节、技能实例号 4 字节），逻辑层只做 `oWarrior.GetPerform(iPerform, iAttrObj)`——英雄有没有这个 SID 的技能（`CPerformContainer.m_Perform` 以 SID 为键）——然后 `cl_war.UsePerform`。所以技能 SID 不能超过 65535；
   没有“这个英雄能不能放这个技能 / 这个位”的位名校验。`m_HeroPerform` 只用于 `GetCareerPerform / GetThrowPerform / SwitchPerform`（E / Q 位及姿态里的切换）。冷却、能量按技能（CPerform 的 `ColdTime / MinUseEnergy`，记在技能实例上），不按位。
   1330 / 1331 / 1332 / 1336 的 `m_ForbidRule`（1098 / 1012 / 1108）是“放技能期间禁止什么”，不是前置条件；`MinUseEnergy`：1330 / 1331 / 1332 均为 0，1336 在姿态里被状态 33604 强制为 3000。
 - **客户端挡**：`ASCareerMouse`（Left / Right）、`ASCareerSpace`（Space）的 `CheckState` 要求状态 33604（见上），`ASHulkReload`（Reload）的 `ShootCanAttack` 要求固定状态。位名绑定是**数据驱动**的：`herodata.Skill` 的值与添加的技能 SID 比较，
@@ -245,7 +245,10 @@ Career 号（如 118）与英雄 SID（220）、模型号 Shape（1018）是三�
 ## 额外技能槽（调查结论与实现）
 
 - **逻辑层**：不受限。`m_HeroPerform` 的键集合不影响释放（上文）；给英雄加技能 = 加进 `m_PerformList`，`InitPerform` 在建英雄时 `AddPerform` 并发添加包。冷却、能量按技能。
-  已实现：`@hero(extra_skills=[{"key": "Z", "skill": 9061}, ...])`，运行时把技能加进 `m_PerformList`（不占 base 的技能位；技能必须存在或是 `@attack` 声明的），键名由 SDK / 运行时 / 加载器三处校验，逻辑层不用键。
+  已实现：`@hero(extra_skills=[9081, {"skill": 9082, "key": "X"}])`，运行时把技能加进 `m_PerformList`（不占 base 的技能位），键名由 SDK / 运行时 / 加载器三处校验，逻辑层不用键。
+  **额外技能只能是 `@skill` 声明的技能**（非生涯类型 `PF_TYPE_COMMON`，见 `skill_from_scratch.md`）：生涯类型的 MAIN 技能（`@attack` 派生的英雄技能多半是）加进技能列表后，
+  客户端 `OCPlayerBase.AddPerform` 会拿它销毁并重建 E 位输入对象（最后加的那个占 E），把 E 键抢走。所以引用 `@attack` / 原版技能一律报错（SDK 查本 mod 的，运行时 / 加载器查全部），
+  它们应放在 `skills=` 的槽里。键缺省取 `@skill` 的 `key`，写了就是这个英雄的改键。
 - **客户端按键绑定**：
   - E / Q / Shift / 武器技能是数据驱动的：`keymapdata` 只有四行（`$<mainskill>` / `$<grenskill>` / `$<weaponskill>` / `$<fastmove>` → `WinKey / CtrKey` 键码），玩家可在设置里改；输入由 `PCInputSystem`（`AddInEvent`、`AddLongJumpAction(Func check, Action down, Action up)`）分发。
   - 苍玦的 Left / Right / Space / Reload 位**不在 keymap 里**，是写死的输入类（`ASCareerMouse / ASRightMouse / ASCareerSpace / ASHulkReload`，`OCPlayerBase` 的 `LeftMouseASSlot / RightMouseASSlot / ReloadMouseASSlot / SpaceASSlot`），没有第五个现成位。
@@ -253,11 +256,12 @@ Career 号（如 118）与英雄 SID（220）、模型号 Shape（1018）是三�
 - **客户端“放技能”入口**：`OCPlayerBase.AddClientSkill(sid, id, ownerID)` 在逻辑层添加技能时给技能建输入对象（`AttackSkillBase` 子类，如 `ASCareerMouse(ownerID, performID)`），`AttackSkillBase.OnDown / OnUp` 走本地表现 + 发 `C2GSSkillStart` 包
   （`SkillManager.InitSkill(attid, actnum, perform, attrObjID, isctrl, attackSkill, cusData, victim, updateInit, skillActId, s2cStart)` 建本地技能；`ForbidManager.IsForbidBySkill` 查禁止）。
   可行做法：Postfix `OCPlayerBase.AddClientSkill`，本地玩家且 sid 在 `HeroWar.Active` 的额外技能里时，自己 `new` 一个输入对象（`performID` 即回调里的 `id`）存进字典；一个 MonoBehaviour 每帧查键：按下调 `OnDown()`、抬起调 `OnUp()`。
-  但 `ASCareerMouse.CheckState` 会按 `skillsid2state` 要状态，额外技能要么也补进该表（只对姿态内的技能有意义），要么换一个不查状态的输入类。**这一步没做**：输入对象的创建与生命周期（清理、死亡、换武器时 `EndFire`）只能靠游戏内试，没有验证手段，写错会让每个进局崩溃。
+  但 `ASCareerMouse.CheckState` 会按 `skillsid2state` 要状态，额外技能要么也补进该表（只对姿态内的技能有意义），要么换一个不查状态的输入类。**没走这条路**：`@skill` 不用任何原版输入对象，加载器自己读键后直接调 `SkillManager.InitSkill`（见 `skill_from_scratch.md`）。
 - **冷却的本地数据**：技能冷却在逻辑层记在技能实例上（`CPerform.m_BaseAttrData['ColdTime']`），客户端 `AttackSkillBase.PerformCD / LastAttTime`（本地）与 `InitiativeSkill`（`SkillSID / IntervalFrame / LastFrame`）持有；技能位对象的 `PerformCD` 可供自绘 HUD 读取。具体字段含义未验证。
 - **HUD**：E / Q 的图标与冷却遮罩由技能栏界面按 `careerpfdata / throwdata` 的 `IconID` 绘制（具体界面类 / 预制体未逐个确认）。按“屏蔽原版、自绘”的原则，自绘 N 个技能的技能栏需要：技能 SID 列表（`extra_skills`）、
-  图标（`careerpfdata[sid].IconID` → `icondata`，派生技能克隆 base 行所以有图标）、冷却（`ColdTime` 与上次释放帧，或读输入对象的 `PerformCD`）、按键名（`extra_skills[].key`）；加载器已有自绘 UI 框架（`UiKit.cs`、`LevelBarView.cs`）可复用。**没做**。
-- **实现分级**：(A) 已完成：声明 + 校验 + 逻辑层加技能 + client.json / 加载器解析。(B) 需实机试：加载器按键监听 + 输入对象创建。(C) 在 B 之后：自绘技能栏（图标 / 冷却 / 键名）。
+  图标（`careerpfdata[sid].IconID` → `icondata`，派生技能克隆 base 行所以有图标）、冷却（`ColdTime` 与上次释放帧，或读输入对象的 `PerformCD`）、按键名（`extra_skills[].key`）。
+  `@skill` 的技能栏已实现（`SkillInput.cs` 的 `SkillBar`：图标或名字首字、键名、冷却遮罩与读秒（`CoolDownManager.GetCD / GetSumTime`）、蓄力条），见 `skill_from_scratch.md`。
+- **实现分级**：(A) 已完成：声明 + 校验 + 逻辑层加技能 + client.json / 加载器解析。(B) 已实现、待实机验证：`@skill` 的加载器按键监听（不建原版输入对象）+ 自绘技能栏，见 `skill_from_scratch.md`。
   键名规则（SDK / 运行时 / 加载器同值）：Unity `KeyCode` 名，除 `W A S D E Q R F` 外的大写字母、`F1`–`F12`、`Mouse3`–`Mouse6`、`Keypad0`–`Keypad9`、`Alpha5`–`Alpha9`；同一英雄内不重复。玩家改过的键位无法检查冲突。
 
 ## 游戏内需要验证的假设（按风险排序）

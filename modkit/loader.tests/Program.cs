@@ -437,12 +437,15 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
 
 {
     // 英雄：client.json 的 heroes 解析与校验
-    void HeroMod(string root, string folder, string id, string heroes)
+    string SkillJson(int sid, string key, string nodes = null, bool hold = false) =>
+        $"{{\"sid\":{sid},\"key\":\"{key}\",\"name\":{{\"SimpleCN\":\"崩拳\"}},\"desc\":{{}},\"icon\":null,\"cooldown\":6.0,\"hold\":{(hold ? "true" : "false")},\"charge_time\":1.0,\"forbid_rule\":1044,\"show\":{{}}," +
+        $"\"nodes\":[{nodes ?? "{\"index\":0,\"name\":\"Dash\",\"kind\":\"WinkPos\",\"params\":{\"distance\":5.0,\"radius\":1.2,\"shape\":\"sphere\",\"target\":\"enemy\",\"hit_over\":false},\"charge\":{},\"show\":{}}"}]}}";
+    void HeroMod(string root, string folder, string id, string heroes, string skills = null, string requires = "")
     {
         var d = Path.Combine(root, folder);
         Directory.CreateDirectory(Path.Combine(d, "logic"));
-        File.WriteAllText(Path.Combine(d, "mod.json"), $"{{\"id\":\"{id}\",\"version\":\"1\",\"requires\":[],\"modules\":[\"h\"]}}");
-        File.WriteAllText(Path.Combine(d, "client.json"), $"{{\"heroes\":[{heroes}]}}");
+        File.WriteAllText(Path.Combine(d, "mod.json"), $"{{\"id\":\"{id}\",\"version\":\"1\",\"requires\":[{requires}],\"modules\":[\"h\"]}}");
+        File.WriteAllText(Path.Combine(d, "client.json"), skills == null ? $"{{\"heroes\":[{heroes}]}}" : $"{{\"heroes\":[{heroes}],\"skills\":[{skills}]}}");
         File.WriteAllText(Path.Combine(d, "logic", "h.pyc"), "x");
     }
     string H(int sid, string extra = "") => $"{{\"sid\":{sid},\"base\":220,\"name\":{{\"SimpleCN\":\"拳师\"}},\"desc\":{{\"SimpleCN\":\"简介\"}}{extra}}}";
@@ -471,16 +474,17 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
     Check("英雄：跨 mod SID 冲突", !dup.Ok && dup.Error.Contains("501") && dup.Error.Contains("'a'") && dup.Error.Contains("'b'"), dup.Error);
     root = NewRoot(); HeroMod(root, "a", "a", H(501) + "," + H(501));
     Check("英雄：同一 mod 内 SID 冲突", !ModScanner.Scan(root).Ok);
-    root = NewRoot(); HeroMod(root, "a", "a", H(501, ",\"extra_skills\":[{\"key\":\"Z\",\"skill\":9061},{\"key\":\"F5\",\"skill\":9062}]"));
+    root = NewRoot(); HeroMod(root, "a", "a", H(501, ",\"extra_skills\":[{\"key\":\"Z\",\"skill\":9061},{\"key\":\"F5\",\"skill\":9062}]"), SkillJson(9061, "X") + "," + SkillJson(9062, "Y"));
     var ex = ModScanner.Scan(root);
     Check("英雄：额外技能键解析", ex.Ok && ex.Mods[0].Heroes[0].ExtraSkills.Count == 2 && ex.Mods[0].Heroes[0].ExtraSkills[0] == ("Z", 9061) && ex.Mods[0].Heroes[0].ExtraSkills[1] == ("F5", 9062), ex.Error);
     foreach (var key in new[] { "E", "W", "z", "Space", "F13", "" })
     {
-        root = NewRoot(); HeroMod(root, "a", "a", H(501, $",\"extra_skills\":[{{\"key\":\"{key}\",\"skill\":9061}}]"));
+        root = NewRoot(); HeroMod(root, "a", "a", H(501, $",\"extra_skills\":[{{\"key\":\"{key}\",\"skill\":9061}}]"), SkillJson(9061, "X"));
         Check($"英雄：额外技能键 '{key}' 不可用", !ModScanner.Scan(root).Ok);
     }
-    root = NewRoot(); HeroMod(root, "a", "a", H(501, ",\"extra_skills\":[{\"key\":\"Z\",\"skill\":1},{\"key\":\"Z\",\"skill\":2}]"));
-    Check("英雄：额外技能键重复", !ModScanner.Scan(root).Ok);
+    root = NewRoot(); HeroMod(root, "a", "a", H(501, ",\"extra_skills\":[{\"key\":\"Z\",\"skill\":9061},{\"key\":\"Z\",\"skill\":9062}]"), SkillJson(9061, "X") + "," + SkillJson(9062, "Y"));
+    var dupKey = ModScanner.Scan(root);
+    Check("英雄：额外技能键重复", !dupKey.Ok && dupKey.Error.Contains("重复"), dupKey.Error);
     Check("英雄：额外技能键判定", ModScanner.ExtraKeyOk("Z") && ModScanner.ExtraKeyOk("Mouse4") && ModScanner.ExtraKeyOk("Alpha5") && !ModScanner.ExtraKeyOk("Alpha1") && !ModScanner.ExtraKeyOk("R") && !ModScanner.ExtraKeyOk(null));
     root = NewRoot(); Mod(root, "a", "a");
     Check("英雄：没有 heroes 的 mod 英雄列表为空", ModScanner.Scan(root).Mods[0].Heroes.Count == 0);
@@ -559,6 +563,151 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
     Check("按钮自下而上排，不越出面板", SmithThird.ButtonY(0) < SmithThird.ButtonY(1) && SmithThird.ButtonY(2) + SmithThird.ButtonHeight / 2f <= SmithThird.PanelHeight / 2f && SmithThird.ButtonsTop(3) < SmithThird.PanelHeight / 2f);
     Check("标题", SmithThird.Title("铭刻手炮", 5, true) == "铭刻手炮  等级5" && SmithThird.Title(null, 0, false) == "Starting weapon");
     Check("日志写清各按钮", SmithThird.Describe(9, 1960, 5, new[] { "A", "B" }, b).Contains("升级:300") && SmithThird.Describe(9, 1960, 5, null, b).Contains("蚀刻:600(灰)"));
+}
+
+// ---- @skill：client.json 解析与校验、节点号、蓄力插值、按键状态机、技能栏数字、击飞抛物线 ----
+{
+    string Node(int index, string kind, string pars, string charge = "{}", string show = "{}") =>
+        $"{{\"index\":{index},\"name\":\"N{index}\",\"kind\":\"{kind}\",\"params\":{pars},\"charge\":{charge},\"show\":{show}}}";
+    string SkillMod(string root, string folder, string id, string skills, string heroes = "", string requires = "")
+    {
+        var d = Path.Combine(root, folder);
+        Directory.CreateDirectory(Path.Combine(d, "logic"));
+        File.WriteAllText(Path.Combine(d, "mod.json"), $"{{\"id\":\"{id}\",\"version\":\"1\",\"requires\":[{requires}],\"modules\":[\"s\"]}}");
+        File.WriteAllText(Path.Combine(d, "client.json"), $"{{\"skills\":[{skills}],\"heroes\":[{heroes}]}}");
+        File.WriteAllText(Path.Combine(d, "logic", "s.pyc"), "x");
+        return d;
+    }
+    string Skill(int sid, string key, string nodes, bool hold = false, string show = "{}") =>
+        $"{{\"sid\":{sid},\"key\":\"{key}\",\"name\":{{\"SimpleCN\":\"崩拳\",\"English\":\"Fist\"}},\"desc\":{{\"SimpleCN\":\"d\"}},\"icon\":\"icons/a.png\",\"cooldown\":6.0,\"hold\":{(hold ? "true" : "false")},\"charge_time\":0.8,\"forbid_rule\":0,\"show\":{show},\"nodes\":[{nodes}]}}";
+    string HeroJ(int sid, string extra) => $"{{\"sid\":{sid},\"base\":205,\"name\":{{\"SimpleCN\":\"拳师\"}},\"desc\":{{}},\"extra_skills\":[{extra}]}}";
+
+    var wink = Node(0, "WinkPos", "{\"radius\":1.4,\"shape\":\"sphere\",\"target\":\"enemy\",\"hit_over\":false,\"acceleration\":1.0,\"decrease\":2.0,\"up_speed\":0.0}",
+                    "{\"distance\":[4.0,12.0],\"speed\":[22.0,32.0]}", "{\"hit\":[{\"do\":\"camera_shake\",\"amp\":[0.0,0.0,3.0],\"speed\":12.0,\"time\":0.15,\"delay\":0.0}]}");
+    var timer = Node(1, "Timer", "{\"time\":0.3,\"times\":2}");
+    var showStart = "{\"start\":[{\"do\":\"weapon_down\",\"time\":0.1,\"delay\":0.0}],\"end\":[{\"do\":\"weapon_up\",\"time\":0.2,\"delay\":0.5}]}";
+    var root = NewRoot();
+    var dir = SkillMod(root, "a", "a", Skill(9081, "Z", wink + "," + timer, true, showStart), HeroJ(540, "{\"key\":null,\"skill\":9081}"));
+    var scan = ModScanner.Scan(root);
+    var k = scan.Ok ? scan.Mods[0].Skills[0] : null;
+    Check("@skill：解析 sid / 键 / 名字 / 冷却 / 蓄力 / 图标 / 禁止规则", k != null && k.Sid == 9081 && k.Key == "Z" && k.Name["English"] == "Fist" && k.Cooldown == 6.0 && k.Hold &&
+          k.ChargeTime == 0.8 && k.Icon == "icons/a.png" && k.ForbidRule == 0 && k.ModDir == dir, scan.Error);
+    Check("@skill：节点图（种类、固定参数、蓄力区间、字符串与布尔参数）", k != null && k.Nodes.Count == 2 && k.Nodes[0].Kind == "WinkPos" && k.Nodes[1].Kind == "Timer" &&
+          k.Nodes[0].Num["radius"] == 1.4 && k.Nodes[0].Str["shape"] == "sphere" && !k.Nodes[0].Flag["hit_over"] && k.Nodes[0].Charge["distance"] == (4.0, 12.0) &&
+          k.Nodes[1].Num["time"] == 0.3 && k.Nodes[1].Num["times"] == 2);
+    Check("@skill：表现时间线（步骤名、参数、三元组、延时）", k != null && k.Show["start"][0].Do == "weapon_down" && k.Show["end"][0].Delay == 0.5 &&
+          k.Nodes[0].Show["hit"][0].Do == "camera_shake" && k.Nodes[0].Show["hit"][0].Vec.Length == 3 && k.Nodes[0].Show["hit"][0].Vec[2] == 3.0 && k.Nodes[0].Show["hit"][0].Num["speed"] == 12.0);
+    Check("@skill：英雄额外技能没写键 -> 取 @skill 的 key", scan.Ok && scan.Mods[0].Heroes[0].ExtraSkills[0] == ("Z", 9081), scan.Error);
+
+    root = NewRoot();
+    SkillMod(root, "a", "a", Skill(9081, "Z", wink.Replace("\"index\":0", "\"index\":0"), true));
+    SkillMod(root, "b", "b", "", HeroJ(541, "{\"key\":null,\"skill\":9081},{\"key\":\"X\",\"skill\":9081}"), "\"a\"");
+    var cross = ModScanner.Scan(root);
+    Check("@skill：别的 mod 的技能也能当额外技能（键由加载器补），同一技能可在不同键上", cross.Ok && cross.Mods[1].Heroes[0].ExtraSkills[0] == ("Z", 9081) &&
+          cross.Mods[1].Heroes[0].ExtraSkills[1] == ("X", 9081), cross.Error);
+
+    void Bad(string name, string skills, string heroes = "", string contains = null)
+    {
+        var r0 = NewRoot();
+        SkillMod(r0, "a", "a", skills, heroes);
+        var res = ModScanner.Scan(r0);
+        Check("@skill 校验：" + name, !res.Ok && (contains == null || res.Error.Contains(contains)), res.Error);
+    }
+
+    Bad("SID 不在 9001-9999", Skill(9000, "Z", timer.Replace("\"index\":1", "\"index\":0")), contains: "9001");
+    Bad("键不可用", Skill(9081, "F", timer.Replace("\"index\":1", "\"index\":0")), contains: "按键");
+    Bad("没有节点", Skill(9081, "Z", ""), contains: "节点数");
+    Bad("节点编号不是按顺序", Skill(9081, "Z", timer), contains: "编号");
+    Bad("不认识的节点种类", Skill(9081, "Z", Node(0, "Laser", "{}")), contains: "种类");
+    Bad("冲刺缺 distance", Skill(9081, "Z", Node(0, "WinkPos", "{\"speed\":20.0}")), contains: "distance");
+    Bad("不蓄力的技能有蓄力区间", Skill(9081, "Z", wink), contains: "蓄力");
+    Bad("不认识的表现步骤", Skill(9081, "Z", timer.Replace("\"index\":1", "\"index\":0"), false, "{\"start\":[{\"do\":\"sound\",\"delay\":0.0}]}"), contains: "表现步骤");
+    Bad("同一 mod 内重号", Skill(9081, "Z", timer.Replace("\"index\":1", "\"index\":0")) + "," + Skill(9081, "X", timer.Replace("\"index\":1", "\"index\":0")), contains: "9081");
+    Bad("英雄额外技能不是 @skill", Skill(9081, "Z", timer.Replace("\"index\":1", "\"index\":0")), HeroJ(540, "{\"key\":\"X\",\"skill\":9060}"), "9060");
+    root = NewRoot();
+    Mod(root, "a", "a");
+    File.WriteAllText(Path.Combine(root, "a", "client.json"), "{\"weapons\":[],\"attacks\":[{\"sid\":9081,\"base\":1331,\"name\":{}}]}");
+    SkillMod(root, "b", "b", Skill(9081, "Z", timer.Replace("\"index\":1", "\"index\":0")));
+    var clash = ModScanner.Scan(root);
+    Check("@skill 与 @attack 跨 mod 重号", !clash.Ok && clash.Error.Contains("9081") && clash.Error.Contains("'a'") && clash.Error.Contains("'b'"), clash.Error);
+
+    // 节点号与插值：与逻辑层 _skillspec.node_id / node_values 用同样的数核对（SDK 测试 test_interpolation_formula）
+    Check("节点号 = 声明序号 << 8", SkillMath.NodeId(0) == 0 && SkillMath.NodeId(1) == 256 && SkillMath.NodeId(2) == 512);
+    var n0 = k.Nodes[0];
+    Check("蓄力插值（0.25：距离 6.0、速度 24.5；固定参数不变；比例夹到 0..1）",
+          Math.Abs(SkillMath.Value(n0, "distance", 0.25) - 6.0) < 1e-9 && Math.Abs(SkillMath.Value(n0, "speed", 0.25) - 24.5) < 1e-9 &&
+          SkillMath.Value(n0, "radius", 0.9) == 1.4 && SkillMath.Value(n0, "distance", 2) == 12.0 && SkillMath.Value(n0, "distance", -1) == 4.0 && SkillMath.Value(n0, "nope", 0.5, 7) == 7);
+    Check("蓄力比例上报（千分比，四舍六入五成双，同 Python round）", SkillMath.ToWire(0.4567) == 457 && SkillMath.ToWire(1.5) == 1000 && SkillMath.ToWire(-1) == 0 && SkillMath.ToWire(0.0005) == 0);
+    Check("蓄力比例 = 按住时长 / 蓄满时长，封顶 1", SkillMath.ChargeRatio(0.4, 0.8) == 0.5 && SkillMath.ChargeRatio(3, 0.8) == 1 && SkillMath.ChargeRatio(1, 0) == 1);
+    Check("技能栏读秒", SkillMath.CooldownText(0) == "" && SkillMath.CooldownText(3.42) == "3.4" && SkillMath.CooldownText(12.1) == "13" && SkillMath.CooldownText(0.04) == "");
+    Check("冷却遮罩比例", SkillMath.CooldownFraction(3, 6) == 0.5 && SkillMath.CooldownFraction(9, 6) == 1 && SkillMath.CooldownFraction(1, 0) == 0);
+
+    // 按键状态机
+    var st = new SkillKeyState();
+    Check("不蓄力：按下即放；不允许时不放", SkillInputLogic.Step(st, true, false, true, false, 1, 0, out var r0) == SkillDecision.Fire && r0 == 0 &&
+          SkillInputLogic.Step(st, true, false, false, false, 1, 0, out _) == SkillDecision.None);
+    st = new SkillKeyState();
+    var a1 = SkillInputLogic.Step(st, true, false, true, true, 0.8, 10.0, out _);
+    var a2 = SkillInputLogic.Step(st, false, false, true, true, 0.8, 10.2, out _);
+    var mid = st.LastRatio;
+    var a3 = SkillInputLogic.Step(st, false, true, true, true, 0.8, 10.4, out var r1);
+    Check("蓄力：按下开始、按住累计、松开按比例放", a1 == SkillDecision.StartCharge && a2 == SkillDecision.None && Math.Abs(mid - 0.25) < 1e-9 && a3 == SkillDecision.Fire && Math.Abs(r1 - 0.5) < 1e-9 && !st.Charging);
+    st = new SkillKeyState();
+    SkillInputLogic.Step(st, true, false, true, true, 0.8, 0, out _);
+    SkillInputLogic.Step(st, false, true, true, true, 0.8, 5, out var r2);
+    Check("蓄力：超过蓄满时长封顶 1", r2 == 1);
+    st = new SkillKeyState();
+    SkillInputLogic.Step(st, true, false, true, true, 0.8, 0, out _);
+    var c1 = SkillInputLogic.Step(st, false, false, false, true, 0.8, 0.1, out _);
+    var c2 = SkillInputLogic.Step(st, false, true, true, true, 0.8, 0.2, out _);
+    Check("蓄力中不允许了（死亡 / 开界面）-> 取消，之后松开不放", c1 == SkillDecision.Cancel && c2 == SkillDecision.None && !st.Charging);
+    st = new SkillKeyState();
+    Check("冷却中按下蓄力技能 -> 不开始蓄力", SkillInputLogic.Step(st, true, false, false, true, 0.8, 0, out _) == SkillDecision.None && !st.Charging);
+
+    // 击飞
+    var arc = LaunchArc.Start(0, 3.0, 1.0);
+    var ok = arc.Height(0) == 0 && Math.Abs(arc.Height(0.4) - 3.0) < 1e-9 && arc.Height(0.5) == 3.0 && arc.Height(1.0) == 0 && arc.Height(1.5) == 0;
+    var prev = -1.0; var rising = true;
+    for (var t = 0.0; t <= 0.4; t += 0.02) { var hh = arc.Height(t); rising &= hh >= prev - 1e-12; prev = hh; }
+    var falling = true; prev = 99;
+    for (var t = 0.55; t <= 1.0; t += 0.02) { var hh = arc.Height(t); falling &= hh <= prev + 1e-12; prev = hh; }
+    Check("抛物线：0 起、0.4 处到峰、滞空、按时落地；上升单调、下落单调", ok && rising && falling && !arc.Done(0.99) && arc.Done(1.0));
+    Check("抛物线：上升先快后慢（前一半走完大半高度）", arc.Height(0.2) > 0.7 * 3.0);
+    var re = LaunchArc.Start(0.4, 3.0, 1.0, arc);
+    Check("连续击飞：从当前高度重新起抛，峰值 max(新高度, 当前 + 新高度×0.5)", Math.Abs(re.Y0 - 3.0) < 1e-9 && Math.Abs(re.Peak - 4.5) < 1e-9 && Math.Abs(re.Height(0.4) - 3.0) < 1e-9);
+    var capped = LaunchArc.Start(0, 7.0, 1.0, LaunchArc.Start(-0.4, 7.0, 1.0));
+    Check("连续击飞：峰值封顶 8 米", capped.Peak == LaunchArc.MaxPeak);
+    var dropArc = LaunchArc.Start(0, 4.0, 2.0);
+    dropArc.Drop(0.8);
+    var h0 = dropArc.DropH0;
+    var tLand = Math.Sqrt(2 * h0 / LaunchArc.Gravity);
+    Check("抛起中死亡：从当前高度自由落体，按重力落地", h0 > 0 && !dropArc.Done(0.8 + tLand * 0.5) && dropArc.Done(0.8 + tLand + 1e-6) && dropArc.Height(0.8 + tLand + 1) == 0);
+    Check("击飞消息格式（与 _fx.message 一致）", LaunchMsg.Format(3.5, 1.0) == "gfmod:launch:3.50:1.00" &&
+          LaunchMsg.TryParse("gfmod:launch:3.50:1.00", out var mh, out var mt) && mh == 3.5 && mt == 1.0);
+    Check("击飞消息：拒绝坏格式与越界", !LaunchMsg.TryParse("gfmod:launch:3.5", out _, out _) && !LaunchMsg.TryParse("gfmod:launch:9:1", out _, out _) &&
+          !LaunchMsg.TryParse("gfmod:launch:x:1", out _, out _) && !LaunchMsg.TryParse("Attack", out _, out _) && !LaunchMsg.TryParse(null, out _, out _) &&
+          !LaunchMsg.TryParse("gfmod:launch:3:0.01", out _, out _));
+    var lim = new DiagLimiter();
+    Check("诊断限流", lim.Allow("a", 2) && lim.Allow("a", 2) && !lim.Allow("a", 2) && lim.Allow("b", 1));
+
+    // 示例 mod 的产物（若已打包）：解析通过、三个技能、英雄键位
+    var built = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../examples/build"));
+    if (Directory.Exists(Path.Combine(built, "example_brawler")))
+    {
+        var tmp = NewRoot();
+        CopyDir(Path.Combine(built, "example_brawler"), Path.Combine(tmp, "example_brawler"));
+        var ex = ModScanner.Scan(tmp);
+        Check("示例 example_brawler：三个 @skill、英雄键位 Z/G/V", ex.Ok && ex.Mods[0].Skills.Count == 3 &&
+              string.Join(",", ex.Mods[0].Heroes[0].ExtraSkills.ConvertAll(e => e.Key + "=" + e.Skill)) == "Z=9081,G=9082,V=9083", ex.Error);
+    }
+    else Console.WriteLine("skip 示例 example_brawler：没有 examples/build/example_brawler（先 gfmod build）");
+}
+
+void CopyDir(string from, string to)
+{
+    Directory.CreateDirectory(to);
+    foreach (var f in Directory.GetFiles(from)) File.Copy(f, Path.Combine(to, Path.GetFileName(f)));
+    foreach (var d in Directory.GetDirectories(from)) CopyDir(d, Path.Combine(to, Path.GetFileName(d)));
 }
 
 // ---- Harmony 补丁目标核对：读 interop 程序集的元数据，目标方法必须存在，且没写参数类型时不能有重载（否则运行时 Ambiguous match，PatchAll 中断）----

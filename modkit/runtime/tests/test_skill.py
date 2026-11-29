@@ -1,0 +1,457 @@
+import importlib
+import os
+import sys
+
+import pytest
+
+from test_boot import add_mods, session
+from test_hero import declare_hero
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+MODKIT = os.path.dirname(os.path.dirname(HERE))
+BRAWLER = os.path.join(MODKIT, 'examples', 'example_brawler')
+
+
+def declare_skill(game, sid=9081, mod='alpha', key='Z', cooldown=6.0, hold=False, charge_time=1.0, nodes=None, attrs=None, name=None):
+    """nodes: [(类名, 原语名, {类属性})]，按顺序成为节点 0、1、2……"""
+    gm = game.gfmod
+    body = {'__module__': 'gfmods.%s.x' % mod}
+    body.update(attrs or {})
+    for sName, sKind, dBody in (nodes if nodes is not None else [('Dash', 'WinkPos', {'distance': 6.0})]):
+        body[sName] = type(sName, (getattr(gm.node, sKind),), dict(dBody, __module__='gfmods.%s.x' % mod))
+    cls = type('Skill%d' % sid, (object,), body)
+    gm._registry.declare('skill', mod, sid, None, cls, {'key': key, 'name': name or {'SimpleCN': '技能%d' % sid}, 'desc': None,
+                                                        'icon': None, 'cooldown': cooldown, 'hold': hold, 'charge_time': charge_time})
+    return cls
+
+
+def apply(game):
+    return game.gfmod._registry.apply()
+
+
+class FakeGame(object):
+    def __init__(self):
+        self.objects = {}
+
+    def GetObject(self, iID, iFlag=0):
+        return self.objects.get(iID)
+
+
+class FakeSkill(object):
+    """照真游戏 CSkill 的字段：节点数据按节点号放在 m_NetReceive，命中目标在 m_Update['CurVID']。"""
+    m_FakeDrive = True
+
+    def __init__(self, net=None, check=2, game=None):
+        self.m_NetReceive = net or {}
+        self.m_CheckType = check
+        self.m_Update = {}
+        self.m_Cache = {'Att': 1000}
+        self.m_HaltRS = None
+        self.m_Base = {'AID': 7}
+        self.m_Game = game or FakeGame()
+        self.m_Stack, self.m_Shown, self.m_Ctrl, self.halted = [], [], [], []
+        self.m_TempInitCrt = None
+        self._idx = {}
+
+    def GetCartoonIndex(self, iSID):
+        n = self._idx.get(iSID, 0)
+        self._idx[iSID] = n + 1
+        return n
+
+    def Halt(self, rs):
+        self.halted.append(rs)
+        self.m_HaltRS = rs
+
+
+def module(game, sid):
+    return game.cl_perform.g_PerformModule[sid]
+
+
+def charge_net(node_index, permille):
+    S = importlib.import_module('gfmod._skillspec')
+    return {S.node_id(node_index): {'Dict': {S.CHARGE_KEY: permille}}}
+
+
+# ---- 生成与登记 ----
+
+def test_module_generated_and_registered(game):
+    declare_skill(game, nodes=[('Dash', 'WinkPos', {'distance': 6.0}), ('Wave', 'DirectPos', {'radius': 4.0}), ('Wait', 'Timer', {'time': 0.3})])
+    apply(game)
+    oMod = module(game, 9081)
+    assert oMod.__name__ == 'gfmods_gen.skill.p9081' and sys.modules[oMod.__name__] is oMod
+    assert game.cl_perform.load.g_PerformPath[9081] == 'gfmods_gen.skill'
+    oCls = game.cl_perform.GetPerformModule(9081)
+    common = importlib.import_module('cl_perform.commonative')
+    defines = importlib.import_module('cl_perform.cartoon.defines')
+    assert oCls.__mro__[1] is common.CPerform and oCls.m_PFType == common.PF_TYPE_COMMON      # 非生涯类型：客户端不会拿它重建 E 位
+    assert oCls.m_SID == 9081 and oCls.m_Name == '技能9081'
+    assert oCls.m_BaseAttrData == {'ColdTime': 600, 'MaxCover': 1, 'UseInterval': 0, 'MinUseEnergy': 0}
+    assert oCls.m_ExtSynAttr == {'ColdTime': 1, 'MaxCover': 1}
+    assert oCls.m_ForbidRule == 1044 and oCls.m_CheckForbid == 1013 and oCls.m_ExtPerform == ()
+    assert oCls.m_ActionInfo[1] is oMod.Action and oCls.m_EndActionInfo[1] is oMod.End and oCls.m_HaltActionInfo[1] is oMod.Halt
+    c0, c1, c2 = oMod.CCartoon0, oMod.CCartoon1, oMod.CCartoon2
+    assert (c0.m_SID, c1.m_SID, c2.m_SID) == (0, 1, 2)
+    assert issubclass(c0, defines.WinkPosCartoon) and issubclass(c1, defines.DirectPosCartoon) and issubclass(c2, defines.TimerCartoon)
+    assert c0._gf_next is c1 and c1._gf_next is c2 and c2._gf_next is None
+    assert c0.__module__ == oMod.__name__
+    st = game.gfmod._registry.state()
+    assert st['skills'] == [9081]
+
+
+def test_attrs_merge_and_override(game):
+    declare_skill(game, attrs={'m_BaseAttrData': {'Att': 5, 'ColdTime': 300}, 'm_ForbidRule': 0, 'm_ExtSynAttr': {'Att': 1}}, cooldown=8)
+    apply(game)
+    oCls = game.cl_perform.GetPerformModule(9081)
+    assert oCls.m_BaseAttrData['ColdTime'] == 300 and oCls.m_BaseAttrData['Att'] == 5 and oCls.m_BaseAttrData['MaxCover'] == 1
+    assert oCls.m_ForbidRule == 0
+    assert oCls.m_ExtSynAttr == {'Att': 1, 'ColdTime': 1, 'MaxCover': 1}
+
+
+def _bad_node_class(game):
+    return type('Plain', (object,), {})
+
+
+@pytest.mark.parametrize('kw,msg', [
+    ({'sid': 9000}, 'out of range'),
+    ({'sid': 10000}, 'out of range'),
+    ({'key': 'F'}, 'not allowed'),
+    ({'key': 'z'}, 'not allowed'),
+    ({'cooldown': 0}, 'cooldown'),
+    ({'cooldown': True}, 'cooldown'),
+    ({'nodes': []}, 'at least one node'),
+    ({'nodes': [('Dash', 'WinkPos', {})]}, '缺少参数 distance'),
+    ({'nodes': [('Dash', 'WinkPos', {'distanse': 3.0})]}, 'unknown parameter'),
+    ({'nodes': [('Dash', 'WinkPos', {'distance': 99.0})]}, '超出范围'),
+    ({'nodes': [('Dash', 'WinkPos', {'distance': 5.0, 'shape': 'cube'})]}, '之一'),
+    ({'nodes': [('Dash', 'WinkPos', {'charge': {'distance': [3.0, 8.0]}})]}, 'hold=True'),
+    ({'hold': True, 'nodes': [('Dash', 'WinkPos', {'distance': 5.0, 'charge': {'distance': [3.0, 8.0]}})]}, '只能写一处'),
+    ({'hold': True, 'nodes': [('W', 'Timer', {'time': 1.0, 'charge': {'time': [1.0, 2.0]}})]}, '不能随蓄力变化'),
+    ({'nodes': [('J', 'JumpCrash', {})]}, '预留'),
+    ({'nodes': [('W', 'Timer', {'time': 1.0, 'show': {'hit': [{'do': 'sound'}]}})]}, '预留'),
+    ({'nodes': [('W', 'Timer', {'time': 1.0, 'show': {'boom': []}})]}, '未知事件'),
+    ({'attrs': {'m_SID': 1}}, 'cannot be set'),
+    ({'attrs': {'m_PFType': 1}}, 'cannot be set'),
+    ({'attrs': {'show': {'start': [{'do': 'fov', 'delta': 99.0}]}}}, '超出范围'),
+    ({'charge_time': 0.0, 'hold': True}, 'charge_time'),
+])
+def test_invalid_declarations(game, kw, msg):
+    declare_skill(game, **kw)
+    with pytest.raises(ValueError, match=msg):
+        apply(game)
+    assert 9081 not in game.cl_perform.g_PerformModule
+
+
+def test_inner_class_must_be_primitive(game):
+    cls = declare_skill(game)
+    cls.Helper = type('Helper', (object,), {})
+    with pytest.raises(ValueError, match='must derive from a node primitive'):
+        apply(game)
+
+
+def test_sid_shared_with_attack_and_game(game):
+    from test_attack import declare_attack
+    declare_attack(game, sid=9081, base=9404)
+    declare_skill(game, sid=9081)
+    with pytest.raises(ValueError, match='also declared by @attack'):
+        apply(game)
+    assert 9081 not in game.cl_perform.g_PerformModule
+
+
+def test_sid_used_by_game(game):
+    declare_skill(game, sid=9404)
+    with pytest.raises(ValueError, match='already used by the game'):
+        apply(game)
+
+
+def test_idempotent_and_reapply(game):
+    declare_skill(game)
+    apply(game)
+    oMod = module(game, 9081)
+    apply(game)                          # 同一轮的声明再应用一次：模块不变
+    assert module(game, 9081) is oMod
+    reg = game.gfmod._registry
+    reg.clear()
+    declare_skill(game)                  # 重新导入 mod（新一轮声明）：重建模块，号仍是自己的
+    apply(game)
+    assert module(game, 9081) is not oMod and module(game, 9081).__name__ == 'gfmods_gen.skill.p9081'
+
+
+def test_failure_later_in_round_rolls_back(game):
+    declare_skill(game)
+    game.gfmod._registry.declare('patch_weapon', 'alpha', 1999, None, type('P', (object,), {'__module__': 'gfmods.alpha.x'}),
+                                 {'name': None, 'desc': None, 'skills': None, 'effects': None})
+    before_mod = dict(game.cl_perform.g_PerformModule)
+    before_path = dict(game.cl_perform.load.g_PerformPath)
+    with pytest.raises(ValueError):
+        apply(game)
+    assert dict(game.cl_perform.g_PerformModule) == before_mod
+    assert dict(game.cl_perform.load.g_PerformPath) == before_path
+
+
+# ---- 逻辑层节点：用模拟的客户端节点数据驱动 ----
+
+def test_action_drives_nodes_with_client_data(game):
+    hits = []
+
+    def Hit(cls, skill):
+        hits.append((cls.m_SID, skill.m_Update['CurVID'], cls.param(skill, 'distance'), cls.charge(skill)))
+
+    declare_skill(game, hold=True, nodes=[
+        ('Dash', 'WinkPos', {'charge': {'distance': [4.0, 12.0], 'speed': [20.0, 30.0]}, 'radius': 1.5, 'Hit': classmethod(Hit)}),
+        ('Wait', 'Timer', {'time': 0.3, 'times': 2})])
+    apply(game)
+    oMod = module(game, 9081)
+    defs = importlib.import_module('cl_commondefines')
+    skill = FakeSkill(net=charge_net(0, 500))
+    oMod.Action(skill)
+    assert [d['ID'] for d in skill.m_Stack] == [0]                     # 节点 0：m_SID 0、序号 0 -> 节点号 0
+    cls, args, kw = skill.m_Shown[0]
+    assert cls is oMod.CCartoon0
+    assert args == (0, 25.0, [1.5], []) and kw['dashshape'] == defs.ATT_SHAPE_SPHERE and kw['targettype'] == defs.OBJ_ENEMY
+    assert kw['acceleration'] == 1.0 and kw['decrease'] == 2.0 and kw['hitOver'] is False
+    # 客户端报上来的命中：逻辑层的节点 Update 对每个受击者设 CurVID 再调 Hit
+    skill.m_Update['CurVID'] = 42
+    oMod.CCartoon0.Hit(skill)
+    assert hits == [(0, 42, 8.0, 0.5)]
+    # 节点结束：建下一个（Timer，节点号 1 << 8 = 256）
+    oMod.CCartoon0.End(skill)
+    assert [d['ID'] for d in skill.m_Stack] == [0, 256]
+    cls, args, kw = skill.m_Shown[1]
+    assert cls is oMod.CCartoon1 and args == (30, 2)
+    oMod.CCartoon1.End(skill)                                            # 最后一个节点结束不再建
+    assert len(skill.m_Stack) == 2
+
+
+def test_charge_absent_is_zero_and_shared_by_later_nodes(game):
+    declare_skill(game, hold=True, nodes=[('Wait', 'Timer', {'time': 0.2}),
+                                          ('Wave', 'DirectPos', {'charge': {'radius': [2.0, 6.0]}})])
+    apply(game)
+    oMod = module(game, 9081)
+    skill = FakeSkill()
+    oMod.Action(skill)
+    assert game.gfmod.charge(skill) == 0.0
+    skill.m_NetReceive.update(charge_net(1, 1000))
+    oMod.CCartoon0.End(skill)
+    cls, args, kw = skill.m_Shown[1]
+    assert args == ([6.0],) and kw['multipleExplode'] is False and kw['explosion'] is False
+    assert game.gfmod.charge(skill) == 1.0
+
+
+def test_server_checked_cast_halts(game):
+    declare_skill(game)
+    apply(game)
+    skill = FakeSkill(check=1)
+    module(game, 9081).Action(skill)
+    assert skill.halted == ['gfmod-no-client'] and skill.m_Shown == []
+
+
+def test_author_errors_are_logged_not_raised(game):
+    def Hit(cls, skill):
+        raise RuntimeError('boom')
+
+    def Start(cls, skill):
+        skill.m_Update['started'] = cls.__name__
+
+    declare_skill(game, nodes=[('Dash', 'WinkPos', {'distance': 5.0, 'Hit': classmethod(Hit)})], attrs={'Start': classmethod(Start)})
+    apply(game)
+    skill = FakeSkill()
+    module(game, 9081).Action(skill)
+    assert skill.m_Update['started'] == 'Skill9081'
+    module(game, 9081).CCartoon0.Hit(skill)        # 不抛出
+
+
+def test_helpers_kept_on_node_class(game):
+    def bonus(cls, skill):
+        return 3
+
+    declare_skill(game, nodes=[('Dash', 'WinkPos', {'distance': 5.0, 'bonus': classmethod(bonus)})])
+    apply(game)
+    assert module(game, 9081).CCartoon0.bonus(None) == 3
+
+
+def test_inspect(game):
+    declare_skill(game, nodes=[('Dash', 'WinkPos', {'distance': 5.0}), ('Wait', 'Timer', {'time': 0.2})])
+    apply(game)
+    info = importlib.import_module('gfmod._skill').inspect_skill(9081)
+    assert info['found'] and info['cold_time'] == 600
+    assert info['nodes'] == [{'sid': 0, 'id': 0, 'kind': 'WinkPos', 'name': 'Dash'}, {'sid': 1, 'id': 256, 'kind': 'Timer', 'name': 'Wait'}]
+
+
+# ---- 英雄的额外技能 ----
+
+def test_hero_extra_skills_take_skill_keys(game):
+    declare_skill(game, sid=9081, key='Z')
+    declare_skill(game, sid=9082, key='G')
+    declare_hero(game, extra=[9081, {'skill': 9082, 'key': 'X'}])
+    apply(game)
+    new, base = game.cl_hero.GetHeroData(501), game.cl_hero.GetHeroData(220)
+    assert new.m_PerformList == base.m_PerformList + (9081, 9082)
+    assert new.m_HeroPerform == base.m_HeroPerform
+    assert importlib.import_module('gfmod._hero').decl_of(501)['extra_resolved'] == [{'key': 'Z', 'skill': 9081}, {'key': 'X', 'skill': 9082}]
+
+
+@pytest.mark.parametrize('extra,msg', [
+    ([9058], 'must be declared with @skill'),          # @attack 派生（生涯类型）：会抢 E 位
+    ([1331], 'must be declared with @skill'),          # 原版技能
+    ([{'key': 'Z', 'skill': 9081}, {'key': 'Z', 'skill': 9082}], 'twice'),
+    ([9081, {'skill': 9082, 'key': 'Z'}], 'twice'),
+    ([{'skill': 9081, 'key': 'E'}], 'not allowed'),
+    ([{'key': 'Z'}], 'each extra skill'),
+    ({'Z': 1}, 'list'),
+    (['9081'], 'each extra skill'),
+])
+def test_hero_extra_skills_invalid(game, extra, msg):
+    from test_attack import declare_attack
+    declare_attack(game, sid=9058, base=1332)
+    declare_skill(game, sid=9081, key='Z')
+    declare_skill(game, sid=9082, key='G')
+    declare_hero(game, extra=extra)
+    with pytest.raises(ValueError, match=msg):
+        apply(game)
+    assert game.cl_hero.GetHeroData(501) is None
+
+
+# ---- 示例 mod：源码原样执行，SDK 提取的节点图与运行时生成的一致 ----
+
+def _brawler_files():
+    with open(os.path.join(BRAWLER, 'logic', 'brawler.py'), encoding='utf-8') as f:
+        return {'brawler.py': f.read()}
+
+
+def test_example_brawler_boots_and_matches_sdk(game, finder_mod, tmp_path):
+    mods = add_mods(tmp_path, finder_mod, [('example_brawler', _brawler_files())])
+    st = game.gfmod._boot(session(mods))
+    assert st['ok'], st['error']
+    assert st['skills'] == [9081, 9082, 9083] and st['heroes'] == [540]
+    sys.path.insert(0, os.path.join(MODKIT, 'sdk'))
+    try:
+        extract = importlib.import_module('gfmod_sdk.extract')
+        decls = [d for d in extract.read_declarations(os.path.join(BRAWLER, 'logic', 'brawler.py')) if d['kind'] == 'skill']
+    finally:
+        sys.path.remove(os.path.join(MODKIT, 'sdk'))
+    S = importlib.import_module('gfmod._skillspec')
+    for d in decls:
+        info = st['inspect_skills'][str(d['sid'])]
+        assert [(n['sid'], n['kind'], n['name']) for n in info['nodes']] == [(n['index'], n['kind'], n['name']) for n in d['nodes']]
+        assert [n['id'] for n in info['nodes']] == [S.node_id(n['index']) for n in d['nodes']]
+        oMod = module(game, d['sid'])
+        for n, c in zip(d['nodes'], importlib.import_module('gfmod._skill').node_classes(oMod)):
+            assert c._gf_fixed == n['params'] and c._gf_charge == n['charge']        # 两层参数同一份
+        assert info['cold_time'] == int(round(d['cooldown'] * 100))
+    hero = game.cl_hero.GetHeroData(540)
+    assert hero.m_PerformList[-3:] == (9081, 9082, 9083) or list(hero.m_PerformList[-3:]) == [9081, 9082, 9083]
+
+
+def test_example_brawler_hits(game, finder_mod, tmp_path):
+    mods = add_mods(tmp_path, finder_mod, [('example_brawler', _brawler_files())])
+    assert game.gfmod._boot(session(mods))['ok']
+    acts = importlib.import_module('cl_action')
+    del acts.g_Calls[:]
+    skill = FakeSkill(net=charge_net(0, 1000))
+    oMod = module(game, 9081)
+    oMod.Action(skill)
+    skill.m_Update['CurVID'] = 5
+    oMod.CCartoon0.Hit(skill)
+    assert acts.g_Calls == [('PerformDamage', 5, {'Att': 1400}), ('PushMoveVictim', 5, 18.0, 4.0), ('PerformThumpMonster', 5, 10000, 80)]
+    assert skill.m_Shown[0][1][:2] == (0, 32.0)
+
+
+# ---- 平台效果：击飞 ----
+
+class FakeMonster(object):
+    def __init__(self, iID=5, fight=None, dead=False, keys=0, move=0):
+        D = importlib.import_module('cl_commondefines')
+        self.m_ID = iID
+        self.m_FightType = D.WARRIOR_MONSTER if fight is None else fight
+        self.m_MoveMode = move
+        self.dead, self.keys = dead, keys
+        self.m_ImmobilizeSource = {}
+        self.calls = []
+        self.timers = {}
+
+    def IsDead(self):
+        return self.dead
+
+    def CheckLogicKey(self, k):
+        return 1 if self.keys & k else 0
+
+    def IsImmobilize(self):
+        return 1 if self.m_ImmobilizeSource else 0
+
+    def SetImmobilize(self, sKey, iSource):
+        self.calls.append(('set', sKey, iSource))
+        self.m_ImmobilizeSource[sKey] = 1
+
+    def ClearImmobilize(self, sKey, iSource):
+        self.calls.append(('clear', sKey, iSource))
+        self.m_ImmobilizeSource.pop(sKey, None)
+
+    def Call_Out(self, fn, iDelay, sFlag):
+        self.timers[sFlag] = (fn, iDelay)
+
+    def Remove_Call_Out(self, sFlag):
+        self.calls.append(('remove', sFlag))
+        self.timers.pop(sFlag, None)
+
+
+def _launch_setup(game, **kw):
+    g = FakeGame()
+    m = FakeMonster(**kw)
+    g.objects[m.m_ID] = m
+    skill = FakeSkill(game=g)
+    skill.m_Update['CurVID'] = m.m_ID
+    snet = importlib.import_module('cl_snetwar')
+    del snet.g_Sent[:]
+    return skill, m, snet
+
+
+def test_launch_effective(game):
+    skill, m, snet = _launch_setup(game)
+    assert game.gfmod.fx.launch(skill, height=3.5, time=1.0) is True
+    assert m.calls[0] == ('set', 'gfmod_launch', 7) and m.IsImmobilize()
+    fn, frames = m.timers['gfmod_launch_end']
+    assert frames == 29                                  # (1.0 + 0.15) 秒 * 25 帧
+    assert snet.g_Sent == [('ActionSM', 5, 1, 'gfmod:launch:3.50:1.00', 0.0), ('Struck', 5, 1, 1)]
+    fn()                                                 # 到时解除定身
+    assert m.calls[-1] == ('clear', 'gfmod_launch', 7) and not m.IsImmobilize()
+
+
+def test_launch_relaunch_restarts_timer_and_explicit_victim(game):
+    skill, m, snet = _launch_setup(game)
+    assert game.gfmod.fx.launch(skill, stun=2.0, anim=False)
+    attacker = type('Attacker', (object,), {'m_Game': skill.m_Game, 'm_ID': 9})()
+    assert game.gfmod.fx.launch(attacker, victim=5, time=0.5)          # 也可以传施放者对象 + 受击者 ID
+    assert m.calls[-1] == ('remove', 'gfmod_launch_end') and ('set', 'gfmod_launch', 9) in m.calls
+    assert ('remove', 'gfmod_launch_end') in m.calls
+    assert m.timers['gfmod_launch_end'][1] == 16          # 第二次：0.5 + 0.15 秒
+    assert [x[0] for x in snet.g_Sent] == ['ActionSM', 'ActionSM', 'Struck']
+
+
+@pytest.mark.parametrize('kw,why', [
+    ({'dead': True}, 'dead'),
+    ({'fight': 1}, 'not-monster'),
+    ({'fight': 134217728 | 16384}, 'boss'),
+    ({'keys': 2048}, 'immune-immobilize'),
+    ({'keys': 8}, 'super-armor'),
+    ({'move': 4}, 'jump-or-fly'),
+    ({'move': 8}, 'jump-or-fly'),
+])
+def test_launch_immune(game, kw, why):
+    skill, m, snet = _launch_setup(game, **kw)
+    assert game.gfmod.fx.launch(skill) is False
+    assert importlib.import_module('gfmod._fx').immune_reason(m) == why
+    assert m.calls == [] and snet.g_Sent == []
+
+
+def test_launch_missing_victim(game):
+    skill = FakeSkill()
+    assert game.gfmod.fx.launch(skill) is False
+
+
+@pytest.mark.parametrize('kw', [{'height': 0}, {'height': 9.0}, {'height': '3'}, {'time': 0.1}, {'time': 4.0},
+                                {'time': 1.0, 'stun': 0.5}, {'stun': 7.0}, {'height': True}])
+def test_launch_bad_args(game, kw):
+    skill, m, snet = _launch_setup(game)
+    with pytest.raises(ValueError):
+        game.gfmod.fx.launch(skill, **kw)
+    assert m.calls == [] and snet.g_Sent == []

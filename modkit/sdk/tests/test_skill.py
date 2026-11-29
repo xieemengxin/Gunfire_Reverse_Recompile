@@ -1,0 +1,223 @@
+import filecmp
+import json
+import os
+
+import pytest
+
+from gfmod_sdk import skillspec as S
+from gfmod_sdk.build import BuildError, build
+from gfmod_sdk.extract import DeclarationError, read_declarations
+from helpers import fake_compile, make_mod
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+MODKIT = os.path.dirname(os.path.dirname(HERE))
+
+PUNCH = '''import cl_action
+from gfmod import node, skill
+
+
+@skill(sid=9081, key="Z", cooldown=6.0, hold=True, charge_time=0.8, name={"SimpleCN": "崩拳"}, desc="d")
+class Punch:
+    m_BaseAttrData = {"Att": 60000}
+    show = {"start": [{"do": "weapon_down"}], "end": [{"do": "weapon_up", "time": 0.3}]}
+
+    class Dash(node.WinkPos):
+        radius = 1.4
+        charge = {"distance": [4.0, 12.0], "speed": [22, 32]}
+        show = {"hit": [{"do": "camera_shake", "amp": [0, 0, 2]}]}
+
+        @classmethod
+        def Hit(cls, skill):
+            cl_action.PerformDamage(skill, {"Att": 1})
+
+        def helper(self):
+            return 1
+
+    class Wait(node.Timer):
+        time = 0.3
+'''
+
+
+def w(tmp_path, src, name="a.py"):
+    p = tmp_path / name
+    p.write_text(src, encoding="utf-8")
+    return str(p)
+
+
+def err(tmp_path, src):
+    with pytest.raises(DeclarationError) as e:
+        read_declarations(w(tmp_path, src))
+    return e.value.message
+
+
+def test_spec_files_identical():
+    # 运行时与 SDK 各一份规格，内容必须逐字相同
+    assert filecmp.cmp(os.path.join(MODKIT, "sdk", "gfmod_sdk", "skillspec.py"),
+                       os.path.join(MODKIT, "runtime", "gfmod", "_skillspec.py"), shallow=False)
+
+
+def test_extract_skill(tmp_path):
+    r = read_declarations(w(tmp_path, PUNCH))
+    assert len(r) == 1
+    d = r[0]
+    assert d["kind"] == "skill" and d["sid"] == 9081 and d["key"] == "Z" and d["hold"] is True and d["charge_time"] == 0.8
+    assert d["cooldown"] == 6.0 and d["forbid_rule"] == S.DEFAULT_FORBID_RULE and d["desc"] == {"default": "d"}
+    assert d["show"] == {"start": [{"do": "weapon_down", "time": 0.1, "delay": 0.0}], "end": [{"do": "weapon_up", "time": 0.3, "delay": 0.0}]}
+    n0, n1 = d["nodes"]
+    assert (n0["index"], n0["name"], n0["kind"], n1["index"], n1["kind"]) == (0, "Dash", "WinkPos", 1, "Timer")
+    assert n0["charge"] == {"distance": [4.0, 12.0], "speed": [22.0, 32.0]}
+    assert n0["params"] == {"radius": 1.4, "shape": "sphere", "target": "enemy", "hit_over": False, "up_speed": 0.0,
+                            "acceleration": 1.0, "decrease": 2.0}
+    assert n0["callbacks"] == ["Hit"]
+    assert n0["show"] == {"hit": [{"do": "camera_shake", "amp": [0.0, 0.0, 2.0], "speed": 9.0, "time": 0.2, "delay": 0.0}]}
+    assert n1["params"] == {"time": 0.3, "times": 1} and n1["charge"] == {}
+
+
+def test_cold_time_override_and_forbid(tmp_path):
+    src = PUNCH.replace('m_BaseAttrData = {"Att": 60000}', 'm_BaseAttrData = {"Att": 60000, "ColdTime": 450}\n    m_ForbidRule = 0')
+    d = read_declarations(w(tmp_path, src))[0]
+    assert d["cooldown"] == 4.5 and d["forbid_rule"] == 0
+
+
+def test_node_numbers_follow_declaration_order(tmp_path):
+    src = '''from gfmod import node, skill
+@skill(9100, "X", "n", 3)
+class K:
+    class B(node.Timer):
+        time = 0.1
+    class A(node.DirectPos):
+        radius = 2
+    class C(node.WinkPos):
+        distance = 3
+'''
+    d = read_declarations(w(tmp_path, src))[0]
+    assert [(n["index"], n["name"]) for n in d["nodes"]] == [(0, "B"), (1, "A"), (2, "C")]
+    assert [S.node_id(n["index"]) for n in d["nodes"]] == [0, 256, 512]
+
+
+@pytest.mark.parametrize("old,new,msg", [
+    ('key="Z"', 'key="F"', "不可用"),
+    ('key="Z"', 'key="Space"', "不可用"),
+    ('cooldown=6.0', 'cooldown=0', "cooldown"),
+    ('hold=True', 'hold=1', "hold"),
+    ('charge_time=0.8', 'charge_time=20', "charge_time"),
+    ('desc="d"', 'desc="d", icon="a.jpg"', "PNG"),
+    ('desc="d"', 'desc="d", look=1', "没有参数 look"),
+    ('class Dash(node.WinkPos)', 'class Dash(WinkPos)', "必须继承节点原语"),
+    ('class Dash(node.WinkPos)', 'class Dash(node.JumpCrash)', "预留"),
+    ('class Dash(node.WinkPos)', 'class Dash(node.Laser)', "必须继承节点原语"),
+    ('radius = 1.4', 'radius = 1.4\n        distanse = 3', "没有参数 'distanse'"),
+    ('radius = 1.4', 'radius = 99', "超出范围"),
+    ('radius = 1.4', 'radius = "big"', "必须是数字"),
+    ('radius = 1.4', 'shape = "cube"', "之一"),
+    ('radius = 1.4', 'distance = 5', "只能写一处"),
+    ('"speed": [22, 32]', '"speed": [22]', "两个数"),
+    ('"speed": [22, 32]', '"target": ["enemy", "all"]', "不能随蓄力变化"),
+    ('{"do": "weapon_down"}', '{"do": "sound"}', "预留"),
+    ('{"do": "weapon_down"}', '{"do": "explode"}', "未知的表现步骤"),
+    ('{"do": "weapon_down"}', '{"do": "weapon_down", "speed": 3}', "没有参数"),
+    ('"amp": [0, 0, 2]', '"amp": [0, 2]', "三个数"),
+    ('"start":', '"hit":', "未知事件"),
+    ('m_BaseAttrData = {"Att": 60000}', 'm_SID = 1', "不能设置 m_SID"),
+    ('m_BaseAttrData = {"Att": 60000}', 'm_BaseAttrData = {"ColdTime": 1.5}', "ColdTime"),
+    ('m_BaseAttrData = {"Att": 60000}', 'm_ForbidRule = -1', "m_ForbidRule"),
+    ('class Wait(node.Timer):\n        time = 0.3', 'class Wait(node.Timer):\n        times = 2', "缺少参数 time"),
+])
+def test_bad_declarations(tmp_path, old, new, msg):
+    assert old in PUNCH
+    assert msg in err(tmp_path, PUNCH.replace(old, new))
+
+
+def test_charge_needs_hold(tmp_path):
+    assert "hold=True" in err(tmp_path, PUNCH.replace("hold=True, ", ""))
+
+
+def test_needs_nodes(tmp_path):
+    assert "至少要有一个节点" in err(tmp_path, 'from gfmod import skill\n@skill(9100, "X", "n", 3)\nclass K:\n    pass\n')
+
+
+def build_mod(tmp_path, files, mod_id="example_brawler"):
+    src = make_mod(tmp_path / "src", mod_id, files=files)
+    build(src, tmp_path / "out", fake_compile)
+    return json.loads((tmp_path / "out" / mod_id / "client.json").read_text(encoding="utf-8"))
+
+
+HERO = '''from gfmod import hero
+@hero(sid=540, base=205, name="拳师", extra_skills=%s)
+class H:
+    pass
+'''
+
+
+def test_build_client_json_and_hero_keys(tmp_path):
+    c = build_mod(tmp_path, {"logic/s.py": PUNCH, "logic/h.py": HERO % '[9081, {"skill": 9999, "key": "X"}, {"skill": 9500}]'})
+    s = c["skills"][0]
+    assert s["sid"] == 9081 and s["key"] == "Z" and s["cooldown"] == 6.0 and s["icon"] is None and s["forbid_rule"] == 1044
+    assert [n["kind"] for n in s["nodes"]] == ["WinkPos", "Timer"] and "callbacks" not in s["nodes"][0]
+    # 本 mod 的 @skill 不写键就取它的 key；别的 mod 的技能没写键留空，由加载器按那个 @skill 补
+    assert c["heroes"][0]["extra_skills"] == [{"key": "Z", "skill": 9081}, {"key": "X", "skill": 9999}, {"key": None, "skill": 9500}]
+
+
+def test_build_without_skills_keeps_client_json(tmp_path):
+    from helpers import GUN
+    c = build_mod(tmp_path, {"logic/g.py": GUN % (1901, 1)}, mod_id="example_gun")
+    assert "skills" not in c
+
+
+def test_build_rejects_attack_as_extra_skill(tmp_path):
+    attack = 'from gfmod import attack\n@attack(sid=9060, base=1331)\nclass A:\n    pass\n'
+    with pytest.raises(DeclarationError, match="@attack 派生"):
+        build_mod(tmp_path, {"logic/a.py": attack, "logic/h.py": HERO % "[9060]"})
+
+
+def test_build_rejects_duplicate_resolved_keys(tmp_path):
+    with pytest.raises(DeclarationError, match="重复"):
+        build_mod(tmp_path, {"logic/s.py": PUNCH, "logic/h.py": HERO % '[9081, {"skill": 9082, "key": "Z"}]'})
+
+
+def test_build_sid_shared_with_attack(tmp_path):
+    attack = 'from gfmod import attack\n@attack(sid=9081, base=1331)\nclass A:\n    pass\n'
+    with pytest.raises(DeclarationError, match="重复"):
+        build_mod(tmp_path, {"logic/a.py": attack, "logic/s.py": PUNCH})
+
+
+def test_build_sid_range(tmp_path):
+    with pytest.raises(DeclarationError, match="超出主动技能区间"):
+        build_mod(tmp_path, {"logic/s.py": PUNCH.replace("sid=9081", "sid=9000")})
+
+
+def test_build_icon_copied(tmp_path):
+    src = PUNCH.replace('desc="d"', 'desc="d", icon="icons/punch.png"')
+    root = make_mod(tmp_path / "src", "example_brawler", files={"logic/s.py": src})
+    (root / "icons").mkdir()
+    (root / "icons" / "punch.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    build(root, tmp_path / "out", fake_compile)
+    c = json.loads((tmp_path / "out" / "example_brawler" / "client.json").read_text(encoding="utf-8"))
+    assert c["skills"][0]["icon"] == "icons/punch.png"
+    assert (tmp_path / "out" / "example_brawler" / "icons" / "punch.png").is_file()
+
+
+def test_build_icon_missing(tmp_path):
+    with pytest.raises(DeclarationError, match="技能图标不存在"):
+        build_mod(tmp_path, {"logic/s.py": PUNCH.replace('desc="d"', 'desc="d", icon="icons/none.png"')})
+
+
+def test_example_brawler_builds(tmp_path):
+    build(os.path.join(MODKIT, "examples", "example_brawler"), tmp_path / "out", fake_compile)
+    c = json.loads((tmp_path / "out" / "example_brawler" / "client.json").read_text(encoding="utf-8"))
+    assert [s["sid"] for s in c["skills"]] == [9081, 9082, 9083]
+    assert [s["key"] for s in c["skills"]] == ["Z", "G", "V"]
+    assert c["skills"][0]["hold"] and not c["skills"][1]["hold"]
+    assert [n["kind"] for n in c["skills"][1]["nodes"]] == ["DirectPos", "Timer"]
+    assert c["skills"][2]["forbid_rule"] == 0
+    assert c["heroes"][0]["sid"] == 540 and c["heroes"][0]["base"] == 205
+    assert c["heroes"][0]["extra_skills"] == [{"key": "Z", "skill": 9081}, {"key": "G", "skill": 9082}, {"key": "V", "skill": 9083}]
+
+
+def test_interpolation_formula():
+    # 与加载器 SkillMath.Value 同一条公式（离线测试里用同样的数核对）
+    vals = S.node_values({"radius": 1.4}, {"distance": [4.0, 12.0], "speed": [22.0, 32.0]}, 0.25)
+    assert vals == {"radius": 1.4, "distance": 6.0, "speed": 24.5}
+    assert S.node_values({}, {"distance": [4.0, 12.0]}, 2.0)["distance"] == 12.0
+    assert S.node_values({}, {"distance": [4.0, 12.0]}, -1)["distance"] == 4.0
+    assert S.charge_to_wire(0.4567) == 457 and S.charge_from_wire(457) == 0.457 and S.charge_from_wire(5000) == 1.0

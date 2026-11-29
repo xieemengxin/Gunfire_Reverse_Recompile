@@ -21,3 +21,15 @@ class FakeAttackSkill(object):
 
 def GetAttackerPerformAttr(oSkill, iPerform, sAttr):
     return iPerform
+
+
+def PerformDamage(oSkill, dPerformArgs, dArgs=None):
+    g_Calls.append(('PerformDamage', oSkill.m_Update.get('CurVID'), dict(dPerformArgs)))
+
+
+def PushMoveVictim(oSkill, vStart, fSpeed, fMaxDis, *args, **kw):
+    g_Calls.append(('PushMoveVictim', oSkill.m_Update.get('CurVID'), fSpeed, fMaxDis))
+
+
+def PerformThumpMonster(oSkill, iProp, iTime, iClient, *args):
+    g_Calls.append(('PerformThumpMonster', oSkill.m_Update.get('CurVID'), iProp, iTime))

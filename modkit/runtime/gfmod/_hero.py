@@ -17,6 +17,7 @@ import types
 
 from . import _log
 from . import _registry
+from . import _skill
 from . import _tables
 
 SID_MIN = 500
@@ -93,6 +94,15 @@ def _base_cls(oPkg, decl):
         return importlib.import_module(HERO_MODULE % (_a()._platform_name(), iBase)).CHeroData
     except ImportError:
         raise ValueError('hero %d: base hero %r has no data module' % (decl['sid'], iBase))
+
+
+def _extra_entry(sid, oOne):
+    # 一项额外技能：技能 SID，或 {"skill": SID}，或 {"key": 键名, "skill": SID}
+    if _is_int(oOne):
+        return oOne, None
+    if isinstance(oOne, dict) and 'skill' in oOne and set(oOne) <= set(['key', 'skill']) and _is_int(oOne['skill']):
+        return oOne['skill'], oOne.get('key')
+    raise ValueError('hero %d: each extra skill must be a @skill sid or {"skill": sid, "key": key}, got %r' % (sid, oOne))
 
 
 def _skill_known(iSkill):
@@ -219,24 +229,31 @@ def build(decl):
     lExtra = dMeta.get('extra_skills') or []
     if lExtra:
         if not isinstance(lExtra, (list, tuple)):
-            raise ValueError('hero %d: extra_skills must be a list of {"key": ..., "skill": ...}' % sid)
+            raise ValueError('hero %d: extra_skills must be a list of @skill sids (or {"skill": sid, "key": key})' % sid)
         lKeys = []
-        for dOne in lExtra:
-            if not isinstance(dOne, dict) or set(dOne) != set(['key', 'skill']):
-                raise ValueError('hero %d: each extra skill must be {"key": <KeyCode name>, "skill": <skill sid>}, got %r' % (sid, dOne))
-            sKey, iSkill = dOne['key'], dOne['skill']
+        lResolved = []
+        for oOne in lExtra:
+            iSkill, sKey = _extra_entry(sid, oOne)
+            # 额外技能只能是 @skill：非生涯类型（PF_TYPE_COMMON），客户端不为它建原版输入对象，按键 / 技能栏由加载器负责。
+            # @attack 派生的技能（多半是生涯类型的 MAIN 技能）放进来会在客户端重建 E 位输入对象、抢走 E 键，所以不允许；它们应放在 skills= 的槽里。
+            dSkill = _skill.find_decl(iSkill)
+            if dSkill is None:
+                raise ValueError('hero %d: extra skill %r must be declared with @skill (extra skills are non-career skills driven by the loader; '
+                                 '@attack-derived or original skills belong in skills= slots)' % (sid, iSkill))
+            if sKey is None:
+                sKey = dSkill['meta'].get('key')
             if not isinstance(sKey, str) or not re.match(EXTRA_KEY_RE, sKey) or sKey in EXTRA_KEY_RESERVED:
                 raise ValueError('hero %d: extra skill key %r is not allowed (a letter other than %s, F1-F12, Mouse3-6, Keypad0-9, Alpha5-9)'
                                  % (sid, sKey, '/'.join(EXTRA_KEY_RESERVED)))
             if sKey in lKeys:
                 raise ValueError('hero %d: extra skill key %r used twice' % (sid, sKey))
             lKeys.append(sKey)
-            if not _is_int(iSkill) or not _skill_known(iSkill):
-                raise ValueError('hero %d: extra skill %r (key %s) not found' % (sid, iSkill, sKey))
-            # 逻辑层不按"位"校验谁能放什么技能：客户端发的是技能实例号，逻辑层只看英雄有没有这个技能（m_PerformList 里加进去即可）
+            lResolved.append({'key': sKey, 'skill': iSkill})
+            # 逻辑层不按"位"校验谁能放什么技能：开始包带的是技能 SID，逻辑层只看英雄有没有这个技能（m_PerformList 里加进去即可）
             if iSkill not in lList:
                 lList = tuple(lList) + (iSkill,) if isinstance(lList, tuple) else list(lList) + [iSkill]
         dBody['m_PerformList'] = lList
+        decl['extra_resolved'] = lResolved
     iWeapon = dMeta.get('start_weapon')
     if iWeapon is not None:
         _check_start_weapon(sid, iWeapon)

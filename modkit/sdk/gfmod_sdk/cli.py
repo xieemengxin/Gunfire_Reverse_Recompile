@@ -57,6 +57,7 @@ def cmd_build(args):
             client = json.load(f)
         sids = [w["sid"] for w in client["weapons"]]
         skill_sids = [a["sid"] for a in client["attacks"]]
+        new_skills = [k["sid"] for k in client.get("skills", [])]
         patched = sorted({p["sid"] for p in client["patches"]})
         heroes = [h["sid"] for h in client.get("heroes", [])]
         monsters = [m["sid"] for m in client.get("monsters", [])]
@@ -68,6 +69,8 @@ def cmd_build(args):
     print("武器 sid: %s" % (", ".join(str(s) for s in sids) or "(无)"))
     if skill_sids:
         print("技能 sid: %s" % ", ".join(str(s) for s in skill_sids))
+    if new_skills:
+        print("主动技能 sid: %s" % ", ".join(str(s) for s in new_skills))
     if patched:
         print("修改武器 sid: %s" % ", ".join(str(s) for s in patched))
     if heroes:

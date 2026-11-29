@@ -13,6 +13,7 @@ from . import _act
 from . import _map
 from . import _hero
 from . import _inscribe
+from . import _skill
 
 # 客户端用写死的范围判断一个 ID 是不是武器（WeaponDefine.IsWeapon: 1001 <= id <= 1999），
 # 掉落物模型、武器信息面板都依赖它，所以 mod 武器只能用这个范围里游戏没占用的 ID。
@@ -192,7 +193,7 @@ def _check_perform_free(iSID):
     if oMod is not None and not getattr(oMod, OURS, False):
         raise ValueError('attack sid %d is already used by the game' % iSID)
     sPkg = _game('cl_perform.load').g_PerformPath.get(iSID)
-    if sPkg is not None and sPkg != ATTACK_PKG:
+    if sPkg is not None and sPkg not in (ATTACK_PKG, _skill.SKILL_PKG):
         raise ValueError('attack sid %d is already used by the game' % iSID)
     if _platform().GetPerformPath(iSID):
         raise ValueError('attack sid %d is already used by the game' % iSID)
@@ -432,12 +433,13 @@ def inspect_patch(sid):
 # 先应用的在前：武器引用技能，所以 attack 最前。
 # patch_weapon 在 weapon 之前：以被修改的原版武器为 base 的新武器，继承的是修改后的结果
 # （_build_weapon 在建类时就把 base 的 dict 合并进去，必须晚于补丁）。
-KIND_ORDER = ['attack', 'patch_weapon', 'weapon', 'hero', 'monster', 'game_map', 'level']
+KIND_ORDER = ['attack', 'skill', 'patch_weapon', 'weapon', 'hero', 'monster', 'game_map', 'level']
 # 允许同一 (kind, sid) 多次声明的 kind（多个 mod / 同一 mod 多次），按声明顺序依次应用
 REPEATABLE_KINDS = frozenset(['patch_weapon'])
 
 HANDLERS = {
     'attack': apply_attack,
+    'skill': _skill.apply_skill,
     'patch_weapon': apply_patch_weapon,
     'weapon': apply_weapon,
     'hero': _hero.apply_hero,
@@ -451,6 +453,7 @@ HANDLERS = {
 def prepare(decls):
     # 英雄、怪物与关卡：先全部校验并建好，之后才开始写表
     try:
+        _skill.prepare(decls)     # 先于英雄：英雄的 extra_skills 只能引用 @skill
         _hero.prepare(decls)
         _monster.prepare(decls)
         _map.prepare(decls)       # 先于关卡：关卡要查 mod 地图

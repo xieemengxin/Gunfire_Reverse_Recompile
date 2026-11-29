@@ -106,9 +106,33 @@ class Brawler:
 
 - 英雄 `sid`：**500–999**（逻辑层英雄 SID 在网络里是 2 字节）。`base` 必须是原版英雄；新英雄是 base 的变体：模型（Shape）、职业（Career，觉醒 / 祝福 / 升华按它归属）、专属机制都沿用，不能在类体里改 `m_SID / m_Shape / m_Career`。
 - mod 英雄默认可选，不受 DLC 锁限制（以 DLC 英雄为 base 也一样），登录时自动放进英雄容器并满级；英雄等级与统计不写进存档，卸载 mod 后读档当前英雄回退默认英雄。局内存档点不为 mod 英雄保存。
-- 额外技能：`extra_skills=[{"key": "Z", "skill": 9061}]`（键名为 Unity KeyCode，除 W A S D E Q R F 外的大写字母 / F1–F12 / Mouse3–6 / Keypad0–9 / Alpha5–9）：逻辑层已把技能加进英雄；按键触发的客户端部分尚未实现。
+- 额外技能：`extra_skills=[9081, {"skill": 9082, "key": "X"}]`，只接受 `@skill` 声明的技能（见下节；键缺省取 `@skill` 的 key，键名为 Unity KeyCode，除 W A S D E Q R F 外的大写字母 / F1–F12 / Mouse3–6 / Keypad0–9 / Alpha5–9）。`@attack` 派生的英雄技能放进来会在客户端抢走 E 位，所以报错，它们应放在 `skills=` 的槽里。
 - 新英雄在逻辑层和客户端都是自己的编号（501）；技能 `skills=`（技能位）与 `replace={base 技能: 自己的技能}`（不占位的技能）都用自己派生的技能 SID，游戏里按 base 技能 / 英雄编号写死的地方走别名层（见 `modkit/docs/hero_tables.md` 的清单）。Left / Right / Space / Reload 位仍需先 E 变身（客户端要求状态 33604）。
 - 节点方法里要取同一技能的另一个节点类用 `gfmod.node(cls, 节点号)`。示例 `modkit/examples/example_hero`；登记点、Career 使用点、客户端限制、存档处理与依据见 `modkit/docs/hero_tables.md`。
+
+## 从零写主动技能（`@skill`）
+
+```python
+import cl_action
+from gfmod import fx, node, skill
+
+@skill(sid=9081, key="Z", cooldown=6.0, hold=True, charge_time=1.0, name={"SimpleCN": "崩拳"})   # sid 取 9001–9999 的空号（与 @attack 共用）
+class CollapsingFist:
+    m_BaseAttrData = {"Att": 60000}                                  # 逻辑层 CPerform 属性
+    show = {"start": [{"do": "weapon_down"}], "end": [{"do": "weapon_up"}]}   # 客户端表现时间线
+
+    class Dash(node.WinkPos):                                        # 节点：按声明顺序编号、依次运行；原语 WinkPos / DirectPos / Timer
+        radius = 1.4
+        charge = {"distance": [4.0, 12.0], "speed": [22, 32]}       # 按蓄力比例插值
+
+        @classmethod
+        def Hit(cls, skill):                                         # 逻辑层回调
+            cl_action.PerformDamage(skill, {"Att": skill.m_Cache["Att"]})
+            fx.launch(skill, height=3.0, time=0.9)                   # 平台效果：击飞（Boss / 霸体 / 免控不吃）
+```
+
+- 不以任何原版技能为底：逻辑层从零生成模块（非生涯类型 `PF_TYPE_COMMON`，不进原版输入体系），客户端由加载器按 `client.json` 的同一份节点图建同号节点、读键（按下 / 按住蓄力 / 松开）、画技能栏。
+- 挂到英雄上用 `@hero(extra_skills=[9081, ...])`。示例 `modkit/examples/example_brawler`（崩拳 / 震击 / 冲天拳）；原语参数、表现步骤、链路、击飞的做法与限制、实机日志判据见 `modkit/docs/skill_from_scratch.md`。
 
 ## 初始武器带铭刻（基础武器 `inscribable=True`）
 
