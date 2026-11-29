@@ -68,6 +68,7 @@
             "stop_on_hit": true,
             "target": "enemy",
             "acceleration": 1.0,
+            "damage": "skill",
             "decrease": 2.0,
             "shape": "sphere",
             "up_speed": 0.0,
@@ -96,9 +97,12 @@
             "target": "enemy",
             "when": "after_hit",
             "angle": 90.0,
+            "damage": "skill",
+            "explosion": false,
             "facing": "aim",
             "height": 2.0,
             "inner": 0.0,
+            "multiple_explode": false,
             "near": 1.5,
             "pierce_static": false,
             "shape": "sphere"
@@ -258,7 +262,10 @@
             "radius": 9.5,
             "shape": "cone",
             "target": "enemy",
+            "damage": "skill",
+            "explosion": false,
             "inner": 0.0,
+            "multiple_explode": false,
             "offset": 0.0,
             "pierce_static": false,
             "when": "after"
@@ -364,9 +371,12 @@
             "radius": 2.2,
             "target": "enemy",
             "angle": 90.0,
+            "damage": "skill",
+            "explosion": false,
             "facing": "aim",
             "height": 2.0,
             "inner": 0.0,
+            "multiple_explode": false,
             "near": 1.5,
             "pierce_static": false,
             "shape": "sphere",
@@ -574,9 +584,12 @@
             "radius": 8.0,
             "target": "enemy",
             "angle": 90.0,
+            "damage": "skill",
+            "explosion": false,
             "facing": "aim",
             "height": 2.0,
             "inner": 0.0,
+            "multiple_explode": false,
             "near": 1.5,
             "offset": 0.0,
             "pierce_static": false,
@@ -771,13 +784,20 @@
           "name": "Shot",
           "kind": "RayCast",
           "params": {
+            "damage": "weapon",
             "distance": 45.0,
             "falloff": 0.3,
             "pellets": 12,
             "spread": 4.5,
             "target": "enemy",
+            "color": "#ffd27a",
             "pierce": 1,
             "radius": 0.0,
+            "size": 0.12,
+            "speed": 500.0,
+            "trail": "",
+            "trail_time": 0.15,
+            "visual": "",
             "when": "after"
           },
           "charge": {},
@@ -1297,14 +1317,14 @@
       },
       "desc": {
         "SimpleCN": [
-          "拳法形态下技能命中时恢复 60 点护盾（每次施放一次）",
-          "命中时恢复 120 点护盾",
-          "命中时恢复 180 点护盾"
+          "拳法形态下技能命中时恢复 5 点护盾（每次施放一次）",
+          "命中时恢复 10 点护盾",
+          "命中时恢复 15 点护盾"
         ],
         "English": [
-          "Fist Stance skill hits restore 60 shield (once per cast)",
-          "restore 120 shield",
-          "restore 180 shield"
+          "Fist Stance skill hits restore 5 shield (once per cast)",
+          "restore 10 shield",
+          "restore 15 shield"
         ]
       },
       "icon": null,
@@ -1648,10 +1668,10 @@
           },
           "desc": {
             "SimpleCN": [
-              "生命上限 +800"
+              "生命上限 +30"
             ],
             "English": [
-              "Max HP +800"
+              "Max HP +30"
             ]
           },
           "mods": []
@@ -1731,10 +1751,10 @@
           },
           "desc": {
             "SimpleCN": [
-              "护盾上限 +600"
+              "护盾上限 +20"
             ],
             "English": [
-              "Max shield +600"
+              "Max shield +20"
             ]
           },
           "mods": []

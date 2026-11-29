@@ -4,9 +4,14 @@
 #   Shift = 冲天拳（挑飞面前的敌人、自己快速升空到同高并短暂滞空，0.15 秒后可接崩拳 / 砸地 / 手炮）；冷却中时 Shift 交还原版冲刺
 #   E = 砸地（按住瞄准：落点处向前铺开的宽扇形指示器（含脚下近身圈）跟准星、最远 25 米；松开后弧线突进扑向落点，落地冲击 + 击退 + 击晕；轻点砸向前方一半距离）
 #   左键 = 手炮（霰弹：准星周围圆形散布 12 发，每发各自判定与结算伤害，远处衰减；每发曳光、命中火花与命中声；4 发充能、逐发恢复，最小间隔 0.33 秒；不阻塞其它技能）
-#   Q = 毁天灭地（拳意满时：升空约 14 米 -> 悬停选点 4 秒（俯视、倒计时条，左键砸落、右键切视角）-> 俯冲砸下；空中免伤）
+#   Q = 毁天灭地（拳意满时：升空约 14 米 -> 悬停选点 4 秒（俯视、倒计时条，左键砸落、右键切视角）-> 俯冲砸下；整个技能期间免伤且不可命中、怪物不选你）
 #   拳意：只在拳法形态内、按造成的伤害与击杀增长，死亡清零；技能栏上方显示，满时提示"就绪"
 # 形态外：E 只有"变身"，Q 被吃掉（这个英雄没有原版 E / Q）。
+# 自带被动（@hero(passives=)）：硬气功（受到伤害后得到短暂的临时护盾，内置冷却）、乘势（对被击飞 / 击退 / 击晕中的敌人伤害提高）。
+# 技能归类：崩拳 / 砸地 / 冲天拳是主要技能（category="career"：吃"主要技能次数 / 冷却"类秘卷）；毁天灭地与手炮是普通技能（吃"技能伤害"类加成），
+# 手炮的命中按武器伤害结算（节点 damage="weapon"）。
+# 数值单位：生命 / 护盾 / 护甲类属性（HPMax / ShieldMax / ArmorMax）写游戏内部单位 = 面板数 ×100（@hero attrs 的 HPMax 7500 = 面板 75）；
+# fx.shield / fx.overshield / ctx.heal 等效果函数的数值是面板数。
 # 从零的英雄（@hero 不写 base）：自己的 SID / Career（540）/ 模型号（10540），不借任何原版英雄的壳。
 # 模型目录 assets/pugilist：第一人称技能手（右手大机械拳套 + 左手护腕手套，原创粗模）、第三人称身体、展示模型与图标，见 tools/README_arms.md / README_body.md。
 # 所有技能都是 @skill 从零写的，不以任何原版技能为底；技能手的动作由各技能的 hand_anim 表现步骤驱动（状态名见 assets/pugilist/model.json 的 hand.states）。
@@ -15,7 +20,7 @@
 # 类属性是两层共用的参数；charge 给出"蓄力为 0 / 蓄满"时的取值，按蓄力比例插值；Hit 等回调在逻辑层执行，用 cl_action 自由写。
 # show 是客户端表现时间线（只在施放者自己的屏幕上执行；节点的 hit 时间线每个节点只执行一次）。
 import cl_action
-from gfmod import awaken, awaken_level, fx, grade, hero, mode, node, resource, resource_add, resource_value, skill
+from gfmod import awaken, awaken_level, fx, grade, hero, mode, node, on, passive, resource, resource_add, resource_value, skill
 
 # ---- 手感参数：集中在这里调（[a, b] 表示 蓄力为 0 时 a、蓄满时 b）----
 FIST = {
@@ -73,7 +78,14 @@ FINALE = {                          # 终结技"毁天灭地"（形态内 Q，�
     "dive_speed": 55.0, "dive_time": 1.2,                              # 俯冲：速度、最长时间（到点即停）
     "radius": 8.0, "att": 4.0,                                         # 落地冲击半径、伤害倍数
     "knock_distance": 9.0, "knock_lift": 2.5, "stun": 1.5,             # 击飞（向外）与落地后击晕
-    "invulnerable": 6.0,                                               # 技能期间免伤（技能结束即移除）
+    "invulnerable": 6.0,                                               # 技能期间免伤、不可命中（敌方攻击判定直接略过你，怪物不选你）；技能结束即移除
+}
+PASSIVE = {                         # 英雄自带的两个被动（@passive，挂在 @hero(passives=) 上）
+    "guard_on": "hurt",             # 硬气功什么时候触发："hurt" 受到伤害后 / "hit" 命中敌人后 / "both" 两者都算（共用内置冷却）
+    "guard_shield": 15,             # 临时护盾（面板数；游戏的"过量护盾"：护盾上限与当前护盾同加，受伤先扣它）
+    "guard_time": 3.0,              # 临时护盾持续（秒）：到期收回没被打掉的部分
+    "guard_cooldown": 4.0,          # 内置冷却（秒）：最多每这么久触发一次
+    "press_bonus": 30,              # 乘势：对处在击飞（冲天拳）/ 击退（崩拳、砸地、终结技）/ 击晕（砸地、终结技）中的敌人，造成的伤害 +这么多 %
 }
 SKYWARD = {                         # 冲天拳（形态内 Shift）：挑飞面前的敌人，自己快速升空并短暂滞空，可接崩拳 / 砸地 / 手炮
     "cooldown": 8.0,
@@ -97,7 +109,7 @@ AWK_VAL = {                                     # 每级的数值（下标 = 等
     "long_reach_knock": [1.1, 1.2, 1.35],       # 崩拳击退距离倍数
     "rising_refund": [1.0, 1.5, 2.0],           # 冲天拳命中浮空敌人：返还冷却（秒）
     "earth_split_stun": [0.3, 0.6, 0.9],        # 砸地眩晕延长（秒）
-    "iron_guard_shield": [60, 120, 180],        # 形态内技能命中：恢复护盾（点，每次施放最多一次）
+    "iron_guard_shield": [5, 10, 15],           # 形态内技能命中：恢复护盾（面板数，每次施放最多一次）
     "cataclysm_att": [1.2, 1.4, 1.6],           # 终结技伤害倍数
     "embers_rage": [8.0, 14.0, 20.0],           # 终结技每击杀返还拳意
     "overflow_att": [1.1, 1.2, 1.3],            # 拳意满时技能伤害倍数
@@ -130,6 +142,7 @@ def _on_hit(skill):
 
 
 @skill(sid=9081, icon="assets/icons/skills/9081.png", cooldown=FIST["cooldown"], hold=True, charge_time=FIST["charge_time"], hold_move_scale=FIST["hold_move_scale"],
+       category="career",                              # 主要技能：秘卷 / 祝福里"主要技能次数 / 冷却 / 使用主要技能时"的效果对它生效
        name={"SimpleCN": "崩拳", "TraditionCN": "崩拳", "English": "Collapsing Fist"},
        desc={"SimpleCN": "按住蓄力（最多 1 秒），松开向准星方向冲出：撞到第一个敌人即停，一拳把面前的敌人沿出拳方向打飞；撞墙额外受伤。蓄力越久冲得越远、打得越重。",
              "English": "Hold to charge (up to 1 s), release to dash toward the crosshair: stop at the first enemy and punch everything in front "
@@ -177,7 +190,7 @@ class CollapsingFist:
         time = FIST["knock_time"] + 0.1
 
 
-@skill(sid=9082, icon="assets/icons/skills/9082.png", cooldown=SLAM["cooldown"],
+@skill(sid=9082, icon="assets/icons/skills/9082.png", cooldown=SLAM["cooldown"], category="career",
        aim={"max_range": SLAM["max_range"], "shape": "cone", "near": SLAM["near"], "radius": SLAM["length"], "angle": SLAM["angle"],
             "tap": SLAM["tap"], "tap_time": SLAM["tap_time"], "move_scale": SLAM["move_scale"]},
        name={"SimpleCN": "砸地", "TraditionCN": "砸地", "English": "Ground Slam"},
@@ -227,7 +240,7 @@ class GroundSlam:
         time = 0.25
 
 
-@skill(sid=9083, icon="assets/icons/skills/9083.png", cooldown=SKYWARD["cooldown"], blocking=SKYWARD["blocking"],
+@skill(sid=9083, icon="assets/icons/skills/9083.png", cooldown=SKYWARD["cooldown"], blocking=SKYWARD["blocking"], category="career",
        name={"SimpleCN": "冲天拳", "TraditionCN": "沖天拳", "English": "Skyward Fist"},
        desc={"SimpleCN": "向前上方挥出一拳并快速升空：面前的敌人受到伤害并被挑飞到与你同高；空中可立刻接崩拳、砸地或手炮。",
              "English": "A rising punch that rockets you upward: enemies in front are launched to your height. Chain into Collapsing Fist, Ground Slam or the Hand Cannon mid-air."})
@@ -278,6 +291,7 @@ class HandCannon:
                       {"do": "hand_anim", "state": "CannonFire", "fade": 0.02}]}       # 拳面炮口后坐（连发时从头再播）
 
     class Shot(node.RayCast):                          # 霰弹：逻辑层按客户端报的起点 / 准星方向逐发打射线，每发打中的敌人各调一次 Hit
+        damage = "weapon"                              # 武器伤害（WeaponDamage）：武器向的铭刻 / 秘卷、幸运一击生效，能打碎隐藏门（秘境门，需要"寻踪探秘"）
         distance = CANNON["distance"]
         pellets = CANNON["pellets"]
         spread = CANNON["spread"]
@@ -290,7 +304,7 @@ class HandCannon:
         @classmethod
         def Hit(cls, skill):
             k = cls.pellet_scale(skill)                # 这一发的距离衰减倍数（1 -> falloff）
-            cl_action.PerformDamage(skill, {"Att": _att(skill, skill.m_Cache["Att"] * CANNON["pellet_att"] * k)})
+            cls.deal(skill, _att(skill, skill.m_Cache["Att"] * CANNON["pellet_att"] * k))     # 按节点的 damage 结算（这里是武器伤害）
             _on_hit(skill)
 
 
@@ -311,7 +325,8 @@ class Cataclysm:
     @classmethod
     def Start(cls, skill):
         hover_bonus = [0.0, 1.0, 1.5, 2.0][awaken_level(skill, AWK["cataclysm_plus"])]    # "天崩"延长的悬停时间，免伤跟着延长
-        fx.invulnerable(skill, FINALE["invulnerable"] + hover_bonus)       # 只免伤害（不丢仇恨）；技能结束（含被打断）即移除
+        fx.invulnerable(skill, FINALE["invulnerable"] + hover_bonus)       # 免伤害（兜住持续伤害、场景伤害）；技能结束（含被打断）即移除
+        fx.untargetable(skill, FINALE["invulnerable"] + hover_bonus)       # 不可命中：敌方的子弹 / 近战 / 范围判定略过你，怪物不选你；结束时补回仇恨
 
     class Rise(node.JumpAttack):                       # 受控上升约 14 米（期间免伤）
         toward = "up"
@@ -385,6 +400,31 @@ class FistStance:
     pass
 
 
+# ---- 英雄自带被动（@hero(passives=)：建英雄时由游戏 AddPerform 并启用；死亡 / 倒地时停用，复活时重开） ----
+def _guard_when(kind):
+    return lambda ctx: PASSIVE["guard_on"] in (kind, "both") and ctx.amount > 0
+
+
+@passive(sid=18531, name={"SimpleCN": "硬气功", "TraditionCN": "硬氣功", "English": "Iron Shirt"},
+         desc={"SimpleCN": "受到伤害后获得 15 点临时护盾，持续 3 秒（每 4 秒最多一次）", "English": "After taking damage, gain 15 temporary shield for 3 s (once per 4 s)"})
+class IronShirt:
+    @on("took_damage", when=_guard_when("hurt"), cooldown=PASSIVE["guard_cooldown"], cooldown_group="guard")
+    def hurt(cls, ctx):
+        fx.overshield(ctx.owner, PASSIVE["guard_shield"], PASSIVE["guard_time"])
+
+    @on("dealt_damage", when=_guard_when("hit"), cooldown=PASSIVE["guard_cooldown"], cooldown_group="guard")
+    def hit(cls, ctx):
+        fx.overshield(ctx.owner, PASSIVE["guard_shield"], PASSIVE["guard_time"])
+
+
+@passive(sid=18532, name={"SimpleCN": "乘势", "TraditionCN": "乘勢", "English": "Press the Advantage"},
+         desc={"SimpleCN": "对被击飞、击退或击晕中的敌人造成的伤害提高 30%", "English": "+30% damage to enemies that are launched, knocked back or stunned"})
+class PressTheAdvantage:
+    @on("deal_damage", when=lambda ctx: fx.is_controlled(ctx.victim) is not None)
+    def press(cls, ctx):
+        ctx.damage_factor(pct=PASSIVE["press_bonus"])
+
+
 @hero(sid=540,                                       # 不写 base：从零的英雄（Career 540、模型号 10540，缺省值）
       name={"SimpleCN": "拳师", "TraditionCN": "拳師", "English": "Pugilist"},
       desc={"SimpleCN": "GFMod 示例英雄：平时持枪，E 进入拳法形态（左键手炮、右键崩拳、Shift 冲天拳、E 砸地、Q 毁天灭地），F 退出。",
@@ -396,6 +436,7 @@ class FistStance:
       start_weapon=1202,
       modes=["fist"],
       keys={"E": 9090, "Q": None},                     # 形态外：E 变身；Q 只吃掉（这个英雄没有原版投掷）
+      passives=[18531, 18532],                         # 自带被动：硬气功、乘势
       trees=[{"name": {"SimpleCN": "拳劲", "TraditionCN": "拳勁", "English": "Fist Force"},
               "desc": {"SimpleCN": "崩拳、冲天拳与砸地更远、更快、更重。", "English": "Farther, faster, heavier fists."}},
              {"name": {"SimpleCN": "炮火", "TraditionCN": "炮火", "English": "Cannonade"},
@@ -468,8 +509,8 @@ class DenseBarrage:
 
 @awaken(sid=AWK["iron_guard"], hero=540, max_level=3, weight=8, tree=2,
         name={"SimpleCN": "铁拳护体", "TraditionCN": "鐵拳護體", "English": "Iron Guard"},
-        desc={"SimpleCN": ["拳法形态下技能命中时恢复 60 点护盾（每次施放一次）", "命中时恢复 120 点护盾", "命中时恢复 180 点护盾"],
-              "English": ["Fist Stance skill hits restore 60 shield (once per cast)", "restore 120 shield", "restore 180 shield"]})
+        desc={"SimpleCN": ["拳法形态下技能命中时恢复 5 点护盾（每次施放一次）", "命中时恢复 10 点护盾", "命中时恢复 15 点护盾"],
+              "English": ["Fist Stance skill hits restore 5 shield (once per cast)", "restore 10 shield", "restore 15 shield"]})
 class IronGuard:
     pass
 
@@ -514,7 +555,7 @@ class Overflow:
 @grade(sid=18521, hero=540, level=1, name={"SimpleCN": "强健体魄", "English": "Sturdy Frame"},
        desc={"SimpleCN": "生命上限 {attr_add0}", "English": "Max HP {attr_add0}"})
 class GradeSturdy:
-    attrs = [{"attr": "HPMax", "add": 800}]
+    attrs = [{"attr": "HPMax", "add": 3000}]       # 内部单位：面板 +30（原版等级被动"生命值增加30"写的也是 3000，herogradepf/p6051.py）
 
 
 @grade(sid=18522, hero=540, level=2, name={"SimpleCN": "迅捷步法", "English": "Swift Feet"},
@@ -540,4 +581,4 @@ class GradePrimed:
 @grade(sid=18525, hero=540, level=5, name={"SimpleCN": "坚韧护盾", "English": "Stalwart Shield"},
        desc={"SimpleCN": "护盾上限 {attr_add0}", "English": "Max shield {attr_add0}"})
 class GradeStalwart:
-    attrs = [{"attr": "ShieldMax", "add": 600}]
+    attrs = [{"attr": "ShieldMax", "add": 2000}]   # 面板 +20（原版"护盾上限+20" = 2000，herogradepf/p6057.py）

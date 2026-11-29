@@ -172,7 +172,10 @@ class CollapsingFist:
 - 不以任何原版技能为底：逻辑层从零生成模块（非生涯类型 `PF_TYPE_COMMON`，不进原版输入体系），客户端由加载器按 `client.json` 的同一份节点图建同号节点、读键（按下 / 按住蓄力 / 松开）、画技能栏。
 - 形态：`@mode(id, enter, exit_key, forbid, keys, show)` 声明一个形态（形态内的按键可以占用原版键 Mouse0 / Mouse1 / E / Q / LeftShift / F / R，可声明技能不可用时交还原版），`@hero(modes=["fist"], keys={"E": 9090, "Q": None})` 挂上并覆盖形态外的原版键。
 - 落点指示器：`@skill(aim={"max_range": 15, "shape": "sector", "radius": 5, "angle": 140})` 按住瞄准、松开释放，落点交给 `JumpAttack(toward="mark")`；`gfmod build` 会拦住游戏已占用的技能号（清单 `gfmod_sdk/data/game_skill_sids.json`，`gfmod game-ids --src <clientlogic>` 重新生成）。
-- 资源条：`@resource(id, max, gain={"damage": …, "kill": …}, only_in_mode=…)`，技能用 `@skill(cost={"rage": "full"})` 花费；`fx.invulnerable(skill, 秒)` 给施放者免伤。
+- 资源条：`@resource(id, max, gain={"damage": …, "kill": …}, only_in_mode=…)`，技能用 `@skill(cost={"rage": "full"})` 花费；`fx.invulnerable(skill, 秒)` 给施放者免伤，
+  `fx.untargetable(skill, 秒)` 让他不可命中（敌方判定略过、怪物不选，结束时补回仇恨）。
+- 归类：`@skill(category="career")` 算作英雄的主要技能——秘卷 / 祝福里"主要技能次数 / 冷却 / 使用主要技能时"的效果对它生效（哪些生效、哪些做不到见 `modkit/docs/skill_category.md`）。
+- 命中结算：节点 `damage="skill"`（缺省，技能伤害）/ `"weapon"`（武器伤害：武器向铭刻 / 秘卷生效、能打碎秘境门），回调里写 `cls.deal(skill, 伤害)`。
 - 节点原语：`WinkPos`（冲刺）、`DirectPos`（球 / 扇形 / 环扇 / `cone` 前铺扇形 + 近身圈检测）、`RayCast`（命中扫描；`pellets` / `spread` / `falloff` 霰弹）、`JumpCrash`（起跳下砸）、`JumpAttack`（三维冲刺）、`Timer`（计时；可悬停、落点圈、确认键）；`@skill(charges=, interval=)` 充能。
 - 突进类节点可声明空中倍率与结束后的动量保留（`air_speed_scale` / `air_distance_scale` / `carry_ground` / `carry_air`）；所有受控位移出发前沿路径检测场景与空气墙，夹到可达距离（逻辑层的拉回条件见文档）。
 - 挂到英雄上用 `@hero(extra_skills=[9081, ...])`（独立按键）或形态 / 按键覆盖。示例 `modkit/examples/example_brawler`（从零的英雄拳师：手炮 / 崩拳 / 砸地 / 冲天拳 / 毁天灭地）；原语参数、表现步骤、链路、击飞的做法与限制、实机日志判据见 `modkit/docs/skill_from_scratch.md`。
@@ -245,7 +248,9 @@ class Ember:
 - 事件 29 个（`deal_damage` / `crit` / `dealt_damage` / `take_damage` / `took_damage` / `weapon_hit` / `skill_hit` / `kill` / `assist_kill` / `before_die` / `die` / `relife` / `fire` / `reload` / `switch_weapon` / `cast` / `state_added` / `enter_level` / `room_cleared` / `level_cleared` / `pickup` …），
   不在表里的消息写 `@on(msg="MSG_WAR_...")`；`ctx` 有 attacker / victim / amount / crit / element / skill_sid / weapon 等字段和 heal / shield / damage / add_state / damage_factor / cancel / raw 等效果。
 - 状态的叠加规则 `stack=refresh / extend / replace / keep / independent`、层数、`die_remove`、`tags`（`fx.dispel`）、图标与 HUD / 怪物血条显示（加载器补 statedata 行）；`fx.state` 也能加原生状态（燃烧 20026 等）。
-- `fx.hit` / `fx.area`（即时伤害，可顺带加状态）、`fx.cast`（以服务器校验放一个原版技能；`@skill` 暂不支持服务器模式）。
+- `fx.hit` / `fx.area`（即时伤害，可顺带加状态）、`fx.cast`（以服务器校验放一个原版技能；`@skill` 暂不支持服务器模式）；
+  `fx.shield`（回护盾，面板数）、`fx.overshield(目标, 面板数, 秒)`（临时护盾：游戏的过量护盾，到期收回没被打掉的部分）、`fx.is_controlled(受击者)`（本平台的击飞 / 击退 / 击晕）；
+  `@on(..., cooldown=4, cooldown_group="g")` 同组处理器共用内置冷却。数值单位：属性的 `add` 是内部单位（生命 / 护盾 / 护甲 = 面板 ×100），效果函数是面板数。
 - 示例 `modkit/examples/example_ember`；事件词表、两层登记点与依据、单位、生命周期、实机日志判据见 `modkit/docs/passive_and_state.md`。
   自检：`examples/dev_scripts/check_effects.py`、`grant_passive.py`、`add_state.py`。
 

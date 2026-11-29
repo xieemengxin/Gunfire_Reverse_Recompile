@@ -392,7 +392,8 @@ def test_example_brawler_hits(game, finder_mod, tmp_path):
     oMod.CCartoon0.End(skill)                          # 撞到了：建拳击节点（节点号 256）
     assert [d['ID'] for d in skill.m_Stack] == [0, 256]
     oMod.CCartoon1.Hit(skill)
-    assert acts.g_Calls == [('PerformDamage', 5, {'Att': 2000})]
+    assert [c for c in acts.g_Calls if c[0] != 'SendUseCareerPFMsg'] == [('PerformDamage', 5, {'Att': 2000})]
+    assert [c[0] for c in acts.g_Calls].count('SendUseCareerPFMsg') == 2       # 崩拳是主要技能：每次施放发 MSG_WAR_USE_CAREERPF（同原版职业技能）
     push = m.pushes[0]
     assert push[0] == (1.0, 0.0, 0.0)                  # 沿出拳方向
     assert abs(push[1] * push[2] - 14.0 * (1 + (0.6 - 1) * 0.4)) < 1e-6      # 满蓄力主目标 14 米，离球心 1 米（半径 2.5）按边缘系数衰减
