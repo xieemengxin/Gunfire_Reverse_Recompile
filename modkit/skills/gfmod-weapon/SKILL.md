@@ -1,6 +1,6 @@
 ---
 name: gfmod-weapon
-description: 给 GFMod 做武器时使用——从零的模板武器 @weapon(template=…)、武器开火技能 @skill(kind="shoot"/"charge"/"continuous")（触发方式白名单、Projectile / RayCast / Beam / Charge 原语、W() 绑定武器属性、damage= 伤害写法）、武器模型目录与 gfmod export weapon、修改原版武器 @patch_weapon、武器的自检与测试脚本。
+description: 给 GFMod 做武器时使用——从零的模板武器 @weapon(template=…)、武器开火技能 @skill(kind="shoot"/"charge"/"continuous")（触发方式白名单、Projectile / RayCast / Beam / Charge 原语、W() 绑定武器属性、damage= 伤害写法）、基础武器 fundamental=True 与可带铭刻 inscribable（可作英雄开局武器）、武器模型目录与 gfmod export weapon、修改原版武器 @patch_weapon、武器的自检与测试脚本。
 ---
 
 # 武器
@@ -54,7 +54,25 @@ class RicochetCannon:
 - 表现：`weapon_anim`、`effect` / `sound` 的 `at="muzzle"`；武器技能的表现缺省 `for="all"`（队友也看得到）。
 - 掉落池：template 武器缺省**不进**掉落池，`drop=True` 才进武器箱 / 商店；不进池的用 `scripts/drop_weapon.py` 拿到手测试。
 - 暂不支持：`aim`（开镜沿用模板）、`ShowInfo`（详情页文字沿用模板）。
-- 克隆式的 `@weapon(base=…)` 与 `@attack` 不要用（平台正在移除，移除后构建报错并指向本写法）。
+- `gfmod new` 生成的骨架就是这种写法（`@skill(kind="shoot")` + `@weapon(template="rifle")`）。
+
+## 基础武器（初始武器位）与铭刻
+
+```python
+@weapon(sid=1960, template="hand_cannon", name={"SimpleCN": "铭刻手炮"},
+        fire={0: {"skill": 9861, "trigger": "TRIGGER_SINGLE"}}, stats={"Att": 18000, "AttSpeed": 110},
+        fundamental=True,                          # 基础武器：装备位 3，可当 @hero(start_weapon=1960)
+        inscribable=True, start_inscriptions=2)    # 可带铭刻（必须与 fundamental=True 一起写）；tags=[…] 另指铭刻 / 强化适用的标签
+class EtchedCannon:
+    pass
+```
+
+- `fundamental=True`：类型、组件结构与类别字段照原版唯一的基础武器 1202（无限备弹、不可丢弃、等级公式随类型），外形 / 动作 / Hold / Snipe 仍取模板；模板本身是 1202 却没写 `fundamental=True` 报错；类体不能写 `m_Type`。
+- `inscribable=True`：开局带 `start_inscriptions` 条铭刻（缺省按游戏对新造武器的规则），出现在工匠列表里（可升级、蚀刻、洗练）、可被强化；没写 `fundamental=True` 就报错。
+  等级 = 两把主武器里较低的等级 + 在工匠处累计升的级数。
+- 开局武器：本 mod 的 template 武器当 `@hero(start_weapon=)` 必须写了 `fundamental=True`（SDK 与运行时都查）；原版 1202 照旧可用。
+- 依据与表：[weapon_tables.md「基础武器」「基础武器带铭刻」](../../docs/weapon_tables.md)；背包 / 工匠里的初始武器卡：[weapon_ui.md](../../docs/weapon_ui.md)。
+- 克隆式的 `@weapon(base=…)` 与 `@attack` 已删除：写了构建（与运行时）报错并指向本写法。
 
 ## 外观：武器模型目录
 

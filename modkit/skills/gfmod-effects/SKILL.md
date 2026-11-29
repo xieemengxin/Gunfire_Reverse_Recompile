@@ -62,4 +62,4 @@ gfmod run modkit/skills/gfmod-effects/scripts/add_state.py -- 51001 stacks=3    
 
 日志（`runtime.log`）：`GFDIAG passive register / enable / fire / grant / revoke / logic-error / attr-missing / area`、`GFDIAG state register / add / enter / stacks / leave why= / remove`；
 客户端 `GFDIAG state client table statedata …`、`client lookup sid=… row=table|fallback`；`GFDIAG launch / knock / stun …`；`GFDIAG fx overshield …`。
-"实机最可能出问题的点与判据"在 P&S §9。示例：`modkit/examples/example_ember`；拳师（`example_brawler`）的觉醒与自带被动大量用到这些函数。
+"实机最可能出问题的点与判据"在 P&S §9。示例：`modkit/examples/example_ember`（三个被动 + 两个状态；被动包一层 `CBaseHero.InitHero` 用 `gfmod.grant` 授予所有英雄）；拳师（`example_brawler`）的觉醒与自带被动大量用到这些函数。

@@ -25,7 +25,7 @@ description: 修改 GFMod 平台本身时使用（不是写 mod）——改加�
 ## 硬规则
 
 1. **不顶替原版 ID**：平台不得以任何形式让 mod 内容顶替原版 ID（换 `m_SID`、临时换 SID、技能别名、存档 / 战绩写成原版号、以原版号进表或进池）。
-   新功能只能走从零路径，借用仅限模板 / 模型 / 动画 / 表现资源。克隆式声明（`@hero(base=)`、`@attack`、`@weapon(base=)`）正在移除（改为构建报错并指向从零写法）；其余顶替 ID 的实现（客户端编号别名、存档 / 战绩换号等）由专门的审计清点后再改，新代码不得再加。
+   新功能只能走从零路径，借用仅限模板 / 模型 / 动画 / 表现资源。克隆式声明（`@hero(base=)`、`@attack`、`@weapon(base=)`）已删除，SDK 构建与运行时都报错并指向从零写法。存档 / 战绩层现在**一律丢掉** mod 内容、不换成原版号（近期战绩里自己是 mod 英雄的那局整条不写、队友只去掉那一项；存档点在 mod 关 / mod 幕 / 插入的关序上不写；已玩关卡与最远记录去掉 mod 条目；`_savefilter.py`）；命中特效表给 mod 武器补自己号的行、不再换号。剩下的顶替 ID 实现由审计清点后再改，新代码不得再加。
 2. **不用 `foreach` 遍历 il2cpp 字典**：interop 下值类型枚举器会让进程直接崩（实机登录时闪退）。按已知键 / 小整数范围探测（`ClientTables.cs`）。
 3. **Harmony 补丁目标有重载时必须写参数类型**（`[HarmonyPatch(typeof(X), "M", new[] { typeof(…) })]`），否则 `PatchAll` 抛 Ambiguous match。
 4. **不调用被裁剪的引擎方法**：interop 按完整 Unity 托管库生成，游戏裁掉的方法照样能编译，运行时才抛 `Method unstripping failed`（实机：`Physics.CapsuleCastAll`）。

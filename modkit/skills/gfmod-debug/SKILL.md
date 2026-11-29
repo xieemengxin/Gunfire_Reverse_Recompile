@@ -34,7 +34,10 @@ python3 modkit/skills/gfmod-debug/scripts/grep_diag.py LogOutput.log -k skill -k
 | `PATCHFAIL <类>: …` | 那一行 | 补丁目标在这个版本里不存在、有重载没写参数类型（平台问题，见 `gfmod-platform-dev`）；只丢掉这一个补丁类 |
 | `[Error] … 已被游戏占用` | 那一行 | 号与游戏冲突（武器 / 英雄 / 状态等）：换空号（`list_ids.py --free`） |
 | `GFDIAG res-miss path=… owner=<id>` | path 与 via | mod 声明了却拿不到的资源：包名 / 预制体名 / 路径写错、可选包不存在（optional 才允许缺） |
-| `shader-missing` / `bundle-failed` | 同一行 | 材质 shader 名写错（英雄用 `Lightweight Render Pipeline/M1/Character`）；包是别的 Unity 版本打的或损坏 |
+| `shader-missing` / `shader-load` / `shader-bundle-not-loaded` / `shader-asset-missing` | 同一行 | 游戏 shader 取不到（名字不在游戏 shader 表、所在包没载入、包里没有那个资源）；英雄材质的 shader 写在 `model.json` 包条目的 `shader` / `materials` |
+| `mod-shader-broken` | 同一行 | mod 注册的 shader（`shaders: [{name: "GFMod/<mod id>/…", file}]`）载入后不可用；构建期的匹配检查见 character_shader_interface.md |
+| `shader-source` / `shader-source-missing` / `shader-source-error` | 同一行 | `Shader.Find` 找不到时经游戏资源管理器载入原版资源取 shader 的退路：取到几个 / 没取到 / 出错 |
+| `bundle-failed` | 同一行 | 包是别的 Unity 版本打的或损坏 |
 | 表行缺失（客户端查不到某号） | `GFDIAG … table … added N rows`、`client lookup … row=fallback` | 补表的时机没到 / 行没登记；多半先有更早的错误 |
 | 技能按了没反应 | `GFDIAG skill bind / press / key refused … blocked= cooling= busy=` → `InitSkill … result=` | 键没绑上、被阻塞、冷却中、被禁止规则拦下 |
 | 位移被拉回 | 逻辑层 `GFDIAG move reject …`、`no dash data` | 两层速度不一致、空间边界（skill_from_scratch.md「怎么从日志判断每一步」） |
@@ -53,6 +56,7 @@ python3 modkit/skills/gfmod-debug/scripts/grep_diag.py LogOutput.log -k skill -k
 | 武器开火 | `GFDIAG fire …`、`GFDIAG wdamage …` | [weapon_fire.md](../../docs/weapon_fire.md)「诊断」 |
 | 武器界面 | `GFDIAG bag-data / bag-page …` | [weapon_ui.md](../../docs/weapon_ui.md) |
 | 英雄 | `GFDIAG hero-scratch …`、`hand …`、`hand-anim …`、`war-begin / war-end / war-hero-set` | [hero_from_scratch.md](../../docs/hero_from_scratch.md) 第 13 节 |
+| 英雄材质 shader | `GFDIAG hero-scratch shader-load / shader-missing / shader-bundle-not-loaded / shader-asset-missing / mod-shader-broken / shader-source`、`matctrl-mod / matctrl-names`（MaterialCtrl 白名单） | hero_from_scratch.md 第 7 节「材质与 shader」、[character_shader_interface.md](../../docs/character_shader_interface.md) |
 | 觉醒 | `GFDIAG awaken …`、`awaken-panel …` | 同上第 10 节 |
 | 被动 / 状态 | `GFDIAG passive …`、`GFDIAG state …`、`GFDIAG fx overshield …` | [passive_and_state.md](../../docs/passive_and_state.md) §9 |
 | 怪物 | `GFDIAG mai …`、`GFDIAG mskill …`、`GFDIAG monster row …` | [monster_from_scratch.md](../../docs/monster_from_scratch.md)「诊断」 |

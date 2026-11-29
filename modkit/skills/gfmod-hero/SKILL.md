@@ -5,7 +5,7 @@ description: 给 GFMod 做新英雄时使用——从零的 @hero（不写 base�
 
 # 英雄
 
-先读 `gfmod-workflow`（硬规则：新英雄只走从零路径，`@hero(base=…)` 克隆写法不要用，平台正在移除它）。路径相对 `modkit/skills/gfmod-hero/`。
+先读 `gfmod-workflow`（硬规则：新英雄只走从零路径；`@hero(base=…)` 克隆写法已删除，写了构建报错）。路径相对 `modkit/skills/gfmod-hero/`。
 **规范正文在 [hero_from_scratch.md](../../docs/hero_from_scratch.md)**（两层登记点、客户端表、E / Q 为空的处理、资源拦截、依据与地址）。技能本身见 `gfmod-skill`，被动的事件与效果见 `gfmod-effects`。
 
 ## 声明
@@ -18,7 +18,7 @@ from gfmod import awaken, grade, hero
       slots={"Career": 9090, "Throw": 9084},         # 必填：选人 / 技能页展示的两个 @skill
       attrs={"HPMax": 7500, "ShieldMax": 5000, "MoveSpeed": 520},   # 游戏内部单位：HPMax 7500 = 面板 75
       defend="shield",                               # shield / armor / none
-      start_weapon=1202,                             # 开局武器（缺省 1202）
+      start_weapon=1202,                             # 开局武器（缺省 1202；用本 mod 的武器时它要是 @weapon(template=…, fundamental=True)）
       modes=["fist"], keys={"E": 9090, "Q": None},   # 形态与形态外的按键覆盖（gfmod-skill）
       extra_skills=[{"skill": 9081, "key": "Z"}],    # 独立按键的 @skill
       passives=[18531, 18532],                       # 自带被动（@passive）
@@ -87,8 +87,8 @@ class Sturdy:
 
 ## 动作从哪来
 
-- 脚本生成：示例拳师的技能手动作由 `modkit/examples/example_brawler/tools/arms_anim.py` 的关键姿势（`POSES` / `STATES`）生成，`build_arms.sh` 一条命令重建；身体动作从原版英雄的 clip 转换（只搬旋转）。
-- 外部做好的骨骼动画：导入流程见 [reference/animation.md](reference/animation.md)。
+技能手（16 个状态）与身体（29 个 clip 键）都可以脚本生成，也可以用做好的骨骼动画（`build_arms.sh --fbx / --mesh / --emit-build / --fill-missing`、
+`gfassets.herobody start`、`build_body.sh --anim / --anim-dir`），两种可以混用。要点：[reference/animation.md](reference/animation.md)；正文：[hero_animation.md](../../docs/hero_animation.md)。
 
 ## 自检与诊断
 
