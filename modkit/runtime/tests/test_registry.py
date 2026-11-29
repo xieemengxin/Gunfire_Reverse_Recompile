@@ -137,7 +137,7 @@ def test_state_and_clear(game):
     r = game.gfmod._registry
     declare_weapon(game)
     st = r.state()
-    assert st == {'ok': True, 'error': '', 'weapons': [1901], 'attacks': [], 'patches': [], 'monsters': [], 'levels': [],
+    assert st == {'ok': True, 'error': '', 'weapons': [1901], 'attacks': [], 'patches': [], 'monsters': [], 'levels': [], 'maps': [],
                   'mods': ['alpha']}
     assert len(r.declarations('weapon')) == 1 and r.declarations('other') == []
     r.clear()

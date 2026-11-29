@@ -9,6 +9,7 @@ from . import _registry
 from . import _tables
 from . import _monster
 from . import _level
+from . import _map
 
 # 客户端用写死的范围判断一个 ID 是不是武器（WeaponDefine.IsWeapon: 1001 <= id <= 1999），
 # 掉落物模型、武器信息面板都依赖它，所以 mod 武器只能用这个范围里游戏没占用的 ID。
@@ -342,6 +343,7 @@ def begin_round():
     # 无论本轮还有没有补丁声明都要还原（去掉补丁、游戏重置过类属性两种情形都靠它）
     global g_Epoch
     _level.begin_round()
+    _map.begin_round()
     bHad = bool(g_Saved)
     _restore()
     if bHad or _registry.declarations('patch_weapon'):
@@ -402,7 +404,7 @@ def inspect_patch(sid):
 # 先应用的在前：武器引用技能，所以 attack 最前。
 # patch_weapon 在 weapon 之前：以被修改的原版武器为 base 的新武器，继承的是修改后的结果
 # （_build_weapon 在建类时就把 base 的 dict 合并进去，必须晚于补丁）。
-KIND_ORDER = ['attack', 'patch_weapon', 'weapon', 'monster', 'level']
+KIND_ORDER = ['attack', 'patch_weapon', 'weapon', 'monster', 'game_map', 'level']
 # 允许同一 (kind, sid) 多次声明的 kind（多个 mod / 同一 mod 多次），按声明顺序依次应用
 REPEATABLE_KINDS = frozenset(['patch_weapon'])
 
@@ -411,15 +413,22 @@ HANDLERS = {
     'patch_weapon': apply_patch_weapon,
     'weapon': apply_weapon,
     'monster': _monster.apply_monster,
+    'game_map': _map.apply_map,
     'level': _level.apply_level,
 }
 
 
 def prepare(decls):
     # 怪物与关卡：先全部校验并建好，之后才开始写表
-    _monster.prepare(decls)
-    _level.prepare(decls)
+    try:
+        _monster.prepare(decls)
+        _map.prepare(decls)       # 先于关卡：关卡要查 mod 地图
+        _level.prepare(decls)
+    except BaseException:
+        _map.begin_round()        # 校验没过：还没写任何表，只清本模块里已经建好的东西
+        raise
 
 
 def rollback_round():
     _level.rollback_round()
+    _map.rollback_round()

@@ -24,6 +24,7 @@ def Reset():
         '1101177': {'Difficult': 1, 'MonsterAttrAdj': [['Att', 0, 0]],
                     'SpawnRule': [{'Action': [{'func': 12, 'param': [1, 2]}], 'Cond': {}}]},
     }
+    DATA[('', 'residx')] = {'1110103/mapinfo.json': 'data10', '1110103/levelinfo.json': 'data10', '1110103.pxsc': 'data10', 'levelconf.json': 'data1'}
     DATA[('1110103', 'mapinfo')] = {'newconfig': 1}
     DATA[('1120101', 'levelinfo')] = {}
     DATA[('1120101', 'mapinfo')] = {'newconfig': 1}
@@ -36,3 +37,24 @@ def Reset():
 
 
 Reset()
+
+
+# ---- 资源包表（C_logic.SetResourcePackage 整表替换）----
+g_ResourcePath = './Gunfire Reborn_Data/StreamingAssets/game'
+SET_RESOURCE_PATH_CALLS = []
+
+
+def SetResourcePath(sPath):
+    # 与真实 lib_load.SetResourcePath 相同的流程：先放 residx，读 residx，再放整表
+    global g_ResourcePath
+    import C_logic
+    g_ResourcePath = sPath
+    SET_RESOURCE_PATH_CALLS.append(sPath)
+    d = {'residx.txt': 'data0'}
+    C_logic.SetResourcePackage(d)
+    for k, v in LoadResource('', 'residx', 'json').items():
+        fk = k.replace('/', '.')
+        if 'json' in fk:
+            fk = fk.replace('json', 'txt')
+        d[fk] = v
+    C_logic.SetResourcePackage(d)

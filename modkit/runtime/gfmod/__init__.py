@@ -5,6 +5,7 @@ import traceback
 
 from . import _apply
 from . import _level
+from . import _map
 from . import _monster
 from . import _hooks
 from . import _log
@@ -12,7 +13,7 @@ from . import _netcheck
 from . import _registry
 from ._hooks import on_game_end, on_game_start, wrap
 
-__all__ = ['weapon', 'patch_weapon', 'attack', 'monster', 'level', 'on_game_start', 'on_game_end', 'wrap']
+__all__ = ['weapon', 'patch_weapon', 'attack', 'monster', 'level', 'game_map', 'on_game_start', 'on_game_end', 'wrap']
 
 
 def _mod_id_of(cls):
@@ -92,6 +93,16 @@ def level(id, map, rooms, layer, slot, weight=100, exclusive=False, like=None, i
     _registry.declare('level', sMod, id, None, None, dMeta)
 
 
+def game_map(id, dir):
+    # mod 自带的新地图。dir 是源码里的地图目录（map.json 等），打包后变成产物里的 maps/<id>/；运行时据此登记资源并提供 mapinfo
+    sMod = _mod_id_of_module(sys._getframe(1).f_globals.get('__name__', ''))
+    if isinstance(id, bool) or not isinstance(id, int):
+        raise ValueError('gfmod.game_map: id must be an integer, got %r' % (id,))
+    if not isinstance(dir, str) or not dir:
+        raise ValueError('gfmod.game_map: dir must be a non-empty string, got %r' % (dir,))
+    _registry.declare('game_map', sMod, id, None, None, {'dir': dir})
+
+
 def _mod_id_of_module(sModule):
     lParts = sModule.split('.')
     if len(lParts) < 2 or lParts[0] != 'gfmods':
@@ -107,8 +118,8 @@ def _purge_mod_modules():
 
 def _result(session):
     dState = _registry.state()
-    _log.write('boot ok=%s mods=%s weapons=%s attacks=%s monsters=%s levels=%s%s' % (
-        dState['ok'], dState['mods'], dState['weapons'], dState['attacks'], dState['monsters'], dState['levels'],
+    _log.write('boot ok=%s mods=%s weapons=%s attacks=%s monsters=%s levels=%s maps=%s%s' % (
+        dState['ok'], dState['mods'], dState['weapons'], dState['attacks'], dState['monsters'], dState['levels'], dState['maps'],
         ('\n' + dState['error']) if dState['error'] else ''))
     dState['fingerprint'] = session.get('fingerprint')
     dState['hook_errors'] = list(_hooks.g_Errors)
@@ -137,6 +148,12 @@ def _result(session):
             dState['inspect_levels'][str(iID)] = _level.inspect_level(iID)
     except Exception:
         dState['inspect_error'] = traceback.format_exc()
+    dState['inspect_maps'] = {}
+    try:
+        for iID in dState['maps']:
+            dState['inspect_maps'][str(iID)] = _map.inspect_map(iID)
+    except Exception:
+        dState['inspect_error'] = traceback.format_exc()
     dState['inspect_attacks'] = {}
     try:
         for iSID in dState['attacks']:
@@ -162,6 +179,7 @@ def _boot(session):
         _registry.clear()
         _purge_mod_modules()
         _apply.begin_round()      # 整套不启用：上一次改过的原版内容也还原
+        _map.restore_resources()
         _registry.set_status(False, sErr)
         return _result(session)
     _registry.set_loaded_mods(lLoaded)
@@ -173,5 +191,6 @@ def _boot(session):
     except Exception:
         sErr = traceback.format_exc()
         _apply.restore_patches()  # 整套不启用：本轮已经改到原版内容上的补丁撤回
+        _map.restore_resources()
         _registry.set_status(False, sErr)
     return _result(session)

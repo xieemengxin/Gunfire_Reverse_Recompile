@@ -110,5 +110,6 @@ def state():
         'patches': _unique([d['sid'] for d in g_Decls if d['kind'] == 'patch_weapon']),
         'monsters': [d['sid'] for d in g_Decls if d['kind'] == 'monster'],
         'levels': [d['sid'] for d in g_Decls if d['kind'] == 'level'],
+        'maps': [d['sid'] for d in g_Decls if d['kind'] == 'game_map'],
         'mods': lMods,
     }

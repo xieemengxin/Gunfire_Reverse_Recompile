@@ -8,6 +8,7 @@ import os
 import re
 
 from . import _hooks
+from . import _map
 from . import _registry
 from . import _tables
 
@@ -121,6 +122,16 @@ def _pick_like(oLoad, iMap, lAreas, iLike):
     return lAll[0]
 
 
+def _pick_like_for_mod_map(oLoad, iID, iLike):
+    # mod 地图上的新关：like 必须是一个原版关（客户端表克隆它的行、存档里换成它的 id），不要求在同一张地图上
+    dLevelConf = oLoad.g_LevelConfig
+    if iLike is None:
+        raise ValueError('level %d: a level on a mod map needs like=<a game level id>' % iID)
+    if iLike not in dLevelConf or iLike in g_Own:
+        raise ValueError('level %d: like level %r is not a game level' % (iID, iLike))
+    return iLike
+
+
 def build(decl):
     A = _a()
     iID = decl['sid']
@@ -134,14 +145,22 @@ def build(decl):
     oLoad = _load()
     if iID in oLoad.g_LevelConfig and iID not in g_Own:
         raise ValueError('level id %d is already used by the game' % iID)
-    if iMap not in oLoad.g_Map2Level:
+    bModMap = iMap in _map.g_Maps
+    if iMap not in oLoad.g_Map2Level and not bModMap:
         raise ValueError('level %d: map %r does not exist' % (iID, iMap))
     dRooms, dInfoJson = _files(decl)
     lAreas = [a for a, _ in dRooms]
     if len(set(lAreas)) != len(lAreas):
         raise ValueError('level %d: an area appears twice in rooms: %r' % (iID, lAreas))
-    iLike = _pick_like(oLoad, iMap, lAreas, dMeta.get('like'))
+    if bModMap:
+        iLike = _pick_like_for_mod_map(oLoad, iID, dMeta.get('like'))
+    else:
+        iLike = _pick_like(oLoad, iMap, lAreas, dMeta.get('like'))
     dLike = oLoad.g_LevelConfig[iLike]
+    lMapAreas = _map.g_Maps[iMap]['areas'] if bModMap else ()
+    for iArea in lAreas:
+        if bModMap and iArea not in lMapAreas:
+            raise ValueError('level %d: room area %r is not an area of map %d (areas %r)' % (iID, iArea, iMap, lMapAreas))
     dArea, dLines = {}, {}
     for (iArea, dFiles), (_, dWeights) in zip(dRooms, dMeta['rooms']):
         dArea[iArea] = {}
@@ -149,9 +168,13 @@ def build(decl):
             sName = line_name(decl['mod_id'], sFile)
             dArea[iArea][sName] = dWeights[sFile]
             dLines[sName] = dLine
-    for iArea, dOld in dLike['arealine'].items():
-        if iArea not in dArea and not dOld:
-            dArea[iArea] = {}          # 原版关里没有线路的占位区域（如 99）保留
+    if bModMap:
+        for iArea in lMapAreas:
+            dArea.setdefault(iArea, {})        # 地图声明的区域里没有线路的占位区域（如 99）：场景要按它加载，必须在 arealine 里
+    else:
+        for iArea, dOld in dLike['arealine'].items():
+            if iArea not in dArea and not dOld:
+                dArea[iArea] = {}          # 原版关里没有线路的占位区域（如 99）保留
     lTopology = dMeta.get('topology')
     if lTopology is None:
         lTopology = [lAreas]
@@ -175,10 +198,15 @@ def build(decl):
         tKey = (iMap, iLike)
         if decl.get('raw_info_key') != tKey:
             try:
-                dRaw = A._game('cllib.lib_load').LoadResource(str(iMap), 'levelinfo', 'json')
+                dRaw = A._game('cllib.lib_load').LoadResource(str(oLoad.g_LevelConfig[iLike]['map'] if bModMap else iMap), 'levelinfo', 'json')
             except Exception:
                 dRaw = {}
-            decl['raw_info'] = dRaw.get(str(iLike))
+            dRec = dRaw.get(str(iLike))
+            if bModMap:
+                # like 关在别的地图上：它 levelinfo 里的数值（难度、怪物属性调整）可以沿用，位置类数据（触发点、路点、目标点）不属于这张地图
+                dRec = {k: v for k, v in (dRec or {}).items() if k not in ('TriEvt', 'WayPt', 'goalpos')}
+                dRec['SpawnRule'] = []
+            decl['raw_info'] = dRec
             decl['raw_info_key'] = tKey
         dInfo = decl['raw_info']
     return {'conf': dConf, 'info': copy.deepcopy(dInfo) if dInfo is not None else None, 'lines': dLines,
@@ -242,6 +270,11 @@ def _w_load_base(orig, *args, **kwargs):
 
 
 def _w_load_level(orig, iMap, *args, **kwargs):
+    if iMap in _map.g_Maps:
+        # mod 地图没有 levelinfo 资源：单元全部由 level 的登记提供
+        _load().g_MapConfig.setdefault(iMap, {}).setdefault('level', {})
+        inject_units(iMap)
+        return None
     oRet = orig(iMap, *args, **kwargs)
     inject_units(iMap)
     return oRet
@@ -349,7 +382,10 @@ def begin_round():
             lGroup = oLoad.g_Map2Level.get(built['map'])
             if lGroup is not None and iID in lGroup:
                 oNew = [x for x in lGroup if x != iID]
-                _tables.set_item(oLoad, 'g_Map2Level', built['map'], oNew)
+                if oNew:
+                    _tables.set_item(oLoad, 'g_Map2Level', built['map'], oNew)
+                else:
+                    _remove_key(oLoad, 'g_Map2Level', built['map'])      # mod 地图上只有我们的关：整个键去掉
             dMapConf = oLoad.g_MapConfig.get(built['map'])
             if dMapConf:
                 dMapConf.get('level', {}).pop(iID, None)
