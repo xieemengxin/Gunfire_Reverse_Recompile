@@ -146,7 +146,8 @@ def _validate(decls):
                 raise BuildError("缺少游戏已占用技能号清单 %s（python3 -m gfmod_sdk.game_ids --src <反编译目录>/clientlogic 生成）" % game_ids.DATA_PATH)
             if d["sid"] in occupied:
                 raise DeclarationError(d["path"], d["lineno"], "技能号 %d 已被游戏占用（游戏的 g_PerformPath / 技能模块里有它），请换一个空号" % d["sid"])
-        if d["kind"] not in ("level", "game_map", "skill", "awaken", "grade") and not _is_int(d["base"]) and not (d["kind"] == "hero" and d["base"] is None):
+        if (d["kind"] not in ("level", "game_map", "skill", "awaken", "grade") and not _is_int(d["base"]) and not (d["kind"] == "hero" and d["base"] is None)
+                and not (d["kind"] == "monster" and d["base"] is None and d.get("skeleton") is not None)):
             raise DeclarationError(d["path"], d["lineno"], "base 必须是整数")
         if d["sid"] in seen[d["kind"]]:
             raise DeclarationError(d["path"], d["lineno"],
@@ -196,6 +197,7 @@ def _validate(decls):
     _check_resources(decls)
     _check_awakens(decls)
     effects.validate(decls, seen["attack"])      # 被动与技能 / 觉醒共用 perform 号命名空间
+    _check_monsters(decls)
     for d in decls:
         if d["kind"] == "patch_weapon" and d["sid"] in seen["weapon"]:
             raise DeclarationError(d["path"], d["lineno"],
@@ -451,6 +453,156 @@ def _check_attrs_decl(d):
             raise DeclarationError(d["path"], d["lineno"], '%s[%d]：%s 的 add 是游戏内部单位（面板数 ×%d），%r 不到面板 1 点；面板 +N 请写 N×%d'
                                    % (where, len(out) - 1, a["attr"], iDiv, out[-1]["add"], iDiv))
     return out
+
+
+# ---- 怪物（@monster 的 skeleton 形态：属性 / 招式 / 阶段；与运行时 _monster / _ai 同规则） ----
+MONSTER_SKILL_RANGE = (7102, 39328)      # 原版怪物技能号的范围（cl_platformdata/pc/monsterpf/p<号>.py，7102–39328）
+MONSTER_SCALE_RANGE = (0.1, 10.0)
+AI_SENSE_KEYS = ("view", "angle", "guard", "search")
+AI_TREE_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)+$")
+AI_MAX_PHASES = 8
+
+
+def _warn(msg):
+    import sys
+    print("警告: %s" % msg, file=sys.stderr)
+
+
+def _num(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def _pair(v, ints=False):
+    return isinstance(v, (list, tuple)) and len(v) == 2 and all((_is_int(x) if ints else _num(x)) for x in v)
+
+
+def _check_monster_skill(d, sid, skills, attacks, where):
+    """招式的技能：本 mod 的 @skill(host="monster")、本 mod 的 @attack（派生技能），或原版怪物技能号。"""
+    if not _is_int(sid) or sid <= 0:
+        raise DeclarationError(d["path"], d["lineno"], "%s 的技能号必须是整数，得到 %r" % (where, sid))
+    if sid in skills:
+        if skills[sid].get("host") != "monster":
+            raise DeclarationError(d["path"], d["lineno"], "%s 的技能 %d 是英雄技能（@skill 没有 host=\"monster\"），怪物招式要用 @skill(host=\"monster\")" % (where, sid))
+        return
+    if sid in attacks:
+        return
+    occupied = game_ids.skill_sids()
+    lo, hi = MONSTER_SKILL_RANGE
+    if occupied is None:
+        if not lo <= sid <= hi:
+            raise DeclarationError(d["path"], d["lineno"], "%s 的技能 %d 不是本 mod 的 @skill(host=\"monster\")，也不在原版怪物技能号范围 [%d, %d]" % (where, sid, lo, hi))
+        _warn("%s:%s: %s 的技能 %d 当作原版怪物技能（缺少游戏技能号清单，无法核对）" % (d["path"], d["lineno"], where, sid))
+        return
+    if sid not in occupied:
+        raise DeclarationError(d["path"], d["lineno"], "%s 的技能 %d 既不是本 mod 的 @skill(host=\"monster\")，也不是游戏里已有的技能号" % (where, sid))
+    if not lo <= sid <= hi:
+        _warn("%s:%s: %s 的技能 %d 不在原版怪物技能号范围 [%d, %d]，可能不是怪物技能（运行时会按 m_PFType 再查）" % (d["path"], d["lineno"], where, sid, lo, hi))
+
+
+def _check_move(d, m, skills, attacks, where):
+    _check_monster_skill(d, m["sid"], skills, attacks, where)
+    w = "%s 的 ai.use(%r)" % (where, m["sid"])
+    weight = m.get("weight", 10)
+    if not _is_int(weight) or weight <= 0:
+        raise DeclarationError(d["path"], m["lineno"], "%s：weight 必须是正整数，得到 %r" % (w, weight))
+    dist = m.get("dist", (0, 99))
+    if not _pair(dist) or not 0 <= dist[0] < dist[1]:
+        raise DeclarationError(d["path"], m["lineno"], "%s：dist 必须是 (近, 远)，0 <= 近 < 远，得到 %r" % (w, dist))
+    rep = m.get("repeat", (1, 1))
+    if not _pair(rep, ints=True) or not 1 <= rep[0] <= rep[1]:
+        raise DeclarationError(d["path"], m["lineno"], "%s：repeat 必须是整数 (下限, 上限)，1 <= 下限 <= 上限，得到 %r" % (w, rep))
+
+
+def _check_monster_ai(d, skills, attacks):
+    ai = d["ai"]
+    where = "monster %d 的 AI" % d["sid"]
+    for m in ai["moves"]:
+        _check_move(d, m, skills, attacks, "%s.moves" % where)
+    if len(ai["phases"]) > AI_MAX_PHASES:
+        raise DeclarationError(d["path"], ai["lineno"], "%s.phases 最多 %d 个阶段" % (where, AI_MAX_PHASES))
+    last = 100
+    for i, p in enumerate(ai["phases"]):
+        w = "%s 的第 %d 阶段" % (where, i + 2)
+        hp = p["hp_below"]
+        if not _num(hp) or not 0 < hp < 1:
+            raise DeclarationError(d["path"], p["lineno"], "%s：hp_below 必须是 0–1 之间的数（血量比例），得到 %r" % (w, hp))
+        pct = int(round(hp * 100))
+        if not 1 <= pct < last:
+            raise DeclarationError(d["path"], p["lineno"], "%s：各阶段的 hp_below 必须严格递减（按整百分比），得到 %r" % (w, hp))
+        last = pct
+        cd = p.get("cooldown_scale")
+        if cd is not None and (not _num(cd) or cd <= 0):
+            raise DeclarationError(d["path"], p["lineno"], "%s：cooldown_scale 必须是正数（冷却乘的倍数）或 None，得到 %r" % (w, cd))
+        for m in p.get("add", []):
+            _check_move(d, m, skills, attacks, "%s 的 add" % w)
+    sense = ai["sense"]
+    if sense is not None:
+        if not isinstance(sense, dict):
+            raise DeclarationError(d["path"], ai["lineno"], "%s.sense 必须是字典 {view / angle / guard / search: 数}" % where)
+        for k, v in sense.items():
+            if k not in AI_SENSE_KEYS:
+                raise DeclarationError(d["path"], ai["lineno"], "%s.sense 没有键 %r（可用：%s）" % (where, k, " / ".join(AI_SENSE_KEYS)))
+            if not _num(v) or v <= 0 or (k == "angle" and v > 360):
+                raise DeclarationError(d["path"], ai["lineno"], "%s.sense[%r] 必须是正数%s，得到 %r" % (where, k, "（<= 360）" if k == "angle" else "", v))
+    keep = ai["keep_distance"]
+    if keep is not None and (not _pair(keep) or not 0 <= keep[0] <= keep[1]):
+        raise DeclarationError(d["path"], ai["lineno"], "%s.keep_distance 必须是 (近, 远)，0 <= 近 <= 远，得到 %r" % (where, keep))
+    tree = ai["tree"]
+    if tree is not None and (not isinstance(tree, str) or not AI_TREE_RE.match(tree)):
+        raise DeclarationError(d["path"], ai["lineno"], "%s.tree 必须是原版行为树名（cl_betreedata 下，如 \"MonsterNear.SmallNearFsm\"），得到 %r" % (where, tree))
+
+
+def _check_monsters(decls):
+    """@monster：skeleton 形态的骨架号、属性、精英 / 体型 / 经验、招式与阶段；两种形态的 passives 必须是本 mod 的 @passive。"""
+    skills = {d["sid"]: d for d in decls if d["kind"] == "skill"}
+    attacks = {d["sid"] for d in decls if d["kind"] == "attack"}
+    passives = {d["sid"] for d in decls if d["kind"] == "passive"}
+    for d in decls:
+        if d["kind"] != "monster":
+            continue
+        where = "monster %d" % d["sid"]
+        if d.get("passives") is not None:
+            if not isinstance(d["passives"], (list, tuple)):
+                raise DeclarationError(d["path"], d["lineno"], "%s 的 passives 必须是 @passive 号的列表" % where)
+            for sid in d["passives"]:
+                if sid not in passives:
+                    raise DeclarationError(d["path"], d["lineno"], "%s 的 passives 里的 %r 不是本 mod 的 @passive" % (where, sid))
+        if d.get("skeleton") is None:
+            continue
+        if not _is_int(d["skeleton"]) or d["skeleton"] <= 0:
+            raise DeclarationError(d["path"], d["lineno"], "%s 的 skeleton 必须是原版怪物的 SID（整数）" % where)
+        if MONSTER_SID_RANGE[0] <= d["skeleton"] <= MONSTER_SID_RANGE[1]:
+            raise DeclarationError(d["path"], d["lineno"], "%s 的 skeleton %d 在 mod 怪物号段里，骨架必须是原版怪物" % (where, d["skeleton"]))
+        attrs = d.get("attrs")
+        if attrs is not None:
+            if not isinstance(attrs, dict):
+                raise DeclarationError(d["path"], d["lineno"], "%s 的 attrs 必须是 {属性: 值} 字典（内部单位：HPMax / ArmorMax / ShieldMax = 面板 × 100）" % where)
+            for k, v in attrs.items():
+                if k not in effects.MONSTER_ATTRS:
+                    raise DeclarationError(d["path"], d["lineno"], "%s 的 attrs 没有怪物属性 %r（可用：%s）" % (where, k, " / ".join(effects.MONSTER_ATTRS)))
+                if not _num(v) or v < 0:
+                    raise DeclarationError(d["path"], d["lineno"], "%s 的 attrs[%r] 必须是非负数，得到 %r" % (where, k, v))
+        if d.get("elite") is not None and not isinstance(d["elite"], bool):
+            raise DeclarationError(d["path"], d["lineno"], "%s 的 elite 必须是 True / False（不写 = 同骨架）" % where)
+        scale = d.get("scale")
+        if scale is not None and (not _num(scale) or not MONSTER_SCALE_RANGE[0] <= scale <= MONSTER_SCALE_RANGE[1]):
+            raise DeclarationError(d["path"], d["lineno"], "%s 的 scale 必须是 %g–%g 之间的数（1.0 = 原大），得到 %r" % ((where,) + MONSTER_SCALE_RANGE + (scale,)))
+        exp = d.get("exp")
+        if exp is not None and (not _is_int(exp) or exp < 0):
+            raise DeclarationError(d["path"], d["lineno"], "%s 的 exp 必须是非负整数（击杀经验），得到 %r" % (where, exp))
+        _check_monster_ai(d, skills, attacks)
+
+
+def _monster_client(d):
+    # shape：模型号。声明了 model 的怪物是 sid + 10000（自己的），否则取 Config.m_Shape（可为 null，沿用 base / 骨架的）
+    # skeleton / skills / move_speed / elite / scale：全新种类（skeleton 形态）给客户端的；变体形态是 null / []
+    attrs = d.get("attrs") or {}
+    speed = attrs.get("MoveSpeed")
+    return {"sid": d["sid"], "base": d["base"], "name": d["name"],
+            "shape": d["sid"] + MONSTER_MODEL_OFFSET if d.get("model") else d["shape"], "model": d.get("model_data"),
+            "skeleton": d.get("skeleton"), "skills": list(d.get("skills") or []),
+            "move_speed": speed if _is_int(speed) else None, "elite": d.get("elite"),
+            "scale": float(d["scale"]) if d.get("scale") is not None else None}
 
 
 def _check_awakens(decls):
@@ -1207,12 +1359,7 @@ def build(src_dir, out_dir, compile_file=None, hero_check=_default_hero_check):
                             key=lambda d: (d["sid"], d["rel"], d["lineno"]))
         ],
         "weapons": [_weapon_client(d) for d in sorted((d for d in decls if d["kind"] == "weapon"), key=lambda d: d["sid"])],
-        "monsters": [
-            # shape：模型号。声明了 model 的怪物是 sid + 10000（自己的），否则取 Config.m_Shape（可为 null，沿用 base 的）
-            {"sid": d["sid"], "base": d["base"], "name": d["name"],
-             "shape": d["sid"] + MONSTER_MODEL_OFFSET if d.get("model") else d["shape"], "model": d.get("model_data")}
-            for d in sorted((d for d in decls if d["kind"] == "monster"), key=lambda d: d["sid"])
-        ],
+        "monsters": [_monster_client(d) for d in sorted((d for d in decls if d["kind"] == "monster"), key=lambda d: d["sid"])],
         "acts": [
             {"id": d["sid"], "after": d["after"], "like": d["like"], "name": d["name"]}
             for d in decls if d["kind"] == "act"

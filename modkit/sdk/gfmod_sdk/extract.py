@@ -18,7 +18,9 @@ _WEAPON_PARAMS = ("sid", "base", "name", "desc", "skills", "effects", "model", "
                   "template", "fire", "stats", "ammo", "drop")      # 与运行时 gfmod.weapon 的参数次序相同
 _ATTACK_PARAMS = ("sid", "base", "name")
 _PATCH_PARAMS = ("sid", "name", "desc", "skills", "effects")
-_MONSTER_PARAMS = ("sid", "base", "name", "model")
+_MONSTER_PARAMS = ("sid", "base", "name", "model", "skeleton", "attrs", "elite", "scale", "exp", "passives")   # 与运行时 gfmod.monster 的参数次序相同
+_AI_USE_PARAMS = ("sid", "weight", "dist", "repeat", "when")              # gfmod.ai.use
+_AI_PHASE_PARAMS = ("hp_below", "add", "cooldown_scale", "on_enter")     # gfmod.ai.phase
 _HERO_PARAMS = ("sid", "base", "name", "desc", "skills", "start_weapon", "extra_skills", "replace", "modes", "keys",
                 "career", "shape", "model", "slots", "attrs", "defend", "career_skills", "trees", "passives")   # 与运行时 gfmod.hero 的参数次序相同
 _AWAKEN_PARAMS = ("sid", "hero", "name", "desc", "icon", "max_level", "weight", "tree")   # 与运行时 gfmod.awaken 的参数次序相同
@@ -826,10 +828,97 @@ def _grade(call, cls, path, lineno):
     }
 
 
+def _is_none(node):
+    return isinstance(node, ast.Constant) and node.value is None
+
+
+def _ai_call(node, fname, params, path, what):
+    """ai.use(...) / ai.phase(...)：字面量参数；when / on_enter 是可调用对象，只记有没有（逻辑层代码，不进 client.json）。"""
+    lineno = getattr(node, "lineno", 0)
+    if not isinstance(node, ast.Call) or _deco_name(node.func) != fname:
+        raise DeclarationError(path, lineno, "%s 里只能写 ai.%s(...)" % (what, fname))
+    if any(isinstance(a, ast.Starred) for a in node.args) or any(k.arg is None for k in node.keywords):
+        raise DeclarationError(path, lineno, "ai.%s 参数不能使用 * / ** 展开" % fname)
+    if len(node.args) > len(params):
+        raise DeclarationError(path, lineno, "ai.%s 位置参数过多" % fname)
+    raw = dict(zip(params, node.args))
+    for kw in node.keywords:
+        if kw.arg not in params:
+            raise DeclarationError(path, lineno, "ai.%s 没有参数 %s" % (fname, kw.arg))
+        if kw.arg in raw:
+            raise DeclarationError(path, lineno, "ai.%s 参数 %s 重复" % (fname, kw.arg))
+        raw[kw.arg] = kw.value
+    out = {"lineno": lineno}
+    for p, v in raw.items():
+        if p in ("when", "on_enter"):
+            out["has_" + p] = not _is_none(v)
+        elif p == "add":
+            if not isinstance(v, (ast.List, ast.Tuple)):
+                raise DeclarationError(path, lineno, "ai.phase 的 add 必须是 [ai.use(...), ...] 列表")
+            out["add"] = [_ai_call(e, "use", _AI_USE_PARAMS, path, "ai.phase 的 add") for e in v.elts]
+        else:
+            out[p] = _literal(v, path, lineno, "ai.%s 的 %s" % (fname, p))
+    return out
+
+
+def _monster_ai(item, path):
+    """嵌套类 AI(ai.Brain)：sense / keep_distance / tree 是字面量，moves / phases 是 ai.use / ai.phase 调用的列表。"""
+    ai = {"sense": None, "keep_distance": None, "tree": None, "moves": [], "phases": [], "lineno": item.lineno}
+    for stmt in item.body:
+        if not (isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name)):
+            continue
+        name = stmt.targets[0].id
+        if name in ("sense", "keep_distance", "tree"):
+            ai[name] = _literal(stmt.value, path, stmt.lineno, "AI.%s" % name)
+        elif name in ("moves", "phases"):
+            if not isinstance(stmt.value, (ast.List, ast.Tuple)):
+                raise DeclarationError(path, stmt.lineno, "AI.%s 必须是列表" % name)
+            fname, params = ("use", _AI_USE_PARAMS) if name == "moves" else ("phase", _AI_PHASE_PARAMS)
+            ai[name] = [_ai_call(e, fname, params, path, "AI.%s" % name) for e in stmt.value.elts]
+    for m in ai["moves"] + [m for p in ai["phases"] for m in p.get("add", [])]:
+        if "sid" not in m:
+            raise DeclarationError(path, m["lineno"], "ai.use 缺少技能号")
+    for p in ai["phases"]:
+        if "hp_below" not in p:
+            raise DeclarationError(path, p["lineno"], "ai.phase 缺少参数 hp_below")
+    return ai
+
+
+def _ai_skills(ai):
+    out = []
+    for m in (ai["moves"] + [m for p in ai["phases"] for m in p.get("add", [])]) if ai else []:
+        if m["sid"] not in out:
+            out.append(m["sid"])
+    return out
+
+
 def _monster(call, cls, path, lineno):
-    args = _parse_args("monster", _MONSTER_PARAMS, ("sid", "base"), call, path, lineno)
+    args = _parse_args("monster", _MONSTER_PARAMS, ("sid",), call, path, lineno)
+    if args.get("base") is None and args.get("skeleton") is None:
+        raise DeclarationError(path, lineno, "monster 缺少参数 base（原版怪物的变体）或 skeleton（借原版怪物模型的全新种类）")
+    if args.get("base") is not None and args.get("skeleton") is not None:
+        raise DeclarationError(path, lineno, "monster 的 base 和 skeleton 只能写一个（base = 原版怪物的变体，skeleton = 只借模型 / 动画 / 种类号的全新怪物）")
     name = args.get("name")
     shape = None
+    ai = None
+    has_config = False
+    for item in cls.body:
+        if isinstance(item, ast.ClassDef) and item.name == "AI":
+            ai = _monster_ai(item, path)
+        if isinstance(item, ast.ClassDef) and item.name == "Config":
+            has_config = True
+    skeleton = args.get("skeleton")
+    if skeleton is not None:
+        if has_config:
+            raise DeclarationError(path, lineno, "skeleton 形态的怪物不能写 Config（模板由 attrs / AI / elite / scale 全量生成）")
+        if ai is None or not ai["moves"]:
+            raise DeclarationError(path, lineno, "skeleton 形态的怪物必须写嵌套类 AI(ai.Brain)，且 moves 里至少一个 ai.use(...)")
+    else:
+        for key in ("attrs", "elite", "scale", "exp"):
+            if args.get(key) is not None:
+                raise DeclarationError(path, lineno, "monster 的 %s 只用于 skeleton 形态（base 变体请在类体 / Config 里改）" % key)
+        if ai is not None:
+            raise DeclarationError(path, ai["lineno"], "嵌套类 AI 只用于 skeleton 形态（base 变体沿用 base 的 AI，用 Config 改）")
     for item in cls.body:
         if isinstance(item, ast.ClassDef) and item.name == "Config":
             for stmt in item.body:
@@ -845,10 +934,18 @@ def _monster(call, cls, path, lineno):
     return {
         "kind": "monster",
         "sid": args["sid"],
-        "base": args["base"],
+        "base": args.get("base"),
         "name": {} if name is None else _text_map(name, path, lineno, "name"),
         "shape": shape,
         "model": model,
+        "skeleton": skeleton,
+        "attrs": args.get("attrs"),
+        "elite": args.get("elite"),
+        "scale": args.get("scale"),
+        "exp": args.get("exp"),
+        "passives": args.get("passives"),
+        "ai": ai,
+        "skills": _ai_skills(ai),
         "class_name": cls.name,
         "lineno": lineno,
     }

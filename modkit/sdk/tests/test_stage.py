@@ -79,9 +79,10 @@ def test_extract_monster_errors(tmp_path):
 
 def test_build_monster_client_json(tmp_path):
     out, c = build_files(tmp_path, {"logic/m.py": MON % (40011, 1) + "\n" + MON.replace("from gfmod import monster\n", "") % (40021, 2)})
+    new = {"skeleton": None, "skills": [], "move_speed": None, "elite": None, "scale": None}     # 全新种类的字段，变体形态为空
     assert c["monsters"] == [
-        {"sid": 40011, "base": 21013, "name": {"SimpleCN": "试作兵", "English": "Proto"}, "shape": None, "model": None},
-        {"sid": 40021, "base": 21013, "name": {"SimpleCN": "试作兵", "English": "Proto"}, "shape": None, "model": None}]
+        dict({"sid": 40011, "base": 21013, "name": {"SimpleCN": "试作兵", "English": "Proto"}, "shape": None, "model": None}, **new),
+        dict({"sid": 40021, "base": 21013, "name": {"SimpleCN": "试作兵", "English": "Proto"}, "shape": None, "model": None}, **new)]
     assert c["levels"] == [] and "monsters" in c and list(c).index("acts") < list(c).index("levels")
 
 
