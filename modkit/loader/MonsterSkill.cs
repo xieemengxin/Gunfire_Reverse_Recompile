@@ -73,6 +73,17 @@ public static class MonsterSkillMath
         return dx * dx + dy * dy + dz * dz <= range * range + 1e-9;
     }
 
+    /// <summary>telegraph at="node" 等服务器节点数据最多多久（秒）、隔多久再看一次。</summary>
+    public const double TelegraphWaitMax = 0.5, TelegraphRetry = 0.05;
+
+    /// <summary>
+    ///     telegraph at="node" 画不画：节点数据（服务器的 Start / End）到了就画（draw）；没到且等了不到 TelegraphWaitMax 秒就再等（wait）；
+    ///     再等不到按退路画（fallback：已记的终点 / 怪物脚下）。Timer / MonsterDash 的 NeedCtrlNet 是 false（IDA：两者共用"return 0"），
+    ///     非本机施放时 CCartoonBase.Init 不等节点数据当场调 InitSuccess，表现步骤 start 可能早于服务器为这个节点发的数据。
+    /// </summary>
+    public static string TelegraphWait(bool hasServerPoint, double waited, double max = TelegraphWaitMax) =>
+        hasServerPoint ? "draw" : waited + 1e-9 < max ? "wait" : "fallback";
+
     /// <summary>repeat_from 的连发次数：技能缓存的 BallisticType（AI 的 Custom['BallisticType']，同逻辑层 _skill.chain_end），不到 1 当 1。</summary>
     public static int RepeatTimes(int ballistic) => Math.Max(1, ballistic);
 

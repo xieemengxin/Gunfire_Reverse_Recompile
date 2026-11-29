@@ -20,6 +20,7 @@ sealed partial class SkillRun
 {
     readonly Dictionary<int, CCartoonBase> nodeCartoons = new();     // 链键 -> 节点（读服务器节点数据）
     int monsterPasses = 1;                                            // repeat_from：这是节点链的第几遍（逻辑层 _skill.chain_end 的 repeat_done）
+    readonly Dictionary<SkillStep, float> telegraphWait = new();      // telegraph at="node"：开始等服务器节点数据的时刻
 
     /// <summary>用武器技能那套节点收尾 / 弹体表现（ModFire.cs）的施放：武器技能与怪物技能。</summary>
     bool FireLike => Row.IsWeapon || Row.IsMonster;
@@ -174,6 +175,26 @@ sealed partial class SkillRun
     {
         var inNode = NodeKey(where, out var key);
         var at = st.Str.TryGetValue("at", out var a) ? a : inNode ? "node" : "self";
+        double waited = 0;
+        if (at == "node" && inNode)
+        {
+            // Timer / MonsterDash 不等节点数据就 InitSuccess：服务器的 Start / End 还没到时隔 0.05 秒再看，最多等 0.5 秒
+            var now = Time.time;
+            if (!telegraphWait.TryGetValue(st, out var since)) telegraphWait[st] = since = now;
+            waited = now - since;
+            switch (MonsterSkillMath.TelegraphWait(NodeServer(key, false) != null, waited))
+            {
+                case "wait":
+                    later.Add((now + (float)MonsterSkillMath.TelegraphRetry, st, where));
+                    return;
+                case "fallback":
+                    SkillDiag.Log($"skill-telegraph-nodata-{Row.Sid}-{where}", $"skill telegraph sid={Row.Sid} at={where}: no server node data after {waited:0.00}s, drawing at the fallback point", 10);
+                    break;
+            }
+
+            telegraphWait.Remove(st);
+        }
+
         var self = CArgBase.CrtArgSelfPos(Skill);
         var center = at == "node" ? NodePos(where) : self;
         var toward = inNode ? NodeServer(key, true) : null;
@@ -186,12 +207,12 @@ sealed partial class SkillRun
             if (index < Row.Nodes.Count && Row.Nodes[index].Kind == "Timer") nodeWait = V(Row.Nodes[index], "time", 0.1);
         }
 
-        var time = MonsterSkillMath.TelegraphTime(st.Num.TryGetValue("time", out var tt) ? tt : null, nodeWait, 1.0, st.Delay);   // time=null：画到节点结束（扣掉 delay）
+        var time = MonsterSkillMath.TelegraphTime(st.Num.TryGetValue("time", out var tt) ? tt : null, nodeWait, 1.0, st.Delay + waited);   // time=null：画到节点结束（扣掉 delay 与等节点数据的时间）
         var shape = st.Str.TryGetValue("shape", out var sh) ? sh : "circle";
         var col = SkillMath.ParseColor(st.Str.TryGetValue("color", out var cs) ? cs : null) ?? (1f, 0.32f, 0.18f);
         Telegraphs.Show(this, Skill.AttID, center, facing, shape, N(st, "radius", 3), N(st, "angle", 90), N(st, "length", 6), N(st, "width", 2), (float)time,
                         new Color(col.R, col.G, col.B, 1f));
-        SkillDiag.Log($"skill-telegraph-{Row.Sid}-{where}", $"skill telegraph sid={Row.Sid} att={Skill.AttID} at={where}/{at} shape={shape} center={center} toward={(toward?.ToString() ?? "-")} facing={facing * 180 / Math.PI:0} time={time:0.00}", 10);
+        SkillDiag.Log($"skill-telegraph-{Row.Sid}-{where}", $"skill telegraph sid={Row.Sid} att={Skill.AttID} at={where}/{at} shape={shape} center={center} toward={(toward?.ToString() ?? "-")} facing={facing * 180 / Math.PI:0} time={time:0.00} waited={waited:0.00}", 10);
     }
 }
 
