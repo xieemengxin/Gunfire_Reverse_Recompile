@@ -64,6 +64,7 @@ class RicochetCannon:
 
 `fx.weapon_damage(skill, pct=100, explosion=False)` = `cl_action.WeaponDamage(skill, {'Att': pct}, {}, sendPFMsg=explosion)`（原版 p9002 / p9205 的结算）。
 武器技能的伤害要走它：武器向的铭刻 / 秘卷 / 觉醒挂在 `MSG_WAR_ATTACK` 上，暴击用 `CrazyEff`；`explosion=True` 再发 `MSG_WAR_ATTACKPF`（爆炸类铭刻）。
+也可以写声明式 `damage = {"base": "att", "scale": 0.4}`（= 武器 Att 的 40%，`cls.deal(skill)` 或不写 Hit 由平台结算；来源是开火的那把），见下面的推导量。
 
 ### `W("属性", scale=1, add=0, default=None)`
 
@@ -71,6 +72,12 @@ class RicochetCannon:
 可绑定：`Pierce / BulletSpeed / AttDis / Radius / Trajectory / MultipleExplodeCnt`。逻辑层读 `skill.m_Cache[属性]`（施放时英雄 + 武器 + 技能的属性缓存，
 与原版 `cl_action.GetWeaponAttDis` 同源），客户端读 `CArgBase.GetSkillItemAttr<float>(INFO_PROP_LIST 号)`（AttDis 用 `GetWeaponAttDis`，同原版 Cartoon900201）。
 铭刻 / 秘卷改了武器属性，绑定的参数跟着变；没绑定的参数是常量。
+
+**推导量** `W("Att")` / `W("ShotDamage")` / `W("DPS")`：一发子弹的伤害 / 一枪（Att × 弹道数）/ 每秒输出（一枪 × 每秒枪数，射速按逻辑层原版
+`GetSteadyAttCDNoFire`：连发外 `100 × (10000 // (AttSpeed × 4))`、连发内 `RepeatCold`，1/100 帧）。公式在 `_skillspec.weapon_output`（两层同一份文件）。
+它们是**伤害量**，只在逻辑层结算，所以只能写在节点的 `damage` 里（`damage = W("DPS", scale=0.7)` = `{"kind": "weapon", "base": "dps", "scale": 0.7}`），
+不能绑到客户端也用的参数上（SDK 与运行时都拦：客户端没有同一个值）。英雄技能也能用（来源是当前主武器，`@mode` 形态内是变身时手持的那把），
+节点回调里用 `cls.weapon_value(skill, "DPS")` 读。做法、来源、回退与原版依据见 `skill_from_scratch.md` 的"按主武器的输出定量"。
 
 **与觉醒修正同一条管线**：节点参数的"基础值" = 声明值（`charge` 的按蓄力插值，`W(...)` 的按武器属性换算），之后再乘施放者觉醒的修正
 （逻辑层 `_skill.node_values_of` = `resolve_w(node_values(...))` 再 `_awaken.adjust_node`；客户端 `SkillMath.ValueMine` = `AwakenMods.Adjust(Value(...))`，

@@ -16,6 +16,7 @@ from . import _netcheck
 from . import _registry
 from . import _skill
 from . import _mode
+from . import _wdamage          # 节点伤害按主武器输出（声明式 damage）；导入时登记形态的进入 / 退出通知（变身时定下主武器）
 from . import _resource
 from . import _fx as fx
 from ._hooks import on_game_end, on_game_start, wrap

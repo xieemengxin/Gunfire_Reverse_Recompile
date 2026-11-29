@@ -382,6 +382,9 @@ def check_node(where, kind, params, charge):
     for sName in sorted(params):
         if sName not in dSpec:
             raise SpecError('%s 没有参数 %r（%s 的参数：%s）' % (where, sName, kind, ' / '.join(sorted(dSpec))))
+        if sName == 'damage':
+            dFixed[sName] = check_damage(where, params[sName])     # 字符串写法或声明式（见文件末"按主武器的输出结算伤害"）
+            continue
         oW = as_w(params[sName])
         if oW is not None:
             dFixed[sName] = check_w(where, sName, dSpec[sName], oW)
@@ -765,6 +768,9 @@ def check_w(where, name, spec, w):
     if extra:
         raise SpecError('%s 的 %s = W(...) 有不认识的参数 %s' % (where, name, ', '.join(extra)))
     sAttr = w.get('w')
+    if sAttr in W_DERIVED and sAttr not in W_ATTRS:
+        raise SpecError('%s 的 %s = W(%r)：能绑定的武器属性只有 %s；%s 是逻辑层的伤害量，只能写在节点的 damage 里（damage = W("%s", scale=…)）'
+                        % (where, name, sAttr, ' / '.join(sorted(W_ATTRS)), sAttr, sAttr))
     if sAttr not in W_ATTRS:
         raise SpecError('%s 的 %s = W(%r)：能绑定的武器属性只有 %s' % (where, name, sAttr, ' / '.join(sorted(W_ATTRS))))
     fScale, fAdd, oDef = w.get('scale', 1.0), w.get('add', 0.0), w.get('default')
@@ -1000,3 +1006,95 @@ def burst_cd(burst_interval):
     """连发间隔（秒）-> 客户端 ItemSkillInfo.ContCD（1/100 秒）与逻辑层 AttPerform 的 RepeatCold（= ContCD × 25，原版 1002：8 / 200、5 / 125）。"""
     iCont = int(round(burst_interval * 100))
     return iCont, iCont * 25
+
+
+# ---- 按主武器的输出结算伤害：节点 damage 的声明式写法与推导量 W("ShotDamage") / W("DPS")（docs/skill_from_scratch.md "命中按什么结算"） ----
+# damage 还可以写成 {"kind": "weapon" | "skill", "base": "att" | "shot" | "dps" | "skill", "scale": 倍数, "fallback": 倍数}，
+# 或简写 W("Att" | "ShotDamage" | "DPS", scale=倍数)（= {"kind": "weapon", "base": …, "scale": …}）。这时作者在 Hit 里写 cls.deal(skill)（或 cls.deal(skill, 倍率)），
+# 不写 Hit 时平台在每次命中自动结算：这一下 = 底数 × scale ×（霰弹）1 / 声明的弹丸数 × 距离衰减 × 倍率。
+#   base：att = 武器一发子弹的伤害（物品属性 Att：等级成长 + 铭刻 / 秘卷的属性修正，原版 WeaponDamage 100% 的底数）；shot = 一枪（Att × 弹道数）；
+#         dps = 每秒输出（一枪 × 每秒枪数，射速按逻辑层原版公式）；skill = 技能自己的 Att（m_BaseAttrData）。
+#   fallback：没有可用的主武器（没拿、基础武器位、不造成伤害的武器、形态开始时那把已不在）时，底数 = 技能自己的 Att × fallback。
+#   推导量只在逻辑层算（伤害只在逻辑层结算），所以只能写在 damage 里：绑到客户端也用的节点参数上两层就不是同一个值了，校验时拦下。
+DAMAGE_KINDS = ('skill', 'weapon')
+DAMAGE_BASES = ('att', 'shot', 'dps', 'skill')
+WEAPON_BASES = ('att', 'shot', 'dps')
+W_DERIVED = {'Att': 'att', 'ShotDamage': 'shot', 'DPS': 'dps'}      # 推导量（W 写法）-> base
+BASE_KEY = {'att': 'Att', 'shot': 'ShotDamage', 'dps': 'DPS'}       # base -> weapon_output 的键
+DAMAGE_KEYS = ('kind', 'base', 'scale', 'fallback')
+DAMAGE_SCALE_MAX = 1000.0
+GAME_FRAME = 25             # 逻辑层每秒帧数（cl_only.GAME_FRAME）
+GAME_FRAME_TIME = 4         # 每帧 1/100 秒数（cl_only.GAME_FRAME_TIME = 100 // GAME_FRAME）
+
+
+def check_damage(where, v):
+    """节点的 damage：'skill' / 'weapon'（原有写法，伤害数由作者给）原样返回；声明式写法返回 {"kind", "base", "scale", "fallback"}。"""
+    if isinstance(v, str):
+        if v not in DAMAGE_KINDS:
+            raise SpecError('%s 的 damage 必须是 %s 之一，或 {"kind", "base", "scale"}，实际为 %r' % (where, ' / '.join(DAMAGE_KINDS), v))
+        return v
+    w = as_w(v)
+    if w is not None:
+        sAttr = w.get('w')
+        if sAttr not in W_DERIVED:
+            raise SpecError('%s 的 damage = W(%r)：伤害只能按 %s 定量' % (where, sAttr, ' / '.join('W("%s")' % k for k in sorted(W_DERIVED))))
+        for sKey in ('add', 'default'):
+            if w.get(sKey) not in (None, 0, 0.0):
+                raise SpecError('%s 的 damage = W(...) 不能写 %s（没有主武器时的底数用 {"base": …, "fallback": 倍数}）' % (where, sKey))
+        v = {'kind': 'weapon', 'base': W_DERIVED[sAttr], 'scale': w.get('scale', 1.0)}
+    if not isinstance(v, dict):
+        raise SpecError('%s 的 damage 必须是 %s、{"kind", "base", "scale", "fallback"} 或 W("DPS", scale=…)，实际为 %r'
+                        % (where, ' / '.join(DAMAGE_KINDS), v))
+    extra = sorted(set(v) - set(DAMAGE_KEYS))
+    if extra:
+        raise SpecError('%s 的 damage 有不认识的键 %s（可用 %s）' % (where, ', '.join(map(str, extra)), ' / '.join(DAMAGE_KEYS)))
+    sKind = v.get('kind', 'weapon')
+    if sKind not in DAMAGE_KINDS:
+        raise SpecError('%s 的 damage.kind 必须是 %s 之一，实际为 %r' % (where, ' / '.join(DAMAGE_KINDS), sKind))
+    sBase = v.get('base')
+    if sBase not in DAMAGE_BASES:
+        raise SpecError('%s 的 damage.base 必须是 %s 之一，实际为 %r' % (where, ' / '.join(DAMAGE_BASES), sBase))
+    out = {'kind': sKind, 'base': sBase}
+    for sKey, bOpen in (('scale', True), ('fallback', False)):
+        x = v.get(sKey, 1.0)
+        if not _is_num(x) or x < 0 or (bOpen and x == 0) or x > DAMAGE_SCALE_MAX:
+            raise SpecError('%s 的 damage.%s 必须是 %s0, %g] 内的数，实际为 %r' % (where, sKey, '(' if bOpen else '[', DAMAGE_SCALE_MAX, x))
+        out[sKey] = float(x)
+    return out
+
+
+def damage_spec(v):
+    """声明式 damage（dict）；字符串写法返回 None。"""
+    return v if isinstance(v, dict) else None
+
+
+def damage_kind(v):
+    """命中怎么结算：'skill'（PerformDamage）/ 'weapon'（WeaponDamage）。"""
+    return v.get('kind', 'weapon') if isinstance(v, dict) else (v or 'skill')
+
+
+def damage_from_weapon(v):
+    """伤害数按主武器的输出定量（声明式，base = att / shot / dps）。"""
+    return isinstance(v, dict) and v.get('base') in WEAPON_BASES
+
+
+def damage_uses_weapon(v):
+    """技能缓存要不要带上主武器（m_UseCurWeapon）：按武器伤害结算，或按武器输出定量。"""
+    return damage_kind(v) == 'weapon' or damage_from_weapon(v)
+
+
+def weapon_output(att, trajectory, att_speed, repeat_cnt=1, repeat_cold=0):
+    """武器的输出（游戏内部伤害数）；不造成伤害（Att 或 AttSpeed 不大于 0）时返回 None。都是逻辑层原版的量：
+    Att：一发子弹的伤害（WeaponDamage {'Att': 100} 的底数，cl_formula.GetDamWeaponAttrExtEffect）；
+    Trajectory：每枪的弹道数 = Trajectory / 100（整数部分 + 小数部分掷"额外一发"，cl_action.CalTrajectory，这里取期望）；
+    射速：CPerformComponent.GetSteadyAttCDNoFire —— 连发外每发 100 × (10000 // (AttSpeed × GAME_FRAME_TIME))，连发内 RepeatCold（都是 1/100 帧）；
+    一轮 = 连发外一次 + (RepeatCnt - 1) 次连发内，打 RepeatCnt 发。返回 {"Att", "Trajectory", "ShotDamage", "ShotsPerSecond", "DPS"}。"""
+    if not _is_num(att) or not _is_num(att_speed) or att <= 0 or att_speed <= 0:
+        return None
+    fPellets = max(float(trajectory or 0), 100.0) / 100.0
+    iSteady = max(100, 100 * (10000 // (int(att_speed) * GAME_FRAME_TIME)))     # 10000 // x 为 0（射速极高）时按一帧一发封顶
+    iRepeat = int(repeat_cnt) if _is_num(repeat_cnt) and repeat_cnt > 1 else 1
+    iCycle = iSteady + (iRepeat - 1) * max(0, int(repeat_cold or 0))
+    fShots = iRepeat * GAME_FRAME * 100.0 / iCycle
+    fShot = float(att) * fPellets
+    return {'Att': float(att), 'Trajectory': fPellets, 'ShotDamage': fShot, 'ShotsPerSecond': fShots, 'DPS': fShot * fShots}

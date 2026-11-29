@@ -105,15 +105,61 @@ Timer 另有 `progress`（屏幕中下方倒计时条）、`view`（`normal` / `
 `DirectPos` 另有：`shape`（`sphere` / `sector` / `arc` / `cone`，扇形两层的参数都是 `[半径, 高度, 全角]`，方向是准星水平方向；`arc` = 环扇（宽口 U）：按外半径的扇形检测，逻辑层把离中心比 `inner` 近的受击者筛掉，日志 `logic Hit-skip … reason=inside-inner`；`cone` = 从中心向前铺开的扇形（长度 `radius`、全角 `angle`）加中心 `near` 米的近身圈（脚下、身后、两侧这么近的都算）：两层按球（半径 = 长度）检测，逻辑层按 `_skillspec.cone_contains` 筛，日志 `reason=outside-cone`）、`inner`（0）、`near`（1.5）、`angle`\*（90 度）、`height`（2 米）；
 `center` 多一个 `prev_end`：上一个节点的终点（客户端 `CArgBase.GetEndPositionInCrt(skill, 上一个节点的 m_SID)`：射线是命中点、没打中是最远处；冲刺是终点），逻辑层按客户端报的 `Start` 走，不用自己算。
 
-**命中按什么结算**（`WinkPos` / `DirectPos` / `RayCast` / `Projectile` / `Beam` 的 `damage`，缺省 `skill`）：节点回调里写 `cls.deal(skill, 伤害)`（游戏内部数，与 `PerformDamage` 的 `Att` 同单位），平台按节点声明结算——
+**命中按什么结算**（`WinkPos` / `DirectPos` / `RayCast` / `Projectile` / `Beam` 的 `damage`，缺省 `skill`）：节点回调里写 `cls.deal(skill, 伤害)`（游戏内部数，与 `PerformDamage` 的 `Att` 同单位），平台按节点声明结算
+（伤害数也交给平台、按主武器的输出算的写法见下面"按主武器的输出定量"）——
 - `damage="skill"`：`cl_action.PerformDamage`——技能伤害（`ReceivePerform`，`DAM_TYPE_PERFORM`，发 `MSG_WAR_PERFORM`：吃"技能伤害"类秘卷）。
 - `damage="weapon"`：`cl_action.WeaponDamage`——武器伤害（`ReceiveAttack`，`DAM_TYPE_WEAPON`，先发 `MSG_WAR_MAIN_ATTACK` / `MSG_WAR_ATTACK` / `MSG_WAR_ATTACKED`：武器向的铭刻 / 秘卷 / 天赋、幸运一击都认它）。
   做法同原版霰弹 `attack/p9516.py` 与"爆破子弹" `commonative/p1668.py`：这一击的 Att 换进 `m_Cache['Att']` 后 `WeaponDamage(skill, {'Att': 100})`（PF 增益照原版加在这 100% 上），完了换回；
-  霰弹同一轮里第一发之后带 `SubTrajectory=1`（`MSG_WAR_MAIN_ATTACK` 每轮一次）；技能类加 `m_UseCurWeapon = 1`（技能缓存合并当前武器的 CrazyEff / LuckyHit / 元素与事件，Att 仍是技能自己的）；
+  霰弹同一轮里第一发之后带 `SubTrajectory=1`（`MSG_WAR_MAIN_ATTACK` 每轮一次）；技能类加 `m_UseCurWeapon = 1`（技能缓存合并当前武器的 CrazyEff / LuckyHit / DebuffProb 与事件，Att 仍是技能自己的；
+  元素例外：技能基类 `commonative.CPerform` 的 `m_ElementType = DAM_TYPE_NORMAL`（2048，非 0），它的 AttrCache 把 `ElementType` 写成普通伤害、盖掉合并进来的武器元素——原版 p1668 写 `m_ElementType = 0` 才保住；字符串写法维持这个行为）；
   `m_Update['CurHitArea']` / `m_Cache['CrazyEff']` 没有时兜底（WeaponDamage 直接下标取：未标记部位、20000）。
   **秘境门**（隐藏门，`buildconfig/c1010.py` 等，HP 1）：门的被动 `passive/p4035.py` 在受击前把这一击的伤害系数置 -10000，除非这次施放的 `m_Collect['CanBreakHideBuild'] > 0`；
   这个标记由英雄的被动 6507（觉醒"寻踪探秘" `sublime/s6555.py`）在 `MSG_WAR_ATTACK`（子消息 BUILD）时写上（`rewardpf/p6507.py:18-30`）——只有走 `ReceiveAttack` 的武器伤害能触发，技能伤害（`ReceivePerform`）不发这条消息。
-  所以手炮 `damage="weapon"` 后与原版武器一样：**有"寻踪探秘"时一发打碎，没有时打不碎**（原版的提示"似乎需要特殊的天赋"）。
+  所以手炮按武器伤害结算后与原版武器一样：**有"寻踪探秘"时一发打碎，没有时打不碎**（原版的提示"似乎需要特殊的天赋"）。
+
+**按主武器的输出定量**（声明式 `damage`，运行时 `_wdamage.py`、规格 `_skillspec` 文件末）：伤害数不由作者算，而是"主武器的输出 × 倍数"，铭刻 / 秘卷 / 等级对武器的加成自然带进来。
+
+```python
+class Shot(node.RayCast):
+    pellets = 12
+    falloff = 0.3
+    damage = {"kind": "weapon", "base": "dps", "scale": 0.7, "fallback": 3.0}   # 或简写 damage = W("DPS", scale=0.7)（fallback 取 1）
+
+    @classmethod
+    def Hit(cls, skill):
+        cls.deal(skill)            # 或 cls.deal(skill, 倍率)；不写 Hit 时平台每次命中自动 deal
+```
+
+- `kind`：`weapon`（缺省，`WeaponDamage` 武器伤害）/ `skill`（`PerformDamage` 技能伤害）——怎么结算，与字符串写法同义。
+- `base`：底数。`att` = 武器一发子弹的伤害（物品属性 `Att`：等级成长 + 铭刻 / 秘卷改的属性；原版 `WeaponDamage {'Att': 100}` 的底数，`cl_formula.py:126-141, 144`）；
+  `shot` = `W("ShotDamage")` = 一枪 = Att × 弹道数（`Trajectory / 100`，小数部分是"额外一发"的概率，取期望）；`dps` = `W("DPS")` = 一枪 × 每秒枪数；`skill` = 技能自己的 `Att`。
+- 每秒枪数用逻辑层原版的射速（`comperform.py:158-170 GetSteadyAttCDNoFire`）：连发外每发 `100 × (10000 // (AttSpeed × 4))`（1/100 帧，25 帧 / 秒），连发内 `RepeatCold`；
+  一轮 = 连发外 1 次 + (RepeatCnt − 1) 次连发内、打 RepeatCnt 发（RepeatCnt / RepeatCold 取武器 `AttPerform`，被 `QueryTmp('RepeatInfo')` 临时改过时取它）。
+  例：原版 1002 铁骑（Att 12800、AttSpeed 300、三连发 200）= 8 帧 + 2 × 2 帧打 3 发 = 6.25 发 / 秒，DPS 80000；1201 双菱裂（6500 × 9 颗、AttSpeed 210）= 11 帧一发，DPS ≈ 132955。
+  客户端的射速公式（`ASAutoShoot.SetMainPerformCD`：`1 / ((AttSpeed + HeatGunActSpeed + MagazinClipActSpeed) × 0.01 × AttackSpeedRatio)`）多出热能枪 / 弹匣机制的客户端量，不算进来——逻辑层冷却是权威。
+  不算换弹、不算暴击；按"每发打 100% Att"估一枪（爆炸弹的直击 + 爆炸、蓄力、持续光束不是这个形状，DPS 只是近似）。
+- 一下的伤害 = 底数 × `scale` ×（`RayCast` 霰弹）1 / **声明的** `pellets` × 距离衰减（`pellet_scale`）× 倍率；觉醒加的弹丸是额外加伤害（同原版：多出来的弹道每条打满）。
+- `fallback`：没有可用的主武器时底数 = 技能自己的 `Att` × fallback（缺省 1）。不可用：没拿主武器、基础武器位（`Type() & EQUIP_TYPE_MAINWEAPON` 不全，初始 / 锻造的那把）、`Att` 或 `AttSpeed` 不大于 0、形态开始时那把已不在。
+- **哪一把**：施放时（`Action`，与 `CSkill.Init` 合并 `GetMyItem()` 同一帧）定下快照。英雄技能取当前手持的主武器（`GetCurWeapon()`）；
+  在 `@mode` 形态内取**变身时手持的那把**（`_mode` 的进入通知记下物品号），形态内不变——当前武器因故变了也仍用那把，那把不在了就回退到技能自己的 Att（不换成当前那把）。
+  收枪（`weapon_down`）只是客户端动作（`CActionBase.AllWeaponDown` → `HeroMotionCtrl.AllDown_MianWeapon`，不发包），逻辑层的手持武器不变；形态里禁了换枪（`FORBID_SWITCHWEAPON`）。
+  武器技能（`kind="shoot"` 等）取开火的那把（`m_Base['Weapon']`）。
+- **原版规则怎么认"这一下来自那把枪"**（反编译依据）：
+  - 技能类的 `GetMyItem` 返回来源那把：`CSkill.Init` 用它合并缓存与事件（`cl_perform/skill.py:124-137`），理由里的 `Item` 也取它（`cl_warrior.py:225-239 AttReason`）。
+    武器铭刻的监听挂在武器的 Perform 组件上（`cl_action/__init__.py:382-403 CommonListenSnapshotMsg` → `AddTransEvent`），随 `EventCache` 进技能的 `m_Event`，`MSG_WAR_ATTACK` / `MAIN_ATTACK` / `KILL` 等由 `SkillCacheEvent` 触发（`cl_msgcenter/mobject.py:581-595, 643-656`）；
+    改属性的铭刻（攻击 / 射速 / 弹道 / 暴击 / 幸运一击）改的是武器属性，快照和缓存都读到。
+    按武器类型 / 标签 / 弹种的条件（"使用霰弹枪时"一类，`cl_evcon/__init__.py:1206-1295 CheckEventWeaponType` 等）读缓存里合并进来的 `ItemType` / `ItemID`，也就是来源那把。
+  - "来自武器"的秘卷 / 状态看 `m_Base['Weapon']`（`cl_evcon/__init__.py:322-337 CheckFromWeapon`，如"备弹之光"、"鹰眼瞄具"；`:3716-3730 CheckEventWeapon` 按武器号）：结算这一击期间平台把它设成来源武器的物品号，结算完还原。
+    不整次施放都设：英雄的 `GetPerform(pfid, Weapon)` 会去武器的技能表里找（`cl_hero/__init__.py:1243-1257`），节点里按它取技能对象的地方（`cartoon/__init__.py:20` 等）会找不到。
+  - 元素：结算这一击时技能缓存的 `ElementType` 还是普通伤害就换成来源武器的（`m_ElementType`），元素伤害与元素异常累积（`cl_abnormalconf.py:87`：DamType + `m_Cache['DebuffProb']`）随武器；技能自己的元素被效果改过时照原版技能的优先。
+  - 武器伤害的加成（"武器伤害 +x%"一类）在 `ReceiveAttack` / `ReceiveDamage` 的伤害系数里按 `DAM_TYPE_WEAPON` 照常算，不会和底数重复。
+  - 暴击：逻辑层自己打的弹丸射线没有命中部位（`CurHitArea` = 未标记），吃不到弱点倍率；幸运一击、元素、铭刻照常。
+  - 射程衰减：合并进来的武器 `MaxReducePercent` / `ReduceDis` 由 `CalWeaponDamage` 按 `GetCurStackFlyCartoon()` 的 `Start → CurPos` 算（`cl_formula.py:146-156`），
+    霰弹逐发结算时它读到的是游戏自己那条中心射线的命中点（每发都一样，中心射线打中 15 米外的怪时 12 发一起减）。所以霰弹每发结算期间把它置 0，逐发距离衰减只看节点的 `falloff`（字符串写法同样修正）。
+- 读数：节点回调里 `cls.weapon_value(skill, "DPS")`（`Att` / `Trajectory` / `ShotDamage` / `ShotsPerSecond` / `DPS`，没有可用主武器时 `None`）。
+- `W("ShotDamage")` / `W("DPS")` / `W("Att")` 只能写在 `damage` 里：伤害只在逻辑层结算；绑到客户端也用的节点参数上（射程、速度……）两层就不是同一个值，SDK 与运行时都拦。
+- 日志：`GFDIAG wdamage stance-lock hero= mode= weapon=<SID>/<物品号>|none`（变身时定下）、`wdamage snapshot sid= weapon= from=stance|current|firing att= trajectory= shots/s= shot= dps= elem=`、
+  `wdamage fallback sid= weapon= from=current|stance(weapon-N-gone)|stance(no-main-weapon-at-enter) why=no-weapon|not-main-weapon(type=…)|no-damage(…)`、`wdamage deal sid= node= kind= base= src=weapon:<SID>|fallback:… total= share=1/12 falloff= ratio= att=`。
 
 **霰弹**（`RayCast` 的 `pellets` > 1）：`pellets`（1，弹丸数）、`spread`（4.5，散布半角，度）、`falloff`（1，伤害随距离线性衰减到射程处的这个倍数）。
 - 游戏的 `RayCast` 只有一条射线、没有原生的多弹丸参数（`lib_cartoon` 里的 `DiffuseRay` 是另一个原语，没接）；也不在一帧里建多个射线节点（节点号与包量都会翻倍）。做法是两层各自按同一个散布公式（Vogel 螺旋：第 0 发在准星，最后一发在散布边缘；`_skillspec.pellet_dirs` / `SkillMath.PelletDir`，两边测试断言同一组数）展开：

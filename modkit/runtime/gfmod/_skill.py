@@ -448,21 +448,54 @@ def pellet_scale(oSkill):
 WEAPON_CRAZY_EFF = 20000     # damage="weapon" 且没有当前武器时的弱点倍率兜底（原版霰弹 1202 的值；WeaponDamage 直接下标取 m_Cache['CrazyEff']）
 
 
-def deal(cls, oSkill, att):
+def deal(cls, oSkill, att=None):
     """按本节点声明的 damage 结算这一击（受击者 = m_Update['CurVID']），att 是游戏内部的伤害数（与 PerformDamage 的 Att 同单位）。
     damage="skill"（缺省）：cl_action.PerformDamage —— 技能伤害（ReceivePerform，DAM_TYPE_PERFORM）。
     damage="weapon"：cl_action.WeaponDamage —— 武器伤害（ReceiveAttack，DAM_TYPE_WEAPON；先发 MSG_WAR_ATTACK / MSG_WAR_ATTACKED，
       武器向的铭刻 / 秘卷 / 天赋、幸运一击、隐藏门（秘境门）的破门判定（rewardpf/p6507 监听 MSG_WAR_ATTACK 写 CanBreakHideBuild）都认它）。
       做法同原版 p9516 / p1668：这一击的 Att 换进 m_Cache['Att'] 后 WeaponDamage(skill, {'Att': 100})（PF 增益照原版加在这 100% 上），完了换回；
-      霰弹的同一轮里第一发之后带 SubTrajectory=1（MSG_WAR_MAIN_ATTACK 每轮一次，与原版霰弹相同）。返回 True 表示交给了游戏。"""
+      霰弹的同一轮里第一发之后带 SubTrajectory=1（MSG_WAR_MAIN_ATTACK 每轮一次，与原版霰弹相同）。返回 True 表示交给了游戏。
+    声明式 damage（{"kind", "base", "scale", "fallback"} / W("DPS", scale=…)）：伤害数由平台按底数算（_wdamage.amount），att 是倍率（缺省 1）。"""
+    dVals = _cache(oSkill)['nodes'].get(cls.m_SID) or cls._gf_fixed
+    dSpec = S.damage_spec(dVals.get('damage'))
+    if dSpec is not None:
+        from . import _wdamage
+        return _wdamage.deal(cls, oSkill, dSpec, att)
+    if att is None:
+        diag('deal-noatt-%s' % cls.m_SID, 'logic deal-error sid=%s node=%s: damage=%r needs cls.deal(skill, att)' % (cls._gf_sid, cls.m_SID, dVals.get('damage')), 3)
+        return False
     iAtt = int(round(att))
     if iAtt <= 0:
         return False
-    A = _game('cl_action')
-    dVals = _cache(oSkill)['nodes'].get(cls.m_SID) or cls._gf_fixed
     if dVals.get('damage', 'skill') != 'weapon':
-        A.PerformDamage(oSkill, {'Att': iAtt})
+        _game('cl_action').PerformDamage(oSkill, {'Att': iAtt})
         return True
+    return settle_weapon(oSkill, iAtt)
+
+
+_MISSING = object()
+
+
+def _swap(d, sKey, oNew):
+    """d[sKey] 换成 oNew，返回还原用的旧值（_MISSING 表示原来没有）。"""
+    oOld = d.get(sKey, _MISSING)
+    d[sKey] = oNew
+    return oOld
+
+
+def _restore(d, sKey, oOld):
+    if oOld is _MISSING:
+        d.pop(sKey, None)
+    else:
+        d[sKey] = oOld
+
+
+def settle_weapon(oSkill, iAtt, dSource=None, bExplosion=False):
+    """武器伤害结算一击（deal 的 damage="weapon" 与声明式 kind="weapon" 共用）。dSource：这一击的输出来源武器（_wdamage 的快照，带 item / elem）——
+    结算期间 m_Base['Weapon'] 设成它的物品号（"来自武器"的秘卷 / 状态按它认，同原版开枪；技能本来就带着武器号时不动），
+    技能缓存的 ElementType 还是缺省的普通伤害时换成它的元素（commonative 的 AttrCache 写进的是 DAM_TYPE_NORMAL，会盖掉合并进来的武器元素；
+    原版 p1668 用 m_ElementType = 0 避开）——元素伤害与元素异常累积（cl_abnormalconf.py:87 按 DamType + m_Cache['DebuffProb']）随武器；完了都还原。"""
+    A = _game('cl_action')
     D = _game('cl_commondefines')
     oSkill.m_Update.setdefault('CurHitArea', getattr(D, 'MONSTER_PART_UNTAGGED', 1))      # 逻辑层自己打的射线没有命中部位：不算弱点
     dCache = oSkill.m_Cache
@@ -473,20 +506,34 @@ def deal(cls, oSkill, att):
         if dState.get('volley_main'):
             dArgs['SubTrajectory'] = 1
         dState['volley_main'] = True
-    oOld = dCache.get('Att', None)
-    dCache['Att'] = iAtt
+    dBase = oSkill.m_Base if isinstance(getattr(oSkill, 'm_Base', None), dict) else {}
+    dSource = dSource or {}
+    lUndo = [(dCache, 'Att', _swap(dCache, 'Att', iAtt))]
+    if dSource.get('item') and not dBase.get('Weapon'):
+        lUndo.append((dBase, 'Weapon', _swap(dBase, 'Weapon', dSource['item'])))
+    iNormal = getattr(D, 'DAM_TYPE_NORMAL', 2048)
+    if dSource.get('elem') and dSource['elem'] != iNormal and dCache.get('ElementType', iNormal) == iNormal:
+        lUndo.append((dCache, 'ElementType', _swap(dCache, 'ElementType', dSource['elem'])))
+    if dState.get('pellet_on') and dCache.get('MaxReducePercent'):
+        # 霰弹逐发：武器的射程衰减（CalWeaponDamage 按 GetCurStackFlyCartoon 的 Start -> CurPos 算，cl_formula.py:146-156）此刻读到的是
+        # 游戏自己那条中心射线的命中点，每一发都一样，与这一发的距离无关；逐发的距离衰减由节点的 falloff 管
+        lUndo.append((dCache, 'MaxReducePercent', _swap(dCache, 'MaxReducePercent', 0)))
     try:
-        A.WeaponDamage(oSkill, {'Att': 100}, dArgs, sendPFMsg=False)
+        A.WeaponDamage(oSkill, {'Att': 100}, dArgs, sendPFMsg=bool(bExplosion))      # 爆炸（DirectPos explosion=True）再发 MSG_WAR_ATTACKPF
     finally:
-        if oOld is None:
-            dCache.pop('Att', None)
-        else:
-            dCache['Att'] = oOld
+        for d, sKey, oOld in reversed(lUndo):
+            _restore(d, sKey, oOld)
     return True
 
 
 def uses_weapon_damage(dSpec):
-    return any((n.get('fixed') or {}).get('damage') == 'weapon' for n in dSpec.get('nodes') or [])
+    """有节点按武器伤害结算或按武器输出定量：技能缓存带上主武器（m_UseCurWeapon）。"""
+    return any(S.damage_uses_weapon((n.get('fixed') or {}).get('damage')) for n in dSpec.get('nodes') or [])
+
+
+def damage_from_weapon(dSpec):
+    """有节点按主武器的输出定量（声明式 damage 的 base = att / shot / dps）：GetMyItem 返回输出来源那把（_wdamage）。"""
+    return any(S.damage_from_weapon((n.get('fixed') or {}).get('damage')) for n in dSpec.get('nodes') or [])
 
 
 def _pellet_target_ok(cls, oSkill, oVictim, iVid, sTarget):
@@ -659,6 +706,12 @@ def _weapon_attr(oSkill, sAttr):
     return dCache[sAttr]
 
 
+def _weapon_value(cls, oSkill, sName):
+    """节点回调里读这次施放的主武器输出（_wdamage.value）：Att / Trajectory / ShotDamage / ShotsPerSecond / DPS；没有可用的主武器时 None。"""
+    from . import _wdamage
+    return _wdamage.value(oSkill, sName, cls._gf_sid, cls._gf_weapon)
+
+
 def node_values_of(cls, oSkill, fCharge):
     """节点在这次施放下的全部参数：声明值按蓄力插值、W(...) 换成武器属性，再乘上施放者觉醒的修正（客户端 SkillMath.Value + AwakenMath 同一公式）。"""
     dVals = S.resolve_w(S.node_values(cls._gf_fixed, cls._gf_charge, fCharge), lambda a: _weapon_attr(oSkill, a))
@@ -799,6 +852,12 @@ def _make_node_class(iSID, iIndex, dNode, sModName):
         tKey = (cls.m_SID, _cur_loop(oSkill))
         dChain[tKey] = dChain.get(tKey, 0) + 1
         diag('hit-%d-%d' % (iSID, cls.m_SID), 'logic Hit sid=%d node=%d victim=%s' % (iSID, cls.m_SID, iVid))
+        if dCb.get('Hit') is None and S.damage_spec(cls._gf_fixed.get('damage')) is not None:
+            try:
+                deal(cls, oSkill)         # 声明式 damage、没写 Hit：平台按声明结算每次命中
+            except Exception:
+                _log.write('GFDIAG skill logic-error sid=%d node=%s default-deal\n%s' % (iSID, sNode, traceback.format_exc()))
+            return
         _call_author(iSID, sNode, 'Hit', dCb.get('Hit'), cls, oSkill)
 
     def Trigger(cls, oSkill):
@@ -889,7 +948,8 @@ def _make_node_class(iSID, iIndex, dNode, sModName):
         'direction': classmethod(direction),
         'hits': classmethod(hits),
         'pellet_scale': classmethod(lambda cls, oSkill: pellet_scale(oSkill)),   # 霰弹：当前这发的距离衰减倍数
-        'deal': classmethod(deal),                                               # 按节点的 damage（skill / weapon）结算这一击
+        'deal': classmethod(deal),                                               # 按节点的 damage（skill / weapon / 声明式）结算这一击
+        'weapon_value': classmethod(lambda cls, oSkill, sName: _weapon_value(cls, oSkill, sName)),   # 这次施放的主武器输出（Att / ShotDamage / DPS…）
         'chain': classmethod(lambda cls, oSkill: _cur_loop(oSkill)),             # per_trajectory：当前是第几条链（第几发弹丸）
         '_gf_weapon': False,
         '_gf_spawn': None,
@@ -945,9 +1005,16 @@ def build(decl):
         oNode._gf_spawn = spawn
 
     bCareer = decl['meta'].get('category', 'skill') == 'career'
+    bWOut = damage_from_weapon(dSpec)
 
     def Action(oSkill):
         diag('action-%d' % iSID, 'logic Action sid=%d' % iSID)
+        if bWOut:
+            try:
+                from . import _wdamage
+                _wdamage.snapshot(oSkill, iSID, bWeapon)       # 施放时定下主武器的输出（与技能缓存合并 GetMyItem 同一时刻）
+            except Exception:
+                _log.write('GFDIAG wdamage snapshot-error sid=%d\n%s' % (iSID, traceback.format_exc()))
         if bWeapon:
             # 武器技能：原版射击方式类每发调一次 InitSkill；不参与 @skill 之间的阻塞 / 打断，也没有形态 / 资源（冷却、弹药由 attack.CPerform 管）
             fire_diag('action-%d' % iSID, 'logic action sid=%d kind=%s per_trajectory=%s' % (iSID, sKind, bPerTraj), 10)
@@ -1045,8 +1112,14 @@ def build(decl):
         dBody['m_SubMsg'] = getattr(D, 'PF_SUBMSG_CAREERPF', 2)
     if uses_weapon_damage(dSpec):
         # 有 damage="weapon" 的节点：技能缓存带上当前武器（原版"爆破子弹" commonative/p1668 同一写法：GetMyItem 退回当前武器，
-        # m_Cache 合并武器的 CrazyEff / LuckyHit / ElementType，m_Event 合并武器的事件——武器向的铭刻在这些命中上生效）。Att 仍是技能自己的
+        # m_Cache 合并武器的 CrazyEff / LuckyHit / DebuffProb，m_Event 合并武器的事件——武器向的铭刻在这些命中上生效）。Att 仍是技能自己的；
+        # ElementType 被技能自己的 AttrCache（DAM_TYPE_NORMAL）盖掉，声明式 damage 结算时换回来源武器的（settle_weapon）
         dBody['m_UseCurWeapon'] = 1
+    if damage_from_weapon(dSpec):
+        # 按主武器输出定量：GetMyItem 返回输出来源那把（形态内 = 变身时手持的；见 _wdamage），缓存 / 事件 / 理由的 Item 都跟它
+        from . import _wdamage
+        dBody['GetMyItem'] = _wdamage.make_get_my_item(oPerformBase)
+        dBody['_gf_wdamage'] = True
     dBody.update(dAttrs)
     oMod.CPerform = type('CPerform', (oPerformBase,), dBody)
     setattr(oMod, OURS, True)
