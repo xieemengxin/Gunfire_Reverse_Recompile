@@ -1,7 +1,16 @@
 {
   "id": "example_patch",
-  "name": "示例：修改原版武器",
+  "name": {
+    "SimpleCN": "示例：修改原版武器",
+    "English": "Example: patching a vanilla weapon"
+  },
   "version": "0.1.0",
+  "author": "GFMod",
+  "description": {
+    "SimpleCN": "演示修改原版武器的名称与攻击。",
+    "English": "Shows patching a vanilla weapon name and attacks."
+  },
+  "homepage": "",
   "requires": [],
   "modules": [
     "tweaks"

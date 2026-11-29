@@ -38,7 +38,9 @@ public class Plugin : BasePlugin
         SmithMode = BagUiPolicy.ParseMode(Config.Bind("SmithUi", "Mode", "auto",
             "工匠界面：auto = 仅当初始武器位是 mod 声明了可带铭刻的基础武器时，在面板右缘多画一张初始武器的卡（升级 / 蚀刻 / 洗练）；always = 只要服务端给了第 3 位武器的选项就画；off = 不画。").Value);
 
-        Scan = ModScanner.Scan(Path.Combine(Paths.BepInExRootPath, "mods"));
+        Scan = ModScanner.Scan(Path.Combine(Paths.BepInExRootPath, "mods"), Workshop.LoadDisabled(StateDir));   // 创意工坊里禁用的 mod 不加载（mods_enabled.json）
+        Workshop.Init(Config);
+        AddComponent<WorkshopTicker>();
         if (!Scan.Ok)
         {
             L.LogError($"mod 未启用: {Scan.Error}");

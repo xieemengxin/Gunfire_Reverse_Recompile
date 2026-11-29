@@ -1,6 +1,15 @@
 {
   "id": "example_stage",
-  "name": "示例怪物与关卡",
+  "name": {
+    "SimpleCN": "示例怪物与关卡",
+    "English": "Example: monster and levels"
+  },
   "version": "0.1.0",
+  "author": "GFMod",
+  "description": {
+    "SimpleCN": "演示新增怪物（自带模型）、关卡与地图。",
+    "English": "Shows a new monster with its own model, levels and a map."
+  },
+  "homepage": "",
   "requires": []
 }

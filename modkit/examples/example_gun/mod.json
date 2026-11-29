@@ -1,6 +1,15 @@
 {
   "id": "example_gun",
-  "name": "示例武器",
+  "name": {
+    "SimpleCN": "示例武器",
+    "English": "Example: weapon"
+  },
   "version": "0.1.0",
+  "author": "GFMod",
+  "description": {
+    "SimpleCN": "演示新增武器与武器攻击（@weapon / @attack）。",
+    "English": "Shows adding weapons and attacks (@weapon / @attack)."
+  },
+  "homepage": "",
   "requires": []
 }

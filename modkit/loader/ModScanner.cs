@@ -210,6 +210,7 @@ public sealed class ModInfo
     public string Name;
     public string Version;
     public string Dir;
+    public ModMeta Meta;                 // mod.json 的展示元数据（创意工坊界面用）
     public List<string> Requires = new();
     public List<string> Modules = new();
     public List<WeaponRow> Weapons = new();
@@ -227,6 +228,8 @@ public sealed class ModInfo
 public sealed class ScanResult
 {
     public List<ModInfo> Mods = new();   // 已按依赖排序
+    public List<ModInfo> All = new();    // 读到的全部 mod（含被禁用的、依赖缺失的），按 id 排
+    public List<(string Folder, string Error)> Broken = new();   // mod.json / client.json 无法解析的目录
     public string Fingerprint = "";
     public string Error;                 // 非空表示整套 mod 不启用
     public bool Ok => Error == null;
@@ -241,37 +244,41 @@ public static class ModScanner
     public const int MapIdMin = 8000000, MapIdMax = 8999999;   // mod 地图号区间（SDK 的 MAP_ID_RANGE、运行时的 MAP_ID_MIN/MAX 同值）
     public const int MonsterModelOffset = 10000;   // 自带模型的怪物：模型号 = SID + 10000（SDK 的 MONSTER_MODEL_OFFSET、运行时 MODEL_OFFSET 同值）
 
-    public static ScanResult Scan(string modsDir)
+    /// <summary>
+    ///     disabled：使用者在创意工坊里禁用的 mod id（BepInEx/gfmod/mods_enabled.json）。被禁用的、以及依赖它们的 mod 仍会被读入 All（列表里显示），但不进 Mods、不参与校验与指纹。
+    /// </summary>
+    public static ScanResult Scan(string modsDir, ISet<string> disabled = null)
     {
         var result = new ScanResult();
         if (!Directory.Exists(modsDir)) return result;
 
         var mods = new List<ModInfo>();
-        try
+        foreach (var dir in Directory.GetDirectories(modsDir).OrderBy(d => d, StringComparer.Ordinal))
         {
-            foreach (var dir in Directory.GetDirectories(modsDir).OrderBy(d => d, StringComparer.Ordinal))
+            if (!File.Exists(Path.Combine(dir, "mod.json"))) continue;
+            try
             {
-                if (!File.Exists(Path.Combine(dir, "mod.json"))) continue;
                 mods.Add(ReadMod(dir));
             }
-        }
-        catch (Exception e)
-        {
-            result.Error = e.Message;
-            return result;
-        }
-
-        var error = Validate(mods) ?? Sort(mods, out mods);
-        if (error != null)
-        {
-            result.Error = error;
-            return result;
+            catch (Exception e)
+            {
+                result.Broken.Add((Path.GetFileName(dir), e.Message));
+                result.Error ??= e.Message;
+            }
         }
 
-        result.Mods = mods;
-        result.Fingerprint = mods.Count == 0 ? "" : Fingerprint(mods);
+        result.All = mods.OrderBy(m => m.Id, StringComparer.Ordinal).ToList();
+        var res = ModResolver.Resolve(mods, disabled);
+        result.Error ??= res.Error;
+        if (result.Error != null) return result;
+
+        result.Mods = res.Order;
+        result.Fingerprint = result.Mods.Count == 0 ? "" : Fingerprint(result.Mods);
         return result;
     }
+
+    /// <summary>对一组 mod 做全部校验（id、依赖、各类 SID 冲突…），返回第一个错误；没错返回 null。</summary>
+    public static string ValidateSet(List<ModInfo> mods) => Validate(mods);
 
     static ModInfo ReadMod(string dir)
     {
@@ -287,9 +294,11 @@ public static class ModScanner
         }
 
         var mod = new ModInfo { Dir = dir };
+        mod.Meta = new ModMeta { Folder = folder, Id = folder };
+        ModMeta.Fill(mod.Meta, root);
         mod.Id = Str(root, "id") ?? throw new InvalidDataException($"mod '{folder}': mod.json 缺少 id");
         mod.Version = Str(root, "version") ?? throw new InvalidDataException($"mod '{mod.Id}': mod.json 缺少 version");
-        mod.Name = Str(root, "name") ?? mod.Id;
+        mod.Name = mod.Meta.DisplayName("SimpleCN");
         mod.Requires = StrList(root, "requires");
         mod.Modules = StrList(root, "modules");
 

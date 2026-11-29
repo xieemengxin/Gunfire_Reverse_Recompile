@@ -1,6 +1,17 @@
 {
   "id": "example_temple",
-  "name": "示例古建筑寺庙地图",
+  "name": {
+    "SimpleCN": "示例古建筑寺庙地图",
+    "English": "Example: ancient temple map"
+  },
   "version": "0.1.0",
-  "requires": ["example_stage"]
+  "author": "GFMod",
+  "description": {
+    "SimpleCN": "演示一张完整的自制地图（古建筑寺庙）。",
+    "English": "Shows a complete custom map (ancient temple)."
+  },
+  "homepage": "",
+  "requires": [
+    "example_stage"
+  ]
 }

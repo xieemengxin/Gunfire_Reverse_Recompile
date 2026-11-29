@@ -1,6 +1,17 @@
 {
   "id": "example_act",
-  "name": "示例自定义幕",
+  "name": {
+    "SimpleCN": "示例自定义幕",
+    "English": "Example: custom act"
+  },
   "version": "0.1.0",
-  "requires": ["example_stage"]
+  "author": "GFMod",
+  "description": {
+    "SimpleCN": "演示在原版幕之后新增一幕（自定义幕与关卡进度条）。",
+    "English": "Shows how to add a custom act after the vanilla ones (act banner and level bar)."
+  },
+  "homepage": "",
+  "requires": [
+    "example_stage"
+  ]
 }

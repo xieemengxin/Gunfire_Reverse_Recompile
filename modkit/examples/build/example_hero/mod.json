@@ -1,7 +1,16 @@
 {
   "id": "example_hero",
-  "name": "示例英雄",
+  "name": {
+    "SimpleCN": "示例英雄",
+    "English": "Example: hero"
+  },
   "version": "0.1.0",
+  "author": "GFMod",
+  "description": {
+    "SimpleCN": "演示基于原版英雄新增一个英雄。",
+    "English": "Shows adding a hero based on a vanilla one."
+  },
+  "homepage": "",
   "requires": [],
   "modules": [
     "hero",

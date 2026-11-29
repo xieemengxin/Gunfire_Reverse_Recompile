@@ -11,8 +11,11 @@ from .export_level import export_level
 
 _MOD_JSON = '''{
   "id": "%(id)s",
-  "name": "%(id)s",
+  "name": {"SimpleCN": "%(id)s", "English": "%(id)s"},
   "version": "0.1.0",
+  "author": "",
+  "description": {"SimpleCN": "", "English": ""},
+  "homepage": "",
   "requires": []
 }
 '''

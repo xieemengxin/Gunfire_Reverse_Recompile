@@ -8,6 +8,7 @@ import tempfile
 
 from . import mesh
 from . import game_ids
+from . import modmeta
 from .errors import BuildError
 from .extract import DeclarationError, read_declarations
 
@@ -74,6 +75,7 @@ def load_mod_json(src_dir):
         raise BuildError("mod.json: requires 必须是字符串列表")
     if "name" not in meta:
         meta["name"] = mid
+    modmeta.validate(meta, src_dir)
     return meta
 
 
@@ -957,6 +959,7 @@ def build(src_dir, out_dir, compile_file=None, hero_check=_default_hero_check):
     assets, generated = _collect_models(src_dir, decls)
     assets = sorted(set(assets) | set(_collect_levels(src_dir, decls)) | set(_collect_skill_icons(src_dir, decls))
                     | _collect_hero_models(src_dir, decls, hero_check))
+    assets = sorted(set(assets) | set(modmeta.validate(meta, src_dir)))   # 预览图随构建带上
     _check_hand_states(decls)
     map_products = _build_maps(src_dir, decls)
     final_meta = dict(meta)

@@ -1,7 +1,16 @@
 {
   "id": "example_brawler",
-  "name": "示例：拳师（从零写的主动技能）",
+  "name": {
+    "SimpleCN": "示例：拳师（从零写的主动技能）",
+    "English": "Example: Pugilist (from-scratch active skills)"
+  },
   "version": "0.1.0",
+  "author": "GFMod",
+  "description": {
+    "SimpleCN": "从零写的英雄：拳法形态与六个主动技能，演示 @skill / @mode / @resource / 觉醒。",
+    "English": "A from-scratch hero: fist stance and six active skills; shows @skill / @mode / @resource / awakenings."
+  },
+  "homepage": "",
   "requires": [],
   "modules": [
     "brawler"
