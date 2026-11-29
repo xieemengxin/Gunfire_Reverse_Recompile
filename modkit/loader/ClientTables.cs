@@ -91,6 +91,115 @@ static class ClientTables
     }
 
     /// <summary>
+    ///     新英雄的 herodata 行：克隆 base 行（Shape / Career / 等级信息 / 天赋图标沿用），改名字、简介、Skill（技能槽 -> 技能 SID）、StartGun（开局武器）。
+    ///     DefaultLock / Showable / CanGold / CanGSCashUnlock 沿用 base：选人界面的拥有状态来自逻辑层发来的英雄列表（mod 英雄登录时已在容器里），不看这几项。
+    /// </summary>
+    public static void InjectHeroData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.herodataclass> table, string source)
+    {
+        if (!Plugin.Active || table == null) return;
+        try
+        {
+            var lang = CurrentLanguage();
+            var added = 0;
+            foreach (var mod in Plugin.Scan.Mods)
+            foreach (var h in mod.Heroes)
+            {
+                if (table.ContainsKey(h.Sid)) continue;
+                if (!table.ContainsKey(h.Base))
+                {
+                    Plugin.L.LogError($"mod '{mod.Id}' 英雄 {h.Sid}: 客户端英雄表里没有 base {h.Base}");
+                    continue;
+                }
+
+                var row = table[h.Base].MemberwiseClone().Cast<DataHelper.herodataclass>();
+                var name = Pick(h.Name, lang);
+                var desc = Pick(h.Desc, lang);
+                if (name != null) row.Name = name;
+                if (desc != null) row.HeroBrief = desc;
+                row.Skill = ApplyHeroSkills(row.Skill, h);
+                if (h.StartWeapon != 0) row.StartGun = h.StartWeapon;
+                table[h.Sid] = row;
+                added++;
+            }
+
+            if (added > 0) Plugin.L.LogMessage($"客户端英雄表 herodata（{source}）：补入 {added} 行");
+        }
+        catch (Exception e)
+        {
+            Plugin.L.LogError($"写 herodata 失败（{source}）: {e}");
+        }
+    }
+
+    /// <summary>技能槽字典换成副本再改（克隆行与 base 行共享原字典）。槽不存在就报错并跳过那一槽。</summary>
+    static Il2CppSystem.Collections.Generic.Dictionary<string, int> ApplyHeroSkills(Il2CppSystem.Collections.Generic.Dictionary<string, int> skill, HeroRow h)
+    {
+        if (h.Skills.Count == 0 || skill == null) return skill;
+        var copy = new Il2CppSystem.Collections.Generic.Dictionary<string, int>();
+        foreach (var entry in skill) copy[entry.Key] = entry.Value;
+        foreach (var (slot, sid) in h.Skills)
+        {
+            if (!copy.ContainsKey(slot))
+            {
+                Plugin.L.LogError($"英雄 {h.Sid}: 客户端英雄表里没有技能槽 '{slot}'");
+                continue;
+            }
+
+            copy[slot] = sid;
+        }
+
+        return copy;
+    }
+
+    /// <summary>herorelevancedata（商店关联、提示 ID、AI 形象）与 heroaudiodata（音效）按英雄 SID 取：新英雄克隆 base 的行；base 没有行的表不补（原版英雄也没有）。</summary>
+    public static void InjectHeroRelevance(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.herorelevancedataclass> table, string source)
+    {
+        if (!Plugin.Active || table == null) return;
+        try
+        {
+            var added = 0;
+            foreach (var mod in Plugin.Scan.Mods)
+            foreach (var h in mod.Heroes)
+            {
+                if (table.ContainsKey(h.Sid) || !table.ContainsKey(h.Base)) continue;
+                var row = table[h.Base].MemberwiseClone().Cast<DataHelper.herorelevancedataclass>();
+                row.ID = h.Sid;
+                table[h.Sid] = row;
+                added++;
+            }
+
+            if (added > 0) Plugin.L.LogMessage($"客户端英雄关联表 herorelevancedata（{source}）：补入 {added} 行");
+        }
+        catch (Exception e)
+        {
+            Plugin.L.LogError($"写 herorelevancedata 失败（{source}）: {e}");
+        }
+    }
+
+    public static void InjectHeroAudio(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.heroaudiodataclass> table, string source)
+    {
+        if (!Plugin.Active || table == null) return;
+        try
+        {
+            var added = 0;
+            foreach (var mod in Plugin.Scan.Mods)
+            foreach (var h in mod.Heroes)
+            {
+                if (table.ContainsKey(h.Sid) || !table.ContainsKey(h.Base)) continue;
+                var row = table[h.Base].MemberwiseClone().Cast<DataHelper.heroaudiodataclass>();
+                row.HeroSid = h.Sid;
+                table[h.Sid] = row;
+                added++;
+            }
+
+            if (added > 0) Plugin.L.LogMessage($"客户端英雄音效表 heroaudiodata（{source}）：补入 {added} 行");
+        }
+        catch (Exception e)
+        {
+            Plugin.L.LogError($"写 heroaudiodata 失败（{source}）: {e}");
+        }
+    }
+
+    /// <summary>
     ///     新怪物的 monsterdata 行（五个模式各一张表，行类型相同）：克隆 base 行（DataSID 沿用 base 的），改名字和模型号。
     ///     这个模式的表里没有 base 的话不补（该模式里这只怪不会出现）。
     /// </summary>
@@ -462,4 +571,100 @@ static class ModelTablePatch
     [HarmonyPatch(nameof(TableData.modeldata.GetPressData))]
     static void GetPressData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.modeldataclass> __result) =>
         ClientTables.InjectModelData(__result, "GetPressData");
+}
+
+[HarmonyPatch(typeof(TableData.herodata))]
+static class HeroTablePatch
+{
+    [HarmonyPostfix]
+    [HarmonyPatch(nameof(TableData.herodata.GetData))]
+    static void GetData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.herodataclass> __result) =>
+        ClientTables.InjectHeroData(__result, "GetData");
+
+    [HarmonyPostfix]
+    [HarmonyPatch(nameof(TableData.herodata.GetNormalData))]
+    static void GetNormalData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.herodataclass> __result) =>
+        ClientTables.InjectHeroData(__result, "GetNormalData");
+
+    [HarmonyPostfix]
+    [HarmonyPatch(nameof(TableData.herodata.GetPressData))]
+    static void GetPressData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.herodataclass> __result) =>
+        ClientTables.InjectHeroData(__result, "GetPressData");
+}
+
+[HarmonyPatch(typeof(TableData.herorelevancedata))]
+static class HeroRelevanceTablePatch
+{
+    [HarmonyPostfix]
+    [HarmonyPatch(nameof(TableData.herorelevancedata.GetData))]
+    static void GetData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.herorelevancedataclass> __result) =>
+        ClientTables.InjectHeroRelevance(__result, "GetData");
+
+    [HarmonyPostfix]
+    [HarmonyPatch(nameof(TableData.herorelevancedata.GetNormalData))]
+    static void GetNormalData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.herorelevancedataclass> __result) =>
+        ClientTables.InjectHeroRelevance(__result, "GetNormalData");
+
+    [HarmonyPostfix]
+    [HarmonyPatch(nameof(TableData.herorelevancedata.GetPressData))]
+    static void GetPressData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.herorelevancedataclass> __result) =>
+        ClientTables.InjectHeroRelevance(__result, "GetPressData");
+}
+
+[HarmonyPatch(typeof(TableData.heroaudiodata))]
+static class HeroAudioTablePatch
+{
+    [HarmonyPostfix]
+    [HarmonyPatch(nameof(TableData.heroaudiodata.GetData))]
+    static void GetData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.heroaudiodataclass> __result) =>
+        ClientTables.InjectHeroAudio(__result, "GetData");
+
+    [HarmonyPostfix]
+    [HarmonyPatch(nameof(TableData.heroaudiodata.GetNormalData))]
+    static void GetNormalData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.heroaudiodataclass> __result) =>
+        ClientTables.InjectHeroAudio(__result, "GetNormalData");
+
+    [HarmonyPostfix]
+    [HarmonyPatch(nameof(TableData.heroaudiodata.GetPressData))]
+    static void GetPressData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.heroaudiodataclass> __result) =>
+        ClientTables.InjectHeroAudio(__result, "GetPressData");
+}
+
+// 英雄技能（careerpf / throw 目录的 perform）的客户端行与武器技能的 attackdata 是同一种行类型（attackdataclass）：派生技能同样克隆 base 的行
+[HarmonyPatch(typeof(TableData.careerpfdata))]
+static class CareerPfTablePatch
+{
+    [HarmonyPostfix]
+    [HarmonyPatch(nameof(TableData.careerpfdata.GetData))]
+    static void GetData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.attackdataclass> __result) =>
+        ClientTables.InjectAttackData(__result, "careerpfdata.GetData");
+
+    [HarmonyPostfix]
+    [HarmonyPatch(nameof(TableData.careerpfdata.GetNormalData))]
+    static void GetNormalData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.attackdataclass> __result) =>
+        ClientTables.InjectAttackData(__result, "careerpfdata.GetNormalData");
+
+    [HarmonyPostfix]
+    [HarmonyPatch(nameof(TableData.careerpfdata.GetPressData))]
+    static void GetPressData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.attackdataclass> __result) =>
+        ClientTables.InjectAttackData(__result, "careerpfdata.GetPressData");
+}
+
+[HarmonyPatch(typeof(TableData.throwdata))]
+static class ThrowTablePatch
+{
+    [HarmonyPostfix]
+    [HarmonyPatch(nameof(TableData.throwdata.GetData))]
+    static void GetData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.attackdataclass> __result) =>
+        ClientTables.InjectAttackData(__result, "throwdata.GetData");
+
+    [HarmonyPostfix]
+    [HarmonyPatch(nameof(TableData.throwdata.GetNormalData))]
+    static void GetNormalData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.attackdataclass> __result) =>
+        ClientTables.InjectAttackData(__result, "throwdata.GetNormalData");
+
+    [HarmonyPostfix]
+    [HarmonyPatch(nameof(TableData.throwdata.GetPressData))]
+    static void GetPressData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.attackdataclass> __result) =>
+        ClientTables.InjectAttackData(__result, "throwdata.GetPressData");
 }

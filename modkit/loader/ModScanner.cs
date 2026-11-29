@@ -67,6 +67,17 @@ public sealed class AttackRow
     public Dictionary<string, string> Name = new();
 }
 
+/// <summary>新增英雄（客户端一侧）：herodata 行克隆自 Base（Shape / Career 沿用），改名字、简介、技能槽、开局武器。</summary>
+public sealed class HeroRow
+{
+    public int Sid;
+    public int Base;
+    public Dictionary<string, string> Name = new();
+    public Dictionary<string, string> Desc = new();
+    public SortedDictionary<string, int> Skills = new(StringComparer.Ordinal);   // 技能槽（Career / Throw / Left / Right / Space / Reload / ""）-> 技能 SID
+    public int StartWeapon;                                                       // 0 表示沿用 base 的
+}
+
 /// <summary>新增怪物（客户端一侧）：按 SID 的 monsterdata 行。怪物沿用 base 的 DataSID，所以按 DataSID 的表不需要补行。</summary>
 public sealed class MonsterRow
 {
@@ -109,6 +120,7 @@ public sealed class ModInfo
     public List<WeaponRow> Weapons = new();
     public List<AttackRow> Attacks = new();
     public List<PatchRow> Patches = new();
+    public List<HeroRow> Heroes = new();
     public List<MonsterRow> Monsters = new();
     public List<LevelRow> Levels = new();
     public List<MapRow> Maps = new();
@@ -125,6 +137,7 @@ public sealed class ScanResult
 public static class ModScanner
 {
     public const int Protocol = 1;
+    public const int HeroSidMin = 500, HeroSidMax = 999;   // mod 英雄 SID 区间（SDK 的 HERO_SID_RANGE、运行时的 _hero.SID_MIN/MAX 同值；逻辑层英雄 SID 在网络里是 2 字节）
     public const int MapIdMin = 8000000, MapIdMax = 8999999;   // mod 地图号区间（SDK 的 MAP_ID_RANGE、运行时的 MAP_ID_MIN/MAX 同值）
     public const int MonsterModelOffset = 10000;   // 自带模型的怪物：模型号 = SID + 10000（SDK 的 MONSTER_MODEL_OFFSET、运行时 MODEL_OFFSET 同值）
 
@@ -214,6 +227,22 @@ public static class ModScanner
                     };
                     ReadSkills(p, patch.Skills);
                     mod.Patches.Add(patch);
+                }
+
+            if (client.TryGetProperty("heroes", out var heroes))
+                foreach (var h in heroes.EnumerateArray())
+                {
+                    var row = new HeroRow
+                    {
+                        Sid = h.GetProperty("sid").GetInt32(),
+                        Base = h.GetProperty("base").GetInt32(),
+                        Name = StrMap(h, "name"),
+                        Desc = StrMap(h, "desc"),
+                        StartWeapon = h.TryGetProperty("start_weapon", out var sw) && sw.ValueKind == JsonValueKind.Number ? sw.GetInt32() : 0
+                    };
+                    if (h.TryGetProperty("skills", out var hs) && hs.ValueKind == JsonValueKind.Object)
+                        foreach (var slot in hs.EnumerateObject()) row.Skills[slot.Name] = slot.Value.GetInt32();
+                    mod.Heroes.Add(row);
                 }
 
             if (client.TryGetProperty("monsters", out var monsters))
@@ -361,6 +390,17 @@ public static class ModScanner
             if (attackOwner.TryGetValue(row.Sid, out var owner))
                 return $"技能 SID {row.Sid} 冲突: '{owner}' 与 '{mod.Id}'";
             attackOwner[row.Sid] = mod.Id;
+        }
+
+        var heroOwner = new Dictionary<int, string>();
+        foreach (var mod in mods)
+        foreach (var row in mod.Heroes)
+        {
+            if (heroOwner.TryGetValue(row.Sid, out var owner))
+                return $"英雄 SID {row.Sid} 冲突: '{owner}' 与 '{mod.Id}'";
+            heroOwner[row.Sid] = mod.Id;
+            if (row.Sid < HeroSidMin || row.Sid > HeroSidMax)
+                return $"mod '{mod.Id}' 的英雄 SID {row.Sid} 不在 {HeroSidMin}-{HeroSidMax} 内";
         }
 
         var monsterOwner = new Dictionary<int, string>();

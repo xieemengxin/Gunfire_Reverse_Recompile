@@ -435,5 +435,45 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
     ActLayers.Set(null, 0);
 }
 
+{
+    // 英雄：client.json 的 heroes 解析与校验
+    void HeroMod(string root, string folder, string id, string heroes)
+    {
+        var d = Path.Combine(root, folder);
+        Directory.CreateDirectory(Path.Combine(d, "logic"));
+        File.WriteAllText(Path.Combine(d, "mod.json"), $"{{\"id\":\"{id}\",\"version\":\"1\",\"requires\":[],\"modules\":[\"h\"]}}");
+        File.WriteAllText(Path.Combine(d, "client.json"), $"{{\"heroes\":[{heroes}]}}");
+        File.WriteAllText(Path.Combine(d, "logic", "h.pyc"), "x");
+    }
+    string H(int sid, string extra = "") => $"{{\"sid\":{sid},\"base\":220,\"name\":{{\"SimpleCN\":\"拳师\"}},\"desc\":{{\"SimpleCN\":\"简介\"}}{extra}}}";
+    var root = NewRoot();
+    HeroMod(root, "a", "a", H(501, ",\"skills\":{\"Reload\":9051,\"Space\":9052,\"\":1334},\"start_weapon\":1950"));
+    var r = ModScanner.Scan(root);
+    var h = r.Ok && r.Mods[0].Heroes.Count == 1 ? r.Mods[0].Heroes[0] : null;
+    Check("英雄：解析 sid / base / 名字 / 简介 / 技能槽 / 开局武器", h != null && h.Sid == 501 && h.Base == 220 && h.Name["SimpleCN"] == "拳师" && h.Desc["SimpleCN"] == "简介" &&
+          h.Skills.Count == 3 && h.Skills["Reload"] == 9051 && h.Skills[""] == 1334 && h.StartWeapon == 1950, r.Error);
+    root = NewRoot(); HeroMod(root, "a", "a", H(502));
+    var h2 = ModScanner.Scan(root).Mods[0].Heroes[0];
+    Check("英雄：缺省技能与开局武器", h2.Skills.Count == 0 && h2.StartWeapon == 0);
+    foreach (var sid in new[] { 499, 1000, 220, 0 })
+    {
+        root = NewRoot(); HeroMod(root, "a", "a", H(sid));
+        var bad = ModScanner.Scan(root);
+        Check($"英雄：SID {sid} 超出 500-999 -> 整套不启用", !bad.Ok && bad.Error.Contains("500-999") && bad.Mods.Count == 0, bad.Error);
+    }
+    foreach (var sid in new[] { 500, 999 })
+    {
+        root = NewRoot(); HeroMod(root, "a", "a", H(sid));
+        Check($"英雄：边界 {sid} 可用", ModScanner.Scan(root).Ok);
+    }
+    root = NewRoot(); HeroMod(root, "a", "a", H(501)); HeroMod(root, "b", "b", H(501));
+    var dup = ModScanner.Scan(root);
+    Check("英雄：跨 mod SID 冲突", !dup.Ok && dup.Error.Contains("501") && dup.Error.Contains("'a'") && dup.Error.Contains("'b'"), dup.Error);
+    root = NewRoot(); HeroMod(root, "a", "a", H(501) + "," + H(501));
+    Check("英雄：同一 mod 内 SID 冲突", !ModScanner.Scan(root).Ok);
+    root = NewRoot(); Mod(root, "a", "a");
+    Check("英雄：没有 heroes 的 mod 英雄列表为空", ModScanner.Scan(root).Mods[0].Heroes.Count == 0);
+}
+
 Console.WriteLine(failures == 0 ? "ALL PASSED" : $"{failures} FAILED");
 return failures == 0 ? 0 : 1;
