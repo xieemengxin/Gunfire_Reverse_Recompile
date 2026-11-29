@@ -203,7 +203,8 @@ class Bloodlust:
 - 显示位置：本地英雄 HUD（`UIScript.PCWP_State_logic`，HELP 进增益行、ABNORMAL 进减益行、SPECIAL 不显示）；怪物血条（`PCMonsterBloodBar.AddStateEff` → `BloodBarStateIcon.InitIcon`，带剩余时间与层数）。
   层数数字：`m_ShowStateCnt = 1`（max_stacks > 1 时）才下发计数。`BehaviorID = 0` 安全（`StateObject.AddStateBehavior` 只在非 0 时建行为树）。
 - 客户端写死的状态号都不在 50000–65535（`GOStateCache` 33639、HUD 32004 / 8033–8036 / 32748–32751、血条 7118 等、`ClientStateOject` 20026–20030 / 8051 / 1010–1012）。
-- 加载时机：`StateData` 单例只在 `Init` 时取一次表；若补丁晚于它，`GetStateData` 的 Postfix 兜底（`GFDIAG state client GetStateData fallback`）。
+- 加载时机：`StateData` 单例只在 `Init` 时取一次表；若补丁晚于它，`GetStateData` 的 Postfix 兜底（`GFDIAG state client lookup sid=… row=fallback`）。
+- **不给 `StateManager` 打补丁**（实机出过：插件加载即崩，`TableDataManager.Init` / `statedata.GetData` / `GetStateData` 连串 NRE）：给一个类型的方法打 Harmony 补丁会先跑它的类初始化，`StateManager` 的静态构造（IDA 0x1810b6220）里 `defaultObject = new StateObject(0, …)`，`StateObject` 构造（0x1810b6a99 / 0x1810b6ab0）取 `Singleton<StateData>.Instance` 再 `GetStateData(0)`——插件加载时表还没就绪，单例被提前建成空的、`StateManager` 类初始化失败。客户端只有被动的 Postfix（`statedata` 三个取数入口补行、`GetStateData` 兜底 + 诊断），`loader.tests` 的「初始化期读表」检查（`InitSafetyTests.cs` / `InitAllow.cs`）拦这类补丁目标与加载期直接读表。
 
 ## 9. 诊断（`GFDIAG`，ASCII）
 逻辑层（`BepInEx/gfmod/runtime.log`）：
@@ -211,12 +212,12 @@ class Bloodlust:
   `grant sid=… level=… owner=… ok=… enabled=…`、`revoke …`、`logic-error sid=… handler=…`（附 traceback）、`attr-missing attr=… target=…`、`cast sid=… ok=…`、`cast-unsupported sid=…`、`area owner=… hits=…`。
 - `GFDIAG state register sid=… add_type=… max_count=… sync_max=… duration=… show=… die_remove=…`、`add sid=… id=… target=… source=… time=… stacks=…`、`add sid=… merged=…`、
   `enter sid=… id=… target=… stacks=… time=…`、`stacks sid=… a -> b`、`refresh sid=… add_stacks=…`、`leave sid=… why=expire|removed|died|disabled`、`fire …`、`remove sid=… count=…`、`logic-error sid=… enter|leave|count|refresh`。
-客户端（`BepInEx/LogOutput.log`）：`GFDIAG state client table statedata GetData: added N rows (…)`、`client GetStateData fallback sid=…`、`client add sid=… id=… obj=… count=…/… time=…`、`client del sid=… id=…`；
+客户端（`BepInEx/LogOutput.log`）：`GFDIAG state client table statedata GetData: added N rows (…)`、`client lookup sid=… row=table|fallback`（客户端查这个状态的行：`StateObject` 构造即新建状态、HUD 画状态都会查；每个号各记前 3 次）；
 `[Error] mod 状态 N 的号在客户端 statedata 里已被游戏占用`。
 
 **实机第一轮最可能出问题的点与判据**
 1. 被动没生效：看 `passive enable sid=… owner=<英雄 id>`。没有 → 英雄数据类的 `m_PerformList` 里有没有（启动回报 `inspect_passives.*.heroes`）；有 enable 没 fire → 事件 / 子消息不对（`fire` 每个处理器最多记 12 次）。
-2. 状态图标不显示：`state client add sid=…` 有、HUD 没图 → 看 `client table statedata … added` 与 `fallback`；都没有 → 行没补上（StateData 单例早于补丁 + 兜底没命中）；
+2. 状态图标不显示：`state client lookup sid=…` 有、HUD 没图 → 看 `row=table` 还是 `row=fallback`（两种都说明行到了）；逻辑层有 `state enter` 而客户端一条 `client lookup` 都没有 → 状态没下发到客户端（`m_IsShow` / 同步）；
    有行没图 → `ModIcons` 的 `icon state 51001 field=0 <- burn.png` 是否出现（LoadSubSpriteInAtlas 前缀没交图）。`kind="special"` 的状态 HUD 本来就不显示。
 3. 状态加不上：`state add … merged=False` 且没有 `add sid=… id=…` → 被免疫（debuff 遇到无敌 / 免疫负面）、目标已死、`keep` 已有、`independent` 满了。
 4. DOT 不跳：`state enter` 有、没有 `logic-error` 而目标不掉血 → 看 `StateReceiveDam` 的来源（`m_StateInfo['AID']`）是否为 0（存档恢复的状态没有来源，平台退回普通伤害）。

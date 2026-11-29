@@ -7,6 +7,13 @@
 // * 图标：IconPath = Res/Atlas/State/State/gfmodicn_<9400000+号>_0，经 LoadSubSpriteInAtlas 的前缀（Looks.AtlasPrefix -> ModIcons.For）交出 mod 的 PNG。
 // * 缺行的后果（核对过）：不崩，只是不显示（StateObject 对 null 行容错；HUD 记一条 "StateData is Null" 后返回）。所以每个客户端都要装同一个 mod
 //   （mod 指纹保证）才看得到图标；逻辑层效果不受影响。依据：docs/passive_and_state.md「客户端」。
+// * 不给 StateManager 打补丁（实机出过：插件加载即崩）：给某个类型的方法打 Harmony 补丁会先跑这个类型的类初始化，
+//   StateManager 的静态构造（StateManager$$.cctor 0x1810b6220）里 defaultObject = new StateObject(0, …)，StateObject 构造
+//   （0x1810b6a99 / 0x1810b6ab0）取 Singleton<StateData>.Instance 再 GetStateData(0)——插件加载时表还没就绪，
+//   首次取单例触发 TableDataManager.Init（autosynchdata / statedata 读表，DataMgr 未就绪，NRE），
+//   GetStateData 再因 m_StateDataDict 为空 NRE，StateManager 的类初始化失败、表单例被提前建成空的。
+//   客户端诊断因此放在 GetStateData 的 Postfix 里（StateObject 构造与 HUD 画状态都查这一行），只在表就绪后被动触发。
+//   loader.tests 的「初始化期读表」检查会拦下这类补丁目标（InitSafetyTests / InitAllow）。
 using System;
 using System.Collections.Generic;
 using HarmonyLib;
@@ -16,7 +23,6 @@ namespace GFMod.Loader;
 static class StateTables
 {
     static readonly Dictionary<int, DataHelper.statedataclass> made = new();
-    static readonly Dictionary<int, int> sidOfInstance = new();       // 状态实例 ID -> 状态号（DelState 只带实例 ID）
     static readonly Dictionary<string, int> diag = new();
     static Dictionary<int, StateRow> rows;
 
@@ -110,13 +116,20 @@ static class StateTables
         }
     }
 
-    /// <summary>GetStateData 兜底：表里没有（单例早于补丁取了表）且是 mod 状态时交出补的行。</summary>
-    public static DataHelper.statedataclass Fallback(int sid)
+    /// <summary>GetStateData 的 Postfix：mod 状态被客户端查行时记诊断（StateObject 构造——即 StateManager.AddState 新建状态——与 HUD 画状态都会查）；
+    /// 表里没有（单例早于补丁取了表）时交出补的行。不是 mod 状态原样返回。</summary>
+    public static DataHelper.statedataclass Lookup(int sid, DataHelper.statedataclass found)
     {
-        if (!Plugin.Active || !Rows().TryGetValue(sid, out var s)) return null;
+        if (!Plugin.Active || !Rows().TryGetValue(sid, out var s)) return found;
+        if (found != null)
+        {
+            Diag("lookup-" + sid, $"client lookup sid={sid} row=table", 3);
+            return found;
+        }
+
         try
         {
-            Diag("fallback-" + sid, $"client GetStateData fallback sid={sid} (state table was read before the patch)", 1);
+            Diag("fallback-" + sid, $"client lookup sid={sid} row=fallback (state table was read before the patch)", 3);
             return Make(s);
         }
         catch (Exception e)
@@ -124,20 +137,6 @@ static class StateTables
             Plugin.L.LogError($"mod 状态 {sid} 的行构造失败: {e}");
             return null;
         }
-    }
-
-    public static void OnAdd(int objectid, int stateid, int sid, int count, int maxcount, float totaltime)
-    {
-        if (!Rows().ContainsKey(sid)) return;
-        sidOfInstance[stateid] = sid;
-        Diag("add-" + sid, $"client add sid={sid} id={stateid} obj={objectid} count={count}/{maxcount} time={totaltime:0.00}", 10);
-    }
-
-    public static void OnDel(int stateid)
-    {
-        if (!sidOfInstance.TryGetValue(stateid, out var sid)) return;
-        sidOfInstance.Remove(stateid);
-        Diag("del-" + sid, $"client del sid={sid} id={stateid}", 10);
     }
 }
 
@@ -159,27 +158,7 @@ static class StateDataLookupPatch
 {
     static void Postfix(int sid, ref DataHelper.statedataclass __result)
     {
-        if (__result == null) __result = StateTables.Fallback(sid);
-    }
-}
-
-[HarmonyPatch(typeof(StateManager), nameof(StateManager.AddState),
-    new[] { typeof(int), typeof(int), typeof(int), typeof(int), typeof(float), typeof(float), typeof(int), typeof(int) })]
-static class StateAddDiagPatch
-{
-    static void Postfix(int objectid, int stateid, int sid, float totaltime, int count, int maxcount)
-    {
-        try { StateTables.OnAdd(objectid, stateid, sid, count, maxcount, totaltime); }
-        catch (Exception) { }
-    }
-}
-
-[HarmonyPatch(typeof(StateManager), nameof(StateManager.DelState), new[] { typeof(int) })]
-static class StateDelDiagPatch
-{
-    static void Postfix(int stateid)
-    {
-        try { StateTables.OnDel(stateid); }
+        try { __result = StateTables.Lookup(sid, __result); }
         catch (Exception) { }
     }
 }
