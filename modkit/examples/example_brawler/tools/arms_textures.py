@@ -1,8 +1,9 @@
 """拳师手臂贴图（程序生成）：512x512 的 4x4 格子图集，格子定义见 arms_mesh.CELLS。
 
 深灰装甲 + 橙色发光条的配色；每格自带面板倒角高光、分缝线、铆钉、磨损噪点之类的细节。
-写给替身 shader `Lightweight Render Pipeline/M1/Character` 的 `_MainTex`（RGBA，alpha 恒 255，同原版手臂贴图）。
-用法：python3 arms_textures.py <输出.png> [--seed N]
+写给 `Lightweight Render Pipeline/M1/Character` 的 `_MainTex`（RGBA，alpha 恒 255，同原版手臂贴图）；
+加 --emission <输出.png> 时另写自发光贴图（`_EmissionMap`：发光条两格照抄颜色，其余全黑）。
+用法：python3 arms_textures.py <输出.png> [--emission <自发光.png>] [--seed N]
 """
 import sys
 
@@ -107,14 +108,33 @@ def make(seed=540):
     return out.astype(np.uint8)
 
 
+GLOW_CELLS = ("glow", "glow_dim")
+
+
+def emission(albedo):
+    """自发光贴图：发光条的格子照抄颜色，其余全黑（RGB，alpha 255）。"""
+    out = np.zeros_like(albedo)
+    out[..., 3] = 255
+    for name in GLOW_CELLS:
+        i = M.CELLS[name]
+        cx, cy = i % M.GRID, i // M.GRID
+        out[cy * C:(cy + 1) * C, cx * C:(cx + 1) * C, :3] = albedo[cy * C:(cy + 1) * C, cx * C:(cx + 1) * C, :3]
+    return out
+
+
 def main(argv):
     from PIL import Image
 
     seed = 540
     if "--seed" in argv:
         seed = int(argv[argv.index("--seed") + 1])
-    Image.fromarray(make(seed), "RGBA").save(argv[0])
+    img = make(seed)
+    Image.fromarray(img, "RGBA").save(argv[0])
     print(argv[0])
+    if "--emission" in argv:
+        e = argv[argv.index("--emission") + 1]
+        Image.fromarray(emission(img), "RGBA").save(e)
+        print(e)
     return 0
 
 

@@ -6,6 +6,7 @@
 - 替换模型**只改模型资源与模型目录**：用户自己的素材、`modkit/dev/build/` 下的产物、`assets/pugilist/` 下的可选包、本地 `model.json` 里登记可选包的条目（不提交）。
 - **不改平台代码**：`modkit/loader/`、`modkit/runtime/`、`modkit/sdk/`、`modkit/unity/` 的构建入口、`modkit/assets/` 的工具。遇到看起来是平台的问题（加载失败、shader、骨架核对过不了、构建入口报错），**停下来报告现象与日志**，交给平台维护者修，不要自己绕。
 - 材质的 shader 不需要在材质上做任何标记：加载器按 `model.json` 包条目的 `shader` / `materials` 换（缺省角色 shader）。`Material.GetTag` 在游戏里被裁剪了，用材质 tag 带信息的方案不可行。
+  只能写游戏 shader 表（`modkit/sdk/gfmod_sdk/data/game_shaders.json`）里的名字；要自己的 shader 走注册（`modkit/docs/hero_from_scratch.md` 第 7 节「材质与 shader」），那属于平台 / 示例层面的工作，不在替换模型的范围内。
 
 ## 0. 先读这些
 
@@ -46,7 +47,9 @@ modkit/examples/example_brawler/tools/build_body.sh --ybot <模型.fbx>
    - 或者在 `bl_ybot_rebind.py` 的对应表（`MAP` / `WMAP` / `JMAP` / `AMAP` / `CHILD`，约第 86–125 行）里加一套这个骨架的名字。改脚本的话要保持对 Y Bot 的行为不变。
 3. 对应关系的要点（来自现有表）：骨盆 → `Bip001 Pelvis`；三段脊柱并成 `Bip001 Spine`/`Spine1`；肩/上臂/前臂/手 → `Clavicle`/`UpperArm`/`Forearm`/`Hand`；大腿/小腿/脚/脚趾 → `Thigh`/`Calf`/`Foot`/`Toe0`；手指 1–3 节对 `Finger0..3`，小指并入无名指；没有对应的骨（扭转骨、配饰骨）的权重并到最近的父骨。
 4. 模型若带不随骨架走的配件（武器、背饰、披风物理骨），要么删掉，要么把它们的顶点权重刷到最近的身体骨上。
-5. 多张贴图：现在的构建规格（`tools/bodyspec.py`）里材质只带 `_MainTex` 一张漫反射。多材质的模型要么在 Blender 里合并成一张图集，要么扩展 `bodyspec.py` 与 `modkit/unity/GFModAssets/Assets/Editor/GFModHeroBodyBuild.cs` 支持多材质。法线、高光、自发光贴图当前不使用。
+5. 多张贴图：构建规格（`tools/bodyspec.py`）的材质 `texture` 是漫反射（`_MainTex`），另可带 `textures: [{slot, file}]` 接游戏角色 shader 的其余贴图槽
+   （`_EmissionMap` 自发光、`_MetallicGlossMap`、`_OcclusionMap`；只接规格目录里存在的文件，接了自动开对应关键字，规则见 `GFModAssets/Assets/Editor/GFModMaterials.cs`）。
+   `M1/Character` 没有法线贴图槽（`TempCharacter` 有 `_BumpMap`）。多材质的模型要么在 Blender 里合并成一张图集，要么在规格里写多个材质。
 6. 面数：身体建议控制在 3 万三角形以内（原版英雄量级），多了在 Blender 里减面。
 
 产物：`assets/pugilist/body/pugilist_ybot.bundle`。`model.json` 里它是 `"optional": true` 的一项，存在时优先于基础版，不存在时回退到基础版；可选包**不计入 mod 指纹**，所以不用入库。如果要换一个文件名，在 `model.json` 里加一项同样结构的可选条目。
@@ -71,7 +74,8 @@ modkit/examples/example_brawler/tools/build_body.sh --ybot <模型.fbx>
   - `hero_fpp_540_A_L`、`hero_fpp_540_A_R`：平时拿枪时看到的手（会被复制到武器上）。只能蒙武器骨架名单里的骨（`skeleton.json` 的 `weapon_bones`），通常是 17 根：扭转骨、手、手指。**包围盒不要超出原版手臂太多**，否则在武器上会被视锥剔除。大拳套之类的东西不要放在这两块里，会套在枪上穿模。
   - `pugilist_gauntlet_R`（名字可以换，但要同步构建描述）：只在技能手里显示的大块部件（拳套、护甲）。
 - 全部节点在第 8 层（第一人称武器相机只渲染这一层），几何离相机要超过 0.1 米。
-- 材质换成哪个游戏 shader 由 `model.json` 的包条目决定：缺省 `Lightweight Render Pipeline/M1/Character`；个别材质要别的，写 `"materials": {"<材质名>": "<shader 名>"}`。打包时材质用的 shader 不重要（运行时那个引用是断的），但贴图属性名要和游戏 shader 一致（`_MainTex` / `_BaseMap`）。
+- 材质换成哪个游戏 shader 由 `model.json` 的包条目决定：缺省 `Lightweight Render Pipeline/M1/Character`；个别材质要别的，写 `"materials": {"<材质名>": "<shader 名>"}`（名字要在游戏 shader 表里）。
+  工程里材质用同名替身（`Assets/Shaders/Placeholders/`，属性表照抄游戏的），贴图槽名与游戏 shader 一致（`_MainTex`，自发光 `_EmissionMap`）；构建描述 `materials[]` 的写法见 `README_arms.md`「Unity 构建入口」。
 - 状态机：16 个状态，名字必须和 `model.json` 的 `hand.states` 一致：
   `Hidden`（默认，手在相机后下方，看不见）、`Enter`、`FormIdle`、`CannonFire`、`ChargeStart`、`ChargeLoop`、`Punch`、`Uppercut`、`SlamRaise`、`SlamHold`、`SlamLand`、`UltRise`、`UltHover`、`UltDive`、`UltLand`、`Exit`。各状态时长、是否循环、下一个状态见 `README_arms.md` 的表。每个 clip 要打满 68 根骨，并带渲染器开关曲线（`Hidden` 里拳套关、普通右手开；其余状态相反）。
 
@@ -108,7 +112,7 @@ modkit/skills/gfmod-workflow/scripts/deploy.sh --keep modkit/dev/build/logs modk
 - `BepInEx/LogOutput.log` 里没有 `PATCHFAIL`、`[Error`；
 - `GFDIAG hand ... leftSmr=True rightSmr=True`（武器上的手找到了）；
 - `GFDIAG hero-scratch res-hit-hand` / `res-hit-teammate` / `res-hit-selecthome`（资源从 mod 包里取到了）；
-- `GFDIAG hero-scratch shader-missing` 不应出现（出现说明 `model.json` 里 `shader` / `materials` 写了游戏里没有的名字）；`res-hit-<角色> … shaders_fixed=N` 应等于该预制体的材质数；
+- `GFDIAG hero-scratch shader-missing` / `mod-shader-broken` 不应出现；`res-hit-<角色> … shaders_fixed=N mod_shaders=M` 的 N + M 应等于该预制体的材质数；`shader-load … via=table`（按表从游戏 shader 包取到）；
 - `GFDIAG res-miss` 不应出现带 `owner=example_brawler` 的条目；
 - `GFDIAG hand-anim no-animator` / `inactive` 不应出现。
 

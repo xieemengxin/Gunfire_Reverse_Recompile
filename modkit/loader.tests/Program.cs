@@ -552,6 +552,43 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
               HeroModelSpec.ShaderFor(null, null) == HeroModelSpec.DefaultShader &&
               shSpec.BundleOf("c.bundle") == null);
     }
+    {
+        using var srcDoc = System.Text.Json.JsonDocument.Parse(
+            "{\"bundles\":[{\"file\":\"assets/p/arms.bundle\",\"prefabs\":{\"hand\":\"h\"},\"materials\":{\"g\":\"GFMod/m/Pulse\"}}]," +
+            "\"shaders\":{\"Lightweight Render Pipeline/M1/Character\":{\"game\":{\"bundle\":\"data468\",\"asset\":\"assets/arts/testasset/m1character/m1character.shader\"}}," +
+            "\"GFMod/m/Pulse\":{\"mod\":\"assets/p/arms.bundle\"},\"GFMod/m/Other\":{\"mod\":\"assets/p/fx.bundle\"}}}");
+        var sp = HeroModelSpec.Read(srcDoc.RootElement, "/m");
+        var game = sp.SourceOf(HeroModelSpec.DefaultShader);
+        var mod = sp.SourceOf("GFMod/m/Pulse");
+        var legacyMod = sp.SourceOf("GFMod/x/Unlisted");
+        var legacyGame = sp.SourceOf("Lightweight Render Pipeline/M1/TempCharacter");
+        var names = new List<string>(sp.ModShaderNames()); names.Sort(StringComparer.Ordinal);
+        Check("从零英雄：shader 来源表（游戏的按包名 + 资源路径取，mod 自带的原样用）",
+              !game.IsMod && game.GameBundle == "data468" && game.GameAsset.EndsWith("m1character.shader") &&
+              mod.IsMod && mod.ModFile == "assets/p/arms.bundle" &&
+              legacyMod.IsMod && !legacyGame.IsMod && legacyGame.GameBundle == null &&
+              string.Join(",", names) == "GFMod/m/Other,GFMod/m/Pulse" &&
+              string.Join(",", sp.ShaderBundlesFor("assets/p/ARMS.bundle")) == "assets/p/fx.bundle" &&
+              HeroModelSpec.ShaderFor(sp.BundleOf("assets/p/arms.bundle"), "g (Instance)") == "GFMod/m/Pulse");
+    }
+    {
+        var mods = new HashSet<string> { "GFMod/m/Pulse" };
+        Check("MaterialCtrl 白名单：原版判断不变、注册的 mod shader 按角色 shader 收",
+              CharacterMaterials.Classify("Lightweight Render Pipeline/M1/Character", null) == CharacterMaterials.Kind.Character &&
+              CharacterMaterials.Classify("Lightweight Render Pipeline/M1/TempCharacter", mods) == CharacterMaterials.Kind.Character &&
+              CharacterMaterials.Classify("Lightweight Render Pipeline/M1/Scene", mods) == CharacterMaterials.Kind.Scene &&
+              CharacterMaterials.Classify("Lightweight Render Pipeline/M1/CharacterOverlayContour", mods) == CharacterMaterials.Kind.Contour &&
+              CharacterMaterials.Classify("Shader Graphs/M1FresnelShield", mods) == CharacterMaterials.Kind.Show &&
+              CharacterMaterials.Classify("lightweight render pipeline/m1/character", mods) == CharacterMaterials.Kind.None &&   // 精确相等
+              CharacterMaterials.Classify("GFMod/m/Pulse", null) == CharacterMaterials.Kind.None &&
+              CharacterMaterials.Classify("GFMod/m/Pulse", mods) == CharacterMaterials.Kind.Character &&
+              CharacterMaterials.Classify("GFMod/m/Other", mods) == CharacterMaterials.Kind.None &&
+              CharacterMaterials.AddedByPatch("GFMod/m/Pulse", mods) && !CharacterMaterials.AddedByPatch("Lightweight Render Pipeline/M1/Character", mods));
+        Check("MaterialCtrl 白名单：渲染队列照 Awake（溶解开 <3000 -> 2005，否则 <=2000 -> -1）",
+              CharacterMaterials.RenderQueueFor(2000, false) == -1 && CharacterMaterials.RenderQueueFor(2450, false) == 2450 &&
+              CharacterMaterials.RenderQueueFor(2000, true) == 2005 && CharacterMaterials.RenderQueueFor(3000, true) == 3000 &&
+              CharacterMaterials.RenderQueueFor(-1, false) == -1);
+    }
     Check("从零英雄：资源路径约定", HeroModelSpec.PathOf(10540, "hand") == "Res/Characters/Hero/10540/10540" &&
           HeroModelSpec.PathOf(10540, "show_home") == "Res/Characters/Hero/10540/10540_Show_Home" &&
           HeroModelSpec.RoleOf("Res/Characters/Hero/10540/10540_Selecthome", 10540) == "selecthome" &&

@@ -127,7 +127,8 @@ class Pugilist:
 ```
 
 - 角色：`hand`（技能手，必需）、`teammate`（第三人称，必需）、`body`（组队大厅 / 赛季主页）、`show`（结算 Win / Lose）、`show_home`（主界面）、`selecthome`（选人）。
-- 包条目可选 `"shader": "<游戏 shader 名>"`（这个包里所有材质用它）与 `"materials": {"<材质名>": "<游戏 shader 名>"}`（个别材质单独指定）；不写就是角色 shader（见下"纯 mod 路径资源"末尾）。
+- 包条目可选 `"shader": "<shader 名>"`（这个包里所有材质用它）与 `"materials": {"<材质名>": "<shader 名>"}`（个别材质单独指定）；不写就是角色 shader。
+  名字只能是游戏 shader 表里的，或本模型注册的 mod 自带 shader（`"shaders": [{"name", "file"}]`，写在包条目或顶层），写错构建失败。两类 shader 见下"材质与 shader"。
 - 包按顺序登记，后面的包覆盖前面的同名角色；`optional` 的包不存在就跳过（例如不入库、由使用者自己转换的 Y Bot 身体包）。
   `optional` 的包只影响外观，不进 mod 指纹（`ModScanner.Fingerprint`）：联机双方一个有、一个没有也能进同一局。
 - `gfmod build` 把存在的包和图标复制进产物，`client.json` 的英雄项带上整理后的 `model`；并跑离线核对（`modkit/assets/gfassets/herocheck.py`，需要 UnityPy），有错整个构建失败：
@@ -148,12 +149,74 @@ class Pugilist:
 - 其余调用者：`BindObject / OnResListLoadCompleted / SaveAssetBundle` 是找到包之后的回调（纯 mod 路径到不了），`LoadSubSprite(InAtlas) / LoadFontAsset` 是图标 / 字体（`Looks` / `ModIcons`），`EngineLogicLink.L2CLog` 报的是 "Logicdata" / "Mapdata"。
 
 资源包与预制体整局常驻（`DontUnloadUnusedAsset`，挂在 `DontDestroyOnLoad` 的未激活节点下）；`ObjectPoolManager` 按预制体实例号建池，复用正常。
-材质的 shader 由模型目录决定，**不从材质本身读**：构建时替身 shader 打进单独的包并丢弃，运行时材质对它的引用是断的（`material.shader` 为空或是
-`Hidden/InternalErrorShader`），读不出原来的名字。加载器按 `HeroModelSpec.ShaderFor` 换成游戏的 shader（`Shader.Find`）：
-包条目的 `materials`（按材质名）> 包条目的 `shader` > 缺省 `Lightweight Render Pipeline/M1/Character`（技能手与身体都用它，`MaterialCtrl` 只认这个名字）。
-贴图、颜色等属性按名字留在材质里，换 shader 后重新绑定，所以作者材质的属性名要与游戏 shader 一致（`_MainTex` / `_BaseMap`）。
-（`Material.GetTag` 在游戏里被裁剪了，不能用材质 tag 带 shader 名。）
-诊断：`GFDIAG hero-scratch res-roles / res-hit-<角色> / res-<入口>-<角色> / res-missing-… / shader-missing / bundle-failed`、`GFDIAG res-preload tag=… seeded=… dropped=… rewritten=…`、`GFDIAG res-pool path=…`。
+诊断：`GFDIAG hero-scratch res-roles / res-hit-<角色> / res-<入口>-<角色> / res-missing-… / shader-… / bundle-failed`、`GFDIAG res-preload tag=… seeded=… dropped=… rewritten=…`、`GFDIAG res-pool path=…`。
+
+### 材质与 shader（两类）
+
+材质的 shader 由模型目录决定，**不从材质本身读**。工程里用的替身 shader 打进单独的包并丢弃，运行时材质对它的引用是断的（`material.shader` 为空或是 `Hidden/InternalErrorShader`）。
+`Material.GetTag` 在游戏里被裁剪了，不能用材质 tag 带 shader 名。
+
+每个材质的目标 shader 按 `HeroModelSpec.ShaderFor` 决定，优先级依次为：
+
+1. 包条目的 `materials`（按材质名）；
+2. 包条目的 `shader`；
+3. 缺省 `Lightweight Render Pipeline/M1/Character`。
+
+目标分两类。用户的原话："做成两类吧，允许注册 shader，要和游戏要求的匹配。不带就用默认的。"
+
+**1. 游戏 shader（缺省类）**
+
+- 名字必须在游戏 shader 表里，写错构建失败，并提示相近的名字。
+  - 表：`modkit/sdk/gfmod_sdk/data/game_shaders.json`，126 个，每个记名字、所在的包、包里的资源路径。
+  - 生成：`python3 -m gfassets.shaderinfo table`，从本地游戏资源包生成。
+- `gfmod build` 把用到的游戏 shader 连同位置写进 `client.json` 的 `model.shaders`：`{"<名字>": {"game": {"bundle": "data468", "asset": "assets/arts/testasset/m1character/m1character.shader"}}}`。
+- 加载器（`HeroAssets.GameShader`）的取法，依次尝试：
+  1. 在游戏已载入的 AssetBundle 里按包名找（`Resources.FindObjectsOfTypeAll`），`LoadAsset(资源路径, Shader)`；
+  2. `Shader.Find`；
+  3. 兜底：经 `DYResourceManager.Load` 载入原版 101 技能手，从它的材质取。
+- 为什么不能直接用 `DYResourceManager.Load` 或 `Shader.Find`（IDA）：
+  - 游戏启动时异步载入 manifest 里的全部包（`DYAssetBundleLoader.LoadAssetBundles` 0x1813847a0），shader 包 `data468` 也在其中；
+  - 但 `DYResourceManager.resAssetBundles` 只按包里第一个 `res/` 条目的目录登记（`SaveAssetBundle` 0x181389a60）。`data468` 没有 `res/` 条目，所以 `DYResourceManager.Load` 取不到它；
+  - 游戏也没有 shader 预热（`shader/preloadshader` 没人用）。shader 只在引用它的材质被载入时才进内存，所以 `Shader.Find` 在大厅刚建好时找不到。
+- 作者工程里的替身（`Assets/Shaders/Placeholders/`）：
+  - 属性表照抄游戏的，由 `gfassets.shaderinfo placeholder` 生成。作者材质上设的值（自发光贴图、颜色等）都随材质带进包里，换回游戏 shader 后按属性名生效。
+  - 构建描述的材质可以接 `_EmissionMap` / `_MetallicGlossMap` / `_OcclusionMap` 等，只接存在的。接了会按游戏材质面板的规则打开 `_EMISSION` 等关键字，规则在 `GFModAssets/Assets/Editor/GFModMaterials.cs`。
+  - `M1/Character` 没有法线贴图槽，`TempCharacter` 有。
+
+**2. mod 自带 shader（注册类）**
+
+- 声明：`model.json` 的包条目或顶层写 `"shaders": [{"name": "GFMod/<mod id>/<名字>", "file": "<含它的包>"}]`，`materials` 里引用这个名字。
+  - 名字必须带本 mod 的前缀，且不得与游戏 shader 同名；
+  - 重复注册、包不存在都会构建失败；
+  - `client.json` 里记成 `{"mod": "<包路径>"}`。
+- 构建：shader 源文件写进构建描述的 `shader_sources`（技能手的 `_build.json`，或身体规格的 `body.json`）。
+  - 它不在替身目录里，所以不进被丢弃的替身包，Unity 把它当材质的依赖原样打进同一个包；
+  - 构建日志：`shader <名字>: mod (kept in the bundle)`；
+  - 工程的雾剥离改成了手动、全保留，`FOG_LINEAR` 的变体也会编进来。
+- 匹配检查（硬性，`gfmod build` 读包，`gfmod_sdk/shaders.py`）：与 `modkit/docs/character_shader_interface.md` 的接口清单逐项比对，缺任何一项构建失败，并列出缺什么、影响哪个效果。检查项：
+  - Unity 版本与游戏一致（2018.4.36f1），编了 Direct3D 11；
+  - 有 `LightweightForward` pass，SubShader 的 `RenderPipeline` tag 写了就必须是 `LightweightPipeline`；
+  - 角色特效会写的属性都在、类型一致；
+  - 会开关的关键字都用 `multi_compile` 编进了包里；
+  - 半透明、描边、透视改的渲染状态绑在同名属性上；
+  - 缺 `OutLine` / `HideOutLine` / `ShadowCaster` / `DepthOnly` pass 只给提示。
+- 加载器：
+  - 材质上的 mod shader 原样保留，不换；只核对材质上确实是它（名字一致、显卡支持），否则记 `mod-shader-broken`；
+  - shader 在别的包里时，先载那个包，再载预制体；
+  - 游戏的 `MaterialCtrl` 按 shader 名精确相等收材质（白名单）。补丁 `ModShaderWhitelist.cs` 把注册的名字按角色 shader 那一支补进去：Awake 之后补收 `renderList` 里的这些材质，并补进武器手用的静态名单 `matnamelst`。没有注册时补丁什么都不做。
+- 游戏的角色特效全部是改参数 / 关键字 / pass，没有"临时换 shader 再按名字换回"的效果，所以 mod shader 不会被换掉。
+  例外是整材质替换：技能手覆盖材质（墨水）、Boss 护盾的第二个材质。替换期间英雄自己的材质不显示，结束后原样回来。
+  受击轮廓闪光要另一个用 `M1/CharacterOverlayContour` 的材质，与主材质的 shader 无关。详见接口清单第 3 节。
+- 示例：拳师拳套的发光材质 `pugilist_gauntlet` 用 `GFMod/example_brawler/GauntletPulse`（`examples/example_brawler/tools/shaders/GauntletPulse.shader`，原创）。
+  - 它照抄角色 shader 的属性表，实现了边缘光、状态菲涅尔、流光、溶解、UV 动画、半透明、描边、透视；
+  - 自发光在两档亮度之间脉动；
+  - 手臂 `pugilist_fpp` 仍用游戏的 `M1/Character`，并接上了自发光贴图。
+
+限制：
+
+- 匹配检查只核对接口，不核对效果是否画对；
+- mod shader 不能 include 渲染管线包（工程里没有，游戏的 LWRP 是改过的 4.x），只能用游戏管线设的全局量；
+- 示例 shader 的特效表现是按参数意思写的近似，没有逐像素对照游戏 shader。
 
 ## 8. 第一人称技能手
 
@@ -321,7 +384,7 @@ class Sturdy:
 ## 13. 诊断关键字（ASCII，可 grep）
 
 `GFDIAG hero-scratch-register / hero-scratch-init / hero-scratch-guard`（运行时 `runtime.log`）；
-`GFDIAG hero-scratch war-begin / herodata / modeldata / herogradepfdata / sublimedata / icondata / talentdata-… / res-… / gate-… / hud-e / hud-q / slots-… / guard-error-… / SetHeroCtrl-exception / select-slot-… / select-info / select-name / skill-count-…`、`GFDIAG res-preload / res-pool`、`GFDIAG hand`、`GFDIAG hand-anim`、`GFDIAG awaken levels […] mods …`（客户端 `LogOutput.log`）；
+`GFDIAG hero-scratch war-begin / herodata / modeldata / herogradepfdata / sublimedata / icondata / talentdata-… / res-… / shader-load / shader-missing / shader-bundle-not-loaded / shader-asset-missing / mod-shader-broken / matctrl-mod / matctrl-names / gate-… / hud-e / hud-q / slots-… / guard-error-… / SetHeroCtrl-exception / select-slot-… / select-info / select-name / skill-count-…`、`GFDIAG res-preload / res-pool`、`GFDIAG hand`、`GFDIAG hand-anim`、`GFDIAG awaken levels […] mods …`（客户端 `LogOutput.log`）；
 `GFDIAG awaken register / register-grade / choose-weights / gain / attr / enable-error / logic-error`（运行时 `runtime.log`）；`GFDIAG awaken-panel …`（客户端，觉醒树面板的格子与浮窗）。
 自检脚本（`modkit/skills/gfmod-hero/scripts/`）：`gfmod run modkit/skills/gfmod-hero/scripts/check_scratch_hero.py`（逻辑层登记是否齐全、本地英雄的技能表与形态 / 资源状态）；
 `check_awakens.py`（觉醒库、各玩法金杯、等级被动、已获得的觉醒与各技能参数的基础值 / 修正后的值，含布尔参数；硬气功临时护盾的剩余与内置冷却）；`grant_awaken.py -- <觉醒号> level=<级>`（直接给当前英雄某个觉醒 N 级，文件头列了拳师 18 个觉醒的号）。
@@ -333,6 +396,10 @@ class Sturdy:
 - 输入位作用域里惰性对象的实际行为（基类虚方法的返回值来自反编译，没有逐个跑过）。
 - `PlayerUnitSkillInfo`（+0xA0）其余 18 处读取。
 - 技能手 SMR 超出原版包围盒时被剔除（武器 SMR 不更新 bounds）。
+- shader：
+  - 按表从游戏已载入的 shader 包取（`Resources.FindObjectsOfTypeAll` 找 `data468`）在实机上的时机：启动时是异步载入，主界面第一次要用时包是否已载完。
+  - mod 自带 shader 在游戏 LWRP 下的实际画面：光照、雾、描边宽度、半透明。
+  - `MaterialCtrl` 白名单补丁收进来的材质吃状态 / 护盾 / 隐身效果的表现。
 - 第三人称握持偏差。
 - 选人界面：座位与镜头的取景只做了离线几何计算；直接赋 `SmoothCameraData` 的 Odin 字段引用在实机上的行为；选人界面的 UIName 是不是 `Hero`（推断）。
 - 觉醒：交换 / 降级换升级 / 融合等玩法对 mod 觉醒的处理（`on_lose` 与属性重算挂在每级的 Disable 上）；选择面板 `herotype` 动画参数对新英雄号停在缺省状态（纯视觉）。

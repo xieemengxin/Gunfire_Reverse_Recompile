@@ -11,6 +11,7 @@ from . import game_ids
 from . import monster_anims
 from . import modmeta
 from . import effects
+from . import shaders as SH
 from . import skillspec as S
 from .errors import BuildError
 from .extract import DeclarationError, read_declarations
@@ -1289,7 +1290,7 @@ def _load_model(src_dir, model_rel, kind="weapon"):
     return result, files, generated
 
 
-HERO_DEFAULT_SHADER = "Lightweight Render Pipeline/M1/Character"   # 英雄模型材质缺省换成的游戏 shader（与加载器 HeroModelSpec.DefaultShader 同值）
+HERO_DEFAULT_SHADER = SH.DEFAULT_SHADER   # 英雄模型材质缺省换成的游戏 shader（与加载器 HeroModelSpec.DefaultShader 同值）
 HERO_ROLES = ("hand", "teammate", "body", "show", "show_home", "selecthome")     # 加载器 HeroModelSpec.Roles 同值
 HERO_REQUIRED_ROLES = ("hand", "teammate")
 HERO_ICON_KEYS = ("head", "head_big", "head_shop", "head_locked", "addition", "benediction")
@@ -1308,11 +1309,78 @@ def _default_hero_check(model_dir, doc, career):
     return herocheck.check_hero_model(model_dir, doc, career)
 
 
-def _load_hero_model(src_dir, model_rel, career, hero_check):
+def _default_shader_check(bundle_path, name):
+    """读 mod 包里注册的 shader，与游戏角色特效的接口比对（gfmod_sdk.shaders.match）。返回 (错误, 提示)。"""
+    try:
+        info, versions = SH.read_bundle_shader(bundle_path, name)
+    except ImportError as e:
+        raise BuildError("mod 自带 shader 的匹配检查需要仓库里的 modkit/assets/gfassets 与 UnityPy（pip install UnityPy）：%s" % e)
+    if info is None:
+        return ["包 %s 里没有名为 %r 的 shader（构建描述的 shader_sources 带上它的源文件，材质用这个名字）" % (os.path.basename(bundle_path), name)], []
+    return SH.match(info, versions)
+
+
+def _hero_shaders(doc, mdir, mrel, where, mod_id, bundles_in, shader_check):
+    """model.json 的 shader 声明：注册的 mod shader（顶层或包条目的 shaders）、各包的 shader / materials 引用。
+    返回 (client.json 的 shaders 表 {名字: {"game": {bundle, asset}} | {"mod": 包路径}}, 要复制的额外文件, 提示)。"""
+    regs = {}                                               # 名字 -> (file 相对模型目录, 出处)
+    decls = [("shaders", doc.get("shaders"))] + [("bundles[%d].shaders" % i, b.get("shaders")) for i, b in enumerate(doc["bundles"])]
+    for label, lst in decls:
+        if lst is None:
+            continue
+        if not isinstance(lst, list) or not all(isinstance(x, dict) and set(x) == {"name", "file"} for x in lst):
+            raise _ModelError("%s 的 %s 必须是 [{name, file}]（注册 mod 自带的 shader）" % (where, label))
+        for x in lst:
+            bad = SH.check_mod_name(x["name"], mod_id)
+            if bad:
+                raise _ModelError("%s 的 %s：%s" % (where, label, bad))
+            if x["name"] in regs:
+                raise _ModelError("%s：shader %r 注册了两次" % (where, x["name"]))
+            regs[x["name"]] = (_inside(mdir, x["file"], "%s 的 %s.file" % (where, label)), label)
+    used = {HERO_DEFAULT_SHADER}
+    for i, b in enumerate(doc["bundles"]):
+        refs = ([("bundles[%d].shader" % i, b["shader"])] if b.get("shader") else []) + \
+               [("bundles[%d].materials[%r]" % (i, k), v) for k, v in sorted((b.get("materials") or {}).items())]
+        for label, name in refs:
+            if SH.game_shader(name) is None and name not in regs:
+                hint = SH.suggest(name, regs)
+                raise _ModelError("%s 的 %s=%r 既不是游戏 shader（表：sdk/gfmod_sdk/data/game_shaders.json）也不是注册的 mod shader%s"
+                                  % (where, label, name, "；是不是 %s" % " / ".join(map(repr, hint)) if hint else ""))
+            used.add(name)
+    optional = {os.path.normpath(b["file"]): bool(b.get("optional")) for b in doc["bundles"] if isinstance(b.get("file"), str)}
+    table, files, notes = {}, [], []
+    for name in sorted(used | set(regs)):
+        if name not in regs:
+            g = SH.game_shader(name)
+            table[name] = {"game": {"bundle": g["bundle"], "asset": g["asset"]}}
+            continue
+        rel, label = regs[name]
+        full = os.path.join(mdir, rel)
+        if not os.path.isfile(full):
+            if optional.get(os.path.normpath(rel)):
+                continue                                    # 可选包不在：用到它的材质也不会出现
+            raise _ModelError("%s 的 %s：shader %r 所在的包不存在: %s" % (where, label, name, rel))
+        if name not in used:
+            notes.append("%s：注册的 shader %r 没有材质引用（materials 里写 {材质名: %r}）" % (where, name, name))
+        if shader_check is not None:
+            errs, warns = shader_check(full, name)
+            if errs:
+                raise _ModelError("%s：mod shader %r（%s）与游戏角色 shader 的接口不匹配（%d 处）:\n  %s"
+                                  % (where, name, rel, len(errs), "\n  ".join(errs)))
+            notes += ["%s：shader %r %s" % (where, name, w) for w in warns]
+        path = "%s/%s" % (mrel, rel.replace(os.sep, "/"))
+        table[name] = {"mod": path}
+        if path not in bundles_in:
+            files.append(path)
+    return table, files, notes
+
+
+def _load_hero_model(src_dir, model_rel, career, hero_check, mod_id=None, shader_check=_default_shader_check):
     """英雄模型目录（model.json kind: hero）。返回 (client.json 里的 model 项, 要复制的文件（相对 mod 根）)。
 
     bundles 按顺序登记，后面的包覆盖前面的同名角色；optional 的包不存在时跳过（例如不入库的 Y Bot 身体包）。
     hero_check(model_dir, doc, career) 是资源包的离线核对（骨名、bindpose、clip 路径、层、tag、必需组件），有错就整个构建失败。
+    shader_check(包路径, shader 名) 是注册的 mod shader 的匹配检查（None 表示不查），见 gfmod_sdk.shaders。
     """
     mrel = _inside(src_dir, model_rel, "model", "mod 目录")
     mdir = os.path.join(src_dir, mrel)
@@ -1327,7 +1395,7 @@ def _load_hero_model(src_dir, model_rel, career, hero_check):
     where = "%s/model.json" % mrel
     if not isinstance(doc, dict) or doc.get("kind") != "hero":
         raise _ModelError("%s 必须是 kind 为 \"hero\" 的 JSON 对象" % where)
-    unknown = sorted(set(doc) - {"format", "kind", "bundles", "hand", "icons"})
+    unknown = sorted(set(doc) - {"format", "kind", "bundles", "hand", "icons", "shaders"})
     if unknown:
         raise _ModelError("%s 里有不认识的键: %s" % (where, ", ".join(unknown)))
     if doc.get("format") != MODEL_FORMAT:
@@ -1338,14 +1406,14 @@ def _load_hero_model(src_dir, model_rel, career, hero_check):
     if not isinstance(doc.get("bundles"), list) or not doc["bundles"]:
         raise _ModelError("%s 的 bundles 必须是非空列表" % where)
     for i, b in enumerate(doc["bundles"]):
-        if not isinstance(b, dict) or set(b) - {"file", "optional", "prefabs", "shader", "materials"} or not isinstance(b.get("prefabs"), dict) or not b["prefabs"]:
-            raise _ModelError("%s 的 bundles[%d] 必须是 {file, prefabs: {角色: 预制体名}, optional?, shader?, materials?}" % (where, i))
+        if not isinstance(b, dict) or set(b) - {"file", "optional", "prefabs", "shader", "materials", "shaders"} or not isinstance(b.get("prefabs"), dict) or not b["prefabs"]:
+            raise _ModelError("%s 的 bundles[%d] 必须是 {file, prefabs: {角色: 预制体名}, optional?, shader?, materials?, shaders?}" % (where, i))
         shader = b.get("shader")
         if shader is not None and (not isinstance(shader, str) or not shader):
-            raise _ModelError("%s 的 bundles[%d].shader 必须是游戏里的 shader 名（缺省 %s）" % (where, i, HERO_DEFAULT_SHADER))
+            raise _ModelError("%s 的 bundles[%d].shader 必须是 shader 名（游戏的或注册的 mod shader；缺省 %s）" % (where, i, HERO_DEFAULT_SHADER))
         mats = b.get("materials")
         if mats is not None and (not isinstance(mats, dict) or not all(isinstance(k, str) and k and isinstance(v, str) and v for k, v in mats.items())):
-            raise _ModelError("%s 的 bundles[%d].materials 必须是 {材质名: 游戏 shader 名}" % (where, i))
+            raise _ModelError("%s 的 bundles[%d].materials 必须是 {材质名: shader 名}" % (where, i))
         norm = _inside(mdir, b.get("file"), "%s 的 bundles[%d].file" % (where, i))
         optional = b.get("optional", False)
         if not isinstance(optional, bool):
@@ -1406,18 +1474,22 @@ def _load_hero_model(src_dir, model_rel, career, hero_check):
     errs = list(hero_check(mdir, doc, career) or []) if hero_check is not None else []
     if errs:
         raise _ModelError("%s 的资源包核对没通过（%d 处）:\n  %s" % (where, len(errs), "\n  ".join(errs)))
+    shader_table, extra, notes = _hero_shaders(doc, mdir, mrel, where, mod_id, set(files), shader_check)
+    files += extra
+    for n in notes:
+        print("提示：" + n)
     result = {"bundles": bundles, "hand": {"states": list(states), "default": hand.get("default"), "form_idle": hand.get("form_idle")},
-              "icons": icons_out}
+              "icons": icons_out, "shaders": shader_table}
     return result, files
 
 
-def _collect_hero_models(src_dir, decls, hero_check):
+def _collect_hero_models(src_dir, decls, hero_check, mod_id=None, shader_check=_default_shader_check):
     out = set()
     for d in decls:
         if d["kind"] != "hero" or d["base"] is not None:
             continue
         try:
-            d["hero_model"], files = _load_hero_model(src_dir, d["model"], hero_career(d), hero_check)
+            d["hero_model"], files = _load_hero_model(src_dir, d["model"], hero_career(d), hero_check, mod_id, shader_check)
         except _ModelError as e:
             raise DeclarationError(d["path"], d["lineno"], str(e))
         out.update(files)
@@ -1480,8 +1552,9 @@ def _collect_models(src_dir, decls):
     return sorted(out), generated
 
 
-def build(src_dir, out_dir, compile_file=None, hero_check=_default_hero_check):
-    """hero_check：无 base 英雄的资源包离线核对（缺省用 gfassets.herocheck；测试可换成桩，None 表示不核对）。"""
+def build(src_dir, out_dir, compile_file=None, hero_check=_default_hero_check, shader_check=_default_shader_check):
+    """hero_check：无 base 英雄的资源包离线核对（缺省用 gfassets.herocheck；测试可换成桩，None 表示不核对）。
+    shader_check：英雄模型注册的 mod shader 的匹配检查（缺省读包比对 gfmod_sdk.shaders 的接口；None 表示不查）。"""
     if compile_file is None:
         compile_file = _default_compile
     src_dir = str(src_dir)
@@ -1505,7 +1578,7 @@ def build(src_dir, out_dir, compile_file=None, hero_check=_default_hero_check):
     modules = sorted(m for m in (_module_name(rel) for _, rel in sources) if m)
     assets, generated = _collect_models(src_dir, decls)
     assets = sorted(set(assets) | set(_collect_levels(src_dir, decls)) | set(_collect_skill_icons(src_dir, decls)) | set(effects.collect_icons(src_dir, decls)) | set(_collect_skill_bundles(src_dir, decls))
-                    | _collect_hero_models(src_dir, decls, hero_check))
+                    | _collect_hero_models(src_dir, decls, hero_check, mid, shader_check))
     assets = sorted(set(assets) | set(modmeta.validate(meta, src_dir)))   # 预览图随构建带上
     _check_hand_states(decls)
     _check_monster_anims(decls)          # 要在 _collect_models 之后：声明了 model 的骨架怪物按 model 的 motion 取词表

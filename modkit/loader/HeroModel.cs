@@ -21,6 +21,50 @@ public sealed class HeroModelSpec
     /// <summary>英雄模型材质缺省换成的游戏 shader（第一人称手臂与第三人称身体都用它）。</summary>
     public const string DefaultShader = "Lightweight Render Pipeline/M1/Character";
 
+    /// <summary>mod 自带 shader 的名字前缀（GFMod/&lt;mod id&gt;/...，SDK 构建期校验）。</summary>
+    public const string ModShaderPrefix = "GFMod/";
+
+    /// <summary>
+    ///     shader 从哪里来（client.json model.shaders，SDK 按 sdk/gfmod_sdk/data/game_shaders.json 与 model.json 的注册生成）：
+    ///     游戏的 = 游戏资源包名 + 包里的资源路径（加载器按它直接取）；mod 自带的 = mod 里的包文件（材质引用它，原样使用不换）。
+    /// </summary>
+    public sealed class ShaderSource
+    {
+        public string Name;
+        public string GameBundle;                                            // 例 data468
+        public string GameAsset;                                             // 例 assets/arts/testasset/m1character/m1character.shader
+        public string ModFile;                                               // 相对 mod 根
+        public bool IsMod => ModFile != null;
+    }
+
+    public Dictionary<string, ShaderSource> Shaders = new(StringComparer.Ordinal);
+
+    /// <summary>名字对应的来源；client.json 没写这个名字（旧构建）时：带 GFMod/ 前缀的当 mod 的（不换），否则当游戏的（位置未知，走兜底）。</summary>
+    public ShaderSource SourceOf(string name)
+    {
+        if (name != null && Shaders.TryGetValue(name, out var s)) return s;
+        return new ShaderSource { Name = name, ModFile = name != null && name.StartsWith(ModShaderPrefix, StringComparison.Ordinal) ? "" : null };
+    }
+
+    /// <summary>注册的 mod shader 名（MaterialCtrl 白名单补丁按它放行）。</summary>
+    public IEnumerable<string> ModShaderNames()
+    {
+        foreach (var kv in Shaders)
+            if (kv.Value.IsMod) yield return kv.Key;
+    }
+
+    /// <summary>预制体所在的包之外、装着 mod shader 的包（要先于预制体加载，材质对 shader 的引用才接得上）。</summary>
+    public List<string> ShaderBundlesFor(string prefabFile)
+    {
+        var list = new List<string>();
+        foreach (var kv in Shaders)
+            if (kv.Value.IsMod && kv.Value.ModFile != "" && !string.Equals(kv.Value.ModFile, prefabFile, StringComparison.OrdinalIgnoreCase)
+                && !list.Contains(kv.Value.ModFile))
+                list.Add(kv.Value.ModFile);
+        list.Sort(StringComparer.Ordinal);
+        return list;
+    }
+
     /// <summary>
     ///     某个材质该换成哪个游戏 shader：materials 里按材质名指定的 > 包的 shader > DefaultShader。
     ///     不从材质本身读：包里材质引用的是作者工程里的替身 shader，替身打进单独的包并丢弃，运行时这个引用是断的
@@ -106,6 +150,19 @@ public sealed class HeroModelSpec
                 spec.Bundles.Add(bundle);
             }
 
+        if (m.TryGetProperty("shaders", out var shs) && shs.ValueKind == JsonValueKind.Object)
+            foreach (var kv in shs.EnumerateObject())
+            {
+                var src = new ShaderSource { Name = kv.Name };
+                if (kv.Value.TryGetProperty("game", out var g) && g.ValueKind == JsonValueKind.Object)
+                {
+                    src.GameBundle = g.TryGetProperty("bundle", out var gb) ? gb.GetString() : null;
+                    src.GameAsset = g.TryGetProperty("asset", out var ga) ? ga.GetString() : null;
+                }
+                else if (kv.Value.TryGetProperty("mod", out var mf) && mf.ValueKind == JsonValueKind.String) src.ModFile = mf.GetString();
+                spec.Shaders[kv.Name] = src;
+            }
+
         if (m.TryGetProperty("hand", out var hand) && hand.ValueKind == JsonValueKind.Object)
         {
             if (hand.TryGetProperty("states", out var st) && st.ValueKind == JsonValueKind.Array)
@@ -151,3 +208,42 @@ public sealed class HeroModelSpec
         return null;
     }
 }
+
+/// <summary>
+///     游戏 MaterialCtrl 按 shader 名收材质的规则（IDA：MaterialCtrl.Awake 0x1807d8c30，按 shader.name 精确相等判断，见
+///     modkit/docs/character_shader_interface.md 第 3 节）与我们给注册的 mod shader 补的那一条：mod shader 按角色 shader 对待。
+///     纯数据，loader.tests 直接测；补丁在 ModShaderWhitelist.cs。
+/// </summary>
+public static class CharacterMaterials
+{
+    public const string Character = "Lightweight Render Pipeline/M1/Character";
+    public const string TempCharacter = "Lightweight Render Pipeline/M1/TempCharacter";
+    public const string Scene = "Lightweight Render Pipeline/M1/Scene";
+    public const string Contour = "Lightweight Render Pipeline/M1/CharacterOverlayContour";
+    public const string FresnelShield = "Shader Graphs/M1FresnelShield";
+
+    /// <summary>Awake 把材质放进哪个列表：Character（matList + outLines + shieldColor）、Scene（matList，isSceneMat）、Contour（contourMatList）、Show（showMatList）。</summary>
+    public enum Kind { None, Character, Scene, Contour, Show }
+
+    /// <summary>原版的判断（mod 名单为空时与游戏完全一致）；注册的 mod shader 名 -> Character。</summary>
+    public static Kind Classify(string shaderName, ICollection<string> modShaders)
+    {
+        if (shaderName == Character || shaderName == TempCharacter) return Kind.Character;
+        if (shaderName == Scene) return Kind.Scene;
+        if (shaderName == Contour) return Kind.Contour;
+        if (shaderName == FresnelShield) return Kind.Show;
+        return shaderName != null && modShaders != null && modShaders.Contains(shaderName) ? Kind.Character : Kind.None;
+    }
+
+    /// <summary>只靠补丁才进 matList 的（原版不认、注册过的 mod shader）。</summary>
+    public static bool AddedByPatch(string shaderName, ICollection<string> modShaders) =>
+        Classify(shaderName, null) == Kind.None && Classify(shaderName, modShaders) == Kind.Character;
+
+    /// <summary>Awake 对角色材质的渲染队列：_ENABLE_DISSOLVE 开着且队列 &lt; 3000 -> 2005；否则队列 &lt;= 2000 -> -1（用 shader 的）；其余不动。</summary>
+    public static int RenderQueueFor(int current, bool dissolveOn)
+    {
+        if (dissolveOn && current < 3000) return 2005;
+        return current <= 2000 ? -1 : current;
+    }
+}
+

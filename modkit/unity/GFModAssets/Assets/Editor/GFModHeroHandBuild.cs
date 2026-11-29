@@ -13,7 +13,10 @@
 //      另给各渲染器打 m_Enabled 常量曲线；路径相对预制体根（Bip001/...）；
 //   5. AnimatorController：描述里的状态，默认状态 + 一次性状态 exit time 转到 next（无参数、无 AnyState），循环状态 loopTime=1；
 //   6. 预制体：根上 Animator（Generic Avatar、AlwaysAnimate、不应用根运动、不 Optimize）+ SkillHandController + MaterialCtrl，
-//      全部节点第 8 层，手臂渲染器不投影、带切线；替身 shader 打进单独的包并丢弃（同 GFModBuild）。
+//      全部节点第 8 层，手臂渲染器不投影、带切线；替身 shader 打进单独的包并丢弃（同 GFModBuild）；
+//   7. 材质：materials[]（name / shader / textures / colors / floats / keywords / texture_size），renderers[].material 指定用哪个
+//      （缺省第一个）；shader 是游戏的（用替身）或 mod 自带的（shader_sources 里的源文件，名字 GFMod/<mod id>/...，原样留在包里），
+//      规则在 GFModMaterials。
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -169,28 +172,43 @@ public static class GFModHeroHandBuild
         if (maxPosErr > 2e-3f) throw new Exception("FBX 的静止关节位置与 skeleton.json 不一致（" + worst + " 差 " + maxPosErr + " m）");
         resetImp();
 
-        // ---------------- 材质与贴图
-        var md = D(desc["material"]);
-        var shaderName = S(md, "shader");
-        var shader = Shader.Find(shaderName);
-        if (shader == null) throw new Exception("shader not found: " + shaderName + "（替身 shader 在 " + PlaceholderDir + "）");
-        var mat = new Material(shader) { name = S(md, "name") };
-        object tv;
-        if (md.TryGetValue("textures", out tv))
-            foreach (var kv in D(tv))
-            {
-                var tp = srcDir + "/" + (string)kv.Value;
-                var ti = (TextureImporter)AssetImporter.GetAtPath(tp);
-                if (ti == null) throw new Exception("texture not found: " + tp);
-                ti.textureType = TextureImporterType.Default; ti.sRGBTexture = true; ti.mipmapEnabled = true; ti.maxTextureSize = 1024;
-                ti.alphaSource = TextureImporterAlphaSource.FromInput; ti.alphaIsTransparency = false; ti.wrapMode = TextureWrapMode.Repeat;
-                ti.textureCompression = TextureImporterCompression.CompressedHQ;
-                ti.SaveAndReimport();
-                mat.SetTexture(kv.Key, AssetDatabase.LoadAssetAtPath<Texture2D>(tp));
-            }
-        if (md.TryGetValue("colors", out tv))
-            foreach (var kv in D(tv)) { var c = Fa(kv.Value); mat.SetColor(kv.Key, new Color(c[0], c[1], c[2], c[3])); }
-        AssetDatabase.CreateAsset(mat, gen + mat.name + ".mat");
+        // ---------------- 材质与贴图（materials[]；旧描述的单个 material 照旧可用）。shader 两类见 GFModMaterials
+        var kept = new List<string>();
+        foreach (var f in Lst(desc.ContainsKey("shader_sources") ? desc["shader_sources"] : null))
+        {
+            var sp = srcDir + "/" + (string)f;
+            AssetDatabase.ImportAsset(sp, ImportAssetOptions.ForceSynchronousImport);
+            if (AssetDatabase.LoadAssetAtPath<Shader>(sp) == null) throw new Exception("shader source not imported: " + sp);
+            L("shader source " + sp);
+        }
+        var matDescs = desc.ContainsKey("materials") ? Lst(desc["materials"]).Select(D).ToList() : new List<Dictionary<string, object>> { D(desc["material"]) };
+        var mats = new Dictionary<string, Material>();
+        Material firstMat = null;
+        foreach (var md in matDescs)
+        {
+            var shader = GFModMaterials.Resolve(S(md, "shader"), srcDir, kept, L);
+            var texSize = (int)F(md, "texture_size", 1024);
+            var texs = new Dictionary<string, string>();
+            object tv;
+            if (md.TryGetValue("textures", out tv))
+                foreach (var kv in D(tv))
+                {
+                    var tp = srcDir + "/" + (string)kv.Value;
+                    GFModMaterials.ImportTexture(tp, kv.Key, texSize, false);
+                    texs[kv.Key] = tp;
+                }
+            var cols = new Dictionary<string, Color>();
+            if (md.TryGetValue("colors", out tv))
+                foreach (var kv in D(tv)) { var c = Fa(kv.Value); cols[kv.Key] = new Color(c[0], c[1], c[2], c[3]); }
+            var fls = new Dictionary<string, float>();
+            if (md.TryGetValue("floats", out tv))
+                foreach (var kv in D(tv)) fls[kv.Key] = Convert.ToSingle(kv.Value, CultureInfo.InvariantCulture);
+            var kws = md.TryGetValue("keywords", out tv) ? Lst(tv).Select(x => (string)x).ToList() : new List<string>();
+            var mat = GFModMaterials.Make(S(md, "name"), shader, texs, cols, fls, kws, L);
+            AssetDatabase.CreateAsset(mat, gen + mat.name + ".mat");
+            mats[mat.name] = mat;
+            if (firstMat == null) firstMat = mat;
+        }
 
         // ---------------- 网格重新绑定
         var smrs = new List<SkinnedMeshRenderer>();
@@ -237,13 +255,17 @@ public static class GFModHeroHandBuild
             nm.RecalculateTangents();
             AssetDatabase.CreateAsset(nm, gen + name + ".asset");
             var smr = go.AddComponent<SkinnedMeshRenderer>();
-            smr.sharedMesh = nm; smr.bones = bones; smr.rootBone = canon[S(like, "root_bone")]; smr.sharedMaterial = mat;
+            Material rmat;
+            var mname = S(r, "material");
+            if (mname == null) rmat = firstMat;
+            else if (!mats.TryGetValue(mname, out rmat)) throw new Exception("renderer " + name + " 引用的材质 " + mname + " 不在 materials 里");
+            smr.sharedMesh = nm; smr.bones = bones; smr.rootBone = canon[S(like, "root_bone")]; smr.sharedMaterial = rmat;
             smr.localBounds = new Bounds(Vector3.zero, Vector3.one * 3f);
             smr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             smr.updateWhenOffscreen = false;
             smr.enabled = B(r, "enabled", true);
             smrs.Add(smr);
-            L("mesh " + name + " verts=" + outV.Length + " tris=" + nm.triangles.Length / 3 + " bones=" + bones.Length + " root=" + smr.rootBone.name + " enabled=" + smr.enabled);
+            L("mesh " + name + " verts=" + outV.Length + " tris=" + nm.triangles.Length / 3 + " bones=" + bones.Length + " root=" + smr.rootBone.name + " enabled=" + smr.enabled + " material=" + rmat.name);
         }
 
         // ---------------- clip
@@ -337,7 +359,7 @@ public static class GFModHeroHandBuild
         var tmp = Path.Combine(Path.GetTempPath(), "gfmod_hand_" + bundleName);
         if (Directory.Exists(tmp)) Directory.Delete(tmp, true);
         Directory.CreateDirectory(tmp);
-        var shaders = AssetDatabase.FindAssets("t:Shader", new[] { PlaceholderDir }).Select(AssetDatabase.GUIDToAssetPath).ToArray();
+        var shaders = GFModMaterials.PlaceholderShaders();       // 只有替身进丢弃的包；mod 自带 shader（kept）随材质留在本包
         var builds = new List<AssetBundleBuild> { new AssetBundleBuild { assetBundleName = bundleName, assetNames = new[] { prefabPath }, addressableNames = new[] { prefabName } } };
         if (shaders.Length > 0) builds.Add(new AssetBundleBuild { assetBundleName = PlaceholderBundle, assetNames = shaders });
         var manifestObj = BuildPipeline.BuildAssetBundles(tmp, builds.ToArray(), BuildAssetBundleOptions.ChunkBasedCompression, BuildTarget.StandaloneWindows64);
@@ -345,7 +367,9 @@ public static class GFModHeroHandBuild
         var dst = Path.Combine(outDir, bundleName + ".bundle");
         File.Copy(Path.Combine(tmp, bundleName), dst, true);
         L("bundle " + dst + " size=" + new FileInfo(dst).Length);
-        var ms = manifest.ToString().TrimEnd('\n', ',') + "\n ],\n \"bundle\": \"" + bundleName + ".bundle\"\n}\n";
+        var ms = manifest.ToString().TrimEnd('\n', ',') + "\n ],\n \"shaders_kept\": [" + string.Join(", ", kept.Select(k => "\"" + k + "\"").ToArray())
+                 + "],\n \"unity\": \"" + Application.unityVersion + "\",\n \"bundle\": \"" + bundleName + ".bundle\"\n}\n";
+        L("shaders kept in bundle: " + (kept.Count == 0 ? "(none)" : string.Join(", ", kept.ToArray())));
         File.WriteAllText(Path.Combine(outDir, bundleName + "_manifest.json"), ms);
         return bundleName;
     }

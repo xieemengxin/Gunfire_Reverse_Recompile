@@ -73,7 +73,12 @@ class Sturdy:
 | `body` / `show` / `show_home` / `selecthome` | 展示模型 | 组队大厅 / 结算 Win·Lose / 主界面 / 选人 |
 
 - 包按顺序登记，后面覆盖前面的同名角色；`"optional": true` 的包不存在就跳过、不进 mod 指纹（用户自己的模型做成可选包，不入库）。
-- 技能手状态机：状态名列在 `hand.states`，`hand_anim` 步骤 CrossFade 到状态名（构建期核对）；层 8；材质的游戏 shader 由 `model.json` 包条目的 `shader` / `materials` 决定（缺省 `Lightweight Render Pipeline/M1/Character`），加载器不从材质读（替身引用运行时是断的）。
+- 技能手状态机：状态名列在 `hand.states`，`hand_anim` 步骤 CrossFade 到状态名（构建期核对）；层 8。
+- 材质的 shader 两类（hero_from_scratch.md 第 7 节「材质与 shader」）：
+  - 游戏的（缺省类）：包条目 `shader` / `materials` 写游戏 shader 表（`modkit/sdk/gfmod_sdk/data/game_shaders.json`）里的名字，不写就是 `Lightweight Render Pipeline/M1/Character`；
+    工程里用同名替身（属性表照抄游戏的，可接 `_EmissionMap` 等），打包丢弃，加载器按表从游戏的 shader 包取。写错名字构建失败。
+  - mod 自带的（注册类）：`"shaders": [{"name": "GFMod/<mod id>/…", "file": "<含它的包>"}]` 注册，`materials` 引用；源文件随构建描述带进 Unity（`shader_sources`），原样打进包里。
+    `gfmod build` 读包做匹配检查：游戏角色特效会写的参数 / 关键字（`modkit/docs/character_shader_interface.md`）缺一项就失败。示例：拳师拳套的 `GFMod/example_brawler/GauntletPulse`。
 - 图标：`icons`（`head / head_big / head_shop / head_locked / addition / benediction / talent[3]`），PNG。
 - 规格：hero_from_scratch.md 第 7–9 节；管线：`modkit/examples/example_brawler/tools/README_arms.md`（技能手）、`README_body.md`（身体与展示模型）。
   技能手骨架参考：`gfmod export hand 101 -o <目录>`（`skeleton.json`、`poses.json`、Blender 起始脚本 `blender_skeleton.py`、原版手臂网格）。

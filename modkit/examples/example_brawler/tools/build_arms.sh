@@ -36,7 +36,7 @@ fi
 mkdir -p "$OUT" "$DEST"
 
 echo "== 1. 贴图"
-(cd "$HERE" && "$PY" arms_textures.py "$OUT/${NAME}_c.png")
+(cd "$HERE" && "$PY" arms_textures.py "$OUT/${NAME}_c.png" --emission "$OUT/${NAME}_e.png")
 
 echo "== 2. Blender"
 "$BLENDER" -b --factory-startup -P "$HERE/arms_blender.py" -- "$REF" "$OUT" 2>&1 | grep -E "^ARMS|Error|Traceback" || true
@@ -46,7 +46,11 @@ echo "== 3. Unity（${HOST}:${WIN}\\${PROJ}）"
 rsync -a --delete --exclude Library --exclude Temp --exclude Logs --exclude obj --exclude /Assets/GFModHand \
   "$MODKIT/unity/GFModAssets/" "$SMB/$PROJ/"
 mkdir -p "$SMB/$PROJ/$SRC_REL"
-cp "$OUT/$NAME.fbx" "$OUT/${NAME}_build.json" "$OUT/${NAME}_c.png" "$REF/skeleton.json" "$SMB/$PROJ/$SRC_REL/"
+cp "$OUT/$NAME.fbx" "$OUT/${NAME}_build.json" "$OUT/${NAME}_c.png" "$OUT/${NAME}_e.png" "$REF/skeleton.json" "$SMB/$PROJ/$SRC_REL/"
+# mod 自带 shader 的源文件（构建描述的 shader_sources，在 tools/shaders/）：随描述进 Unity，原样打进包里
+for f in $("$PY" -c 'import json,sys; print(" ".join(json.load(open(sys.argv[1], encoding="utf-8")).get("shader_sources", [])))' "$OUT/${NAME}_build.json"); do
+  cp "$HERE/shaders/$f" "$SMB/$PROJ/$SRC_REL/"
+done
 rm -f "$SMB/out_$NAME/$NAME.bundle"
 ssh -o BatchMode=yes "$HOST" "\"$UNITY_EXE\" -batchmode -nographics -quit -projectPath $WIN\\$PROJ -executeMethod GFModHeroHandBuild.Run -gfmodHandJson $SRC_REL/${NAME}_build.json -gfmodOut $WIN\\out_$NAME -logFile $WIN\\$NAME.log" || true
 ULOG="$(ssh -o BatchMode=yes "$HOST" "type $WIN\\$NAME.log" || true)"

@@ -287,7 +287,7 @@ def main(argv):
                 log("warn: 循环状态 %s 首末帧不一致：手 %.4f m / %.2f°（循环接缝会跳，核对会报错）" % (st["name"], dp, dr))
 
     # ---------------- 网格
-    mat = bpy.data.materials.new(desc["material"]["name"])
+    mat = bpy.data.materials.new(B.material_list(desc)[0]["name"])
     objs_out = []
     if mesh_src == "script":
         meshes = AB.M.build_meshes(sk, career)
@@ -349,20 +349,34 @@ def main(argv):
         json.dump(truth, f)
 
     # 贴图：描述里的路径相对描述文件（或绝对）；拷到输出目录，描述里只留文件名
-    tex = desc["material"].get("textures", {})
-    for slot, path in list(tex.items()):
-        src = path if os.path.isabs(path) else os.path.join(desc_dir or out, path)
+    used_tex = set()
+    for md in B.material_list(desc):
+        tex = md.get("textures", {})
+        for slot, path in list(tex.items()):
+            src = path if os.path.isabs(path) else os.path.join(desc_dir or out, path)
+            if not os.path.exists(src):
+                if os.path.basename(path) in (B.TEXTURE, B.EMISSION):
+                    if mesh_kind != "script":
+                        log("warn: 网格来自 FBX，贴图仍是脚本版的 %s（UV 对不上）；用 --build 描述的 materials[].textures 换成自己的贴图"
+                            % os.path.basename(path))
+                    tex[slot] = os.path.basename(path)
+                    used_tex.add(tex[slot])
+                    continue       # 脚本版贴图由 build_arms.sh 第 1 步生成在输出目录
+                raise SystemExit("贴图 %s（%s）不存在" % (path, slot))
+            dst = os.path.join(out, os.path.basename(path))
+            if os.path.abspath(src) != os.path.abspath(dst):
+                shutil.copyfile(src, dst)
+            tex[slot] = os.path.basename(path)
+            used_tex.add(tex[slot])
+    for f in desc.get("shader_sources", []):           # mod 自带 shader 的源文件：相对描述目录，没有就到 tools/shaders/ 找
+        src = f if os.path.isabs(f) else os.path.join(desc_dir or out, f)
         if not os.path.exists(src):
-            if os.path.basename(path) == B.TEXTURE:
-                if mesh_kind != "script":
-                    log("warn: 网格来自 FBX，贴图仍是脚本版的 %s（UV 对不上）；用 --build 描述的 material.textures 换成自己的贴图" % B.TEXTURE)
-                tex[slot] = B.TEXTURE
-                continue           # 脚本版贴图由 build_arms.sh 第 1 步生成在输出目录
-            raise SystemExit("贴图 %s（%s）不存在" % (path, slot))
-        dst = os.path.join(out, os.path.basename(path))
-        if os.path.abspath(src) != os.path.abspath(dst):
-            shutil.copyfile(src, dst)
-        tex[slot] = os.path.basename(path)
+            src = os.path.join(B.SHADER_DIR, os.path.basename(f))
+        if not os.path.exists(src):
+            raise SystemExit("shader 源文件 %s 不存在" % f)
+        shutil.copyfile(src, os.path.join(out, os.path.basename(f)))
+    desc["shader_sources"] = [os.path.basename(f) for f in desc.get("shader_sources", [])]
+    tex = {t: t for t in used_tex}
     desc["fbx"] = name + ".fbx"
     desc["source"] = {"anim": "fbx" if anim_fbx else "script", "mesh": mesh_kind,
                       "states": {k: v for k, v in source.items()}, "fbx": os.path.basename(anim_fbx) if anim_fbx else None,

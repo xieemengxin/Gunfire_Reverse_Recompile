@@ -1,0 +1,3819 @@
+{
+ "format": 1,
+ "source": "gfassets.shaderinfo table",
+ "unity_version": "2018.4.36f1",
+ "character": [
+  "Lightweight Render Pipeline/M1/Character",
+  "Lightweight Render Pipeline/M1/TempCharacter",
+  "Lightweight Render Pipeline/M1/Scene",
+  "Lightweight Render Pipeline/M1/CharacterOverlayContour",
+  "Shader Graphs/M1FresnelShield"
+ ],
+ "shaders": {
+  "Custom/Cloud_Parallax2": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/m1shader/parallaxcloud.shader"
+  },
+  "Hidden/PostProcessing/Bloom": {
+   "bundle": "data468",
+   "asset": "packages/com.unity.postprocessing/postprocessing/shaders/builtins/bloom.shader"
+  },
+  "Hidden/PostProcessing/Copy": {
+   "bundle": "data468",
+   "asset": "packages/com.unity.postprocessing/postprocessing/shaders/builtins/copy.shader"
+  },
+  "Hidden/PostProcessing/CopyStd": {
+   "bundle": "data468",
+   "asset": "packages/com.unity.postprocessing/postprocessing/shaders/builtins/copystd.shader"
+  },
+  "Hidden/PostProcessing/CopyStdFromDoubleWide": {
+   "bundle": "data468",
+   "asset": "packages/com.unity.postprocessing/postprocessing/shaders/builtins/copystdfromdoublewide.shader"
+  },
+  "Hidden/PostProcessing/CopyStdFromTexArray": {
+   "bundle": "data468",
+   "asset": "packages/com.unity.postprocessing/postprocessing/shaders/builtins/copystdfromtexarray.shader"
+  },
+  "Hidden/PostProcessing/Debug/Histogram": {
+   "bundle": "data468",
+   "asset": "packages/com.unity.postprocessing/postprocessing/shaders/debug/histogram.shader"
+  },
+  "Hidden/PostProcessing/Debug/LightMeter": {
+   "bundle": "data468",
+   "asset": "packages/com.unity.postprocessing/postprocessing/shaders/debug/lightmeter.shader"
+  },
+  "Hidden/PostProcessing/Debug/Overlays": {
+   "bundle": "data468",
+   "asset": "packages/com.unity.postprocessing/postprocessing/shaders/debug/overlays.shader"
+  },
+  "Hidden/PostProcessing/Debug/Vectorscope": {
+   "bundle": "data468",
+   "asset": "packages/com.unity.postprocessing/postprocessing/shaders/debug/vectorscope.shader"
+  },
+  "Hidden/PostProcessing/Debug/Waveform": {
+   "bundle": "data468",
+   "asset": "packages/com.unity.postprocessing/postprocessing/shaders/debug/waveform.shader"
+  },
+  "Hidden/PostProcessing/DeferredFog": {
+   "bundle": "data468",
+   "asset": "packages/com.unity.postprocessing/postprocessing/shaders/builtins/deferredfog.shader"
+  },
+  "Hidden/PostProcessing/DepthOfField": {
+   "bundle": "data468",
+   "asset": "packages/com.unity.postprocessing/postprocessing/shaders/builtins/depthoffield.shader"
+  },
+  "Hidden/PostProcessing/DiscardAlpha": {
+   "bundle": "data468",
+   "asset": "packages/com.unity.postprocessing/postprocessing/shaders/builtins/discardalpha.shader"
+  },
+  "Hidden/PostProcessing/FinalPass": {
+   "bundle": "data468",
+   "asset": "packages/com.unity.postprocessing/postprocessing/shaders/builtins/finalpass.shader"
+  },
+  "Hidden/PostProcessing/GrainBaker": {
+   "bundle": "data468",
+   "asset": "packages/com.unity.postprocessing/postprocessing/shaders/builtins/grainbaker.shader"
+  },
+  "Hidden/PostProcessing/Lut2DBaker": {
+   "bundle": "data468",
+   "asset": "packages/com.unity.postprocessing/postprocessing/shaders/builtins/lut2dbaker.shader"
+  },
+  "Hidden/PostProcessing/MotionBlur": {
+   "bundle": "data468",
+   "asset": "packages/com.unity.postprocessing/postprocessing/shaders/builtins/motionblur.shader"
+  },
+  "Hidden/PostProcessing/MultiScaleVO": {
+   "bundle": "data468",
+   "asset": "packages/com.unity.postprocessing/postprocessing/shaders/builtins/multiscalevo.shader"
+  },
+  "Hidden/PostProcessing/ScalableAO": {
+   "bundle": "data468",
+   "asset": "packages/com.unity.postprocessing/postprocessing/shaders/builtins/scalableao.shader"
+  },
+  "Hidden/PostProcessing/ScreenSpaceReflections": {
+   "bundle": "data468",
+   "asset": "packages/com.unity.postprocessing/postprocessing/shaders/builtins/screenspacereflections.shader"
+  },
+  "Hidden/PostProcessing/SubpixelMorphologicalAntialiasing": {
+   "bundle": "data468",
+   "asset": "packages/com.unity.postprocessing/postprocessing/shaders/builtins/subpixelmorphologicalantialiasing.shader"
+  },
+  "Hidden/PostProcessing/TemporalAntialiasing": {
+   "bundle": "data468",
+   "asset": "packages/com.unity.postprocessing/postprocessing/shaders/builtins/temporalantialiasing.shader"
+  },
+  "Hidden/PostProcessing/Texture2DLerp": {
+   "bundle": "data468",
+   "asset": "packages/com.unity.postprocessing/postprocessing/shaders/builtins/texture2dlerp.shader"
+  },
+  "Hidden/PostProcessing/Uber": {
+   "bundle": "data468",
+   "asset": "packages/com.unity.postprocessing/postprocessing/shaders/builtins/uber.shader"
+  },
+  "Lightbeam/Lightbeam Detail": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/nbfx/light/lightbeam_detail.shader"
+  },
+  "Lightweight Render Pipeline/M1/Character": {
+   "bundle": "data468",
+   "asset": "assets/arts/testasset/m1character/m1character.shader",
+   "properties": [
+    {
+     "name": "_WorkflowMode",
+     "type": "Float",
+     "flags": 1,
+     "default": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "WorkflowMode"
+    },
+    {
+     "name": "_RenderQueueOffset",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "RenderQueueOffset"
+    },
+    {
+     "name": "_Color",
+     "type": "Color",
+     "flags": 0,
+     "default": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+     ],
+     "description": "Color"
+    },
+    {
+     "name": "_MainTex",
+     "type": "Texture",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "texture": "white",
+     "dim": "2D",
+     "description": "Albedo"
+    },
+    {
+     "name": "_OverlayColor",
+     "type": "Color",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "OverlayColor"
+    },
+    {
+     "name": "_Cutoff",
+     "type": "Range",
+     "flags": 0,
+     "default": [
+      0.5,
+      0.0,
+      1.0,
+      0.0
+     ],
+     "description": "Alpha Cutoff"
+    },
+    {
+     "name": "_DitherClip",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "attributes": [
+      "Toggle"
+     ],
+     "description": "Dither Clip"
+    },
+    {
+     "name": "_DitherScale",
+     "type": "Range",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      1.0,
+      0.0
+     ],
+     "description": "Dither Scale"
+    },
+    {
+     "name": "_Glossiness",
+     "type": "Range",
+     "flags": 0,
+     "default": [
+      0.5,
+      0.0,
+      1.0,
+      0.0
+     ],
+     "description": "Smoothness"
+    },
+    {
+     "name": "_GlossMapScale",
+     "type": "Range",
+     "flags": 0,
+     "default": [
+      1.0,
+      0.0,
+      1.0,
+      0.0
+     ],
+     "description": "Smoothness Scale"
+    },
+    {
+     "name": "_SmoothnessTextureChannel",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "Smoothness texture channel"
+    },
+    {
+     "name": "_Metallic",
+     "type": "Range",
+     "flags": 32,
+     "default": [
+      0.0,
+      0.0,
+      1.0,
+      0.0
+     ],
+     "description": "Metallic"
+    },
+    {
+     "name": "_MetallicGlossMap",
+     "type": "Texture",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "texture": "white",
+     "dim": "2D",
+     "description": "Metallic"
+    },
+    {
+     "name": "_SpecColor",
+     "type": "Color",
+     "flags": 0,
+     "default": [
+      0.2,
+      0.2,
+      0.2,
+      1.0
+     ],
+     "description": "Specular"
+    },
+    {
+     "name": "_SpecGlossMap",
+     "type": "Texture",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "texture": "white",
+     "dim": "2D",
+     "description": "Specular"
+    },
+    {
+     "name": "_SpecularHighlights",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "attributes": [
+      "ToggleOff"
+     ],
+     "description": "Specular Highlights"
+    },
+    {
+     "name": "_GlossyReflections",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "attributes": [
+      "ToggleOff"
+     ],
+     "description": "Glossy Reflections"
+    },
+    {
+     "name": "_ReflectionRatio",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "Reflection Ratio"
+    },
+    {
+     "name": "_MainLightIntensity",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "MainLight Intensity"
+    },
+    {
+     "name": "_AdditionLightIntensity",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "AdditionLight Intensity"
+    },
+    {
+     "name": "_OcclusionStrength",
+     "type": "Range",
+     "flags": 0,
+     "default": [
+      1.0,
+      0.0,
+      1.0,
+      0.0
+     ],
+     "description": "Strength"
+    },
+    {
+     "name": "_OcclusionMap",
+     "type": "Texture",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "texture": "white",
+     "dim": "2D",
+     "description": "Occlusion"
+    },
+    {
+     "name": "_EmissionColor",
+     "type": "Color",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "description": "Color"
+    },
+    {
+     "name": "_EmissionMap",
+     "type": "Texture",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "texture": "white",
+     "dim": "2D",
+     "description": "Emission"
+    },
+    {
+     "name": "_FogFactor",
+     "type": "Range",
+     "flags": 0,
+     "default": [
+      1.0,
+      0.0,
+      1.0,
+      0.0
+     ],
+     "description": "FogFactor"
+    },
+    {
+     "name": "_Surface",
+     "type": "Float",
+     "flags": 1,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "__surface"
+    },
+    {
+     "name": "_Blend",
+     "type": "Float",
+     "flags": 1,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "__blend"
+    },
+    {
+     "name": "_AlphaClip",
+     "type": "Float",
+     "flags": 1,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "__clip"
+    },
+    {
+     "name": "_SrcBlend",
+     "type": "Float",
+     "flags": 1,
+     "default": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "__src"
+    },
+    {
+     "name": "_DstBlend",
+     "type": "Float",
+     "flags": 1,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "__dst"
+    },
+    {
+     "name": "_ZWrite",
+     "type": "Float",
+     "flags": 1,
+     "default": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "__zw"
+    },
+    {
+     "name": "_Cull",
+     "type": "Float",
+     "flags": 1,
+     "default": [
+      2.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "__cull"
+    },
+    {
+     "name": "_StencilZfail",
+     "type": "Float",
+     "flags": 1,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "__stencilzfail"
+    },
+    {
+     "name": "_ReceiveShadows",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "Receive Shadows"
+    },
+    {
+     "name": "_ENABLE_OUTLINE",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "attributes": [
+      "Toggle(ENABLE_OUTLINE)"
+     ],
+     "description": "Outline"
+    },
+    {
+     "name": "_OutlineColor",
+     "type": "Color",
+     "flags": 16,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "description": "OutlineColor"
+    },
+    {
+     "name": "_OutlineWidth",
+     "type": "Range",
+     "flags": 0,
+     "default": [
+      0.015,
+      0.0,
+      1.0,
+      0.0
+     ],
+     "description": "OutlineWidth"
+    },
+    {
+     "name": "_OutLineRef",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      65.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "OutLineRef(1~255)"
+    },
+    {
+     "name": "_HideOutLineRef",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      65.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "HideOutLineRef(1~255)"
+    },
+    {
+     "name": "_OutLineReadMask",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      127.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "OutLineReadMask(1~255)"
+    },
+    {
+     "name": "_OutLineWriteMask",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      127.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "OutLineWriteMask(1~255)"
+    },
+    {
+     "name": "_HideOutLineComp",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      6.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "HideOutLineComp"
+    },
+    {
+     "name": "_InfluenceByViewDis",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "name": "_ENABLE_HIDE_OUTLINE",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "attributes": [
+      "Toggle(ENABLE_HIDE_OUTLINE)"
+     ],
+     "description": "HideOutline"
+    },
+    {
+     "name": "_HideOutlineColor",
+     "type": "Color",
+     "flags": 16,
+     "default": [
+      1.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "description": "HideOutlineColor"
+    },
+    {
+     "name": "_ENABLE_DISSOLVE",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "attributes": [
+      "Toggle(ENABLE_DISSOLVE)"
+     ],
+     "description": "Dissovle"
+    },
+    {
+     "name": "_EnableDirectionalDissolve",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "attributes": [
+      "Toggle(ENABLE_DIR_DISSOLVE)"
+     ],
+     "description": "DirectionalDissolve"
+    },
+    {
+     "name": "_DissolveNoise",
+     "type": "Texture",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "texture": "white",
+     "dim": "2D",
+     "description": "Dissolve Noise"
+    },
+    {
+     "name": "_DissolveEdgeAlbedo",
+     "type": "Color",
+     "flags": 16,
+     "default": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+     ],
+     "description": "Dissolve Edge Albedo"
+    },
+    {
+     "name": "_DissolveEdgeWidth",
+     "type": "Range",
+     "flags": 0,
+     "default": [
+      0.1,
+      0.0,
+      0.5,
+      0.0
+     ],
+     "description": "Dissolve Edge Width"
+    },
+    {
+     "name": "_DissolveEdgeTex",
+     "type": "Texture",
+     "flags": 4,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "texture": "black",
+     "dim": "2D",
+     "description": "Dissolve Edge Tex"
+    },
+    {
+     "name": "_DissolveAmount",
+     "type": "Range",
+     "flags": 0,
+     "default": [
+      0.3,
+      0.0,
+      1.0,
+      0.0
+     ],
+     "description": "Dissolve Amount"
+    },
+    {
+     "name": "_DissolveStart",
+     "type": "Vector",
+     "flags": 0,
+     "default": [
+      1.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "description": "Dissolve Start"
+    },
+    {
+     "name": "_DissolveEnd",
+     "type": "Vector",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "description": "Dissolve End"
+    },
+    {
+     "name": "_DissolveBand",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      0.3,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "Dissolve Band"
+    },
+    {
+     "name": "_DirChange",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "attributes": [
+      "Toggle(ENABLE_DIR_CHANGE)"
+     ],
+     "description": "DirChange"
+    },
+    {
+     "name": "_DirChangeTex",
+     "type": "Texture",
+     "flags": 4,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "texture": "white",
+     "dim": "2D",
+     "description": "DirChangeTex"
+    },
+    {
+     "name": "_DirChangeColor",
+     "type": "Color",
+     "flags": 0,
+     "default": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+     ],
+     "description": "DirChangeColor"
+    },
+    {
+     "name": "_EnableShield",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "attributes": [
+      "ToggleOff"
+     ],
+     "description": "EnableShield"
+    },
+    {
+     "name": "_EdgeColor",
+     "type": "Color",
+     "flags": 16,
+     "default": [
+      0.0,
+      1.2,
+      6.0,
+      0.0
+     ],
+     "description": "Edge Color"
+    },
+    {
+     "name": "_EdgeRatio",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      2.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "Edge Ratio"
+    },
+    {
+     "name": "_FresnelAniDir",
+     "type": "Vector",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.2,
+      0.0,
+      1.0
+     ],
+     "description": "Shield Dir"
+    },
+    {
+     "name": "_FresnelAniTex",
+     "type": "Texture",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "texture": "white",
+     "dim": "2D",
+     "description": "Shield Tex"
+    },
+    {
+     "name": "_FresnelAniRatio",
+     "type": "Range",
+     "flags": 0,
+     "default": [
+      1.0,
+      0.0,
+      1.0,
+      0.0
+     ],
+     "description": "Shield Ani Ratio"
+    },
+    {
+     "name": "_EnableSmoothFresnel",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "attributes": [
+      "Toggle(ENABLE_SMOOTH_FRESNEL)"
+     ],
+     "description": "EnableSmoothFresnel"
+    },
+    {
+     "name": "_FresnelMap1",
+     "type": "Texture",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "texture": "black",
+     "dim": "2D",
+     "description": "FresnelMap1"
+    },
+    {
+     "name": "_FresnelScale1",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "FresnelScale1"
+    },
+    {
+     "name": "_FresnelMap2",
+     "type": "Texture",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "texture": "black",
+     "dim": "2D",
+     "description": "FresnelMap2"
+    },
+    {
+     "name": "_FresnelScale2",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "FresnelScale2"
+    },
+    {
+     "name": "_FresnelDissolveNoise",
+     "type": "Texture",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "texture": "white",
+     "dim": "2D",
+     "description": "FresnelDissolveNoise"
+    },
+    {
+     "name": "_Frozen",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "Frozen"
+    },
+    {
+     "name": "_EnableFresnelAnimation",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "attributes": [
+      "Toggle(ENABLE_FRESNEL_ANIMATION)"
+     ],
+     "description": "EnableFresnelAnimation"
+    },
+    {
+     "name": "_FresnelAnimationTex",
+     "type": "Texture",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "texture": "white",
+     "dim": "2D",
+     "description": "FresnelAnimationTex"
+    },
+    {
+     "name": "_FresnelAnimationDir",
+     "type": "Vector",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "FresnelAnimationDir"
+    },
+    {
+     "name": "_FresnelAnimationColor",
+     "type": "Color",
+     "flags": 0,
+     "default": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+     ],
+     "description": "FresnelAnimationColor"
+    },
+    {
+     "name": "_ENABLE_UV_ANIMATION",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "attributes": [
+      "Toggle(ENABLE_UV_ANIMATION)"
+     ],
+     "description": "EnableUVAnimation"
+    },
+    {
+     "name": "_AnimationDir",
+     "type": "Vector",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "AnimationDir"
+    },
+    {
+     "name": "_AnimationMask",
+     "type": "Texture",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "texture": "black",
+     "dim": "2D",
+     "description": "AnimationMask"
+    },
+    {
+     "name": "_AnimationTex",
+     "type": "Texture",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "texture": "white",
+     "dim": "2D",
+     "description": "AnimationTex"
+    },
+    {
+     "name": "_AnimationTex2",
+     "type": "Texture",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "texture": "white",
+     "dim": "2D",
+     "description": "AnimationTex2"
+    },
+    {
+     "name": "_AnimationRatio",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "AnimationRatio"
+    },
+    {
+     "name": "_AnimationColor",
+     "type": "Color",
+     "flags": 0,
+     "default": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+     ],
+     "description": "AnimationColor"
+    },
+    {
+     "name": "_Use2UV",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "attributes": [
+      "ToggleOff"
+     ],
+     "description": "Use 2UV"
+    },
+    {
+     "name": "_AnimationBlendFunc",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "attributes": [
+      "Enum(Addtive, 0, AlphaBlend, 1)"
+     ],
+     "description": "AnimationBlendFunc"
+    },
+    {
+     "name": "_ZTest",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      4.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "attributes": [
+      "Enum(On,4, Off,8)"
+     ],
+     "description": "ZTest"
+    }
+   ],
+   "keywords": [
+    "ENABLE_DIR_CHANGE",
+    "ENABLE_DIR_DISSOLVE",
+    "ENABLE_DISSOLVE",
+    "ENABLE_FRESNEL_ANIMATION",
+    "ENABLE_HIDE_OUTLINE",
+    "ENABLE_SMOOTH_FRESNEL",
+    "ENABLE_UV_ANIMATION",
+    "FOG_LINEAR",
+    "_ADDITIONAL_LIGHTS",
+    "_EMISSION",
+    "_GLOSSYREFLECTIONS_OFF",
+    "_MAIN_LIGHT_SHADOWS",
+    "_MAIN_LIGHT_SHADOWS_CASCADE",
+    "_METALLICSPECGLOSSMAP",
+    "_OCCLUSIONMAP",
+    "_RECEIVE_SHADOWS_OFF",
+    "_SPECULARHIGHLIGHTS_OFF",
+    "_SPECULAR_SETUP"
+   ],
+   "passes": [
+    {
+     "name": "ForwardLit",
+     "lightmode": "LightweightForward",
+     "use_pass": "",
+     "keywords": [
+      "ENABLE_DIR_CHANGE",
+      "ENABLE_DIR_DISSOLVE",
+      "ENABLE_DISSOLVE",
+      "ENABLE_FRESNEL_ANIMATION",
+      "ENABLE_SMOOTH_FRESNEL",
+      "ENABLE_UV_ANIMATION",
+      "FOG_LINEAR",
+      "_ADDITIONAL_LIGHTS",
+      "_EMISSION",
+      "_GLOSSYREFLECTIONS_OFF",
+      "_MAIN_LIGHT_SHADOWS",
+      "_MAIN_LIGHT_SHADOWS_CASCADE",
+      "_METALLICSPECGLOSSMAP",
+      "_OCCLUSIONMAP",
+      "_RECEIVE_SHADOWS_OFF",
+      "_SPECULARHIGHLIGHTS_OFF",
+      "_SPECULAR_SETUP"
+     ],
+     "state": {
+      "rtBlend0.srcBlend": "_SrcBlend",
+      "rtBlend0.destBlend": "_DstBlend",
+      "rtBlend0.srcBlendAlpha": "_SrcBlend",
+      "rtBlend0.destBlendAlpha": "_DstBlend",
+      "zTest": "_ZTest",
+      "zWrite": "_ZWrite",
+      "culling": "_Cull",
+      "stencilOp.zFail": "_StencilZfail",
+      "stencilReadMask": "_OutLineReadMask",
+      "stencilWriteMask": "_OutLineWriteMask",
+      "stencilRef": "_OutLineRef"
+     }
+    },
+    {
+     "name": "ShadowCaster",
+     "lightmode": "SHADOWCASTER",
+     "use_pass": "",
+     "keywords": [
+      "ENABLE_DIR_CHANGE",
+      "ENABLE_DIR_DISSOLVE",
+      "ENABLE_DISSOLVE"
+     ],
+     "state": {
+      "culling": "_Cull"
+     }
+    },
+    {
+     "name": "",
+     "lightmode": "OutLine",
+     "use_pass": "",
+     "keywords": [
+      "ENABLE_DIR_CHANGE",
+      "ENABLE_DIR_DISSOLVE",
+      "ENABLE_DISSOLVE"
+     ],
+     "state": {
+      "stencilReadMask": "_OutLineReadMask",
+      "stencilWriteMask": "_OutLineWriteMask",
+      "stencilRef": "_OutLineRef"
+     }
+    },
+    {
+     "name": "",
+     "lightmode": "HideOutLine",
+     "use_pass": "",
+     "keywords": [
+      "ENABLE_HIDE_OUTLINE"
+     ],
+     "state": {
+      "stencilOp.comp": "_HideOutLineComp",
+      "stencilReadMask": "_OutLineReadMask",
+      "stencilWriteMask": "_OutLineWriteMask",
+      "stencilRef": "_HideOutLineRef"
+     }
+    },
+    {
+     "name": "DepthOnly",
+     "lightmode": "DepthOnly",
+     "use_pass": "",
+     "keywords": [
+      "ENABLE_DIR_CHANGE",
+      "ENABLE_DIR_DISSOLVE",
+      "ENABLE_DISSOLVE"
+     ],
+     "state": {
+      "culling": "_Cull"
+     }
+    }
+   ],
+   "subshader_tags": [
+    {
+     "IGNOREPROJECTOR": "true",
+     "QUEUE": "Geometry+1",
+     "RenderPipeline": "LightweightPipeline",
+     "RenderType": "Opaque"
+    }
+   ],
+   "fallback": "Hidden/InternalErrorShader",
+   "platforms": [
+    4
+   ]
+  },
+  "Lightweight Render Pipeline/M1/CharacterOverlayContour": {
+   "bundle": "data468",
+   "asset": "assets/arts/testasset/m1character/m1characteroverlaycontour.shader",
+   "properties": [
+    {
+     "name": "_ContourColor",
+     "type": "Color",
+     "flags": 16,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "description": "ContourColor"
+    },
+    {
+     "name": "_ContourWidth",
+     "type": "Range",
+     "flags": 0,
+     "default": [
+      0.015,
+      0.0,
+      1.0,
+      0.0
+     ],
+     "description": "ContourWidth"
+    },
+    {
+     "name": "_InfluenceByViewDis",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "InfluenceByViewDis"
+    },
+    {
+     "name": "_ShowContourTime",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      0.5,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "ShowContourTime"
+    },
+    {
+     "name": "_ContourTex",
+     "type": "Texture",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "texture": "white",
+     "dim": "2D",
+     "description": "ContourTex"
+    },
+    {
+     "name": "_MaskTex",
+     "type": "Texture",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "texture": "white",
+     "dim": "2D",
+     "description": "MaskTex"
+    },
+    {
+     "name": "_TexMoveDir",
+     "type": "Vector",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.2,
+      0.0,
+      0.0
+     ],
+     "description": "MainTexMoveDir"
+    },
+    {
+     "name": "_TexBlend",
+     "type": "Range",
+     "flags": 0,
+     "default": [
+      1.0,
+      0.0,
+      1.0,
+      0.0
+     ],
+     "description": "MainTexBlend"
+    }
+   ],
+   "keywords": [
+    "ENABLE_CONTOUR"
+   ],
+   "passes": [
+    {
+     "name": "",
+     "lightmode": "OutLine",
+     "use_pass": "",
+     "keywords": [
+      "ENABLE_CONTOUR"
+     ],
+     "state": {}
+    }
+   ],
+   "subshader_tags": [
+    {
+     "IGNOREPROJECTOR": "true",
+     "QUEUE": "Geometry+1",
+     "RenderPipeline": "LightweightPipeline"
+    }
+   ],
+   "fallback": "Hidden/InternalErrorShader",
+   "platforms": [
+    4
+   ]
+  },
+  "Lightweight Render Pipeline/M1/Scene": {
+   "bundle": "data468",
+   "asset": "assets/arts/testasset/m1scene/m1scene.shader",
+   "properties": [
+    {
+     "name": "_WorkflowMode",
+     "type": "Float",
+     "flags": 1,
+     "default": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "WorkflowMode"
+    },
+    {
+     "name": "_Color",
+     "type": "Color",
+     "flags": 0,
+     "default": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+     ],
+     "description": "Color"
+    },
+    {
+     "name": "_MainTex",
+     "type": "Texture",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "texture": "white",
+     "dim": "2D",
+     "description": "Albedo"
+    },
+    {
+     "name": "_Cutoff",
+     "type": "Range",
+     "flags": 0,
+     "default": [
+      0.5,
+      0.0,
+      1.0,
+      0.0
+     ],
+     "description": "Alpha Cutoff"
+    },
+    {
+     "name": "_Glossiness",
+     "type": "Range",
+     "flags": 0,
+     "default": [
+      0.5,
+      0.0,
+      1.0,
+      0.0
+     ],
+     "description": "Smoothness"
+    },
+    {
+     "name": "_GlossMapScale",
+     "type": "Range",
+     "flags": 0,
+     "default": [
+      1.0,
+      0.0,
+      1.0,
+      0.0
+     ],
+     "description": "Smoothness Scale"
+    },
+    {
+     "name": "_SmoothnessTextureChannel",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "Smoothness texture channel"
+    },
+    {
+     "name": "_Metallic",
+     "type": "Range",
+     "flags": 32,
+     "default": [
+      0.0,
+      0.0,
+      1.0,
+      0.0
+     ],
+     "description": "Metallic"
+    },
+    {
+     "name": "_MetallicGlossMap",
+     "type": "Texture",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "texture": "white",
+     "dim": "2D",
+     "description": "Metallic"
+    },
+    {
+     "name": "_SpecColor",
+     "type": "Color",
+     "flags": 0,
+     "default": [
+      0.2,
+      0.2,
+      0.2,
+      1.0
+     ],
+     "description": "Specular"
+    },
+    {
+     "name": "_SpecGlossMap",
+     "type": "Texture",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "texture": "white",
+     "dim": "2D",
+     "description": "Specular"
+    },
+    {
+     "name": "_SpecularHighlights",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "attributes": [
+      "ToggleOff"
+     ],
+     "description": "Specular Highlights"
+    },
+    {
+     "name": "_GlossyReflections",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "attributes": [
+      "ToggleOff"
+     ],
+     "description": "Glossy Reflections"
+    },
+    {
+     "name": "_ReflectionRatio",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "Reflection Ratio"
+    },
+    {
+     "name": "_BumpScale",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "Scale"
+    },
+    {
+     "name": "_BumpMap",
+     "type": "Texture",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "texture": "bump",
+     "dim": "2D",
+     "description": "Normal Map"
+    },
+    {
+     "name": "_OcclusionStrength",
+     "type": "Range",
+     "flags": 0,
+     "default": [
+      1.0,
+      0.0,
+      1.0,
+      0.0
+     ],
+     "description": "Strength"
+    },
+    {
+     "name": "_OcclusionMap",
+     "type": "Texture",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "texture": "white",
+     "dim": "2D",
+     "description": "Occlusion"
+    },
+    {
+     "name": "_EmissionColor",
+     "type": "Color",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "description": "Color"
+    },
+    {
+     "name": "_EmissionMap",
+     "type": "Texture",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "texture": "white",
+     "dim": "2D",
+     "description": "Emission"
+    },
+    {
+     "name": "_EmissionLerp",
+     "type": "Range",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      1.0,
+      0.0
+     ],
+     "description": "Emission Lerp"
+    },
+    {
+     "name": "_Surface",
+     "type": "Float",
+     "flags": 1,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "__surface"
+    },
+    {
+     "name": "_Blend",
+     "type": "Float",
+     "flags": 1,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "__blend"
+    },
+    {
+     "name": "_AlphaClip",
+     "type": "Float",
+     "flags": 1,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "__clip"
+    },
+    {
+     "name": "_SrcBlend",
+     "type": "Float",
+     "flags": 1,
+     "default": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "__src"
+    },
+    {
+     "name": "_DstBlend",
+     "type": "Float",
+     "flags": 1,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "__dst"
+    },
+    {
+     "name": "_ZWrite",
+     "type": "Float",
+     "flags": 1,
+     "default": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "__zw"
+    },
+    {
+     "name": "_Cull",
+     "type": "Float",
+     "flags": 1,
+     "default": [
+      2.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "__cull"
+    },
+    {
+     "name": "_ReceiveShadows",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "Receive Shadows"
+    },
+    {
+     "name": "_ENABLE_DISSOLVE",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "attributes": [
+      "Toggle(ENABLE_DISSOLVE)"
+     ],
+     "description": "Dissovle"
+    },
+    {
+     "name": "_EnableDirectionalDissolve",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "attributes": [
+      "Toggle(ENABLE_DIR_DISSOLVE)"
+     ],
+     "description": "DirectionalDissolve"
+    },
+    {
+     "name": "_DissolveNoise",
+     "type": "Texture",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "texture": "white",
+     "dim": "2D",
+     "description": "Dissolve Noise"
+    },
+    {
+     "name": "_DissolveEdgeAlbedo",
+     "type": "Color",
+     "flags": 16,
+     "default": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+     ],
+     "description": "Dissolve Edge Albedo"
+    },
+    {
+     "name": "_DissolveEdgeWidth",
+     "type": "Range",
+     "flags": 0,
+     "default": [
+      0.1,
+      0.0,
+      0.5,
+      0.0
+     ],
+     "description": "Dissolve Edge Width"
+    },
+    {
+     "name": "_DissolveEdgeTex",
+     "type": "Texture",
+     "flags": 4,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "texture": "black",
+     "dim": "2D",
+     "description": "Dissolve Edge Tex"
+    },
+    {
+     "name": "_DissolveAmount",
+     "type": "Range",
+     "flags": 0,
+     "default": [
+      0.3,
+      0.0,
+      1.0,
+      0.0
+     ],
+     "description": "Dissolve Amount"
+    },
+    {
+     "name": "_DissolveStart",
+     "type": "Vector",
+     "flags": 0,
+     "default": [
+      1.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "description": "Dissolve Start"
+    },
+    {
+     "name": "_DissolveEnd",
+     "type": "Vector",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "description": "Dissolve End"
+    },
+    {
+     "name": "_DissolveBand",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      0.3,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "Dissolve Band"
+    },
+    {
+     "name": "_EdgeColor",
+     "type": "Color",
+     "flags": 16,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "EdgeColor"
+    },
+    {
+     "name": "_EdgeRatio",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "EdgeRatio"
+    },
+    {
+     "name": "_EnableSmoothFresnel",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "attributes": [
+      "Toggle(ENABLE_SMOOTH_FRESNEL)"
+     ],
+     "description": "EnableSmoothFresnel"
+    },
+    {
+     "name": "_FresnelMap1",
+     "type": "Texture",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "texture": "black",
+     "dim": "2D",
+     "description": "FresnelMap1"
+    },
+    {
+     "name": "_FresnelScale1",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "FresnelScale1"
+    },
+    {
+     "name": "_FresnelMap2",
+     "type": "Texture",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "texture": "black",
+     "dim": "2D",
+     "description": "FresnelMap2"
+    },
+    {
+     "name": "_FresnelScale2",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "FresnelScale2"
+    },
+    {
+     "name": "_FresnelDissolveNoise",
+     "type": "Texture",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "texture": "white",
+     "dim": "2D",
+     "description": "FresnelDissolveNoise"
+    },
+    {
+     "name": "_Frozen",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "Frozen"
+    },
+    {
+     "name": "_ENABLE_UV_ANIMATION",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "attributes": [
+      "Toggle(ENABLE_UV_ANIMATION)"
+     ],
+     "description": "EnableUVAnimation"
+    },
+    {
+     "name": "_AnimationDir",
+     "type": "Vector",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "description": "AnimationDir"
+    },
+    {
+     "name": "_AnimationMask",
+     "type": "Texture",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "texture": "black",
+     "dim": "2D",
+     "description": "AnimationMask"
+    },
+    {
+     "name": "_AnimationTex",
+     "type": "Texture",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "texture": "white",
+     "dim": "2D",
+     "description": "AnimationTex"
+    },
+    {
+     "name": "_AnimationRatio",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "AnimationRatio"
+    },
+    {
+     "name": "_AnimationColor",
+     "type": "Color",
+     "flags": 0,
+     "default": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+     ],
+     "description": "AnimationColor"
+    },
+    {
+     "name": "_Use2UV",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "attributes": [
+      "ToggleOff"
+     ],
+     "description": "Use 2UV"
+    },
+    {
+     "name": "_AnimationBlendFunc",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "attributes": [
+      "Enum(Addtive, 0, AlphaBlend, 1)"
+     ],
+     "description": "AnimationBlendFunc"
+    },
+    {
+     "name": "_Ztest",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      4.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "attributes": [
+      "Enum(On,4, Off,8)"
+     ],
+     "description": "ZTest"
+    },
+    {
+     "name": "_RenderQueueOffset",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "RenderQueueOffset"
+    }
+   ],
+   "keywords": [
+    "ENABLE_SMOOTH_FRESNEL",
+    "ENABLE_UV_ANIMATION",
+    "FOG_LINEAR",
+    "LIGHTMAP_ON",
+    "_ADDITIONAL_LIGHTS",
+    "_ALPHATEST_ON",
+    "_EMISSION",
+    "_MAIN_LIGHT_SHADOWS",
+    "_MAIN_LIGHT_SHADOWS_CASCADE",
+    "_METALLICSPECGLOSSMAP",
+    "_NORMALMAP",
+    "_OCCLUSIONMAP",
+    "_RECEIVE_SHADOWS_OFF",
+    "_SMOOTHNESS_TEXTURE_ALBEDO_CHANNEL_A"
+   ],
+   "passes": [
+    {
+     "name": "ForwardLit",
+     "lightmode": "LightweightForward",
+     "use_pass": "",
+     "keywords": [
+      "ENABLE_SMOOTH_FRESNEL",
+      "ENABLE_UV_ANIMATION",
+      "FOG_LINEAR",
+      "LIGHTMAP_ON",
+      "_ADDITIONAL_LIGHTS",
+      "_ALPHATEST_ON",
+      "_EMISSION",
+      "_MAIN_LIGHT_SHADOWS",
+      "_MAIN_LIGHT_SHADOWS_CASCADE",
+      "_METALLICSPECGLOSSMAP",
+      "_NORMALMAP",
+      "_OCCLUSIONMAP",
+      "_RECEIVE_SHADOWS_OFF",
+      "_SMOOTHNESS_TEXTURE_ALBEDO_CHANNEL_A"
+     ],
+     "state": {
+      "rtBlend0.srcBlend": "_SrcBlend",
+      "rtBlend0.destBlend": "_DstBlend",
+      "rtBlend0.srcBlendAlpha": "_SrcBlend",
+      "rtBlend0.destBlendAlpha": "_DstBlend",
+      "zTest": "_Ztest",
+      "zWrite": "_ZWrite",
+      "culling": "_Cull"
+     }
+    },
+    {
+     "name": "ShadowCaster",
+     "lightmode": "SHADOWCASTER",
+     "use_pass": "",
+     "keywords": [
+      "_ALPHATEST_ON",
+      "_SMOOTHNESS_TEXTURE_ALBEDO_CHANNEL_A"
+     ],
+     "state": {
+      "culling": "_Cull"
+     }
+    },
+    {
+     "name": "DepthOnly",
+     "lightmode": "DepthOnly",
+     "use_pass": "",
+     "keywords": [
+      "_ALPHATEST_ON",
+      "_SMOOTHNESS_TEXTURE_ALBEDO_CHANNEL_A"
+     ],
+     "state": {
+      "culling": "_Cull"
+     }
+    }
+   ],
+   "subshader_tags": [
+    {
+     "IGNOREPROJECTOR": "true",
+     "RenderPipeline": "LightweightPipeline",
+     "RenderType": "Opaque"
+    }
+   ],
+   "fallback": "Hidden/InternalErrorShader",
+   "platforms": [
+    4
+   ]
+  },
+  "Lightweight Render Pipeline/M1/SceneDisplay": {
+   "bundle": "data468",
+   "asset": "assets/arts/testasset/m1scenedisplay/m1scenedisplay.shader"
+  },
+  "Lightweight Render Pipeline/M1/SceneForTerrain": {
+   "bundle": "data468",
+   "asset": "assets/arts/testasset/m1scene/m1sceneforterrain.shader"
+  },
+  "Lightweight Render Pipeline/M1/TempCharacter": {
+   "bundle": "data468",
+   "asset": "assets/arts/testasset/m1tempcharacter/m1tempcharacter.shader",
+   "properties": [
+    {
+     "name": "_WorkflowMode",
+     "type": "Float",
+     "flags": 1,
+     "default": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "WorkflowMode"
+    },
+    {
+     "name": "_Color",
+     "type": "Color",
+     "flags": 0,
+     "default": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+     ],
+     "description": "Color"
+    },
+    {
+     "name": "_MainTex",
+     "type": "Texture",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "texture": "white",
+     "dim": "2D",
+     "description": "Albedo"
+    },
+    {
+     "name": "_OverlayColor",
+     "type": "Color",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "OverlayColor"
+    },
+    {
+     "name": "_Cutoff",
+     "type": "Range",
+     "flags": 0,
+     "default": [
+      0.5,
+      0.0,
+      1.0,
+      0.0
+     ],
+     "description": "Alpha Cutoff"
+    },
+    {
+     "name": "_Glossiness",
+     "type": "Range",
+     "flags": 0,
+     "default": [
+      0.5,
+      0.0,
+      1.0,
+      0.0
+     ],
+     "description": "Smoothness"
+    },
+    {
+     "name": "_GlossMapScale",
+     "type": "Range",
+     "flags": 0,
+     "default": [
+      1.0,
+      0.0,
+      1.0,
+      0.0
+     ],
+     "description": "Smoothness Scale"
+    },
+    {
+     "name": "_SmoothnessTextureChannel",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "Smoothness texture channel"
+    },
+    {
+     "name": "_Metallic",
+     "type": "Range",
+     "flags": 32,
+     "default": [
+      0.0,
+      0.0,
+      1.0,
+      0.0
+     ],
+     "description": "Metallic"
+    },
+    {
+     "name": "_MetallicGlossMap",
+     "type": "Texture",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "texture": "white",
+     "dim": "2D",
+     "description": "Metallic"
+    },
+    {
+     "name": "_SpecColor",
+     "type": "Color",
+     "flags": 0,
+     "default": [
+      0.2,
+      0.2,
+      0.2,
+      1.0
+     ],
+     "description": "Specular"
+    },
+    {
+     "name": "_SpecGlossMap",
+     "type": "Texture",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "texture": "white",
+     "dim": "2D",
+     "description": "Specular"
+    },
+    {
+     "name": "_SpecularHighlights",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "attributes": [
+      "ToggleOff"
+     ],
+     "description": "Specular Highlights"
+    },
+    {
+     "name": "_GlossyReflections",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "attributes": [
+      "ToggleOff"
+     ],
+     "description": "Glossy Reflections"
+    },
+    {
+     "name": "_ReflectionRatio",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "Reflection Ratio"
+    },
+    {
+     "name": "_MainLightIntensity",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "MainLight Intensity"
+    },
+    {
+     "name": "_AdditionLightIntensity",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "AdditionLight Intensity"
+    },
+    {
+     "name": "_BumpScale",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "Scale"
+    },
+    {
+     "name": "_BumpMap",
+     "type": "Texture",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "texture": "bump",
+     "dim": "2D",
+     "description": "Normal Map"
+    },
+    {
+     "name": "_OcclusionStrength",
+     "type": "Range",
+     "flags": 0,
+     "default": [
+      1.0,
+      0.0,
+      1.0,
+      0.0
+     ],
+     "description": "Strength"
+    },
+    {
+     "name": "_OcclusionMap",
+     "type": "Texture",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "texture": "white",
+     "dim": "2D",
+     "description": "Occlusion"
+    },
+    {
+     "name": "_EmissionColor",
+     "type": "Color",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "description": "Color"
+    },
+    {
+     "name": "_EmissionMap",
+     "type": "Texture",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "texture": "white",
+     "dim": "2D",
+     "description": "Emission"
+    },
+    {
+     "name": "_Surface",
+     "type": "Float",
+     "flags": 1,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "__surface"
+    },
+    {
+     "name": "_Blend",
+     "type": "Float",
+     "flags": 1,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "__blend"
+    },
+    {
+     "name": "_AlphaClip",
+     "type": "Float",
+     "flags": 1,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "__clip"
+    },
+    {
+     "name": "_SrcBlend",
+     "type": "Float",
+     "flags": 1,
+     "default": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "__src"
+    },
+    {
+     "name": "_DstBlend",
+     "type": "Float",
+     "flags": 1,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "__dst"
+    },
+    {
+     "name": "_ZWrite",
+     "type": "Float",
+     "flags": 1,
+     "default": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "__zw"
+    },
+    {
+     "name": "_Cull",
+     "type": "Float",
+     "flags": 1,
+     "default": [
+      2.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "__cull"
+    },
+    {
+     "name": "_StencilZfail",
+     "type": "Float",
+     "flags": 1,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "__stencilzfail"
+    },
+    {
+     "name": "_ReceiveShadows",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "Receive Shadows"
+    },
+    {
+     "name": "_ENABLE_OUTLINE",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "attributes": [
+      "Toggle(ENABLE_OUTLINE)"
+     ],
+     "description": "Outline"
+    },
+    {
+     "name": "_OutlineColor",
+     "type": "Color",
+     "flags": 16,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "description": "OutlineColor"
+    },
+    {
+     "name": "_OutlineWidth",
+     "type": "Range",
+     "flags": 0,
+     "default": [
+      0.015,
+      0.0,
+      1.0,
+      0.0
+     ],
+     "description": "OutlineWidth"
+    },
+    {
+     "name": "_OutLineRef",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      65.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "OutLineRef(1~255)"
+    },
+    {
+     "name": "_InfluenceByViewDis",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "name": "_ENABLE_HIDE_OUTLINE",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "attributes": [
+      "Toggle(ENABLE_HIDE_OUTLINE)"
+     ],
+     "description": "HideOutline"
+    },
+    {
+     "name": "_HideOutlineColor",
+     "type": "Color",
+     "flags": 16,
+     "default": [
+      1.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "description": "HideOutlineColor"
+    },
+    {
+     "name": "_ENABLE_DISSOLVE",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "attributes": [
+      "Toggle(ENABLE_DISSOLVE)"
+     ],
+     "description": "Dissovle"
+    },
+    {
+     "name": "_EnableDirectionalDissolve",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "attributes": [
+      "Toggle(ENABLE_DIR_DISSOLVE)"
+     ],
+     "description": "DirectionalDissolve"
+    },
+    {
+     "name": "_DissolveNoise",
+     "type": "Texture",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "texture": "white",
+     "dim": "2D",
+     "description": "Dissolve Noise"
+    },
+    {
+     "name": "_DissolveEdgeAlbedo",
+     "type": "Color",
+     "flags": 16,
+     "default": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+     ],
+     "description": "Dissolve Edge Albedo"
+    },
+    {
+     "name": "_DissolveEdgeWidth",
+     "type": "Range",
+     "flags": 0,
+     "default": [
+      0.1,
+      0.0,
+      0.5,
+      0.0
+     ],
+     "description": "Dissolve Edge Width"
+    },
+    {
+     "name": "_DissolveEdgeTex",
+     "type": "Texture",
+     "flags": 4,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "texture": "black",
+     "dim": "2D",
+     "description": "Dissolve Edge Tex"
+    },
+    {
+     "name": "_DissolveAmount",
+     "type": "Range",
+     "flags": 0,
+     "default": [
+      0.3,
+      0.0,
+      1.0,
+      0.0
+     ],
+     "description": "Dissolve Amount"
+    },
+    {
+     "name": "_DissolveStart",
+     "type": "Vector",
+     "flags": 0,
+     "default": [
+      1.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "description": "Dissolve Start"
+    },
+    {
+     "name": "_DissolveEnd",
+     "type": "Vector",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "description": "Dissolve End"
+    },
+    {
+     "name": "_DissolveBand",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      0.3,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "Dissolve Band"
+    },
+    {
+     "name": "_EnableShield",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "attributes": [
+      "ToggleOff"
+     ],
+     "description": "EnableShield"
+    },
+    {
+     "name": "_EdgeColor",
+     "type": "Color",
+     "flags": 16,
+     "default": [
+      0.0,
+      1.2,
+      6.0,
+      0.0
+     ],
+     "description": "Edge Color"
+    },
+    {
+     "name": "_EdgeRatio",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      2.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "Edge Ratio"
+    },
+    {
+     "name": "_FresnelAniDir",
+     "type": "Vector",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.2,
+      0.0,
+      1.0
+     ],
+     "description": "Shield Dir"
+    },
+    {
+     "name": "_FresnelAniTex",
+     "type": "Texture",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "texture": "white",
+     "dim": "2D",
+     "description": "Shield Tex"
+    },
+    {
+     "name": "_FresnelAniRatio",
+     "type": "Range",
+     "flags": 0,
+     "default": [
+      1.0,
+      0.0,
+      1.0,
+      0.0
+     ],
+     "description": "Shield Ani Ratio"
+    },
+    {
+     "name": "_EnableSmoothFresnel",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "attributes": [
+      "Toggle(ENABLE_SMOOTH_FRESNEL)"
+     ],
+     "description": "EnableSmoothFresnel"
+    },
+    {
+     "name": "_FresnelMap1",
+     "type": "Texture",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "texture": "black",
+     "dim": "2D",
+     "description": "FresnelMap1"
+    },
+    {
+     "name": "_FresnelScale1",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "FresnelScale1"
+    },
+    {
+     "name": "_FresnelMap2",
+     "type": "Texture",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "texture": "black",
+     "dim": "2D",
+     "description": "FresnelMap2"
+    },
+    {
+     "name": "_FresnelScale2",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "FresnelScale2"
+    },
+    {
+     "name": "_ENABLE_UV_ANIMATION",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "attributes": [
+      "Toggle(ENABLE_UV_ANIMATION)"
+     ],
+     "description": "EnableUVAnimation"
+    },
+    {
+     "name": "_AnimationDir",
+     "type": "Vector",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "AnimationDir"
+    },
+    {
+     "name": "_AnimationMask",
+     "type": "Texture",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "texture": "black",
+     "dim": "2D",
+     "description": "AnimationMask"
+    },
+    {
+     "name": "_AnimationTex",
+     "type": "Texture",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "texture": "white",
+     "dim": "2D",
+     "description": "AnimationTex"
+    },
+    {
+     "name": "_AnimationTex2",
+     "type": "Texture",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "texture": "white",
+     "dim": "2D",
+     "description": "AnimationTex2"
+    },
+    {
+     "name": "_AnimationRatio",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "AnimationRatio"
+    },
+    {
+     "name": "_AnimationColor",
+     "type": "Color",
+     "flags": 0,
+     "default": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+     ],
+     "description": "AnimationColor"
+    },
+    {
+     "name": "_Use2UV",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "attributes": [
+      "ToggleOff"
+     ],
+     "description": "Use 2UV"
+    },
+    {
+     "name": "_AnimationBlendFunc",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "attributes": [
+      "Enum(Addtive, 0, AlphaBlend, 1)"
+     ],
+     "description": "AnimationBlendFunc"
+    }
+   ],
+   "keywords": [
+    "ENABLE_SMOOTH_FRESNEL",
+    "ENABLE_UV_ANIMATION",
+    "FOG_LINEAR",
+    "_ADDITIONAL_LIGHTS",
+    "_EMISSION",
+    "_MAIN_LIGHT_SHADOWS",
+    "_MAIN_LIGHT_SHADOWS_CASCADE",
+    "_METALLICSPECGLOSSMAP",
+    "_NORMALMAP",
+    "_OCCLUSIONMAP",
+    "_RECEIVE_SHADOWS_OFF"
+   ],
+   "passes": [
+    {
+     "name": "ForwardLit",
+     "lightmode": "LightweightForward",
+     "use_pass": "",
+     "keywords": [
+      "ENABLE_SMOOTH_FRESNEL",
+      "ENABLE_UV_ANIMATION",
+      "FOG_LINEAR",
+      "_ADDITIONAL_LIGHTS",
+      "_EMISSION",
+      "_MAIN_LIGHT_SHADOWS",
+      "_MAIN_LIGHT_SHADOWS_CASCADE",
+      "_METALLICSPECGLOSSMAP",
+      "_NORMALMAP",
+      "_OCCLUSIONMAP",
+      "_RECEIVE_SHADOWS_OFF"
+     ],
+     "state": {
+      "rtBlend0.srcBlend": "_SrcBlend",
+      "rtBlend0.destBlend": "_DstBlend",
+      "rtBlend0.srcBlendAlpha": "_SrcBlend",
+      "rtBlend0.destBlendAlpha": "_DstBlend",
+      "zWrite": "_ZWrite",
+      "culling": "_Cull",
+      "stencilRef": "_OutLineRef"
+     }
+    },
+    {
+     "name": "ShadowCaster",
+     "lightmode": "SHADOWCASTER",
+     "use_pass": "",
+     "keywords": [],
+     "state": {
+      "culling": "_Cull"
+     }
+    },
+    {
+     "name": "",
+     "lightmode": "OutLine",
+     "use_pass": "",
+     "keywords": [],
+     "state": {
+      "stencilRef": "_OutLineRef"
+     }
+    },
+    {
+     "name": "DepthOnly",
+     "lightmode": "DepthOnly",
+     "use_pass": "",
+     "keywords": [],
+     "state": {
+      "culling": "_Cull"
+     }
+    }
+   ],
+   "subshader_tags": [
+    {
+     "IGNOREPROJECTOR": "true",
+     "RenderPipeline": "LightweightPipeline",
+     "RenderType": "Opaque"
+    }
+   ],
+   "fallback": "Hidden/InternalErrorShader",
+   "platforms": [
+    4
+   ]
+  },
+  "Lightweight Render Pipeline/Particles/Unlit": {
+   "bundle": "data468",
+   "asset": "packages/com.unity.render-pipelines.lightweight/shaders/particles/particlesunlit.shader"
+  },
+  "Lightweight Render Pipeline/Terrain/Lit": {
+   "bundle": "data468",
+   "asset": "packages/com.unity.render-pipelines.lightweight/shaders/terrain/terrainlit.shader"
+  },
+  "Lightweight Render Pipeline/Unlit": {
+   "bundle": "data468",
+   "asset": "packages/com.unity.render-pipelines.lightweight/shaders/unlit.shader"
+  },
+  "LowPolyWater/Advanced": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/lowpolywaterv2/lowpolywateradvanced.shader"
+  },
+  "M1/BoomCylinderRang_02G": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/m1shader/boomcylinderrang_02g.shader"
+  },
+  "M1/CircleProgress": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/ui/circleprogress.shader"
+  },
+  "M1/Crystal": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/m1shader/crystal.shader"
+  },
+  "M1/Depth": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/m1shader/depth.shader"
+  },
+  "M1/DepthPre": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/m1shader/m1depthpre.shader"
+  },
+  "M1/DoubleTexBlend": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/nbfx/doubletexblend.shader"
+  },
+  "M1/GroundEffect": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/m1shader/groundeffect.shader"
+  },
+  "M1/GroundEffectAnim": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/m1shader/groundeffectanim.shader"
+  },
+  "M1/LiquidBottle/LiquidBottle": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/m1shader/shadergraph/liquidbottle.shadergraph"
+  },
+  "M1/M1NoiseChannel": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/m1shader/m1noisechannel.shader"
+  },
+  "M1/M1Refraction": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/m1shader/m1refraction.shader"
+  },
+  "M1/NBFX/LiquidSurface_Trans": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/m1shader/nbfx/liquidsurface_trans.shader"
+  },
+  "M1/NBFX/Liquid_Trans": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/m1shader/nbfx/liquid_trans.shader"
+  },
+  "M1/NBFX/SimpleDissolve": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/m1shader/nbfx/m1simpledissolve.shader"
+  },
+  "M1/NBFX/SimpleDissolveWithUVAnimation": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/m1shader/nbfx/m1simpledissolvewithuvanimation.shader"
+  },
+  "M1/NBFX/SimpleDissolve_AlphaAddtive": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/m1shader/nbfx/m1simpledissolve_addtive.shader"
+  },
+  "M1/NBFX/SimpleDissolve_AlphaBlend": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/m1shader/nbfx/m1simpledissolve_alphablend.shader"
+  },
+  "M1/NBFX/UVAnimInChannel": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/m1shader/nbfx/uvaniminchannel.shader"
+  },
+  "M1/NBFX/UVAnimInChannel_VertexAnimation": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/m1shader/nbfx/uvaniminchannelwithvertexanimation.shader"
+  },
+  "M1/NBFX/UVAnimInChannel_VertexOffset": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/m1shader/nbfx/uvaniminchannel_vertexoffset.shader"
+  },
+  "M1/Outline": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/m1shader/outline.shader"
+  },
+  "M1/Rain": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/m1shader/rainshader.shader"
+  },
+  "M1/RainDropWindow": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/m1shader/m1raindropwindow.shader"
+  },
+  "M1/Refraction": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/m1shader/refraction.shader"
+  },
+  "M1/ScienceShield": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/m1shader/scienceshield.shader"
+  },
+  "M1/ScreenEffect": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/m1shader/screeneffect.shader"
+  },
+  "M1/ShadowPlane": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/m1shader/shadowplane.shader"
+  },
+  "M1/Shallow": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/m1shader/lpwshalloweffect.shader"
+  },
+  "M1/Shield": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/m1shader/shield.shader"
+  },
+  "M1/SpherizeDissolve": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/m1shader/spherizedissolve.shader"
+  },
+  "M1/SwordSlash": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/m1shader/swordslash.shader"
+  },
+  "M1/UIDivineBar": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/m1shader/uidivinebar.shader"
+  },
+  "M1/vertex_amimation": {
+   "bundle": "data468",
+   "asset": "assets/arts/testasset/m1character/vertex_amimation.shader"
+  },
+  "NBFX/FresnelShield": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/nbfx/fresnelshield.shader"
+  },
+  "NBFX/Particle_Additive": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/nbfx/particle_additive.shader"
+  },
+  "NBFX/Particle_AlphaBlend": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/nbfx/particle_alphablend.shader"
+  },
+  "NBFX/Refrection": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/nbfx/refrection.shader"
+  },
+  "NBFX/ShouleiFresnel": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/nbfx/shouleifresnel.shader"
+  },
+  "NBFX/SimpleDissolve": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/nbfx/simpledissolve.shader"
+  },
+  "NBFX/SimpleDissolve_Additive": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/nbfx/simpledissolve_additive.shader"
+  },
+  "NBFX/SimpleDissolve_AlphaBlend": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/nbfx/simpledissolve_alphablend.shader"
+  },
+  "Particles/Mask_M1NoiseChannel": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/nbfx/mask_m1noisechannel.shader"
+  },
+  "Particles/Mask_UIAnimInChannelPolar_Addition": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/nbfx/mask_uianiminchannelpolar_addition.shader"
+  },
+  "Particles/Mask_UI_Particle_Additive": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/nbfx/mask_ui_particle_additive.shader"
+  },
+  "Particles/Mask_UI_Particle_AlphaBlend": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/nbfx/mask_ui_particle_alphablend.shader"
+  },
+  "Particles/Mask_UI_UVAnimInChannel_Additive": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/nbfx/mask_uianiminchannel_additive.shader"
+  },
+  "Particles/Mask_UI_UVAnimInChannel_AlphaBlend": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/nbfx/mask_uianiminchannel_alphablend.shader"
+  },
+  "Particles/Mask_UVAnimInChannelPolar_Additive": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/nbfx/mask_uvaniminchannelpolar_additive.shader"
+  },
+  "Particles/UI_UVAnimInChannel_AlphaBlend_CustomTime": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/nbfx/ui_uvaniminchannel_alphablend_customtime.shader"
+  },
+  "Screen Ripple/UnderWater": {
+   "bundle": "data468",
+   "asset": "assets/m1plugins/gameengine/lwrp/screen ripple/underwater.shader"
+  },
+  "Shader Graphs/BombRange": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/m1shader/shadergraph/bombrange.shadergraph"
+  },
+  "Shader Graphs/BoomCylinderRang_02": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/m1shader/shadergraph/boomcylinderrang_02.shadergraph"
+  },
+  "Shader Graphs/BoomCylinderRang_02_AlphaBlend": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/m1shader/shadergraph/boomcylinderrang_02_alphablend.shadergraph"
+  },
+  "Shader Graphs/BoomCylinderRang_ClampDepth": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/m1shader/shadergraph/boomcylinderrang_clampdepth.shadergraph"
+  },
+  "Shader Graphs/BoomCylinderRang_StepDepth": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/m1shader/shadergraph/boomcylinderrang_stepdepth.shadergraph"
+  },
+  "Shader Graphs/CRystal_Shader": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/m1shader/shadergraph/crystal_shader.shadergraph"
+  },
+  "Shader Graphs/CartoonWater_DepthTexture": {
+   "bundle": "data468",
+   "asset": "assets/m1plugins/gamepublic/com.duoyi.nbfxshadergraph/cartoonwater_depthtexture.shadergraph"
+  },
+  "Shader Graphs/DynamicNoise": {
+   "bundle": "data468",
+   "asset": "assets/m1plugins/gamepublic/com.duoyi.nbfxshadergraph/dynamicnoise.shadergraph"
+  },
+  "Shader Graphs/FireFlame3Noise": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/m1shader/shadergraph/fireflame3noise.shadergraph"
+  },
+  "Shader Graphs/GhostShadow": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/m1shader/shadergraph/ghostshadow.shadergraph"
+  },
+  "Shader Graphs/M1AdvanceGrassSwing": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/m1shader/shadergraph/m1advancegrassswing.shadergraph"
+  },
+  "Shader Graphs/M1Character_ForceField_DepthTexture": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/m1shader/shadergraph/m1character_forcefield_depthtexture.shadergraph"
+  },
+  "Shader Graphs/M1FresnelShield": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/m1shader/shadergraph/m1fresnelshield.shadergraph",
+   "properties": [
+    {
+     "name": "_MainColor",
+     "type": "Color",
+     "flags": 16,
+     "default": [
+      0.858491,
+      0.0,
+      0.0,
+      0.501961
+     ],
+     "description": "Main Color"
+    },
+    {
+     "name": "_FresnelPower",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      0.9,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "FresnelPower"
+    },
+    {
+     "name": "_UVSpeed",
+     "type": "Vector",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.2,
+      0.0,
+      0.0
+     ],
+     "description": "UVSpeed"
+    },
+    {
+     "name": "_NoiseTex",
+     "type": "Texture",
+     "flags": 4,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "texture": "black",
+     "dim": "2D",
+     "description": "Noise Tex"
+    },
+    {
+     "name": "_NoiseColor",
+     "type": "Color",
+     "flags": 0,
+     "default": [
+      1.0,
+      1.0,
+      1.0,
+      0.0
+     ],
+     "description": "Noise Color"
+    },
+    {
+     "name": "Vector1_3A154029",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "description": "Extend"
+    },
+    {
+     "name": "Boolean_B1BBA2A",
+     "type": "Float",
+     "flags": 0,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "attributes": [
+      "Toggle"
+     ],
+     "description": "DirTransparent"
+    },
+    {
+     "name": "Texture2D_CC5A731A",
+     "type": "Texture",
+     "flags": 4,
+     "default": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "texture": "white",
+     "dim": "2D",
+     "description": "DirTransTex"
+    }
+   ],
+   "keywords": [
+    "FOG_LINEAR",
+    "LIGHTMAP_ON"
+   ],
+   "passes": [
+    {
+     "name": "StandardUnlit",
+     "lightmode": "LightweightForward",
+     "use_pass": "",
+     "keywords": [
+      "FOG_LINEAR",
+      "LIGHTMAP_ON"
+     ],
+     "state": {}
+    },
+    {
+     "name": "ShadowCaster",
+     "lightmode": "SHADOWCASTER",
+     "use_pass": "",
+     "keywords": [],
+     "state": {}
+    },
+    {
+     "name": "DepthOnly",
+     "lightmode": "DepthOnly",
+     "use_pass": "",
+     "keywords": [],
+     "state": {}
+    }
+   ],
+   "subshader_tags": [
+    {
+     "QUEUE": "Transparent+0",
+     "RenderPipeline": "LightweightPipeline",
+     "RenderType": "Transparent"
+    }
+   ],
+   "fallback": "Hidden/InternalErrorShader",
+   "platforms": [
+    4
+   ]
+  },
+  "Shader Graphs/M1NoiseChannel": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/m1shader/shadergraph/m1noisechannel.shadergraph"
+  },
+  "Shader Graphs/Particle_Additive": {
+   "bundle": "data468",
+   "asset": "assets/m1plugins/gamepublic/com.duoyi.nbfxshadergraph/particle_additive.shadergraph"
+  },
+  "Shader Graphs/Particle_AlphaBlend": {
+   "bundle": "data468",
+   "asset": "assets/m1plugins/gamepublic/com.duoyi.nbfxshadergraph/particle_alphablend.shadergraph"
+  },
+  "Shader Graphs/Particle_Mesh_AlphaBlend": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/m1shader/shadergraph/particle_mesh_alphablend.shadergraph"
+  },
+  "Shader Graphs/SimpleDissolve_Additive": {
+   "bundle": "data468",
+   "asset": "assets/m1plugins/gamepublic/com.duoyi.nbfxshadergraph/simpledissolve_additive.shadergraph"
+  },
+  "Shader Graphs/SimpleDissolve_AlphaBlend": {
+   "bundle": "data468",
+   "asset": "assets/m1plugins/gamepublic/com.duoyi.nbfxshadergraph/simpledissolve_alphablend.shadergraph"
+  },
+  "Shader Graphs/UI_Particle_Additive": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/m1shader/shadergraph/ui_particle_additive.shadergraph"
+  },
+  "Shader Graphs/UI_Particle_AlphaBlend": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/m1shader/shadergraph/ui_particle_alphablend.shadergraph"
+  },
+  "Shader Graphs/UI_UVAnimInChannel_Additive": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/m1shader/shadergraph/ui_uvaniminchannel_additive.shadergraph"
+  },
+  "Shader Graphs/UI_UVAnimInChannel_AlphaBlend": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/m1shader/shadergraph/ui_uvaniminchannel_alphablend.shadergraph"
+  },
+  "Shader Graphs/UVAnimInChannelPolar_Addition": {
+   "bundle": "data468",
+   "asset": "assets/m1plugins/gamepublic/com.duoyi.nbfxshadergraph/uvaniminchannelpolar_addition.shadergraph"
+  },
+  "Shader Graphs/UVAnimInChannelPolar_AlphaBlend": {
+   "bundle": "data468",
+   "asset": "assets/m1plugins/gamepublic/com.duoyi.nbfxshadergraph/uvaniminchannelpolar_alphablend.shadergraph"
+  },
+  "Shader Graphs/UVAnimInChannel_Additive": {
+   "bundle": "data468",
+   "asset": "assets/m1plugins/gamepublic/com.duoyi.nbfxshadergraph/uvaniminchannel_additive.shadergraph"
+  },
+  "Shader Graphs/UVAnimInChannel_AlphaBlend": {
+   "bundle": "data468",
+   "asset": "assets/m1plugins/gamepublic/com.duoyi.nbfxshadergraph/uvaniminchannel_alphablend.shadergraph"
+  },
+  "Shader Graphs/UVAnimInChannel_AlphaBlend_PBR": {
+   "bundle": "data468",
+   "asset": "assets/m1plugins/gamepublic/com.duoyi.nbfxshadergraph/uvaniminchannel_alphablend_pbr.shadergraph"
+  },
+  "Shader Graphs/vertex_animation": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/m1shader/shadergraph/vertex_animation.shadergraph"
+  },
+  "TextMeshPro/Mobile/Distance Field": {
+   "bundle": "data468",
+   "asset": "assets/arts/artres/textmesh pro/shaders/tmp_sdf-mobile.shader"
+  },
+  "TextMeshPro/Mobile/Distance Field Grey": {
+   "bundle": "data468",
+   "asset": "assets/arts/artres/textmesh pro/shaders/tmp_sdf-grey-mobile.shader"
+  },
+  "TextMeshPro/Sprite": {
+   "bundle": "data468",
+   "asset": "assets/arts/artres/textmesh pro/shaders/tmp_sprite.shader"
+  },
+  "UI/Additive": {
+   "bundle": "data468",
+   "asset": "assets/m1plugins/gamepublic/com.duoyi.uiparticle/shaders/uiadditive.shader"
+  },
+  "UI/M1Default": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/m1shader/ui-default.shader"
+  },
+  "UI/M1DefaultMask": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/ui/m1uidefaultformask.shader"
+  },
+  "UI/M1Glint": {
+   "bundle": "data468",
+   "asset": "assets/m1plugins/gameengine/lwrp/blurryrefraction/m1glint.shader"
+  },
+  "UI/M1ParticleAdditiveForMask": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/ui/m1uiparticleadditiveformask.shader"
+  },
+  "UI/M1UIDissolve": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/ui/m1uidissolve.shader"
+  },
+  "UI/M1UIGlass": {
+   "bundle": "data468",
+   "asset": "assets/m1plugins/gameengine/lwrp/blurryrefraction/m1uiglass.shader"
+  },
+  "URP/SFX/URP_UVEffect_Manual": {
+   "bundle": "data468",
+   "asset": "assets/arts/game/m1resources/shader/m1shader/urp_uveffect_manual.shader"
+  }
+ }
+}

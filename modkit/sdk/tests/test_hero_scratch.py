@@ -59,7 +59,9 @@ def test_scratch_client_entry_defaults(tmp_path):
     assert h["defend"] == 1 and h["career_skills"] == [] and h["skills"] == {}
     assert h["model"] == {"bundles": [{"file": "assets/p/arms.bundle", "prefabs": {"hand": "p_hand"}},
                                       {"file": "assets/p/body.bundle", "prefabs": {"show": "p_show", "teammate": "p_tm"}}],
-                          "hand": {"states": ["Hidden", "FormIdle", "Punch"], "default": "Hidden", "form_idle": "FormIdle"}, "icons": {}}
+                          "hand": {"states": ["Hidden", "FormIdle", "Punch"], "default": "Hidden", "form_idle": "FormIdle"}, "icons": {},
+                          "shaders": {"Lightweight Render Pipeline/M1/Character": {
+                              "game": {"bundle": "data468", "asset": "assets/arts/testasset/m1character/m1character.shader"}}}}
     assert (tmp_path / "out" / "example_brawler" / "assets" / "p" / "arms.bundle").read_text() == "A"
 
 

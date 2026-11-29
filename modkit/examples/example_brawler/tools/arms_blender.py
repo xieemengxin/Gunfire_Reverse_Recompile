@@ -111,22 +111,8 @@ def main(argv):
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(out, BUNDLE + ".blend"))
     with open(os.path.join(out, BUNDLE + "_truth.json"), "w", encoding="utf-8") as f:
         json.dump(truth, f)
-    hand_like = {"L": "hero_fpp_%s_A_L" % skel["model"], "R": "hero_fpp_%s_A_R" % skel["model"]}
-    build = {
-        "format": 1, "prefab": PREFAB, "bundle": BUNDLE, "career": career, "fps": A.FPS,
-        "fbx": BUNDLE + ".fbx", "skeleton": "skeleton.json", "layer": 8,
-        "renderers": [
-            {"name": "hero_fpp_%d_A_L" % career, "bones_like": hand_like["L"], "enabled": True},
-            {"name": "hero_fpp_%d_A_R" % career, "bones_like": hand_like["R"], "enabled": True},
-            {"name": A.GAUNTLET, "bones_like": hand_like["R"], "enabled": False},
-        ],
-        "material": {"name": MATERIAL, "shader": "Lightweight Render Pipeline/M1/Character",
-                     "textures": {"_MainTex": TEXTURE, "_BaseMap": TEXTURE}, "colors": {"_Color": [1, 1, 1, 1], "_BaseColor": [1, 1, 1, 1]}},
-        "material_ctrl": {"OutLineInfluence": 20.0, "DefaultAlpha": 1.0},
-        "skill_hand": {"SimLineStart": "SimLineStart", "SimLineMid": "SimLineMid",
-                       "ThrowLineStart": "SimLineStart", "ThrowLineMid": "SimLineMid"},
-        "controller": {"default": "Hidden", "transition": 0.06, "triggers": True, "states": A.build_description(career)},
-    }
+    import arms_build as AB                               # 构建描述与外部来源共用（材质两类：手臂游戏 shader、拳套 mod 自带 shader）
+    build = AB.make_build(career, skel["model"], emission=AB.EMISSION, pulse=True)
     with open(os.path.join(out, BUNDLE + "_build.json"), "w", encoding="utf-8") as f:
         json.dump(build, f, ensure_ascii=False, indent=1)
     print("ARMS done fbx=%s takes=%s meshes=%s" % (fbx, takes, [(m["name"], len(m["verts"]), len(m["faces"])) for m in meshes]))

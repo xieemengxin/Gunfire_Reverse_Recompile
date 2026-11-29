@@ -1,0 +1,196 @@
+{
+ "format": 1,
+ "source": "modkit/docs/character_shader_interface.md 第 3 节（IDA：GameAssembly.dll 的 MaterialCtrl 及调用方；地址是 reverse_bin 里 IDB 的 VA）",
+ "reference_shader": "Lightweight Render Pipeline/M1/Character",
+ "unity_version": "2018.4.36f1",
+ "platform": 4,
+ "render_pipeline": {
+  "tag": "LightweightPipeline",
+  "required_lightmodes": [
+   "LightweightForward"
+  ],
+  "optional_lightmodes": {
+   "OutLine": "没有角色描边（游戏角色的黑色外轮廓，受击 / 选中时的描边色也画在这里）",
+   "HideOutLine": "被墙挡住时看不到轮廓（队友穿墙显示）",
+   "SHADOWCASTER": "不投影",
+   "DepthOnly": "不写深度图（依赖深度图的特效 / 后处理看不到它）"
+  }
+ },
+ "effects": [
+  {
+   "id": "state_fresnel",
+   "name": "元素状态 / 死亡 / 救援的菲涅尔",
+   "source": "MaterialCtrl.EnableStateShaderEffect 0x1807db800、DisableStateShaderEffect 0x1807dad20、DisableFresnel 0x1807da730",
+   "properties": {
+    "_FresnelMap1": "Texture",
+    "_FresnelScale1": "Float",
+    "_FresnelMap2": "Texture",
+    "_FresnelScale2": "Float",
+    "_FresnelDissolveNoise": "Texture",
+    "_Frozen": "Float"
+   },
+   "keywords": [
+    "ENABLE_SMOOTH_FRESNEL"
+   ]
+  },
+  {
+   "id": "fresnel_curve",
+   "name": "热成像 / 菲涅尔曲线",
+   "source": "MaterialCtrl.EnableHeatGunView 0x1807db540、UpdateModelFresnel 0x1807e1b00（FresnelEffectAnim 0x18072f400）",
+   "properties": {
+    "_FresnelMap1": "Texture",
+    "_FresnelMap2": "Texture",
+    "_FresnelScale1": "Float"
+   },
+   "keywords": [
+    "ENABLE_SMOOTH_FRESNEL"
+   ]
+  },
+  {
+   "id": "edge_light",
+   "name": "技能边缘光",
+   "source": "MaterialCtrl.SetMatListEdgeLight 0x1807df2c0、ResetMatListEdgeLight 0x1807dde50",
+   "properties": {
+    "_EnableShield": "Float",
+    "_EdgeRatio": "Float",
+    "_FresnelAniDir": "Vector",
+    "_EdgeColor": "Color",
+    "_FresnelAniTex": "Texture"
+   },
+   "keywords": []
+  },
+  {
+   "id": "shield",
+   "name": "护盾",
+   "source": "MaterialCtrl.ShowShield 0x1807e1050、HideShield 0x1807dc390（Awake 读 _EdgeColor 作护盾色）",
+   "properties": {
+    "_EnableShield": "Float",
+    "_FresnelAniRatio": "Float",
+    "_EdgeColor": "Color"
+   },
+   "keywords": []
+  },
+  {
+   "id": "fresnel_ani",
+   "name": "菲涅尔流光",
+   "source": "MaterialCtrl.EnableFresnelAni 0x1807db2e0、DisableFresnelAni 0x1807da590",
+   "properties": {
+    "_FresnelAnimationTex": "Texture",
+    "_FresnelAnimationColor": "Color",
+    "_FresnelAnimationDir": "Vector"
+   },
+   "keywords": [
+    "ENABLE_FRESNEL_ANIMATION"
+   ]
+  },
+  {
+   "id": "outline_color",
+   "name": "描边色（选中 / 悬停 / 描边动画）",
+   "source": "MaterialCtrl.Awake 读 _OutlineColor、OutLineShow* 0x1807dd150、OutLineRevert 0x1807dcd80、UpdateModelOutLine 0x1807e21b0（OutLineEffectAnim 0x1809a3200）",
+   "properties": {
+    "_OutlineColor": "Color",
+    "_InfluenceByViewDis": "Float"
+   },
+   "keywords": [],
+   "pass_state": {
+    "OutLine": {
+     "stencilRef": "_OutLineRef",
+     "stencilReadMask": "_OutLineReadMask",
+     "stencilWriteMask": "_OutLineWriteMask"
+    }
+   }
+  },
+  {
+   "id": "hide_outline",
+   "name": "被遮挡轮廓（透视）",
+   "source": "MaterialCtrl.ShowTransParentOutLine 0x1807e1440、HideTransParentOutLine 0x1807dc610、TransparentOutLineShowByDis 0x1807e1600、SetTransparentOutlineSpecialProperty 0x1807e09e0、TransparentOutlineRevert 0x1807e1720",
+   "properties": {
+    "_HideOutlineColor": "Color",
+    "_StencilZfail": "Float",
+    "_OutLineRef": "Float",
+    "_HideOutLineRef": "Float",
+    "_OutLineReadMask": "Float",
+    "_OutLineWriteMask": "Float",
+    "_HideOutLineComp": "Float",
+    "_ENABLE_HIDE_OUTLINE": "Float",
+    "_ENABLE_OUTLINE": "Float",
+    "_Surface": "Float"
+   },
+   "keywords": [
+    "ENABLE_HIDE_OUTLINE"
+   ],
+   "pass_state": {
+    "LightweightForward": {
+     "stencilRef": "_OutLineRef",
+     "stencilReadMask": "_OutLineReadMask",
+     "stencilWriteMask": "_OutLineWriteMask",
+     "stencilOp.zFail": "_StencilZfail"
+    },
+    "HideOutLine": {
+     "stencilRef": "_HideOutLineRef",
+     "stencilOp.comp": "_HideOutLineComp"
+    }
+   }
+  },
+  {
+   "id": "transparency",
+   "name": "半透明 / 隐身 / 渐隐渐现",
+   "source": "MaterialCtrl.SetTransparent 0x1807e0ad0、SetOpaque 0x1807dfb10、SetInvisible 0x1807deec0、BreakInvisible 0x1807d9320、UpdateModelHide(2) / Appear(2)、OnAppearAniEnd 0x1807dcab0、SetAlpha 0x1807de200（AlphaEffectAnim 0x1814653d0）",
+   "properties": {
+    "_Color": "Color",
+    "_Surface": "Float",
+    "_SrcBlend": "Float",
+    "_DstBlend": "Float",
+    "_ZWrite": "Float",
+    "_OutlineWidth": "Float",
+    "_FresnelAniRatio": "Float",
+    "_Glossiness": "Float",
+    "_EnableShield": "Float",
+    "_EdgeColor": "Color",
+    "_EdgeRatio": "Float"
+   },
+   "keywords": [],
+   "pass_state": {
+    "LightweightForward": {
+     "rtBlend0.srcBlend": "_SrcBlend",
+     "rtBlend0.destBlend": "_DstBlend",
+     "zWrite": "_ZWrite"
+    }
+   }
+  },
+  {
+   "id": "dissolve",
+   "name": "溶解",
+   "source": "MaterialCtrl.MaterialUpdate 0x1807dc890（dissolveAmount 字段）、SetAnimationCurve 0x1807de3a0（DissolveAmountAnim 0x18087e6b0）、OCMonster.startDissolve 0x180800dd0、OCRagdollSurvivor.StartDissolve 0x18190a770；Awake 读 _ENABLE_DISSOLVE 定渲染队列",
+   "properties": {
+    "_DissolveAmount": "Float",
+    "_DissolveNoise": "Texture",
+    "_DissolveEdgeTex": "Texture",
+    "_DissolveStart": "Vector",
+    "_DissolveEnd": "Vector",
+    "_DissolveEdgeAlbedo": "Color",
+    "_ENABLE_DISSOLVE": "Float"
+   },
+   "keywords": [
+    "ENABLE_DISSOLVE",
+    "ENABLE_DIR_DISSOLVE"
+   ]
+  },
+  {
+   "id": "uv_animation",
+   "name": "UV 动画层",
+   "source": "SetAnimationCurve 0x1807de3a0（AnimationRatioAnim 0x18096df70）、OCMonster.startDissolve 0x180800dd0、OCRagdollSurvivor.StartDissolve 0x18190a770",
+   "properties": {
+    "_AnimationMask": "Texture",
+    "_AnimationTex": "Texture",
+    "_AnimationDir": "Vector",
+    "_AnimationColor": "Color",
+    "_AnimationBlendFunc": "Float",
+    "_AnimationRatio": "Float"
+   },
+   "keywords": [
+    "ENABLE_UV_ANIMATION"
+   ]
+  }
+ ]
+}

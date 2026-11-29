@@ -2,7 +2,9 @@
   "format": 1,
   "kind": "hero",
   "bundles": [
-    {"file": "pugilist_arms.bundle", "prefabs": {"hand": "pugilist_hand"}},
+    {"file": "pugilist_arms.bundle", "prefabs": {"hand": "pugilist_hand"},
+     "shaders": [{"name": "GFMod/example_brawler/GauntletPulse", "file": "pugilist_arms.bundle"}],
+     "materials": {"pugilist_gauntlet": "GFMod/example_brawler/GauntletPulse"}},
     {"file": "pugilist_body_basic.bundle",
      "prefabs": {"teammate": "pugilist_teammate", "body": "pugilist_body", "show": "pugilist_show",
                  "show_home": "pugilist_show_home", "selecthome": "pugilist_selecthome"}},

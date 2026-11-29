@@ -106,7 +106,7 @@ def main(argv):
         desc = B.make_build(540, json.load(f)["model"])
     for st in desc["controller"]["states"]:
         st["take"] = "anim_" + st["name"]
-    desc["material"]["textures"] = {"_MainTex": "pugilist_arms_c.png", "_BaseMap": "pugilist_arms_c.png"}
+    B.material_list(desc)[0]["textures"] = {"_MainTex": "pugilist_arms_c.png"}
     desc_path = os.path.join(inp, "foreign_build.json")
     with open(desc_path, "w", encoding="utf-8") as f:
         json.dump(desc, f, ensure_ascii=False, indent=1)

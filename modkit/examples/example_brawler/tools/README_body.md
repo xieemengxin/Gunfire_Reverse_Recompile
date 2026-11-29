@@ -108,7 +108,9 @@ Y Bot 是 Adobe Mixamo 的第三方素材。它可以用在作品里，但不能
 
 - 跑步是 110 原版的"弹跳跑"：原版 clip 里跑步周期中段双脚离地约 0.24（110 自身尺寸），按 k≈2.4 放大后约 0.55 m。原版英雄本身就这样，不是转换造成的。
 - `Bip001` 的位置整体按 k 放大，clip 内的水平位移也跟着放大（例如结算 lose、倒地向前扑的幅度）。站位已按上节对齐到 110，但同一 controller 里不同 clip 的水平偏移原本就不一致（110：站立 -0.23、近战 / 爬 0、濒死 -0.5），放大后差得更多：持枪站立对齐后，近战站立的身体会比它靠前约 0.5 m。
-- 材质只带 `_MainTex`（色块贴图）和 `_Color`：Unity 只保存替身 shader 声明过的属性，描边等 `M1/Character` 的其它属性在游戏里取真 shader 的默认值。
+- 基础版材质只带 `_MainTex`（色块贴图）和 `_Color`。替身 shader 的属性表照抄游戏的 `M1/Character`（`gfassets.shaderinfo placeholder` 生成），
+  规格里材质另写 `textures: [{slot, file}]`（如 `_EmissionMap`）、`colors`、`floats` 就会随材质带进包里（只接存在的文件，接了自发光贴图自动开 `_EMISSION`）；
+  `shader` 可写别的游戏 shader 或 mod 自带的（`shader_sources` 列源文件），两类 shader 见 `modkit/docs/hero_from_scratch.md` 第 7 节。
 - 结算 clip 用 `All_Root` 把角色摆到结算场景里的位置（对齐 110 的脚点）；身高 1.8 m 比 110 高，镜头构图可能切到头。主界面同理（站在 110 的位置，人比 110 高）。
 - 没挂 AimIK（瞄准时不扭脊柱）；没有原版的第二渲染器 `_Alpha`（`M1/Depth`，穿墙描边），工程里没有它的替身 shader。
 - clip 的事件（脚步声等）丢掉了：接收函数在原版预制体的其它组件上（MAEvent 等），新预制体没有时会报 "no receiver"。

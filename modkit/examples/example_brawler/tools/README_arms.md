@@ -15,7 +15,7 @@ modkit/examples/example_brawler/tools/build_arms.sh --fresh   # 连 gfmod export
 | 步 | 做什么 | 产物（`modkit/dev/build/pugilist_arms/` 下，不入库） |
 |---|---|---|
 | 0 | `gfmod export hand 101`：导出原版 101 技能手的骨架描述、参考姿态和 Blender 起始脚本 | `ref_hand101/` |
-| 1 | `arms_textures.py`：程序生成贴图 | `blender/pugilist_arms_c.png` |
+| 1 | `arms_textures.py`：程序生成贴图（漫反射 + 自发光） | `blender/pugilist_arms_c.png`、`blender/pugilist_arms_e.png` |
 | 2 | `arms_blender.py`（Blender 无界面运行）：建骨架、网格和动作 | `blender/pugilist_arms.fbx`、`.blend`、`_truth.json`、`_build.json` |
 | 3 | 把 `modkit/unity/GFModAssets` 和素材同步到 Windows 机，跑 `GFModHeroHandBuild.Run` | 远端 `out_pugilist_arms/` |
 | 4 | 把包取回 | `../assets/pugilist/pugilist_arms.bundle` |
@@ -74,7 +74,14 @@ python3 arms_sheet.py design <ref_hand101>/skeleton.json <ref_hand101>/poses.jso
   - 组成：前臂护甲筒（两道发光环、四根液压杆）、腕口外翻环、手背装甲板（带发光嵌条）、四个指节块、拇指护块，拳面中央有炮口（八棱管，管口一圈发光，内膛黑）。
   - 整个拳刚性跟着 Hand 骨走，手指骨不参与。
 
-材质 `pugilist_fpp` 用替身 shader `Lightweight Render Pipeline/M1/Character`，`_MainTex` 与 `_BaseMap` 都是同一张贴图。加载器按名字换成游戏自己的 shader。
+材质两个，演示 shader 的两类（`modkit/docs/hero_from_scratch.md` 第 7 节）：
+- `pugilist_fpp`（`hero_fpp_540_A_L/R`）：游戏的角色 shader `Lightweight Render Pipeline/M1/Character`。工程里用同名替身（属性表照抄游戏的），
+  打包时替身丢弃，加载器按名字换回游戏的 shader。贴图 `_MainTex = pugilist_arms_c.png`、`_EmissionMap = pugilist_arms_e.png`（发光条两格照抄颜色、其余全黑，
+  `arms_textures.py --emission` 生成），接了自发光贴图自动打开 `_EMISSION`、`_EmissionColor` 取白。
+- `pugilist_gauntlet`（`pugilist_gauntlet_R`）：mod 自带的 `GFMod/example_brawler/GauntletPulse`（`tools/shaders/GauntletPulse.shader`，原创）——
+  在游戏角色 shader 的接口之上让发光条的自发光在 `_PulseMin`–`_PulseMax` 之间按 `_PulseSpeed`（次/秒）脉动。它不进替身包，随材质原样打进
+  `pugilist_arms.bundle`；`model.json` 的 arms 包条目注册它（`shaders`）并把材质指给它（`materials`），`gfmod build` 读包做匹配检查
+  （游戏角色特效会写的参数 / 关键字都要在，见 `modkit/docs/character_shader_interface.md`）。
 
 ## Controller（16 个状态，无参数，无 AnyState）
 
@@ -168,8 +175,9 @@ Unity.exe -batchmode -nographics -quit -projectPath <GFModAssets> -executeMethod
 | `fps` | clip 采样率 |
 | `fbx`、`skeleton` | FBX 与骨架描述的文件名 |
 | `layer` | 全部节点的层，默认 8 |
-| `renderers[]` | 每块网格：`name`；`bones_like` 指定照抄哪个原版渲染器的骨序、rootBone 和节点变换；`enabled` 是预制体里的默认开关 |
-| `material` | `name`、`shader`、`textures`（槽 → 文件）、`colors` |
+| `renderers[]` | 每块网格：`name`；`bones_like` 指定照抄哪个原版渲染器的骨序、rootBone 和节点变换；`enabled` 是预制体里的默认开关；`material` 用哪个材质（缺省第一个） |
+| `materials[]` | 每个材质：`name`、`shader`（游戏 shader 用替身；mod 自带的写在 `shader_sources` 里）、`textures`（槽 → 文件；数据贴图线性导入，接了 `_EmissionMap` / `_MetallicGlossMap` / `_OcclusionMap` 自动开对应关键字）、`colors`、`floats`、`keywords`、`texture_size`（默认 1024）。旧描述的单个 `material` 照样认 |
+| `shader_sources` | mod 自带 shader 的源文件（与描述同目录）：名字必须是 `GFMod/<mod id>/...`，原样打进包里（不进替身包） |
 | `material_ctrl` | `OutLineInfluence`、`DefaultAlpha` |
 | `skill_hand` | SkillHandController 各字段指向的节点路径 |
 | `controller` | `default`；`transition`（一次性状态转下一个的固定过渡时长）；`states[]`，每项有 `name`、`take`、`loop`、`next`、`length`、`renderers`（渲染器名 → m_Enabled 常量） |

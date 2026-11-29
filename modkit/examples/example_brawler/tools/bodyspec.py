@@ -126,7 +126,11 @@ class MeshBuilder:
 
 
 def write_spec(outdir: str, body: dict, mesh: MeshBuilder, textures: Dict[str, Tuple[int, int, bytes]]) -> str:
-    """写 body.json、mesh.bin 与贴图（{文件名: (宽, 高, RGBA 字节)}）。body["mesh"] 的计数由这里补。"""
+    """写 body.json、mesh.bin 与贴图（{文件名: (宽, 高, RGBA 字节)}）。body["mesh"] 的计数由这里补。
+
+    body["materials"][i]：name、texture（_MainTex）；可选 textures（[{slot, file}]，其余贴图槽，如 _EmissionMap，文件已在规格目录里）、
+    shader（缺省游戏角色 shader；mod 自带的另在 body["shader_sources"] 列源文件）、colors（[{name, value}]）、floats（[{name, value}]）、keywords。
+    构建入口 GFModHeroBodyBuild 按 GFModMaterials 的规则建材质（接了 _EmissionMap 自动开 _EMISSION 等）。"""
     os.makedirs(outdir, exist_ok=True)
     n = mesh.vertex_count
     with open(os.path.join(outdir, "mesh.bin"), "wb") as f:
@@ -140,6 +144,16 @@ def write_spec(outdir: str, body: dict, mesh: MeshBuilder, textures: Dict[str, T
     for name, (w, h, rgba) in textures.items():
         with open(os.path.join(outdir, name), "wb") as f:
             f.write(png_bytes(w, h, rgba))
+    # 材质的其余贴图槽（textures: [{slot, file}]，例如 _EmissionMap）：只接规格目录里存在的文件，没有的去掉并提示
+    for m in body.get("materials", []):
+        keep = []
+        for t in m.get("textures") or []:
+            if os.path.isfile(os.path.join(outdir, t["file"])):
+                keep.append(t)
+            else:
+                print("bodyspec: 材质 %s 的 %s 贴图 %s 不存在，不接" % (m["name"], t["slot"], t["file"]))
+        if "textures" in m:
+            m["textures"] = keep
     path = os.path.join(outdir, "body.json")
     with open(path, "w", encoding="utf-8") as f:
         json.dump(body, f, ensure_ascii=False, indent=1)

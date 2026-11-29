@@ -26,8 +26,12 @@ public static class GFModHeroBodyBuild
 
     [Serializable] class BoneSpec { public string name; public int parent; public float[] pos; public float[] rot; public float[] scale; }
     [Serializable] class MeshSpec { public string name; public string file; public int vertexCount; public int[] indexCounts; public string[] bones; public string rootBone; }
-    [Serializable] class MatSpec { public string name; public string texture; }
-    [Serializable] class BodySpec { public int format; public string name; public string variant; public float pelvis_height; public int heroSid; public BoneSpec[] bones; public MeshSpec mesh; public MatSpec[] materials; }
+    [Serializable] class SlotSpec { public string slot; public string file; }
+    [Serializable] class ColorSpec { public string name; public float[] value; }
+    [Serializable] class FloatSpec { public string name; public float value; }
+    // texture = _MainTex（旧字段）；textures 是其余贴图槽（_EmissionMap 等，规则见 GFModMaterials）；shader 缺省游戏角色 shader 的替身
+    [Serializable] class MatSpec { public string name; public string texture; public string shader; public SlotSpec[] textures; public ColorSpec[] colors; public FloatSpec[] floats; public string[] keywords; }
+    [Serializable] class BodySpec { public int format; public string name; public string variant; public float pelvis_height; public int heroSid; public BoneSpec[] bones; public MeshSpec mesh; public MatSpec[] materials; public string[] shader_sources; }
     [Serializable] class LayoutEntry { public string role; public string template; public int layer; public string tag; public float[] pos; public float[] rot; public bool hasAnimatorChild; public float[] childPos; public float[] childRot; }
     [Serializable] class LayoutSpec { public LayoutEntry[] layout; }
     [Serializable] class ClipEntry { public string role; public string key; public string name; public string file; public float length; public bool loop; }
@@ -128,29 +132,47 @@ public static class GFModHeroBodyBuild
         return d;
     }
 
+    static readonly List<string> KeptShaders = new List<string>();
+
+    static string CopyIn(string specDir, string file)
+    {
+        string dst = Src + "/" + Path.GetFileName(file);
+        File.Copy(Path.Combine(specDir, file), dst, true);
+        return dst;
+    }
+
     static Material[] MakeMaterials(string specDir, BodySpec body)
     {
-        var shader = Shader.Find(CharacterShader);
-        if (shader == null) throw new Exception("placeholder shader not found: " + CharacterShader);
+        KeptShaders.Clear();
+        foreach (var f in body.shader_sources ?? new string[0])
+        {
+            var sp = CopyIn(specDir, f);
+            AssetDatabase.ImportAsset(sp, ImportAssetOptions.ForceSynchronousImport);
+            if (AssetDatabase.LoadAssetAtPath<Shader>(sp) == null) throw new Exception("shader source not imported: " + sp);
+            Debug.Log("GFModHeroBodyBuild shader source " + sp);
+        }
         var list = new List<Material>();
+        Action<string> log = x => Debug.Log("GFModHeroBodyBuild " + x);
         foreach (var m in body.materials)
         {
-            string texDst = Src + "/" + m.texture;
-            File.Copy(Path.Combine(specDir, m.texture), texDst, true);
-            AssetDatabase.ImportAsset(texDst, ImportAssetOptions.ForceSynchronousImport);
-            var ti = (TextureImporter)AssetImporter.GetAtPath(texDst);
-            ti.textureType = TextureImporterType.Default;
-            ti.sRGBTexture = true;
-            ti.mipmapEnabled = false;
-            ti.filterMode = FilterMode.Point;
-            ti.wrapMode = TextureWrapMode.Clamp;
-            ti.textureCompression = TextureImporterCompression.Uncompressed;
-            ti.SaveAndReimport();
-            var tex = AssetDatabase.LoadAssetAtPath<Texture2D>(texDst);
-            var mat = new Material(shader) { name = m.name };
-            // 只有替身 shader 声明过的属性会随材质保存（_MainTex / _Color 等）；描边等其它属性由游戏 shader 换回后取它的默认值
-            mat.SetTexture("_MainTex", tex);
-            mat.SetColor("_Color", Color.white);
+            var shader = GFModMaterials.Resolve(string.IsNullOrEmpty(m.shader) ? CharacterShader : m.shader, Src, KeptShaders, log);
+            // 色块贴图：点采样、不压缩、不要 mipmap（贴图小，块与块之间不能混色）
+            var texs = new Dictionary<string, string>();
+            var all = new List<SlotSpec>();
+            if (!string.IsNullOrEmpty(m.texture)) all.Add(new SlotSpec { slot = "_MainTex", file = m.texture });
+            all.AddRange(m.textures ?? new SlotSpec[0]);
+            foreach (var t in all)
+            {
+                var dst = CopyIn(specDir, t.file);
+                GFModMaterials.ImportTexture(dst, t.slot, 2048, true);
+                texs[t.slot] = dst;
+            }
+            var cols = new Dictionary<string, Color> { { "_Color", Color.white } };
+            foreach (var c in m.colors ?? new ColorSpec[0]) cols[c.name] = new Color(c.value[0], c.value[1], c.value[2], c.value[3]);
+            var fls = new Dictionary<string, float>();
+            foreach (var f in m.floats ?? new FloatSpec[0]) fls[f.name] = f.value;
+            // 替身 shader 的属性表照抄游戏 shader（gfassets.shaderinfo placeholder），材质上设的值随材质保存
+            var mat = GFModMaterials.Make(m.name, shader, texs, cols, fls, m.keywords, log);
             AssetDatabase.CreateAsset(mat, Src + "/" + m.name + ".mat");
             list.Add(mat);
         }
@@ -526,9 +548,8 @@ public static class GFModHeroBodyBuild
     {
         Directory.CreateDirectory(outDir);
         string bname = Path.GetFileNameWithoutExtension(bundleFile).ToLowerInvariant();
-        var shaderPaths = new List<string>();
-        foreach (var guid in AssetDatabase.FindAssets("t:Shader", new[] { PlaceholderDir }))
-            shaderPaths.Add(AssetDatabase.GUIDToAssetPath(guid));
+        var shaderPaths = new List<string>(GFModMaterials.PlaceholderShaders());   // mod 自带 shader 不进丢弃的包
+        Debug.Log("GFModHeroBodyBuild shaders kept in bundle: " + (KeptShaders.Count == 0 ? "(none)" : string.Join(", ", KeptShaders.ToArray())));
         var builds = new List<AssetBundleBuild>
         {
             new AssetBundleBuild { assetBundleName = bname, assetNames = prefabs.ToArray(), addressableNames = addrs.ToArray() }

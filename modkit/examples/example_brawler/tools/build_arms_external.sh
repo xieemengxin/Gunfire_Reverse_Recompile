@@ -75,19 +75,26 @@ if [ -n "$BUILD" ]; then
 import json, os, shutil, sys
 src, dst = sys.argv[1], sys.argv[2]
 d = json.load(open(os.path.join(dst, "build.json"), encoding="utf-8"))
-for slot, p in (d.get("material", {}).get("textures") or {}).items():
+mats = d.get("materials") or ([d["material"]] if d.get("material") else [])
+for md in mats:
+    for slot, p in (md.get("textures") or {}).items():
+        f = p if os.path.isabs(p) else os.path.join(src, p)
+        if os.path.exists(f):
+            shutil.copyfile(f, os.path.join(dst, os.path.basename(p)))
+            md["textures"][slot] = os.path.basename(p)
+for i, p in enumerate(d.get("shader_sources") or []):
     f = p if os.path.isabs(p) else os.path.join(src, p)
     if os.path.exists(f):
         shutil.copyfile(f, os.path.join(dst, os.path.basename(p)))
-        d["material"]["textures"][slot] = os.path.basename(p)
+        d["shader_sources"][i] = os.path.basename(p)
 json.dump(d, open(os.path.join(dst, "build.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
 PY
   ARGS+=(--build "$IN/build/build.json")
 fi
 [ -z "$FILL" ] || ARGS+=(--fill-missing "$FILL")
 
-echo "== 1. 脚本版贴图（描述引用 pugilist_arms_c.png 时用）"
-(cd "$HERE" && "$PY" arms_textures.py "$OUT/pugilist_arms_c.png")
+echo "== 1. 脚本版贴图（描述引用 pugilist_arms_c.png / _e.png 时用）"
+(cd "$HERE" && "$PY" arms_textures.py "$OUT/pugilist_arms_c.png" --emission "$OUT/pugilist_arms_e.png")
 
 echo "== 2. Blender（arms_external.py）"
 "$BLENDER" -b --factory-startup --disable-autoexec -P "$HERE/arms_external.py" -- "$REF" "$OUT" "${ARGS[@]}" --career "$CAREER" \
@@ -96,7 +103,7 @@ grep -E "^ARMS|Error|Traceback|不一致|缺|不存在|没有|之外" "$OUT/blen
 DESC="$(ls "$OUT"/*_build.json 2>/dev/null | head -1)"
 [ -n "$DESC" ] && grep -q "^ARMS done" "$OUT/blender.log" || { echo "Blender 没有产出（看 $OUT/blender.log）"; exit 1; }
 NAME="$("$PY" -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["bundle"])' "$DESC")"
-TEX=($("$PY" -c 'import json,sys; print(" ".join(sorted(set(json.load(open(sys.argv[1], encoding="utf-8"))["material"].get("textures", {}).values()))))' "$DESC"))
+TEX=($("$PY" -c 'import json,sys; d=json.load(open(sys.argv[1], encoding="utf-8")); m=d.get("materials") or [d["material"]]; print(" ".join(sorted({t for x in m for t in x.get("textures", {}).values()} | set(d.get("shader_sources", [])))))' "$DESC"))
 [ "$UNITY" = 1 ] || { echo "FBX 与描述：$OUT"; exit 0; }
 
 SRC_REL="Assets/GFModHand/$NAME/Source"

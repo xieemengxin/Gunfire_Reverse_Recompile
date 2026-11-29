@@ -1,0 +1,122 @@
+// 英雄模型构建入口（GFModHeroHandBuild / GFModHeroBodyBuild）共用的材质规则。
+//
+// 两类 shader（见 modkit/docs/hero_from_scratch.md 第 7 节、modkit/docs/character_shader_interface.md）：
+//   - 游戏 shader：材质用 Assets/Shaders/Placeholders/ 里的同名替身（属性表照抄游戏的，gfassets.shaderinfo placeholder 生成），
+//     替身打进单独的包并丢弃，游戏加载时按 model.json 的声明换回真 shader；
+//   - mod 自带 shader（注册类，名字必须是 GFMod/<mod id>/...）：源文件随构建描述一起放进作者目录（shader_sources），
+//     不在替身目录里，Unity 把它当材质的依赖打进同一个包，游戏里原样使用。
+// 贴图：按槽决定导入方式（数据贴图线性、法线贴图 NormalMap 类型）；接了贴图的槽按游戏 LWRP 材质面板的规则打开关键字
+// （_EmissionMap -> _EMISSION 等，只在 shader 声明了这个槽时）；接了 _EmissionMap 而没给 _EmissionColor 时取白色。
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using UnityEditor;
+using UnityEngine;
+
+public static class GFModMaterials
+{
+    public const string PlaceholderDir = "Assets/Shaders/Placeholders";
+    public const string ModShaderPrefix = "GFMod/";
+
+    /// <summary>贴图槽 -> 接上贴图后要打开的关键字（游戏 M1/Character 与 LWRP Lit 的材质面板同样的规则）。</summary>
+    public static readonly Dictionary<string, string> SlotKeywords = new Dictionary<string, string>
+    {
+        { "_EmissionMap", "_EMISSION" }, { "_MetallicGlossMap", "_METALLICSPECGLOSSMAP" }, { "_SpecGlossMap", "_METALLICSPECGLOSSMAP" },
+        { "_OcclusionMap", "_OCCLUSIONMAP" }, { "_BumpMap", "_NORMALMAP" },
+    };
+
+    /// <summary>存数据而不是颜色的贴图槽：线性导入（sRGB 关）。</summary>
+    public static readonly HashSet<string> LinearSlots = new HashSet<string>
+    {
+        "_MetallicGlossMap", "_SpecGlossMap", "_OcclusionMap", "_DissolveNoise", "_AnimationMask", "_FresnelDissolveNoise",
+    };
+
+    public static bool IsPlaceholder(Shader s)
+    {
+        var p = AssetDatabase.GetAssetPath(s);
+        return !string.IsNullOrEmpty(p) && p.Replace('\\', '/').StartsWith(PlaceholderDir + "/");
+    }
+
+    /// <summary>
+    ///     按名字取材质要用的 shader：游戏 shader 必须有替身；mod shader 必须在 sourceDir 下（随描述带来的源文件）、名字带 GFMod/ 前缀。
+    ///     kept 收集要原样打进包的 mod shader 名。
+    /// </summary>
+    public static Shader Resolve(string name, string sourceDir, ICollection<string> kept, Action<string> log)
+    {
+        var shader = Shader.Find(name);
+        if (shader == null)
+            throw new Exception("shader not found: " + name + "（游戏 shader 的替身在 " + PlaceholderDir + "；mod 自带 shader 要把源文件写进构建描述的 shader_sources）");
+        if (IsPlaceholder(shader))
+        {
+            if (name.StartsWith(ModShaderPrefix)) throw new Exception("mod shader " + name + " 不能放在替身目录 " + PlaceholderDir);
+            log("shader " + name + ": game (placeholder, discarded; the loader assigns the game's shader)");
+            return shader;
+        }
+        var path = AssetDatabase.GetAssetPath(shader).Replace('\\', '/');
+        if (!name.StartsWith(ModShaderPrefix)) throw new Exception("shader " + name + " 不是游戏 shader 的替身，mod 自带 shader 的名字必须以 " + ModShaderPrefix + " 开头（" + path + "）");
+        if (string.IsNullOrEmpty(sourceDir) || !path.StartsWith(sourceDir.TrimEnd('/') + "/"))
+            throw new Exception("mod shader " + name + " 不是这次构建带来的源文件（在 " + path + "，应在 " + sourceDir + "）");
+        if (!kept.Contains(name)) kept.Add(name);
+        log("shader " + name + ": mod (kept in the bundle) <- " + path);
+        return shader;
+    }
+
+    public static void ImportTexture(string assetPath, string slot, int maxSize, bool pointClamp)
+    {
+        AssetDatabase.ImportAsset(assetPath, ImportAssetOptions.ForceSynchronousImport);
+        var ti = (TextureImporter)AssetImporter.GetAtPath(assetPath);
+        if (ti == null) throw new Exception("texture not found: " + assetPath);
+        ti.textureType = slot == "_BumpMap" ? TextureImporterType.NormalMap : TextureImporterType.Default;
+        ti.sRGBTexture = slot != "_BumpMap" && !LinearSlots.Contains(slot);
+        ti.alphaSource = TextureImporterAlphaSource.FromInput;
+        ti.alphaIsTransparency = false;
+        ti.maxTextureSize = maxSize;
+        if (pointClamp)
+        {
+            ti.mipmapEnabled = false; ti.filterMode = FilterMode.Point; ti.wrapMode = TextureWrapMode.Clamp;
+            ti.textureCompression = TextureImporterCompression.Uncompressed;
+        }
+        else
+        {
+            ti.mipmapEnabled = true; ti.wrapMode = TextureWrapMode.Repeat;
+            ti.textureCompression = TextureImporterCompression.CompressedHQ;
+        }
+        ti.SaveAndReimport();
+    }
+
+    /// <summary>建材质：贴图（槽 -> 资源路径，已导入）、颜色、数值、额外关键字。只接 shader 声明过的槽，没声明的记一行日志跳过。</summary>
+    public static Material Make(string name, Shader shader, IDictionary<string, string> textures, IDictionary<string, Color> colors,
+                                IDictionary<string, float> floats, IEnumerable<string> keywords, Action<string> log)
+    {
+        var mat = new Material(shader) { name = name };
+        var on = new List<string>();
+        foreach (var kv in textures ?? new Dictionary<string, string>())
+        {
+            if (!mat.HasProperty(kv.Key)) { log("material " + name + ": shader " + shader.name + " has no texture slot " + kv.Key + ", skipped"); continue; }
+            var tex = AssetDatabase.LoadAssetAtPath<Texture>(kv.Value);
+            if (tex == null) throw new Exception("texture not loaded: " + kv.Value);
+            mat.SetTexture(kv.Key, tex);
+            string kw;
+            if (SlotKeywords.TryGetValue(kv.Key, out kw) && !on.Contains(kw)) on.Add(kw);
+        }
+        foreach (var kv in colors ?? new Dictionary<string, Color>())
+            if (mat.HasProperty(kv.Key)) mat.SetColor(kv.Key, kv.Value);
+            else log("material " + name + ": no color property " + kv.Key + ", skipped");
+        if (textures != null && textures.ContainsKey("_EmissionMap") && mat.HasProperty("_EmissionColor") && (colors == null || !colors.ContainsKey("_EmissionColor")))
+            mat.SetColor("_EmissionColor", Color.white);
+        foreach (var kv in floats ?? new Dictionary<string, float>())
+            if (mat.HasProperty(kv.Key)) mat.SetFloat(kv.Key, kv.Value);
+            else log("material " + name + ": no float property " + kv.Key + ", skipped");
+        foreach (var k in keywords ?? Enumerable.Empty<string>()) if (!on.Contains(k)) on.Add(k);
+        foreach (var k in on) mat.EnableKeyword(k);
+        log("material " + name + " shader=" + shader.name + " textures=" + string.Join(",", (textures ?? new Dictionary<string, string>()).Keys.ToArray())
+            + " keywords=" + string.Join(",", mat.shaderKeywords));
+        return mat;
+    }
+
+    /// <summary>替身包：只收替身目录里的 shader（mod 自带的不进，留在 mod 包里）。</summary>
+    public static string[] PlaceholderShaders()
+    {
+        return AssetDatabase.FindAssets("t:Shader", new[] { PlaceholderDir }).Select(AssetDatabase.GUIDToAssetPath).ToArray();
+    }
+}
