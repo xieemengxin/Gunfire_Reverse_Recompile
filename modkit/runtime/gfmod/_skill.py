@@ -448,19 +448,20 @@ def pellet_scale(oSkill):
 WEAPON_CRAZY_EFF = 20000     # damage="weapon" 且没有当前武器时的弱点倍率兜底（原版霰弹 1202 的值；WeaponDamage 直接下标取 m_Cache['CrazyEff']）
 
 
-def deal(cls, oSkill, att=None):
+def deal(cls, oSkill, att=None, explosion=None):
     """按本节点声明的 damage 结算这一击（受击者 = m_Update['CurVID']），att 是游戏内部的伤害数（与 PerformDamage 的 Att 同单位）。
     damage="skill"（缺省）：cl_action.PerformDamage —— 技能伤害（ReceivePerform，DAM_TYPE_PERFORM）。
     damage="weapon"：cl_action.WeaponDamage —— 武器伤害（ReceiveAttack，DAM_TYPE_WEAPON；先发 MSG_WAR_ATTACK / MSG_WAR_ATTACKED，
       武器向的铭刻 / 秘卷 / 天赋、幸运一击、隐藏门（秘境门）的破门判定（rewardpf/p6507 监听 MSG_WAR_ATTACK 写 CanBreakHideBuild）都认它）。
       做法同原版 p9516 / p1668：这一击的 Att 换进 m_Cache['Att'] 后 WeaponDamage(skill, {'Att': 100})（PF 增益照原版加在这 100% 上），完了换回；
       霰弹的同一轮里第一发之后带 SubTrajectory=1（MSG_WAR_MAIN_ATTACK 每轮一次，与原版霰弹相同）。返回 True 表示交给了游戏。
-    声明式 damage（{"kind", "base", "scale", "fallback"} / W("DPS", scale=…)）：伤害数由平台按底数算（_wdamage.amount），att 是倍率（缺省 1）。"""
+    声明式 damage（{"kind", "base", "scale", "fallback"} / W("DPS", scale=…)）：伤害数由平台按底数算（_wdamage.amount），att 是倍率（缺省 1）。
+    explosion：None 跟节点的 explosion；True / False 这一击按 / 不按"爆炸"结算（武器伤害才有区别：WeaponDamage 的 sendPFMsg）。"""
     dVals = _cache(oSkill)['nodes'].get(cls.m_SID) or cls._gf_fixed
     dSpec = S.damage_spec(dVals.get('damage'))
     if dSpec is not None:
         from . import _wdamage
-        return _wdamage.deal(cls, oSkill, dSpec, att)
+        return _wdamage.deal(cls, oSkill, dSpec, att, explosion)
     if att is None:
         diag('deal-noatt-%s' % cls.m_SID, 'logic deal-error sid=%s node=%s: damage=%r needs cls.deal(skill, att)' % (cls._gf_sid, cls.m_SID, dVals.get('damage')), 3)
         return False
@@ -470,7 +471,23 @@ def deal(cls, oSkill, att=None):
     if dVals.get('damage', 'skill') != 'weapon':
         _game('cl_action').PerformDamage(oSkill, {'Att': iAtt})
         return True
-    return settle_weapon(oSkill, iAtt)
+    return settle_weapon(oSkill, iAtt, bExplosion=bool(explosion))
+
+
+def deal_to(cls, oSkill, victim, att=None, explosion=None):
+    """deal 的同一结算，打给另一个受击者（对象或 ID）：结算期间 m_Update['CurVID'] 换成它、完了换回（同 fx.knockback 撞墙 / 撞人的追加伤害）。
+    用于"命中时在它周围引爆"一类效果（周围的敌人用 fx.enemies_near 取）。受击者不存在 / 已死返回 False。"""
+    iVid = getattr(victim, 'm_ID', victim)
+    oV = oSkill.m_Game.GetObject(iVid) if iVid is not None else None
+    if oV is None or oV.IsDead():
+        return False
+    diag('deal-to-%s-%s' % (cls._gf_sid, cls.m_SID), 'logic deal-to sid=%s node=%s victim=%s ratio=%s explosion=%s' % (cls._gf_sid, cls.m_SID, iVid, att, explosion))
+    oOld = oSkill.m_Update.get('CurVID', _MISSING)
+    oSkill.m_Update['CurVID'] = iVid
+    try:
+        return deal(cls, oSkill, att, explosion)
+    finally:
+        _restore(oSkill.m_Update, 'CurVID', oOld)
 
 
 _MISSING = object()
@@ -949,6 +966,7 @@ def _make_node_class(iSID, iIndex, dNode, sModName):
         'hits': classmethod(hits),
         'pellet_scale': classmethod(lambda cls, oSkill: pellet_scale(oSkill)),   # 霰弹：当前这发的距离衰减倍数
         'deal': classmethod(deal),                                               # 按节点的 damage（skill / weapon / 声明式）结算这一击
+        'deal_to': classmethod(deal_to),                                         # 同一结算打给另一个受击者（周围引爆之类）
         'weapon_value': classmethod(lambda cls, oSkill, sName: _weapon_value(cls, oSkill, sName)),   # 这次施放的主武器输出（Att / ShotDamage / DPS…）
         'chain': classmethod(lambda cls, oSkill: _cur_loop(oSkill)),             # per_trajectory：当前是第几条链（第几发弹丸）
         '_gf_weapon': False,

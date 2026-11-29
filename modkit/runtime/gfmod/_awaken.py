@@ -135,9 +135,12 @@ def collect_grade(decl):
 
 # ---- 等级与修正 ----
 def hero_of(who):
-    """技能对象 -> 施放者；英雄对象原样返回。"""
+    """技能对象 -> 施放者；被动 / 状态里的 Unit（ctx.owner）-> 游戏对象；英雄对象原样返回。"""
     if who is None:
         return None
+    from . import _ctx
+    if isinstance(who, _ctx.Unit):
+        return who.raw
     if hasattr(who, 'GetAttack') and not hasattr(who, 'm_HeroPerform'):
         try:
             return who.GetAttack()

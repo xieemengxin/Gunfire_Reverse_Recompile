@@ -498,12 +498,16 @@ class FistStance:
 
 ## 平台效果：击退（`gfmod.fx.knockback`）
 
-**用法**：`fx.knockback(skill, victim=None, dir=None, distance=6.0, time=0.4, lift=0.0, stun=0.3, wall_att=0, wall_stun=0.6, falloff=None, anim=True)`，在节点的 `Hit` 里调用。
+**用法**：`fx.knockback(skill, victim=None, dir=None, distance=6.0, time=0.4, lift=0.0, stun=0.3, wall_att=0, wall_stun=0.6, falloff=None, anim=True, away_from=None, airborne_scale=1.0, hit_others=None)`，在节点的 `Hit` 里调用
+（第一个参数也可以是英雄对象：被动 / 护盾回调里没有技能对象时，方向用 `dir` / `away_from`，撞墙 / 撞人的追加伤害因为没有技能对象而跳过）。
 
 - `dir`：水平方向；缺省取这次施放最近一个节点的方向（冲刺 / 出拳方向，生成的节点在 `InitSuccess` 里从客户端数据记下），再没有就从施放者指向目标。节点类上有 `cls.direction(skill)`、`cls.origin(skill)`（DirectPos 是球心）、`cls.hits(skill)`。
 - `distance / time`：推多远、用多久（速度 = 距离 / 时间）；`lift`：低弧线上抛高度（复用击飞的客户端表现，0 不抛）；`stun`：推完后再硬直多久。
 - `falloff=(中心, 半径, 边缘系数)`：离中心越远推得越近，主目标最远。
 - `wall_att / wall_stun`：途中撞墙追加的伤害（`PerformDamage` 的 Att）与硬直。
+- `hit_others={"att": 伤害, "stun": 秒, "radius": 米}`：被推的目标沿途撞到别的敌人（示例觉醒"借力打力"）。推动期间每 2 帧取一次它的逻辑层位置（`PushMove` 是逻辑层位移，撞墙检查读的也是它），
+  `radius`（0.3–5，缺省 1.5）内、且不在起点后方（沿推动方向的投影 ≥ 0）的其它活着的怪物（`_cast.targets_in` = 游戏的 `GetAttackTargetList` 球形）每只在这一次推里只算一次：
+  追加 `att`（`PerformDamage`，`CurVID` 临时换成它，与撞墙追加同一写法；技能已结束就跳过）并 `fx.stun(…, time=stun)`（0 不晕；Boss / 免定身照常不吃）。日志 `GFDIAG knock collide victim=… other=… damage=… stun=True|False`。
 - 参数范围：`0.5 ≤ distance ≤ 30`、`0.1 ≤ time ≤ 2`、`0 ≤ lift ≤ 4`、`0 ≤ stun / wall_stun ≤ 5`，越界抛 `ValueError`。
 - 免疫（返回 False）：Boss、免击退（`FIGHT3_KEY_IGNOREKNOCKBACK`）、跳跃 / 飞行中、没有移动控制、非怪物、已死亡；推动本身被拒（例如正在被击飞定身，定身禁止被推）也返回 False。
 
@@ -517,6 +521,31 @@ class FistStance:
 
 **日志**：每个目标一行 `GFDIAG knock start victim=… dir=(x,z) dist=… time=… speed=… lift=… stun=…`，或 `GFDIAG knock skip victim=… reason=…`；推完一行 `GFDIAG knock end victim=… moved=… expected=… wall=0/1 wall_damage=…`。
 每个节点结束时逻辑层写 `GFDIAG skill logic node-end sid=… node=… hits=…`，客户端写 `skill node end … hits=…`；后续节点因为没命中而不建时写 `chain-stop`。
+
+**冲刺"贯穿"**：`stop_on_hit` 等布尔节点参数可以被觉醒按 0 / 1 修正（`{"skill": 9081, "param": "Dash.stop_on_hit", "add": [0, 0, -1]}`：3 级关掉），两层同一条（见 `hero_from_scratch.md`「觉醒」）。
+`WinkPos` 关掉 `stop_on_hit` 后客户端冲满距离（`EnableShow` 的 `hitOver`），逻辑层路径上的每个受击者都调一次节点的 `Hit`；示例崩山步满级在冲刺节点的 `Hit` 里对每个敌人出拳并打飞，拳击节点跳过已经打过的。
+
+## 平台效果：冷却 / 充能与触发控制（觉醒常用）
+
+都在逻辑层；冷却与充能走英雄技能容器（`cl_container/performcon.py`）自己的接口，改完它们自己发 `GS2CColdTimeAdd`，客户端技能栏和按充能分段的准星（`@mode(crosshair=)`，读同步来的冷却与 `MaxCover`）跟着变，不另建通道。
+`who` 可以是技能对象（取施放者；`sid` 缺省取它自己的技能号 `m_Base['pfid']`）、英雄对象或被动里的 `ctx.owner`。
+
+| 函数 | 做法 / 依据 | 返回 |
+|---|---|---|
+| `fx.refund_cooldown(skill, 秒, sid=None)` | `ModifyColdTime(sid, -帧)`：当前这一格的剩余冷却减少（不会减成负的） | 是否交给了游戏 |
+| `fx.refund_charge(who, sid, n=1)` | 返还 n 格充能（单格技能 = 冷却直接转好）：`DelCoverColdTime(sid)`——总冷却减一格的时长。原版"刷新技能冷却"同一个入口：`cl_action/ac_pfative.py:1530-1538 DelAttackPerformCoverCD`、`cl_evact/__init__.py:1513-1518 EventCBRefreshPerformColdTime`、`customaction.py:1575`。不在冷却中就停 | 实际返还的格数 |
+| `fx.advance_recharge(who, sid, 比例)` | 正在恢复的那一格推进 `比例`（(0, 1]，按那一格的总时长，不跨格）：`ModifyColdTime(sid, -GetMaxColdTime × 比例)`，原版"按最大冷却的百分比减冷却"同一写法（`ac_pfative.py:1492-1495`、`cl_evact/__init__.py:1502-1507`；`ModifyColdTime` 把减少量夹到当前这一格的剩余，`performcon.py:312-330`） | 推进的秒数 |
+| `fx.charges_left(who, sid)` | `GetCover(sid)`：可用的格数（单格技能：1 好了 / 0 冷却中） | 整数 |
+| `fx.internal_cooldown(who, key, 秒)` | 内置冷却：好了返回 True 并开始计时，没好返回 False；每个英雄每个 key 一份（存在英雄对象上，按游戏帧）。`fx.cooldown_ready(who, key)` 只查不占 | True / False |
+| `fx.once_per_control(受击者, key)` | 受击者此刻在本平台的控制里（`is_controlled`），且 key 在这一段连续的控制里还没触发过（控制结束前被新的击飞 / 击退 / 击晕续上算同一段）——"打受控的敌人触发，每次受控一次" | True / False |
+| `fx.chance(p)` | 概率判定，随机源与被动 `@on(chance=)` 相同（`_effect.g_Rng`，逻辑层权威；测试可换种子） | True / False |
+| `fx.enemies_near(who, 半径, center=None, exclude=())` | `center`（坐标 / 对象，缺省 who 的位置）半径内活着的怪物，去掉 `exclude`（对象或 ID）；取目标同 `fx.area` | 对象列表 |
+| `cls.deal_to(skill, 受击者, 倍率, explosion=None)`（节点类方法） | 与 `cls.deal` 同一结算，打给另一个受击者：`m_Update['CurVID']` 临时换成它、完了换回（同撞墙追加）；`explosion=True` 按爆炸结算（武器伤害 `sendPFMsg`，爆炸类铭刻 / 秘卷认它）。日志 `GFDIAG skill logic deal-to …` | 受击者已死 / 不在返回 False |
+
+时机：玩家技能的冷却在出手时就开始（`CPerform.UsePerform` 先 `AddColdTime` 再 `DoAction`，`cl_perform/mobject.py:442-447`），所以节点 `Hit` 里"击杀重置冷却"、技能 `Start` 里"这一发不耗充能 / 打空时推进"读到的都是扣过这一次之后的状态。
+示例（`example_brawler`）：回身拳（崩拳击杀 → `refund_charge(skill, 9081)`，内置冷却 3 秒）、余弹回填（手炮击杀返还 1 发；主要技能命中 `advance_recharge(skill, 9091, 0.15)`）、
+扩容弹仓满级（`Start` 里 `charges_left == 0` 时 `advance_recharge(…, 0.5)`）、枪炮同源满级（`Start` 里 `chance(0.25)` 时 `refund_charge`）、连环劲（`refund_cooldown(…, sid=其余主要技能)`，满级 `refund_charge(…, 9083)`）、
+引爆（`once_per_control` + `enemies_near` + `cls.deal_to(…, explosion=True)`）。日志：`GFDIAG fx refund-charge hero=… sid=… n=… done=… cover=…`、`GFDIAG fx advance-recharge … frames=… cover=…`、`GFDIAG fx refund-cooldown …`。
 
 ## 平台效果：击飞（`gfmod.fx.launch`）
 

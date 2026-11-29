@@ -272,8 +272,8 @@ def amount(cls, oSkill, spec, ratio=1.0):
     return int(round(fAtt)), oSource, 'base=%s src=%s total=%d share=1/%d falloff=%.3f ratio=%.3f' % (spec['base'], sSrc, fTotal, iShare, fK, fRatio)
 
 
-def deal(cls, oSkill, spec, ratio=None):
-    """声明式 damage 的结算：cls.deal(skill) / cls.deal(skill, 倍率)，或没写 Hit 时平台自动调。"""
+def deal(cls, oSkill, spec, ratio=None, explosion=None):
+    """声明式 damage 的结算：cls.deal(skill) / cls.deal(skill, 倍率)，或没写 Hit 时平台自动调。explosion：None 跟节点的 explosion。"""
     from . import _skill
     iAtt, dSource, sInfo = amount(cls, oSkill, spec, 1.0 if ratio is None else ratio)
     iSID = getattr(cls, '_gf_sid', 0)
@@ -285,4 +285,5 @@ def deal(cls, oSkill, spec, ratio=None):
         _game('cl_action').PerformDamage(oSkill, {'Att': iAtt})
         return True
     dVals = _skill._cache(oSkill)['nodes'].get(cls.m_SID) or getattr(cls, '_gf_fixed', {})
-    return _skill.settle_weapon(oSkill, iAtt, dSource, bool(dVals.get('explosion', False)))     # 爆炸节点同 fx.weapon_damage(explosion=True)
+    bBoom = bool(dVals.get('explosion', False)) if explosion is None else bool(explosion)
+    return _skill.settle_weapon(oSkill, iAtt, dSource, bBoom)     # 爆炸节点同 fx.weapon_damage(explosion=True)

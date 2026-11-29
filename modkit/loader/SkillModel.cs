@@ -39,6 +39,13 @@ public static class SkillMath
     public static double ValueMine(SkillNodeRow node, string name, double ratio, double fallback = 0, Func<string, double?> weaponAttr = null) =>
         AwakenMods.Adjust(node.SkillSid, node.Name + "." + name, Value(node, name, ratio, fallback, weaponAttr));
 
+    /// <summary>节点的布尔参数（声明值；没写为 false）。</summary>
+    public static bool Flag(SkillNodeRow node, string name) => node.Flag.TryGetValue(name, out var b) && b;
+
+    /// <summary>自己放的技能：布尔参数按 0 / 1 再算本地英雄的觉醒修正（_skillspec.mod_value 的 bool 规则：夹到 [0, 1]，&gt;= 0.5 为真）。</summary>
+    public static bool FlagMine(SkillNodeRow node, string name) =>
+        AwakenMods.Adjust(node.SkillSid, node.Name + "." + name, Flag(node, name) ? 1 : 0) >= 0.5;
+
     /// <summary>W 绑定的值：属性 × Scale + Add（取不到用 Default），夹到 [Min, Max]，整数参数四舍六入五成双取整（_skillspec.w_value）。</summary>
     public static double WValue(WBinding w, double? raw)
     {

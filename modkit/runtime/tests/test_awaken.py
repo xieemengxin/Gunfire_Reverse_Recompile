@@ -188,6 +188,24 @@ def test_node_values_use_mods_at_cast(game):
     assert sk.node_values_of(dash, Skill(), 0.0)['distance'] == 12.0
 
 
+def test_bool_node_params_toggle_by_level(game):
+    # 布尔节点参数按 0 / 1 修正（add -1 关掉、+1 打开，夹到 [0, 1]，>= 0.5 为真）：崩拳"满级贯穿"= Dash.stop_on_hit 在 3 级加 -1
+    skills(game)
+    declare_scratch(game)
+    declare_awaken(game, mods=[{'skill': 9081, 'param': 'Dash.stop_on_hit', 'add': [0, 0, -1]}])
+    apply(game)
+    a = A()
+    S = importlib.import_module('gfmod._skillspec')
+    m = a.g_Specs[18501]['mods'][0]
+    assert (m['type'], m['min'], m['max']) == ('bool', 0.0, 1.0)
+    for lvl, want in ((1, True), (2, True), (3, False)):
+        h = hero_obj(game, levels={18501: lvl})
+        assert a.adjust_node(h, 9081, 'Dash', {'stop_on_hit': True, 'distance': 12.0})['stop_on_hit'] is want
+    assert S.mod_value(False, [1.0, 1.0, 'bool', 0.0, 1.0]) is True and S.mod_value(True, [5.0, 1.0, 'bool', 0.0, 1.0]) is True
+    with pytest.raises(S.SpecError):
+        S.check_mods('x', [{'skill': 9081, 'param': 'Dash.target', 'add': 1}], 3, lambda sid: {'Dash': 'WinkPos'})   # 枚举 / 字符串参数不能修正
+
+
 def test_enable_disable_callbacks_and_attrs(game):
     seen = []
     skills(game)

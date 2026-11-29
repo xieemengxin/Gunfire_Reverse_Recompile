@@ -55,6 +55,69 @@ def test_overshield_keeps_other_sources(game):
     assert hero.ExcessShield() == 3000                  # 只收回自己给的
 
 
+def _hurt(hero, excess_lost):
+    """受伤：先扣过量护盾（游戏 TrueModify 的 iCalExcess），然后 HPModifyDam 照例给受击者发 MSG_WAR_REVTOTALDAM（全被护盾吃掉也发，cl_warrior.py:1090）。"""
+    from fakeworld import send
+    hero.TrueModifyExcessAttr('Shield', -excess_lost, 0)
+    send(hero, 'MSG_WAR_REVTOTALDAM', {'AID': 5, 'CurVID': hero.m_ID, 'TotalDam': [excess_lost, 0, 0], 'ExcessChange': [], 'DeductionDamage': 0})
+
+
+def test_overshield_source_left_and_on_expire(game):
+    w = FakeGame()
+    hero = FakeUnit(w, 1, 'hero')
+    hero.m_Shield = 5000
+    fx = _fx(game)
+    got = []
+    assert fx.overshield(hero, 20, 2.0, source='guard', on_expire=lambda h, left: got.append(('a', h.m_ID, left))) == 20
+    assert fx.overshield(hero, 15, 2.0, source='guard', on_expire=lambda h, left: got.append(('b', h.m_ID, left))) == 15
+    assert len(hero._gfmod_overshield) == 1              # 同一来源、同一帧到期：合成一份（一个定时器、到期一次回调，回调取最新给的）
+    fx.overshield(hero, 10, 4.0, source='relic')
+    assert fx.overshield_left(hero, 'guard') == 35 and fx.overshield_left(hero, 'relic') == 10 and fx.overshield_left(hero) == 45
+    _hurt(hero, 1500)                                    # 被打掉的 15 先算在先到期的那份（guard）上
+    assert fx.overshield_left(hero, 'guard') == 20 and fx.overshield_left(hero, 'relic') == 10
+    w.seconds(2.1)
+    assert got == [('b', 1, 20)]                          # 到期：回调拿到这一份没被打掉的部分（面板数），随后收回
+    assert fx.overshield_left(hero, 'guard') == 0 and hero.ExcessShield() == 1000
+    assert fx.overshield_left(hero, 'nobody') == 0 and fx.overshield_left(FakeUnit(w, 2, 'hero')) == 0
+
+
+def test_overshield_on_break_per_source(game):
+    w = FakeGame()
+    hero = FakeUnit(w, 1, 'hero')
+    hero.m_Shield = 5000
+    fx = _fx(game)
+    broke = []
+    fx.overshield(hero, 20, 3.0, source='guard', on_break=lambda h: broke.append(('first', h.m_ID)))
+    w.seconds(0.5)
+    fx.overshield(hero, 10, 3.0, source='guard', on_break=lambda h: broke.append(('second', h.m_ID)))
+    fx.overshield(hero, 10, 3.0, source='relic')
+    _hurt(hero, 2500)
+    assert broke == []                                   # guard 还剩 5（被打掉的先算在先到期的那份上）
+    _hurt(hero, 500)
+    assert broke == [('second', 1)]                      # 同一来源合计打光：调一次（最近给的那份的回调）
+    _hurt(hero, 300)                                     # 再挨打（扣的是 relic）：不重复
+    assert broke == [('second', 1)] and fx.overshield_left(hero, 'relic') == 7
+    fx.overshield(hero, 5, 1.0, source='guard', on_break=lambda h: broke.append(('third', h.m_ID)))
+    _hurt(hero, 1200)                                    # 新给的 guard（1 秒）最先到期、先扣它；连同 relic 一起打光
+    assert broke == [('second', 1), ('third', 1)]
+    w.seconds(3.5)                                       # 到期收回不算"打光"
+    assert broke == [('second', 1), ('third', 1)] and hero.ExcessShield() == 0
+    assert hero.m_EvtCtrl.Count() == 0                   # 没有带 on_break 的份了：受伤监听撤掉
+
+
+def test_overshield_expire_without_break_and_callback_errors_are_logged(game):
+    w = FakeGame()
+    hero = FakeUnit(w, 1, 'hero')
+    fx = _fx(game)
+    broke = []
+    fx.overshield(hero, 10, 1.0, source='guard', on_break=lambda h: broke.append(1), on_expire=lambda h, left: 1 / 0)
+    assert hero.m_EvtCtrl.Count() == 1
+    w.seconds(1.1)                                       # 回调出错：记日志，不影响收回
+    assert broke == [] and hero.ExcessShield() == 0 and hero.m_EvtCtrl.Count() == 0
+    with pytest.raises(ValueError):
+        fx.overshield(hero, 10, 1.0, on_expire='x')
+
+
 @pytest.mark.parametrize('amount,time', [(0, 1.0), (-1, 1.0), (5, 0), (5, 1000), (True, 1.0)])
 def test_overshield_args(game, amount, time):
     w = FakeGame()

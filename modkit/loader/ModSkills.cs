@@ -643,7 +643,7 @@ sealed partial class SkillRun
     static GO_ENUM.OBJ_TYPE Target(SkillNodeRow n) =>
         n.Str.TryGetValue("target", out var t) && t == "all" ? GO_ENUM.OBJ_TYPE.OBJ_ALL : GO_ENUM.OBJ_TYPE.OBJ_ENEMY;
 
-    static bool Flag(SkillNodeRow n, string name) => n.Flag.TryGetValue(name, out var b) && b;
+    bool Flag(SkillNodeRow n, string name) => Ctrl ? SkillMath.FlagMine(n, name) : SkillMath.Flag(n, name);     // 布尔参数：觉醒修正同 V，只算自己放的
 
     float V(SkillNodeRow n, string name, double fallback = 0) =>
         (float)(Ctrl ? SkillMath.ValueMine(n, name, Charge, fallback, WeaponAttr) : SkillMath.Value(n, name, Charge, fallback, WeaponAttr));     // 觉醒修正只算自己放的

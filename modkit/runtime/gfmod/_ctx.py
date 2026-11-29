@@ -115,21 +115,31 @@ def shield(oTarget, amount=None, ratio=None):
     return iAdd / float(SCALE)
 
 
-OVERSHIELD_ATTR = '_gfmod_overshield'     # 英雄身上本平台给的临时护盾：[[还剩多少（内部数）, 定时器键], ...]
+OVERSHIELD_ATTR = '_gfmod_overshield'     # 英雄身上本平台给的临时护盾：[{amount 内部数, key 定时器键, source, until 到期帧, seq, on_expire, on_break, broken}, ...]
+OVERSHIELD_WATCH = '_gfmod_overshield_watch'   # 受伤监听（on_break 用）是否挂着
+OVERSHIELD_BREAK_KEY = 'gfmod-overshield-break'
 OVERSHIELD_TIME = (0.1, 600.0)
 g_OverKey = [0]
 
 
-def overshield(oTarget, amount, time):
+def overshield(oTarget, amount, time, source=None, on_expire=None, on_break=None):
     """临时护盾：游戏的"过量护盾"（ExcessShield，cl_warrior.py:664-711 TrueModifyExcessAttr）——护盾上限与当前护盾同时 +amount，
     受伤时先扣它（TrueModify 的 iCalExcess，cl_warrior.py:813），客户端照原版显示（ExcessShield / ShieldMax 同步）。
     原版"陆吾遗物回盾"（st33473）同一做法：加时 CommonAddExcessAttr(+)，到期 CommonAddExcessAttr(-剩余)。
-    time 秒后收回这一次给的、还没被打掉的部分（多次叠加时被打掉的量优先算在先到期的那份上）。
-    总过量受游戏的 m_MaxExcessAttr 限制（缺省 100000 = 面板 1000）。amount 是面板数；返回实际加上的面板数。"""
+    time 秒后收回这一次给的、还没被打掉的部分（多次叠加时被打掉的量优先算在先到期的那份上，见 overshield_split）。
+    总过量受游戏的 m_MaxExcessAttr 限制（缺省 100000 = 面板 1000）。amount 是面板数；返回实际加上的面板数。
+    source：来源标签（任意可哈希的值；overshield_left 按它查剩余）。同一来源、同一帧到期的几份合成一份（一个定时器、到期回调一次，回调取最新给的）。
+    on_expire(英雄, 剩余面板数)：到期时调（收回之前；剩余可能是 0）。
+    on_break(英雄)：这一来源的临时护盾被伤害打光时调一次（同一来源有多份时按合计；到期收回不算；source=None 时每份各算各的）。
+      做法：有带 on_break 的份时给英雄挂一个 MSG_WAR_REVTOTALDAM 监听（HPModifyDam 每次结算都发，伤害全被护盾吃掉也发，cl_warrior.py:1088-1090），
+      收到后按 overshield_split 重算各份剩余；没有这样的份了就撤掉监听。"""
     if not _num(amount) or amount <= 0:
         raise ValueError('overshield: amount must be a positive panel number, got %r' % (amount,))
     if not _num(time) or not OVERSHIELD_TIME[0] <= time <= OVERSHIELD_TIME[1]:
         raise ValueError('overshield: time must be seconds in [%g, %g], got %r' % (OVERSHIELD_TIME + (time,)))
+    for sName, fn in (('on_expire', on_expire), ('on_break', on_break)):
+        if fn is not None and not callable(fn):
+            raise ValueError('overshield: %s must be a function, got %r' % (sName, fn))
     oTarget = raw_of(oTarget)
     if oTarget is None or oTarget.IsDead():
         return 0
@@ -138,37 +148,136 @@ def overshield(oTarget, amount, time):
     iGot = int(oTarget.ExcessShield()) - iBefore
     if iGot <= 0:
         return 0
-    g_OverKey[0] += 1
-    sKey = 'gfmod-overshield-%d' % g_OverKey[0]
+    from . import _fx
+    iFrames = _fx._frames(time)
+    iUntil = _fx._now(getattr(oTarget, 'm_Game', None)) + iFrames
     lGrants = getattr(oTarget, OVERSHIELD_ATTR, None)
     if lGrants is None:
         lGrants = []
         setattr(oTarget, OVERSHIELD_ATTR, lGrants)
-    lGrants.append([iGot, sKey])
-    from . import _fx
-    oTarget.Call_Out(lambda: expire_overshield(oTarget, sKey), _fx._frames(time), sKey)
-    _log.write('GFDIAG fx overshield target=%s add=%d time=%.2f excess=%d' % (getattr(oTarget, 'm_ID', '?'), iGot, time, int(oTarget.ExcessShield())))
+    g_OverKey[0] += 1
+    oSame = None
+    if source is not None:
+        for g in lGrants:
+            if g['source'] == source and g['until'] == iUntil and not g['broken']:
+                oSame = g
+                break
+    if oSame is not None:
+        oSame['amount'] += iGot
+        oSame['seq'] = g_OverKey[0]
+        oSame['on_expire'] = on_expire if on_expire is not None else oSame['on_expire']
+        oSame['on_break'] = on_break if on_break is not None else oSame['on_break']
+        sKey = oSame['key']
+    else:
+        sKey = 'gfmod-overshield-%d' % g_OverKey[0]
+        lGrants.append({'amount': iGot, 'key': sKey, 'source': source, 'until': iUntil, 'seq': g_OverKey[0],
+                        'on_expire': on_expire, 'on_break': on_break, 'broken': False})
+        oTarget.Call_Out(lambda: expire_overshield(oTarget, sKey), iFrames, sKey)
+    _watch(oTarget)
+    _log.write('GFDIAG fx overshield target=%s add=%d time=%.2f source=%s merged=%d excess=%d'
+               % (getattr(oTarget, 'm_ID', '?'), iGot, time, source, 1 if oSame is not None else 0, int(oTarget.ExcessShield())))
     return iGot / float(SCALE)
 
 
+def overshield_split(oTarget):
+    """本平台各份临时护盾此刻还剩多少：[(份, 剩余内部数)]，按到期先后排。还剩的总量 = min(当前过量, 各份之和)（原版别的来源给的过量不算在内），
+    被打掉的量（各份之和 - 还剩的总量）依次算在先到期的份上——与到期收回的规则一致。"""
+    lGrants = getattr(raw_of(oTarget), OVERSHIELD_ATTR, None) or []
+    if not lGrants:
+        return []
+    iSum = sum(g['amount'] for g in lGrants)
+    iPool = max(0, min(int(raw_of(oTarget).ExcessShield()), iSum))
+    iGone = iSum - iPool
+    lOut = []
+    for g in sorted(lGrants, key=lambda g: (g['until'], g['seq'])):
+        iEat = min(g['amount'], iGone)
+        iGone -= iEat
+        lOut.append((g, g['amount'] - iEat))
+    return lOut
+
+
+def overshield_left(oTarget, source=None):
+    """本平台给的临时护盾还剩多少（面板数）；source 给了时只算这个来源的。"""
+    oTarget = raw_of(oTarget)
+    if oTarget is None:
+        return 0
+    return sum(iLeft for g, iLeft in overshield_split(oTarget) if source is None or g['source'] == source) / float(SCALE)
+
+
+def _group(g):
+    return ('source', g['source']) if g['source'] is not None else ('key', g['key'])
+
+
+def _watch(oTarget):
+    """有还没打光的、带 on_break 的份时挂受伤监听，没有就撤掉。"""
+    bNeed = any(g['on_break'] is not None and not g['broken'] for g in getattr(oTarget, OVERSHIELD_ATTR, None) or [])
+    bHave = bool(getattr(oTarget, OVERSHIELD_WATCH, False))
+    if bNeed == bHave:
+        return
+    try:
+        M = _game('cl_msgcenter')
+        if bNeed:
+            M.AddFunction(oTarget, M.MSG_WAR_REVTOTALDAM, lambda oListener, dInfo: _on_hurt(oTarget), OVERSHIELD_BREAK_KEY, -1, 0, 0)
+        else:
+            M.DoneEvent(oTarget, M.MSG_WAR_REVTOTALDAM, OVERSHIELD_BREAK_KEY)
+        setattr(oTarget, OVERSHIELD_WATCH, bNeed)
+    except Exception:
+        _log.write('GFDIAG fx overshield-watch-error\n%s' % traceback.format_exc())
+
+
+def _on_hurt(oTarget):
+    """受伤结算后：某个来源（带 on_break、还没打光过）的各份合计剩 0 -> 都记成已打光，调最近给的那份的 on_break 一次。"""
+    try:
+        dLeft, dGrants = {}, {}
+        for g, iLeft in overshield_split(oTarget):
+            k = _group(g)
+            dLeft[k] = dLeft.get(k, 0) + iLeft
+            dGrants.setdefault(k, []).append(g)
+        lFire = []
+        for k, lG in sorted(dGrants.items(), key=lambda kv: str(kv[0])):
+            lLive = [g for g in lG if g['on_break'] is not None and not g['broken']]
+            if not lLive or dLeft[k] > 0:
+                continue
+            for g in lG:
+                g['broken'] = True
+            lFire.append((k, max(lLive, key=lambda g: g['seq'])['on_break']))
+        _watch(oTarget)
+        for k, fn in lFire:
+            _log.write('GFDIAG fx overshield-break target=%s group=%s' % (getattr(oTarget, 'm_ID', '?'), k[1]))
+            _callback('on_break', fn, oTarget)
+    except Exception:
+        _log.write('GFDIAG fx overshield-hurt-error\n%s' % traceback.format_exc())
+
+
+def _callback(sName, fn, *args):
+    try:
+        fn(*args)
+    except Exception:
+        _log.write('GFDIAG fx overshield-callback-error %s\n%s' % (sName, traceback.format_exc()))
+
+
 def expire_overshield(oTarget, sKey):
-    """到期：本平台给的临时护盾还剩 min(当前过量, 各份之和)；其它还没到期的份优先保留，这一份收回剩下的。"""
+    """到期：这一份还剩多少按 overshield_split 算（被打掉的先算在先到期的份上；其它还没到期的份优先保留），回调 on_expire 后收回剩下的。"""
     lGrants = getattr(oTarget, OVERSHIELD_ATTR, None) or []
-    lMine = [g for g in lGrants if g[1] == sKey]
+    lMine = [(g, iLeft) for g, iLeft in overshield_split(oTarget) if g['key'] == sKey]
     if not lMine:
         return 0
-    lGrants.remove(lMine[0])
+    g, iTake = lMine[0]
+    lGrants.remove(g)
     try:
-        iPool = min(int(oTarget.ExcessShield()), lMine[0][0] + sum(g[0] for g in lGrants))
-        iOthers = min(iPool, sum(g[0] for g in lGrants))
-        iTake = iPool - iOthers
+        if g['on_expire'] is not None:
+            _callback('on_expire', g['on_expire'], oTarget, iTake / float(SCALE))
+        iTake = min(iTake, int(oTarget.ExcessShield()))
         if iTake > 0:
             oTarget.TrueModifyExcessAttr('Shield', -iTake, 0)
-        _log.write('GFDIAG fx overshield-expire target=%s take=%d excess=%d' % (getattr(oTarget, 'm_ID', '?'), iTake, int(oTarget.ExcessShield())))
+        _log.write('GFDIAG fx overshield-expire target=%s source=%s take=%d excess=%d'
+                   % (getattr(oTarget, 'm_ID', '?'), g['source'], iTake, int(oTarget.ExcessShield())))
         return iTake
     except Exception:
         _log.write('GFDIAG fx overshield-expire-error\n%s' % traceback.format_exc())
         return 0
+    finally:
+        _watch(oTarget)
 
 
 def damage(oAttack, oVictim, amount, element=None, pfid=0, tips=True):
@@ -291,8 +400,11 @@ class Unit(object):
     def shield(self, amount=None, ratio=None):
         return shield(self.raw, amount, ratio)
 
-    def overshield(self, amount, time):
-        return overshield(self.raw, amount, time)
+    def overshield(self, amount, time, source=None, on_expire=None, on_break=None):
+        return overshield(self.raw, amount, time, source, on_expire, on_break)
+
+    def overshield_left(self, source=None):
+        return overshield_left(self.raw, source)
 
     def damage(self, amount, source=None, element=None):
         return damage(raw_of(source) or self.raw, self.raw, amount, element)
@@ -379,9 +491,9 @@ class Ctx(object):
     def shield(self, target=None, amount=None, ratio=None):
         return shield(raw_of(target) or self._owner, amount, ratio)
 
-    def overshield(self, amount, time, target=None):
+    def overshield(self, amount, time, target=None, source=None, on_expire=None, on_break=None):
         """临时护盾（面板数，time 秒后收回没被打掉的部分；见 overshield）。缺省给 owner。"""
-        return overshield(raw_of(target) or self._owner, amount, time)
+        return overshield(raw_of(target) or self._owner, amount, time, source, on_expire, on_break)
 
     def damage(self, target, amount, element=None):
         """对 target 造成伤害（来源 = owner；状态里来源 = 加状态的人，类型是持续伤害）。"""

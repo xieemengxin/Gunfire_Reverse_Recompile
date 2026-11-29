@@ -97,6 +97,16 @@ class Bloodlust:
 - `fx.overshield(target, amount, time)`：临时护盾（面板数）——游戏的"过量护盾" `ExcessShield`（`cl_warrior.py:664-711 TrueModifyExcessAttr`）：护盾上限与当前护盾同时 +amount，
   受伤时先扣它（`TrueModify` 的 `iCalExcess`，`cl_warrior.py:813`），客户端照原版显示。原版"陆吾遗物回盾"（`state/st33473.py`）同一做法：加时 `CommonAddExcessAttr(+)`、到期 `CommonAddExcessAttr(-剩余)`。
   `time` 秒后收回这一份还没被打掉的部分（多份叠加时被打掉的量优先算在先到期的那份上；原版别的来源给的过量护盾不动）；总过量受游戏的 `m_MaxExcessAttr`（缺省 100000 = 面板 1000）限制。返回实际加上的面板数。
+  完整写法 `fx.overshield(target, amount, time, source=None, on_expire=None, on_break=None)`（`ctx.overshield` / `Unit.overshield` 同参数）：
+  - `source`：来源标签（任意可哈希的值）。同一来源、同一帧到期的几份合成一份（一个定时器、到期回调一次，回调取最新给的）——"一拳打中三个敌人"的三份是一份。
+  - `fx.overshield_left(target, source=None)`：本平台给的临时护盾此刻还剩多少（面板数；给 `source` 只算这个来源的）。各份剩余按同一条规则分：还剩的总量 = min(当前 `ExcessShield`, 各份之和)，
+    被打掉的量依次算在先到期的份上（`_ctx.overshield_split`，与到期收回一致）。
+  - `on_expire(英雄, 剩余面板数)`：这一份到期时调（收回之前；剩余可能是 0）。
+  - `on_break(英雄)`：这一来源的临时护盾被伤害打光时调一次（同一来源多份按合计；到期收回不算；`source=None` 时每份各算各的）。做法：有带 `on_break` 的份时给英雄挂一个
+    `MSG_WAR_REVTOTALDAM` 监听（`cl_msgcenter.AddFunction`，键 `gfmod-overshield-break`；`HPModifyDam` 每次结算都发这条，伤害被护盾整个吃掉也发，`CL/cl_warrior.py:1088-1090`；
+    过量护盾在 `TrueModify → TrueModifyExcessAttr` 里先扣，`cl_warrior.py:813-818`），收到后重算各份剩余；没有这样的份了就撤掉监听。
+  - 回调里的异常记 `GFDIAG fx overshield-callback-error …` 后吞掉；日志 `GFDIAG fx overshield … source=… merged=0|1`、`overshield-expire … source=… take=…`、`overshield-break target=… group=…`。
+  - 示例拳师：硬气功的护盾都是 `source="iron_shirt"`；金钟罩（有这个来源的护盾时 `take_damage` 减伤、到期时 `on_expire` 把剩余的一半转拳意）、铁布衫满级（`on_break` 冲击波）、余烬（`@every(1.0)` 查 `overshield_left == 0` 就补一份）。
 - `fx.is_controlled(who)`：受击者此刻是否处在本平台的控制里（`fx.launch` 浮空中 / `fx.knockback` 位移或落地硬直 / `fx.stun`，含"落地后再晕"排上的）：返回种类或 None。原版的禁锢 / 冰冻不算。
 - `fx.untargetable(skill_or_hero, time, until_skill_end=True, drop_aggro=True)`：不可命中 + 怪物不选（见 `skill_from_scratch.md` "资源"一节下的说明）。
 

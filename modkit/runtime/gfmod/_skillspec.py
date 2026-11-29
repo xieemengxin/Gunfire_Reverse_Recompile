@@ -609,6 +609,8 @@ def mod_param_spec(param, kinds_of):
     if sKind is None:
         return None
     o = dict(PRIMITIVES.get(sKind, {}), **NODE_COMMON).get(sName)
+    if o is not None and o[0] == 'bool':
+        return ('bool', (0.0, 1.0))         # 布尔参数按 0 / 1 修正：add -1 关掉、+1 打开（夹到 [0, 1]，>= 0.5 为真；客户端 SkillMath.FlagMine 同一规则）
     return (o[0], o[3]) if o is not None and o[0] in ('float', 'int') else None
 
 
@@ -699,6 +701,8 @@ def mod_value(value, total):
         v = hi
     if typ == 'int':
         return int(round(v))
+    if typ == 'bool':
+        return v >= 0.5
     return v
 
 

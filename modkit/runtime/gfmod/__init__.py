@@ -23,7 +23,7 @@ from ._hooks import on_game_end, on_game_start, wrap
 from ._skill import W
 from ._effect import A, every, on
 
-__all__ = ['weapon', 'patch_weapon', 'attack', 'skill', 'mode', 'hero', 'awaken', 'grade', 'awaken_level', 'resource_value', 'resource_add', 'node', 'fx', 'charge', 'monster', 'level', 'act', 'game_map', 'on_game_start', 'on_game_end', 'wrap',
+__all__ = ['weapon', 'patch_weapon', 'attack', 'skill', 'mode', 'hero', 'awaken', 'grade', 'awaken_level', 'mode_of', 'resource_value', 'resource_add', 'node', 'fx', 'charge', 'monster', 'level', 'act', 'game_map', 'on_game_start', 'on_game_end', 'wrap',
            'passive', 'state', 'on', 'every', 'A', 'grant', 'revoke']
 __all__ += ['W']        # 武器技能的节点参数绑定到武器属性（gfmod.W，docs/weapon_fire.md）
 
@@ -162,7 +162,7 @@ def resource(id, max, gain=None, only_in_mode=None, decay=0.0, decay_delay=3.0, 
     return deco
 
 
-def awaken(sid, hero, name=None, desc=None, icon=None, max_level=1, weight=10, tree=1):
+def awaken(sid, hero, name=None, desc=None, icon=None, max_level=1, weight=10, tree=1, desc_max=None):
     # 英雄专属觉醒（局内拿金杯时三选一的升级）。从零生成觉醒模块（CTalent），不克隆原版觉醒。sid 取 9001–9999 的空号（与 @skill / @attack 共用号段）；
     # hero：没有 base 的 @hero（觉醒按它的 Career 归属）；max_level：最多几级（1–5，再次抽到同一个就升一级）；weight：金杯三选一里的相对权重；
     # tree：归到英雄 trees= 的第几棵树（1–3）；name / desc / icon 只有客户端用（desc 可写 {语言: [每级一条]}）。
@@ -171,9 +171,12 @@ def awaken(sid, hero, name=None, desc=None, icon=None, max_level=1, weight=10, t
     #   对本英雄 @skill / @resource 的参数做修正（值 = 基础 × mul + add，夹到参数范围；两层同一公式，客户端经广播得到等级）；
     # attrs = [{"attr": "HPMax", "add": 每级加值 | [..], "pct": 每级百分比 | [..]}]：英雄属性（随这一级生效、升级时换成新一级的值）；
     # on_gain(cls, hero, level)：classmethod，获得 / 升级时在逻辑层调用（自由代码）。技能回调里用 awaken_level(skill 或 hero, sid) 查等级。
+    # desc_max（只给 max_level=3）：满级多出的效果说明 {语言: 文本}；SDK 把它作为单独一行"满级：…"渲染进每一级的说明（不到满级时标"3 级解锁"），
+    #   效果本身在回调里按 awaken_level(...) >= 3 写。只有客户端用。
     def deco(cls):
         _registry.declare('awaken', _mod_id_of(cls), sid, None, cls,
-                          {'hero': hero, 'name': name, 'desc': desc, 'icon': icon, 'max_level': max_level, 'weight': weight, 'tree': tree})
+                          {'hero': hero, 'name': name, 'desc': desc, 'icon': icon, 'max_level': max_level, 'weight': weight, 'tree': tree,
+                           'desc_max': desc_max})
         return cls
     return deco
 
@@ -191,6 +194,12 @@ def awaken_level(who, sid):
     # 某个觉醒在这个英雄（或施放这个技能的英雄）身上的等级，0 = 没有
     from . import _awaken
     return _awaken.level_of(who, sid)
+
+
+def mode_of(who):
+    # 英雄（或施放这个技能的英雄、被动 ctx.owner）当前所在的形态 id（@mode），不在形态里为 None
+    from . import _awaken, _mode
+    return _mode.mode_of(_awaken.hero_of(who))
 
 
 def resource_value(who, id):

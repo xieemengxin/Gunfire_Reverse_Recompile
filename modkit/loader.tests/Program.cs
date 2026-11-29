@@ -613,6 +613,28 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
     var t3 = AwakenMath.Totals(new[] { (rows[0], 1), (g, 1) });
     Check("觉醒修正：觉醒与等级被动一起算（12 × 1.15 + 0.5 = 14.3）", Math.Abs(AwakenMath.Value(12, t3[(9081, "Dash.distance")]) - 14.3) < 1e-9);
 
+    // 布尔节点参数按 0 / 1 修正（_skillspec.mod_param_spec 给 bool 参数 (0, 1) 的范围，mod_value >= 0.5 为真）：满级"贯穿"= Dash.stop_on_hit 加 -1
+    var node = new SkillNodeRow { SkillSid = 9081, Name = "Dash" };
+    node.Flag["stop_on_hit"] = true;
+    var pierce = A(9503, new AwakenMod { Target = "skill", Skill = 9081, Param = "Dash.stop_on_hit", Add = new[] { 0.0, 0, -1 }, Mul = new[] { 1.0, 1, 1 }, Min = 0, Max = 1 });
+    var saved = AwakenMods.Current;
+    try
+    {
+        var flags = new List<bool>();
+        foreach (var lvl in new[] { 0, 1, 2, 3 })
+        {
+            AwakenMods.Current = AwakenMath.Totals(new[] { (pierce, lvl) });
+            flags.Add(SkillMath.FlagMine(node, "stop_on_hit"));
+        }
+
+        Check("觉醒修正：布尔参数 0 / 1（3 级 add -1 关掉 stop_on_hit；别人的技能、没写的参数不受影响）",
+            string.Join(",", flags) == "True,True,True,False" && SkillMath.Flag(node, "stop_on_hit") && !SkillMath.FlagMine(node, "pitch"), string.Join(",", flags));
+    }
+    finally
+    {
+        AwakenMods.Current = saved;
+    }
+
     // 从零英雄每级的行号（herogradepfdata 占位键 / sublimedata 英雄专属升华那一格）：个位 = 等级（界面按键 % 10 定格子）、各英雄各级不重、
     // 高于原版 sublimedata 的键（6531–6805）、不落进 @awaken / @grade 的被动号段
     var ids = new HashSet<int>();

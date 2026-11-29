@@ -262,15 +262,18 @@ def falloff_factor(vCenter, vPos, radius, far):
 
 
 def knockback(skill_or_attacker, victim=None, dir=None, distance=6.0, time=0.4, lift=0.0, stun=0.3,
-              wall_att=0, wall_stun=0.6, falloff=None, anim=True, away_from=None, airborne_scale=1.0):
+              wall_att=0, wall_stun=0.6, falloff=None, anim=True, away_from=None, airborne_scale=1.0, hit_others=None):
     """击退：在 @skill 节点的 Hit 里调用（victim 缺省为当前命中的目标）。
     dir：水平方向 (x, y, z)，缺省取这次施放最近节点的方向（冲刺 / 出拳方向），再没有就从施放者指向目标。
     distance / time：推出去的距离（米）与用时（秒）；lift：低弧线上抛的高度（米，0 不抛）；stun：推完后的硬直（秒）。
     wall_att：途中撞墙时追加的伤害（PerformDamage 的 Att，0 不加）；wall_stun：撞墙后再硬直多久。
     falloff：(中心点, 半径, 边缘系数)：离中心越远推得越近（主目标最远）。away_from：给一个点时沿"点 -> 目标"推（爆炸向外推）。
     airborne_scale：目标正在被击飞（浮空）时距离乘的倍率。击退打到正在被击飞的怪时接管（见文件头的受控状态规则）。
+    hit_others：{"att": 伤害, "stun": 秒, "radius": 米}——被推的目标沿途撞到别的敌人：每只（这一次推里）只算一次，追加 att 伤害（同 wall_att，需要技能还没结束）
+      并击晕 stun 秒（0 不晕）。见 _collide。
     生效返回 True，免疫 / 推不动返回 False。"""
     check_knock_args(distance, time, lift, stun, wall_att, wall_stun)
+    dOthers = check_hit_others(hit_others)
     if not _num(airborne_scale) or not 0.1 <= airborne_scale <= 5:
         raise ValueError('gfmod.fx.knockback: airborne_scale must be in [0.1, 5], got %r' % (airborne_scale,))
     oGame, iAttack, oVictim = _resolve(skill_or_attacker, victim)
@@ -371,7 +374,75 @@ def knockback(skill_or_attacker, victim=None, dir=None, distance=6.0, time=0.4, 
 
     oVictim.Remove_Call_Out(KNOCK_TIMER)
     oVictim.Call_Out(Check, _frames(time) + 1, KNOCK_TIMER)
+    if dOthers is not None:
+        _collide(skill_or_attacker, oSkill, oVictim, vPos, vDir, _frames(time), dOthers)
     return True
+
+
+COLLIDE_TIMER = 'gfmod_knock_collide'
+COLLIDE_STEP = 2                      # 撞人检测的采样间隔（帧）
+COLLIDE_RADIUS = (0.3, 5.0)
+
+
+def check_hit_others(hit_others):
+    """knockback(hit_others=) 的规范化：{"att": >= 0, "stun": 0 或 [0.1, 5] 秒, "radius": 米（缺省 1.5）}；None 原样返回。"""
+    if hit_others is None:
+        return None
+    if not isinstance(hit_others, dict) or set(hit_others) - set(['att', 'stun', 'radius']):
+        raise ValueError('gfmod.fx.knockback: hit_others must be {"att": damage, "stun": seconds, "radius": meters}, got %r' % (hit_others,))
+    att, st, rad = hit_others.get('att', 0), hit_others.get('stun', 0), hit_others.get('radius', 1.5)
+    if not _num(att) or att < 0:
+        raise ValueError('gfmod.fx.knockback: hit_others att must be a number >= 0, got %r' % (att,))
+    if not _num(st) or not (st == 0 or 0.1 <= st <= 5):
+        raise ValueError('gfmod.fx.knockback: hit_others stun must be 0 or seconds in [0.1, 5], got %r' % (st,))
+    if not _num(rad) or not COLLIDE_RADIUS[0] <= rad <= COLLIDE_RADIUS[1]:
+        raise ValueError('gfmod.fx.knockback: hit_others radius must be meters in [%s, %s], got %r' % (COLLIDE_RADIUS + (rad,)))
+    return {'att': att, 'stun': float(st), 'radius': float(rad)}
+
+
+def _collide(skill_or_attacker, oSkill, oVictim, vStart, vDir, iFrames, dOthers):
+    """被推的目标沿途撞人：推动期间每 COLLIDE_STEP 帧取一次它的位置，半径内、且不在起点后方（沿推动方向的投影 >= 0）的其它活着的敌人
+    （_cast.targets_in：游戏的 GetAttackTargetList 球形，只要怪物）各算一次：追加伤害（PerformDamage，CurVID 临时换成它，同撞墙追加）+ 击晕。"""
+    from . import _cast
+    iVid = getattr(oVictim, 'm_ID', None)
+    dSeen = set([iVid])
+    lLeft = [iFrames]
+
+    def Step():
+        try:
+            lLeft[0] -= COLLIDE_STEP
+            if oVictim.IsDead():
+                return
+            vNow = oVictim.GetPos()
+            for o in _cast.targets_in(oVictim, dOthers['radius'], vNow):
+                iOid = getattr(o, 'm_ID', None)
+                if iOid in dSeen:
+                    continue
+                vO = o.GetPos()
+                if (vO[0] - vStart[0]) * vDir[0] + (vO[2] - vStart[2]) * vDir[2] < 0:
+                    continue                      # 起点后方的不算（推的方向上才撞得到）
+                dSeen.add(iOid)
+                sDamage = '-'
+                if dOthers['att'] > 0:
+                    if oSkill is not None and getattr(oSkill, 'm_Base', None) and not getattr(oSkill, 'm_HaltRS', None):
+                        oOld = oSkill.m_Update.get('CurVID')
+                        oSkill.m_Update['CurVID'] = iOid
+                        try:
+                            _game('cl_action').PerformDamage(oSkill, {'Att': int(dOthers['att'])})
+                            sDamage = str(int(dOthers['att']))
+                        finally:
+                            oSkill.m_Update['CurVID'] = oOld
+                    else:
+                        sDamage = 'skipped(skill-ended)'
+                bStun = stun(skill_or_attacker, victim=o, time=dOthers['stun']) if dOthers['stun'] > 0 else False
+                _log.write('GFDIAG knock collide victim=%s other=%s damage=%s stun=%s' % (iVid, iOid, sDamage, bStun))
+            if lLeft[0] > 0:
+                oVictim.Call_Out(Step, COLLIDE_STEP, COLLIDE_TIMER)
+        except Exception:
+            _log.write('GFDIAG knock collide-error victim=%s\n%s' % (iVid, traceback.format_exc()))
+
+    oVictim.Remove_Call_Out(COLLIDE_TIMER)
+    oVictim.Call_Out(Step, COLLIDE_STEP, COLLIDE_TIMER)
 
 
 # ---- 击晕 ----
@@ -659,17 +730,25 @@ def shield(skill_or_hero, amount):
         return 0
 
 
-def overshield(target, amount, time):
+def overshield(target, amount, time, source=None, on_expire=None, on_break=None):
     """临时护盾 amount 点（面板数）：游戏的"过量护盾"（护盾上限与当前护盾同加，受伤先扣），time 秒后收回没被打掉的部分。
-    target：技能对象（给施放者）/ 英雄 / Unit。返回实际加上的面板数（夹到游戏的过量上限）。见 _ctx.overshield。"""
+    target：技能对象（给施放者）/ 英雄 / Unit。返回实际加上的面板数（夹到游戏的过量上限）。
+    source：来源标签（overshield_left 按它查；同来源同一帧到期的合成一份）；on_expire(英雄, 剩余面板数)：到期时；
+    on_break(英雄)：这一来源的被伤害打光时（一次）。见 _ctx.overshield。"""
     from . import _ctx
     try:
-        return _ctx.overshield(_target_of(target), amount, time)
+        return _ctx.overshield(_target_of(target), amount, time, source, on_expire, on_break)
     except ValueError:
         raise
     except Exception:
         _log.write('GFDIAG fx overshield-error\n%s' % traceback.format_exc())
         return 0
+
+
+def overshield_left(target, source=None):
+    """本平台给的临时护盾还剩多少（面板数；source 给了时只算这个来源的）。target：技能对象（施放者）/ 英雄 / Unit。"""
+    from . import _ctx
+    return _ctx.overshield_left(_target_of(target), source)
 
 
 def is_controlled(who, now=None):
@@ -702,6 +781,149 @@ def refund_cooldown(skill, seconds, sid=None):
     except Exception:
         _log.write('GFDIAG fx refund-cooldown-error sid=%s\n%s' % (iSid, traceback.format_exc()))
         return False
+
+
+def _perform_of(who, sid):
+    """(英雄, 技能容器, 技能号)：who 是技能对象时 sid 缺省取它自己的技能号（m_Base['pfid']）。"""
+    oHero = _target_of(who)
+    if sid is None:
+        dBase = getattr(who, 'm_Base', None)
+        sid = dBase.get('pfid') if isinstance(dBase, dict) else None
+    if isinstance(sid, bool) or not isinstance(sid, int):
+        raise ValueError('fx: sid must be a skill sid (or pass the skill object), got %r' % (sid,))
+    return oHero, getattr(oHero, 'm_Perform', None), sid
+
+
+def refund_charge(who, sid=None, n=1):
+    """返还 n 格充能（单格技能 = 冷却直接转好）：英雄技能容器的 DelCoverColdTime（总冷却减一格的时长并 GS2CColdTimeAdd，
+    客户端技能栏与按充能分段的准星跟着变）——原版"刷新技能冷却"同一个入口（cl_action/ac_pfative.py:1530-1538 DelAttackPerformCoverCD、
+    cl_evact/__init__.py:1513-1518 EventCBRefreshPerformColdTime）。who：英雄 / 技能对象（sid 缺省它自己）。返回实际返还的格数（满了就停）。"""
+    if isinstance(n, bool) or not isinstance(n, int) or n < 1:
+        raise ValueError('fx.refund_charge: n must be a positive integer, got %r' % (n,))
+    oHero, oCon, iSid = _perform_of(who, sid)
+    k = 0
+    try:
+        while k < n and oCon.InColdTime(iSid):
+            oCon.DelCoverColdTime(iSid)
+            k += 1
+        _log.write('GFDIAG fx refund-charge hero=%s sid=%d n=%d done=%d cover=%s' % (getattr(oHero, 'm_ID', '?'), iSid, n, k, oCon.GetCover(iSid)))
+    except Exception:
+        _log.write('GFDIAG fx refund-charge-error sid=%s\n%s' % (iSid, traceback.format_exc()))
+    return k
+
+
+def advance_recharge(who, sid=None, fraction=0.0):
+    """正在恢复的那一格冷却推进 fraction（(0, 1]，按那一格的总时长；不跨格）：ModifyColdTime(sid, -GetMaxColdTime × fraction)——
+    原版"按最大冷却的百分比减冷却"同一写法（cl_action/ac_pfative.py:1492-1495、cl_evact/__init__.py:1502-1507）；ModifyColdTime 把减少量夹到当前这一格的剩余并同步客户端。
+    不在冷却中时什么都不做。返回推进的秒数。"""
+    if not _num(fraction) or not 0 < fraction <= 1:
+        raise ValueError('fx.advance_recharge: fraction must be in (0, 1], got %r' % (fraction,))
+    oHero, oCon, iSid = _perform_of(who, sid)
+    try:
+        if not oCon.InColdTime(iSid):
+            return 0.0
+        iFrames = int(oCon.GetMaxColdTime(iSid) * fraction)
+        if iFrames <= 0:
+            return 0.0
+        oCon.ModifyColdTime(iSid, -iFrames)
+        _log.write('GFDIAG fx advance-recharge hero=%s sid=%d fraction=%.2f frames=%d cover=%s'
+                   % (getattr(oHero, 'm_ID', '?'), iSid, fraction, iFrames, oCon.GetCover(iSid)))
+        return iFrames / float(_game('cl_only').GAME_FRAME)
+    except Exception:
+        _log.write('GFDIAG fx advance-recharge-error sid=%s\n%s' % (iSid, traceback.format_exc()))
+        return 0.0
+
+
+def charges_left(who, sid=None):
+    """可用的充能格数（单格技能：1 = 冷却好了，0 = 冷却中）：技能容器的 GetCover。"""
+    oHero, oCon, iSid = _perform_of(who, sid)
+    try:
+        return int(oCon.GetCover(iSid))
+    except Exception:
+        return 0
+
+
+ICD_ATTR = '_gfmod_icd'
+
+
+def cooldown_ready(who, key):
+    """内置冷却 key 此刻是否好了（只查，不占用）。who：英雄 / 技能对象（按施放者算）/ Unit。"""
+    oHero = _target_of(who)
+    d = getattr(oHero, ICD_ATTR, None) or {}
+    return _now(getattr(oHero, 'm_Game', None)) >= d.get(key, -1)
+
+
+def internal_cooldown(who, key, seconds):
+    """内置冷却：key 好了就返回 True 并开始 seconds 秒的冷却，没好返回 False（"击杀重置冷却，内置冷却 3 秒"这类效果）。
+    每个英雄、每个 key 一份（存在英雄对象上，按游戏帧计；死亡 / 换关不清）。seconds 为 0 时总是 True。"""
+    if not _num(seconds) or seconds < 0:
+        raise ValueError('fx.internal_cooldown: seconds must be >= 0, got %r' % (seconds,))
+    oHero = _target_of(who)
+    if not cooldown_ready(oHero, key):
+        return False
+    if seconds > 0:
+        d = getattr(oHero, ICD_ATTR, None)
+        if d is None:
+            d = {}
+            setattr(oHero, ICD_ATTR, d)
+        d[key] = _now(getattr(oHero, 'm_Game', None)) + _frames(seconds)
+    return True
+
+
+def enemies_near(who, radius, center=None, exclude=()):
+    """center（坐标 / 对象；缺省 who 的位置）半径 radius 米内活着的敌人（怪物）列表，去掉 exclude 里的（对象或 ID）。
+    取目标同 fx.area（游戏的 GetAttackTargetList 球形）。who：英雄 / 技能对象（施放者）/ 怪物。"""
+    if not _num(radius) or not 0 < radius <= 50:
+        raise ValueError('fx.enemies_near: radius must be meters in (0, 50], got %r' % (radius,))
+    from . import _cast
+    lSkip = set(getattr(_target_of(x), 'm_ID', x) for x in exclude or ())
+    return [o for o in _cast.targets_in(_target_of(who), radius, center) if getattr(o, 'm_ID', None) not in lSkip]
+
+
+CTRL_ONCE_ATTR = '_gfmod_ctrl_once'
+
+
+def once_per_control(who, key):
+    """目标此刻处在本平台的控制里（is_controlled 非 None），且 key 在这一段连续的控制里还没触发过 -> True（并记下），否则 False。
+    连续：控制结束前又被击飞 / 击退 / 击晕续上（新的一次施加在上一段结束之前）算同一段。who：受击者 / Unit / 技能对象（取当前命中的受击者）。
+    用于"打受控的敌人时触发，每次受控只一次"一类效果；记号存在受击者对象上。"""
+    oVictim = victim(who) if who is not None and hasattr(who, 'm_Update') and hasattr(who, 'GetAttack') else _target_of(who)
+    if oVictim is None:
+        return False
+    iNow = _now(getattr(oVictim, 'm_Game', None))
+    d = ctrl_of(oVictim, iNow)
+    if d is None:
+        return False
+    iEnd = max(d['until'], d['land'])
+    dMarks = getattr(oVictim, CTRL_ONCE_ATTR, None)
+    if dMarks is None:
+        dMarks = {}
+        _set_attr(oVictim, CTRL_ONCE_ATTR, dMarks)
+    iMark = dMarks.get(key)
+    if iMark is not None and (iNow < iMark or d.get('start', iNow) < iMark):
+        dMarks[key] = max(iMark, iEnd)          # 同一段：记号跟着延长
+        return False
+    dMarks[key] = iEnd
+    return True
+
+
+def _set_attr(o, name, value):
+    try:
+        setattr(o, name, value)
+    except Exception:
+        pass
+
+
+def chance(p):
+    """按概率 p（0..1）返回 True / False。随机源与被动 @on(chance=) 相同（_effect.g_Rng；逻辑层权威，测试可换种子）。"""
+    if not _num(p) or not 0 <= p <= 1:
+        raise ValueError('fx.chance: p must be in [0, 1], got %r' % (p,))
+    if p <= 0:
+        return False
+    if p >= 1:
+        return True
+    from . import _effect
+    return _effect.g_Rng.random() < p
 
 
 # ---- 状态与即时效果（被动 / 状态的回调、技能回调里都能用；实现见 _state / _cast / _ctx） ----

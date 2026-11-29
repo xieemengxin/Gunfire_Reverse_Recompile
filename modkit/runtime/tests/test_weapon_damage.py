@@ -414,3 +414,22 @@ def test_explosion_node_sends_pf_message(game, monkeypatch):
     skill.m_Update['CurVID'] = 11
     oMod.CCartoon0.Hit(skill)
     assert seen == [True]
+
+
+def test_deal_to_other_victim_as_explosion(game, monkeypatch):
+    # cls.deal_to(skill, 受击者, 倍率, explosion=)：同一套结算打给另一个敌人（CurVID 临时换成它）；explosion=True 按爆炸结算（爆炸类铭刻 / 秘卷认它）
+    A = importlib.import_module('cl_action')
+    seen, done = [], []
+    monkeypatch.setattr(A, 'WeaponDamage', lambda oSkill, dW, dA, sendPFMsg=False: seen.append((oSkill.m_Update.get('CurVID'), oSkill.m_Cache.get('Att'), sendPFMsg)))
+
+    def hit(cls, skill):
+        cls.deal(skill)
+        if not done:
+            done.append(cls.deal_to(skill, 12, 3.0, explosion=True))
+            done.append(cls.deal_to(skill, 13, 1.0))                     # 已死：不打
+            done.append(skill.m_Update.get('CurVID'))
+    oMod = _cannon(game, {'base': 'dps', 'scale': 0.7}, hit=False, Hit=classmethod(hit))
+    _fire(oMod, FakeHero(FakeWeapon(501)), at=0.0, n=1, objects={12: FakeMonster(iID=12), 13: FakeMonster(iID=13, dead=True)})
+    per = 80000 * 0.7 / 12
+    assert seen == [(11, int(round(per)), False), (12, int(round(per * 3)), True)]
+    assert done == [True, False, 11]                                      # 打完换回当前受击者
