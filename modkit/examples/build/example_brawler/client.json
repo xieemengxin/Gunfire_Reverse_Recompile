@@ -731,8 +731,8 @@
         "English": "Hand Cannon"
       },
       "desc": {
-        "SimpleCN": "拳法形态下的左键：一发霰弹，准星周围散开十几颗弹丸，贴脸全中、远了散开衰减。4 发充能，逐发恢复。",
-        "English": "Fist Stance LMB: a shotgun blast of a dozen pellets around the crosshair: devastating up close, spreading and weakening with range. 4 charges, refilled one by one."
+        "SimpleCN": "拳法形态下的左键：一发霰弹，准星周围散开十几颗弹丸，贴脸全中、远了散开衰减。4 发充能，逐发恢复。伤害随变身时手持的主武器成长：一发全中约等于它 0.7 秒的输出，并享受它的铭刻与武器加成；没有主武器时按固定伤害。",
+        "English": "Fist Stance LMB: a shotgun blast of a dozen pellets around the crosshair: devastating up close, spreading and weakening with range. 4 charges, refilled one by one. Scales with the main weapon you held when entering the stance: a full blast is about 0.7 s of its output and benefits from its inscriptions and weapon bonuses; fixed damage without a main weapon."
       },
       "icon": "assets/icons/skills/9091.png",
       "cooldown": 0.8,
@@ -784,7 +784,12 @@
           "name": "Shot",
           "kind": "RayCast",
           "params": {
-            "damage": "weapon",
+            "damage": {
+              "kind": "weapon",
+              "base": "dps",
+              "scale": 0.7,
+              "fallback": 3.0
+            },
             "distance": 45.0,
             "falloff": 0.3,
             "pellets": 12,

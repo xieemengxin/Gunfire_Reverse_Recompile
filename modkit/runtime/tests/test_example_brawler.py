@@ -72,3 +72,31 @@ def test_brawler_iron_shirt_and_press(game, finder_mod, tmp_path):
     setattr(mob, fx.CTRL_ATTR, st)
     d = send(hero, 'MSG_WAR_RECEIVEDAM', damage_msg(hero, mob, 1000), sub=1)
     assert list(d['DamFactor'][D.OBJ_ATTACK].values()) == [(0, 3000, 0)]      # 乘势：+30%
+
+
+def test_brawler_hand_cannon_scales_with_main_weapon(game, finder_mod, tmp_path, monkeypatch):
+    # 手炮：一发（12 颗全中）= 变身时手持主武器 0.7 秒的输出（W("DPS")），每颗 = 一发 / 12 × 距离衰减；没有主武器时 = 技能 Att 40000 × 3
+    from test_weapon_damage import FakeHero, FakeWeapon, _fire
+    _boot(game, finder_mod, tmp_path)
+    oMod = module(game, 9091)
+    assert oMod.CPerform.m_UseCurWeapon == 1 and oMod.CPerform._gf_wdamage
+    assert oMod.CCartoon0._gf_fixed['damage'] == {'kind': 'weapon', 'base': 'dps', 'scale': 0.7, 'fallback': 3.0}
+    A = importlib.import_module('cl_action')
+    out = []
+    monkeypatch.setattr(A, 'WeaponDamage', lambda oSkill, dW, dA, sendPFMsg=False: out.append((oSkill.m_Cache.get('Att'), oSkill.m_Base.get('Weapon'))))
+    gun = FakeWeapon(501)                                    # 1002 铁骑同数值：DPS 80000
+    hero = FakeHero(gun)
+    M = importlib.import_module('gfmod._mode')
+    M.enter(hero, 'fist', 'test')
+    hero.m_WieldCon.held = FakeWeapon(502, att=99999)        # 形态内当前武器变了：仍按变身时那把
+    _fire(oMod, hero, at=0.0, n=12)
+    assert out == [(int(round(80000 * 0.7 / 12)), 501)] * 12
+    del out[:]
+    gun.attrs['Att'] = 2 * 12800                             # 铭刻把武器攻击翻倍：手炮跟着翻倍
+    _fire(oMod, hero, at=0.0, n=1)
+    assert out == [(int(round(160000 * 0.7 / 12)), 501)]
+    del out[:]
+    hero.m_WieldCon.items.remove(gun)                        # 那把不在了：固定伤害（旧数值）
+    _fire(oMod, hero, at=0.0, n=1)
+    assert out == [(int(round(40000 * 3.0 / 12)), None)]
+    M.leave(hero, 'test')

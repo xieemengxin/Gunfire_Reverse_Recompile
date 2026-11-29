@@ -9,7 +9,7 @@
 # 形态外：E 只有"变身"，Q 被吃掉（这个英雄没有原版 E / Q）。
 # 自带被动（@hero(passives=)）：硬气功（形态内技能每命中一个敌人得到一份短暂的临时护盾）、乘势（对被击飞 / 击退 / 击晕中的敌人伤害提高）。
 # 技能归类：崩拳 / 砸地 / 冲天拳是主要技能（category="career"：吃"主要技能次数 / 冷却"类秘卷）；毁天灭地与手炮是普通技能（吃"技能伤害"类加成），
-# 手炮的命中按武器伤害结算（节点 damage="weapon"）。
+# 手炮的伤害按主武器（变身时手持的那把）的每秒输出定量、按武器伤害结算（节点 damage={"kind": "weapon", "base": "dps", …}）。
 # 数值单位：生命 / 护盾 / 护甲类属性（HPMax / ShieldMax / ArmorMax）写游戏内部单位 = 面板数 ×100（@hero attrs 的 HPMax 7500 = 面板 75）；
 # fx.shield / fx.overshield / ctx.heal 等效果函数的数值是面板数。
 # 从零的英雄（@hero 不写 base）：自己的 SID / Career（540）/ 模型号（10540），不借任何原版英雄的壳。
@@ -55,7 +55,11 @@ CANNON = {                          # 手炮（形态内左键，霰弹）：4 �
     "distance": 45.0,                                 # 射程（米）
     "pellets": 12, "spread": 4.5,                     # 弹丸数、散布半角（度）：准星周围圆形散布，近处几乎全中，远处散开
     "falloff": 0.3,                                   # 伤害随距离线性衰减到射程处的这个倍数
-    "pellet_att": 3.0 / 12,                           # 每发伤害 = 技能 Att x 这个倍数（12 发全中 = 3 倍 Att：贴脸是很疼的一枪；远处按 falloff 衰减）
+    # 伤害按主武器（变身时手持的那把，形态内不变）的输出算：一发（12 颗全中）= 主武器 dps_seconds 秒的输出（W("DPS")：一枪 × 每秒枪数，
+    # 吃武器的等级、铭刻 / 秘卷改的攻击 / 射速 / 弹道），每颗 = 一发 / 12 × 距离衰减。持续开火每 0.8 秒一发 -> 0.7 / 0.8 ≈ 主武器持续输出的 88%
+    # （贴脸全中、不算换弹；弹丸没有弱点暴击、远处散开衰减，实际更低）；4 格充能连发约 1 秒打出 4 × 0.7 = 2.8 秒的输出，是起手爆发。
+    "dps_seconds": 0.7,
+    "fallback_att": 3.0,                              # 没有可用的主武器（没拿 / 基础武器位 / 那把已不在）：一发 = 技能 Att x 这个倍数（12 万，与旧数值相同）
     "recoil": 2.5,                                    # 开火的镜头后坐（震屏幅度）
 }
 CROSSHAIR = {                       # 拳法形态的准星（替换原版武器准星）：圆环按手炮的充能格数分段（觉醒"弹仓"加格数时跟着变），
@@ -134,12 +138,17 @@ def _awk(skill, key, table=None):
     return vals[min(lvl, len(vals)) - 1]
 
 
-def _att(skill, base):
-    """伤害（Att）：拳意满时有"满溢"觉醒的加成。"""
+def _overflow(skill):
+    """拳意满时"满溢"觉醒的伤害倍数（没有 / 拳意不满时 1）。"""
     bonus = _awk(skill, "overflow", "overflow_att")
     if bonus and resource_value(skill, "rage") >= FINALE["rage_max"]:
-        base *= bonus
-    return int(base)
+        return bonus
+    return 1.0
+
+
+def _att(skill, base):
+    """伤害（Att）：拳意满时有"满溢"觉醒的加成。"""
+    return int(base * _overflow(skill))
 
 
 def _on_hit(skill, guard=True):
@@ -298,17 +307,21 @@ class SkywardFist:
 
 @skill(sid=9091, icon="assets/icons/skills/9091.png", cooldown=CANNON["recover"], charges=CANNON["charges"], interval=CANNON["interval"], blocking=False,
        name={"SimpleCN": "手炮", "TraditionCN": "手炮", "English": "Hand Cannon"},
-       desc={"SimpleCN": "拳法形态下的左键：一发霰弹，准星周围散开十几颗弹丸，贴脸全中、远了散开衰减。4 发充能，逐发恢复。",
-             "English": "Fist Stance LMB: a shotgun blast of a dozen pellets around the crosshair: devastating up close, spreading and weakening with range. 4 charges, refilled one by one."})
+       desc={"SimpleCN": "拳法形态下的左键：一发霰弹，准星周围散开十几颗弹丸，贴脸全中、远了散开衰减。4 发充能，逐发恢复。"
+                         "伤害随变身时手持的主武器成长：一发全中约等于它 0.7 秒的输出，并享受它的铭刻与武器加成；没有主武器时按固定伤害。",
+             "English": "Fist Stance LMB: a shotgun blast of a dozen pellets around the crosshair: devastating up close, spreading and weakening with range. 4 charges, refilled one by one. "
+                        "Scales with the main weapon you held when entering the stance: a full blast is about 0.7 s of its output and benefits from its inscriptions and weapon bonuses; "
+                        "fixed damage without a main weapon."})
 class HandCannon:
-    m_BaseAttrData = {"Att": 40000}
+    m_BaseAttrData = {"Att": 40000}                    # 没有可用主武器时的底数（× CANNON["fallback_att"]）
     show = {"start": [{"do": "camera_shake", "time": 0.08, "speed": 22.0, "amp": [0.0, 0.0, CANNON["recoil"]]},
                       {"do": "fov", "delta": -2.0, "time": 0.03, "back": 0.08},
                       {"do": "sound", "path": "sound_shotgun", "at": "self"},
                       {"do": "hand_anim", "state": "CannonFire", "fade": 0.02}]}       # 拳面炮口后坐（连发时从头再播）
 
     class Shot(node.RayCast):                          # 霰弹：逻辑层按客户端报的起点 / 准星方向逐发打射线，每发打中的敌人各调一次 Hit
-        damage = "weapon"                              # 武器伤害（WeaponDamage）：武器向的铭刻 / 秘卷、幸运一击生效，能打碎隐藏门（秘境门，需要"寻踪探秘"）
+        # 按主武器的每秒输出定量、按武器伤害结算（WeaponDamage）：武器的元素、幸运一击、铭刻 / 武器向秘卷生效，能打碎隐藏门（秘境门，需要"寻踪探秘"）
+        damage = {"kind": "weapon", "base": "dps", "scale": CANNON["dps_seconds"], "fallback": CANNON["fallback_att"]}
         distance = CANNON["distance"]
         pellets = CANNON["pellets"]
         spread = CANNON["spread"]
@@ -320,8 +333,7 @@ class HandCannon:
 
         @classmethod
         def Hit(cls, skill):
-            k = cls.pellet_scale(skill)                # 这一发的距离衰减倍数（1 -> falloff）
-            cls.deal(skill, _att(skill, skill.m_Cache["Att"] * CANNON["pellet_att"] * k))     # 按节点的 damage 结算（这里是武器伤害）
+            cls.deal(skill, _overflow(skill))          # 平台按 damage 算这一颗：主武器 DPS × 0.7 / 12 × 距离衰减；参数是额外倍率（拳意满时的"满溢"觉醒）
             _on_hit(skill, guard=False)                # 手炮算武器：不触发硬气功
 
 
