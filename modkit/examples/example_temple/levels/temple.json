@@ -1,0 +1,1675 @@
+{
+ "GamePlayPoint": null,
+ "LineLoc": 2,
+ "Merge": 0,
+ "SpawnRule": [
+  {
+   "Action": [
+    {
+     "func": 12,
+     "param": [
+      1,
+      {
+       "1": 100
+      },
+      [
+       [
+        2,
+        100
+       ]
+      ],
+      0,
+      -1
+     ],
+     "type": "AreaMonster"
+    },
+    {
+     "func": 12,
+     "param": [
+      2,
+      {
+       "2": 100
+      },
+      [
+       [
+        4,
+        100
+       ]
+      ],
+      0,
+      -1
+     ],
+     "type": "AreaMonster"
+    }
+   ],
+   "Cond": {
+    "param": [],
+    "rule": 0
+   }
+  },
+  {
+   "Action": [
+    {
+     "func": 12,
+     "param": [
+      3,
+      {
+       "3": 100
+      },
+      [
+       [
+        3,
+        100
+       ]
+      ],
+      0,
+      -1
+     ],
+     "type": "AreaMonster"
+    },
+    {
+     "func": 12,
+     "param": [
+      4,
+      {
+       "4": 100
+      },
+      [
+       [
+        3,
+        100
+       ]
+      ],
+      0,
+      -1
+     ],
+     "type": "AreaMonster"
+    }
+   ],
+   "Cond": {
+    "param": [
+     [
+      1,
+      2
+     ]
+    ],
+    "rule": 3
+   }
+  },
+  {
+   "Action": [
+    {
+     "func": 12,
+     "param": [
+      5,
+      {
+       "5": 100
+      },
+      [
+       [
+        2,
+        100
+       ]
+      ],
+      0,
+      -1
+     ],
+     "type": "AreaMonster"
+    },
+    {
+     "func": 12,
+     "param": [
+      6,
+      {
+       "6": 100
+      },
+      [
+       [
+        3,
+        100
+       ]
+      ],
+      0,
+      -1
+     ],
+     "type": "AreaMonster"
+    },
+    {
+     "func": 12,
+     "param": [
+      7,
+      {
+       "7": 100
+      },
+      [
+       [
+        2,
+        100
+       ]
+      ],
+      0,
+      -1
+     ],
+     "type": "AreaMonster"
+    }
+   ],
+   "Cond": {
+    "param": [
+     [
+      3,
+      4
+     ]
+    ],
+    "rule": 3
+   }
+  },
+  {
+   "Action": [
+    {
+     "func": 12,
+     "param": [
+      8,
+      {
+       "8": 100
+      },
+      [
+       [
+        1,
+        100
+       ]
+      ],
+      0,
+      -1
+     ],
+     "type": "AreaMonster"
+    },
+    {
+     "func": 12,
+     "param": [
+      9,
+      {
+       "9": 100
+      },
+      [
+       [
+        3,
+        100
+       ]
+      ],
+      0,
+      -1
+     ],
+     "type": "AreaMonster"
+    }
+   ],
+   "Cond": {
+    "param": [
+     [
+      5,
+      6,
+      7
+     ]
+    ],
+    "rule": 3
+   }
+  }
+ ],
+ "area": 1,
+ "bornpos": [
+  {
+   "Facing": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "Pos": [
+    28.5,
+    0.0,
+    3.0
+   ],
+   "SID": 1001
+  },
+  {
+   "Facing": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "Pos": [
+    31.5,
+    0.0,
+    3.0
+   ],
+   "SID": 1001
+  },
+  {
+   "Facing": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "Pos": [
+    28.5,
+    0.0,
+    5.2
+   ],
+   "SID": 1001
+  },
+  {
+   "Facing": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "Pos": [
+    31.5,
+    0.0,
+    5.2
+   ],
+   "SID": 1001
+  }
+ ],
+ "dynabuild": [],
+ "dynaob": [],
+ "floorobstacle": null,
+ "grapplinghookpos": null,
+ "hookropenpc": {},
+ "initbuild": [],
+ "linegoal": {
+  "Action": [
+   {
+    "func": 3,
+    "param": [],
+    "type": "Goal"
+   }
+  ],
+  "Cond": {
+   "param": [
+    [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ]
+   ],
+   "rule": 3
+  }
+ },
+ "lineob": [],
+ "monsterarea": [],
+ "monsterconf": [],
+ "monsterelitepos": [],
+ "monstershowpos": [],
+ "monsterspawn": [
+  {
+   "Angle": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "AssignSID": {
+    "3": [
+     2101
+    ]
+   },
+   "CheckDropInfo": {},
+   "CustomAI": {
+    "2101": {
+     "AIMethod": 0,
+     "AIParamLv": [
+      1
+     ],
+     "BackToBornPos": 0,
+     "BroadcastCatch": 0,
+     "ChooseNewArea": 0,
+     "CurveMoveLine": [],
+     "DefCnt": 0,
+     "DodgeCD": 300,
+     "DodgeMaxTimes": 0,
+     "FunctionPoint": [],
+     "GroupHateDelay": 0,
+     "GuardDis": 99.0,
+     "GuardTime": 120,
+     "LiftHeigh": 15,
+     "MonsterSID": 40011,
+     "NearDis": 4.0,
+     "NewPatrolPos": [],
+     "PatrolFace": [
+      60,
+      60
+     ],
+     "RangedAreaGroup": [],
+     "RangedAreaWeight": {},
+     "SceneAttentionArea": [],
+     "SearchDis": 99.0,
+     "ShowCatchAni": 1,
+     "ShowPosID": [],
+     "ShowWarning": 0,
+     "ShowWay": 0,
+     "SummonAreaGroup": [],
+     "UseGroupHate": 1,
+     "ViewAngle": 180,
+     "ViewR": 99.0
+    }
+   },
+   "DefaultAI": {
+    "3": {
+     "AIMethod": 0,
+     "AIParamLv": [
+      1
+     ],
+     "BackToBornPos": 0,
+     "BroadcastCatch": 0,
+     "ChooseNewArea": 0,
+     "CurveMoveLine": [],
+     "DefCnt": 0,
+     "DodgeCD": 300,
+     "DodgeMaxTimes": 0,
+     "FunctionPoint": [],
+     "GroupHateDelay": 0,
+     "GuardDis": 99.0,
+     "GuardTime": 120,
+     "LiftHeigh": 15,
+     "MonsterSID": 40011,
+     "NearDis": 4.0,
+     "NewPatrolPos": [],
+     "PatrolFace": [
+      60,
+      60
+     ],
+     "RangedAreaGroup": [],
+     "RangedAreaWeight": {},
+     "SceneAttentionArea": [],
+     "SearchDis": 99.0,
+     "ShowCatchAni": 1,
+     "ShowPosID": [],
+     "ShowWarning": 0,
+     "ShowWay": 0,
+     "SummonAreaGroup": [],
+     "UseGroupHate": 1,
+     "ViewAngle": 180,
+     "ViewR": 99.0
+    }
+   },
+   "FixDropPos": null,
+   "Grade": 0,
+   "HatePrefab": 0,
+   "HateType": "Protege",
+   "HateValue": 0,
+   "Index": 1,
+   "IsElite": 0,
+   "IsFixedFace": 0,
+   "SpawnPos": [
+    [
+     18.0,
+     0.1,
+     44.0
+    ],
+    [
+     22.0,
+     0.1,
+     44.0
+    ],
+    [
+     26.0,
+     0.196,
+     48.0
+    ],
+    [
+     26.0,
+     1.534,
+     52.0
+    ],
+    [
+     30.0,
+     0.211,
+     48.0
+    ],
+    [
+     30.0,
+     1.52,
+     52.0
+    ],
+    [
+     34.0,
+     0.182,
+     48.0
+    ],
+    [
+     34.0,
+     1.558,
+     52.0
+    ],
+    [
+     38.0,
+     0.1,
+     44.0
+    ],
+    [
+     42.0,
+     0.1,
+     44.0
+    ]
+   ],
+   "Weight": {
+    "3": 100
+   }
+  },
+  {
+   "Angle": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "AssignSID": {
+    "2": [
+     2081
+    ]
+   },
+   "CheckDropInfo": {},
+   "CustomAI": {
+    "2081": {
+     "AIMethod": 0,
+     "AIParamLv": [
+      1
+     ],
+     "BackToBornPos": 0,
+     "BroadcastCatch": 0,
+     "ChooseNewArea": 0,
+     "CurveMoveLine": [],
+     "DefCnt": 0,
+     "DodgeCD": 300,
+     "DodgeMaxTimes": 0,
+     "FunctionPoint": [],
+     "GroupHateDelay": 0,
+     "GuardDis": 99.0,
+     "GuardTime": 120,
+     "LiftHeigh": 15,
+     "MonsterSID": 20811,
+     "NearDis": 4.0,
+     "NewPatrolPos": [],
+     "PatrolFace": [
+      60,
+      60
+     ],
+     "RangedAreaGroup": [],
+     "RangedAreaWeight": {},
+     "SceneAttentionArea": [],
+     "SearchDis": 99.0,
+     "ShowCatchAni": 1,
+     "ShowPosID": [],
+     "ShowWarning": 0,
+     "ShowWay": 0,
+     "SummonAreaGroup": [],
+     "UseGroupHate": 1,
+     "ViewAngle": 180,
+     "ViewR": 99.0
+    }
+   },
+   "DefaultAI": {
+    "2": {
+     "AIMethod": 0,
+     "AIParamLv": [
+      1
+     ],
+     "BackToBornPos": 0,
+     "BroadcastCatch": 0,
+     "ChooseNewArea": 0,
+     "CurveMoveLine": [],
+     "DefCnt": 0,
+     "DodgeCD": 300,
+     "DodgeMaxTimes": 0,
+     "FunctionPoint": [],
+     "GroupHateDelay": 0,
+     "GuardDis": 99.0,
+     "GuardTime": 120,
+     "LiftHeigh": 15,
+     "MonsterSID": 20811,
+     "NearDis": 4.0,
+     "NewPatrolPos": [],
+     "PatrolFace": [
+      60,
+      60
+     ],
+     "RangedAreaGroup": [],
+     "RangedAreaWeight": {},
+     "SceneAttentionArea": [],
+     "SearchDis": 99.0,
+     "ShowCatchAni": 1,
+     "ShowPosID": [],
+     "ShowWarning": 0,
+     "ShowWay": 0,
+     "SummonAreaGroup": [],
+     "UseGroupHate": 1,
+     "ViewAngle": 180,
+     "ViewR": 99.0
+    }
+   },
+   "FixDropPos": null,
+   "Grade": 0,
+   "HatePrefab": 0,
+   "HateType": "Protege",
+   "HateValue": 0,
+   "Index": 2,
+   "IsElite": 0,
+   "IsFixedFace": 0,
+   "SpawnPos": [
+    [
+     7.0,
+     0.1,
+     48.0
+    ],
+    [
+     11.0,
+     0.1,
+     50.0
+    ],
+    [
+     13.0,
+     0.1,
+     46.0
+    ],
+    [
+     53.0,
+     0.1,
+     48.0
+    ],
+    [
+     49.0,
+     0.1,
+     50.0
+    ],
+    [
+     47.0,
+     0.1,
+     46.0
+    ]
+   ],
+   "Weight": {
+    "2": 100
+   }
+  },
+  {
+   "Angle": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "AssignSID": {
+    "3": [
+     2101
+    ]
+   },
+   "CheckDropInfo": {},
+   "CustomAI": {
+    "2101": {
+     "AIMethod": 0,
+     "AIParamLv": [
+      1
+     ],
+     "BackToBornPos": 0,
+     "BroadcastCatch": 0,
+     "ChooseNewArea": 0,
+     "CurveMoveLine": [],
+     "DefCnt": 0,
+     "DodgeCD": 300,
+     "DodgeMaxTimes": 0,
+     "FunctionPoint": [],
+     "GroupHateDelay": 0,
+     "GuardDis": 99.0,
+     "GuardTime": 120,
+     "LiftHeigh": 15,
+     "MonsterSID": 21011,
+     "NearDis": 4.0,
+     "NewPatrolPos": [],
+     "PatrolFace": [
+      60,
+      60
+     ],
+     "RangedAreaGroup": [],
+     "RangedAreaWeight": {},
+     "SceneAttentionArea": [],
+     "SearchDis": 99.0,
+     "ShowCatchAni": 1,
+     "ShowPosID": [],
+     "ShowWarning": 0,
+     "ShowWay": 0,
+     "SummonAreaGroup": [],
+     "UseGroupHate": 1,
+     "ViewAngle": 180,
+     "ViewR": 99.0
+    }
+   },
+   "DefaultAI": {
+    "3": {
+     "AIMethod": 0,
+     "AIParamLv": [
+      1
+     ],
+     "BackToBornPos": 0,
+     "BroadcastCatch": 0,
+     "ChooseNewArea": 0,
+     "CurveMoveLine": [],
+     "DefCnt": 0,
+     "DodgeCD": 300,
+     "DodgeMaxTimes": 0,
+     "FunctionPoint": [],
+     "GroupHateDelay": 0,
+     "GuardDis": 99.0,
+     "GuardTime": 120,
+     "LiftHeigh": 15,
+     "MonsterSID": 21011,
+     "NearDis": 4.0,
+     "NewPatrolPos": [],
+     "PatrolFace": [
+      60,
+      60
+     ],
+     "RangedAreaGroup": [],
+     "RangedAreaWeight": {},
+     "SceneAttentionArea": [],
+     "SearchDis": 99.0,
+     "ShowCatchAni": 1,
+     "ShowPosID": [],
+     "ShowWarning": 0,
+     "ShowWay": 0,
+     "SummonAreaGroup": [],
+     "UseGroupHate": 1,
+     "ViewAngle": 180,
+     "ViewR": 99.0
+    }
+   },
+   "FixDropPos": null,
+   "Grade": 0,
+   "HatePrefab": 0,
+   "HateType": "Protege",
+   "HateValue": 0,
+   "Index": 3,
+   "IsElite": 0,
+   "IsFixedFace": 0,
+   "SpawnPos": [
+    [
+     10.0,
+     0.1,
+     6.0
+    ],
+    [
+     16.0,
+     0.1,
+     8.0
+    ],
+    [
+     22.0,
+     0.1,
+     6.0
+    ],
+    [
+     14.0,
+     0.1,
+     3.0
+    ],
+    [
+     20.0,
+     0.1,
+     10.0
+    ],
+    [
+     50.0,
+     0.1,
+     6.0
+    ],
+    [
+     44.0,
+     0.1,
+     8.0
+    ],
+    [
+     38.0,
+     0.1,
+     6.0
+    ],
+    [
+     46.0,
+     0.1,
+     3.0
+    ],
+    [
+     40.0,
+     0.1,
+     10.0
+    ]
+   ],
+   "Weight": {
+    "3": 100
+   }
+  },
+  {
+   "Angle": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "AssignSID": {
+    "2": [
+     2081
+    ]
+   },
+   "CheckDropInfo": {},
+   "CustomAI": {
+    "2081": {
+     "AIMethod": 0,
+     "AIParamLv": [
+      1
+     ],
+     "BackToBornPos": 0,
+     "BroadcastCatch": 0,
+     "ChooseNewArea": 0,
+     "CurveMoveLine": [],
+     "DefCnt": 0,
+     "DodgeCD": 300,
+     "DodgeMaxTimes": 0,
+     "FunctionPoint": [],
+     "GroupHateDelay": 0,
+     "GuardDis": 99.0,
+     "GuardTime": 120,
+     "LiftHeigh": 15,
+     "MonsterSID": 20811,
+     "NearDis": 4.0,
+     "NewPatrolPos": [],
+     "PatrolFace": [
+      60,
+      60
+     ],
+     "RangedAreaGroup": [],
+     "RangedAreaWeight": {},
+     "SceneAttentionArea": [],
+     "SearchDis": 99.0,
+     "ShowCatchAni": 1,
+     "ShowPosID": [],
+     "ShowWarning": 0,
+     "ShowWay": 0,
+     "SummonAreaGroup": [],
+     "UseGroupHate": 1,
+     "ViewAngle": 180,
+     "ViewR": 99.0
+    }
+   },
+   "DefaultAI": {
+    "2": {
+     "AIMethod": 0,
+     "AIParamLv": [
+      1
+     ],
+     "BackToBornPos": 0,
+     "BroadcastCatch": 0,
+     "ChooseNewArea": 0,
+     "CurveMoveLine": [],
+     "DefCnt": 0,
+     "DodgeCD": 300,
+     "DodgeMaxTimes": 0,
+     "FunctionPoint": [],
+     "GroupHateDelay": 0,
+     "GuardDis": 99.0,
+     "GuardTime": 120,
+     "LiftHeigh": 15,
+     "MonsterSID": 20811,
+     "NearDis": 4.0,
+     "NewPatrolPos": [],
+     "PatrolFace": [
+      60,
+      60
+     ],
+     "RangedAreaGroup": [],
+     "RangedAreaWeight": {},
+     "SceneAttentionArea": [],
+     "SearchDis": 99.0,
+     "ShowCatchAni": 1,
+     "ShowPosID": [],
+     "ShowWarning": 0,
+     "ShowWay": 0,
+     "SummonAreaGroup": [],
+     "UseGroupHate": 1,
+     "ViewAngle": 180,
+     "ViewR": 99.0
+    }
+   },
+   "FixDropPos": null,
+   "Grade": 0,
+   "HatePrefab": 0,
+   "HateType": "Protege",
+   "HateValue": 0,
+   "Index": 4,
+   "IsElite": 0,
+   "IsFixedFace": 0,
+   "SpawnPos": [
+    [
+     8.0,
+     0.1,
+     10.0
+    ],
+    [
+     12.0,
+     0.1,
+     5.0
+    ],
+    [
+     18.0,
+     0.1,
+     12.0
+    ],
+    [
+     24.0,
+     0.1,
+     3.0
+    ],
+    [
+     52.0,
+     0.1,
+     10.0
+    ],
+    [
+     48.0,
+     0.1,
+     5.0
+    ],
+    [
+     42.0,
+     0.1,
+     12.0
+    ],
+    [
+     36.0,
+     0.1,
+     3.0
+    ]
+   ],
+   "Weight": {
+    "2": 100
+   }
+  },
+  {
+   "Angle": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "AssignSID": {
+    "5": [
+     2141
+    ]
+   },
+   "CheckDropInfo": {},
+   "CustomAI": {
+    "2141": {
+     "AIMethod": 0,
+     "AIParamLv": [
+      1
+     ],
+     "BackToBornPos": 0,
+     "BroadcastCatch": 0,
+     "ChooseNewArea": 0,
+     "CurveMoveLine": [],
+     "DefCnt": 0,
+     "DodgeCD": 300,
+     "DodgeMaxTimes": 0,
+     "FunctionPoint": [],
+     "GroupHateDelay": 0,
+     "GuardDis": 99.0,
+     "GuardTime": 120,
+     "LiftHeigh": 15,
+     "MonsterSID": 21411,
+     "NearDis": 4.0,
+     "NewPatrolPos": [],
+     "PatrolFace": [
+      60,
+      60
+     ],
+     "RangedAreaGroup": [],
+     "RangedAreaWeight": {},
+     "SceneAttentionArea": [],
+     "SearchDis": 99.0,
+     "ShowCatchAni": 1,
+     "ShowPosID": [],
+     "ShowWarning": 0,
+     "ShowWay": 0,
+     "SummonAreaGroup": [],
+     "UseGroupHate": 1,
+     "ViewAngle": 180,
+     "ViewR": 99.0
+    }
+   },
+   "DefaultAI": {
+    "5": {
+     "AIMethod": 0,
+     "AIParamLv": [
+      1
+     ],
+     "BackToBornPos": 0,
+     "BroadcastCatch": 0,
+     "ChooseNewArea": 0,
+     "CurveMoveLine": [],
+     "DefCnt": 0,
+     "DodgeCD": 300,
+     "DodgeMaxTimes": 0,
+     "FunctionPoint": [],
+     "GroupHateDelay": 0,
+     "GuardDis": 99.0,
+     "GuardTime": 120,
+     "LiftHeigh": 15,
+     "MonsterSID": 21411,
+     "NearDis": 4.0,
+     "NewPatrolPos": [],
+     "PatrolFace": [
+      60,
+      60
+     ],
+     "RangedAreaGroup": [],
+     "RangedAreaWeight": {},
+     "SceneAttentionArea": [],
+     "SearchDis": 99.0,
+     "ShowCatchAni": 1,
+     "ShowPosID": [],
+     "ShowWarning": 0,
+     "ShowWay": 0,
+     "SummonAreaGroup": [],
+     "UseGroupHate": 1,
+     "ViewAngle": 180,
+     "ViewR": 99.0
+    }
+   },
+   "FixDropPos": null,
+   "Grade": 0,
+   "HatePrefab": 0,
+   "HateType": "Protege",
+   "HateValue": 0,
+   "Index": 5,
+   "IsElite": 0,
+   "IsFixedFace": 0,
+   "SpawnPos": [
+    [
+     3.0,
+     3.6,
+     66.0
+    ],
+    [
+     3.0,
+     3.6,
+     70.0
+    ],
+    [
+     3.0,
+     3.6,
+     74.0
+    ],
+    [
+     3.0,
+     3.6,
+     78.0
+    ],
+    [
+     7.0,
+     3.6,
+     66.0
+    ],
+    [
+     7.0,
+     3.6,
+     70.0
+    ],
+    [
+     7.0,
+     3.6,
+     74.0
+    ],
+    [
+     11.0,
+     3.6,
+     70.0
+    ],
+    [
+     15.0,
+     3.6,
+     70.0
+    ],
+    [
+     15.0,
+     3.6,
+     74.0
+    ],
+    [
+     15.0,
+     3.6,
+     78.0
+    ],
+    [
+     57.0,
+     3.6,
+     66.0
+    ],
+    [
+     57.0,
+     3.6,
+     70.0
+    ],
+    [
+     57.0,
+     3.6,
+     74.0
+    ],
+    [
+     57.0,
+     3.6,
+     78.0
+    ],
+    [
+     53.0,
+     3.6,
+     70.0
+    ],
+    [
+     53.0,
+     3.6,
+     74.0
+    ],
+    [
+     49.0,
+     3.6,
+     66.0
+    ],
+    [
+     49.0,
+     3.6,
+     70.0
+    ],
+    [
+     45.0,
+     3.6,
+     70.0
+    ],
+    [
+     45.0,
+     3.6,
+     74.0
+    ],
+    [
+     45.0,
+     3.6,
+     78.0
+    ]
+   ],
+   "Weight": {
+    "5": 100
+   }
+  },
+  {
+   "Angle": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "AssignSID": {
+    "3": [
+     2101
+    ]
+   },
+   "CheckDropInfo": {},
+   "CustomAI": {
+    "2101": {
+     "AIMethod": 0,
+     "AIParamLv": [
+      1
+     ],
+     "BackToBornPos": 0,
+     "BroadcastCatch": 0,
+     "ChooseNewArea": 0,
+     "CurveMoveLine": [],
+     "DefCnt": 0,
+     "DodgeCD": 300,
+     "DodgeMaxTimes": 0,
+     "FunctionPoint": [],
+     "GroupHateDelay": 0,
+     "GuardDis": 99.0,
+     "GuardTime": 120,
+     "LiftHeigh": 15,
+     "MonsterSID": 21011,
+     "NearDis": 4.0,
+     "NewPatrolPos": [],
+     "PatrolFace": [
+      60,
+      60
+     ],
+     "RangedAreaGroup": [],
+     "RangedAreaWeight": {},
+     "SceneAttentionArea": [],
+     "SearchDis": 99.0,
+     "ShowCatchAni": 1,
+     "ShowPosID": [],
+     "ShowWarning": 0,
+     "ShowWay": 0,
+     "SummonAreaGroup": [],
+     "UseGroupHate": 1,
+     "ViewAngle": 180,
+     "ViewR": 99.0
+    }
+   },
+   "DefaultAI": {
+    "3": {
+     "AIMethod": 0,
+     "AIParamLv": [
+      1
+     ],
+     "BackToBornPos": 0,
+     "BroadcastCatch": 0,
+     "ChooseNewArea": 0,
+     "CurveMoveLine": [],
+     "DefCnt": 0,
+     "DodgeCD": 300,
+     "DodgeMaxTimes": 0,
+     "FunctionPoint": [],
+     "GroupHateDelay": 0,
+     "GuardDis": 99.0,
+     "GuardTime": 120,
+     "LiftHeigh": 15,
+     "MonsterSID": 21011,
+     "NearDis": 4.0,
+     "NewPatrolPos": [],
+     "PatrolFace": [
+      60,
+      60
+     ],
+     "RangedAreaGroup": [],
+     "RangedAreaWeight": {},
+     "SceneAttentionArea": [],
+     "SearchDis": 99.0,
+     "ShowCatchAni": 1,
+     "ShowPosID": [],
+     "ShowWarning": 0,
+     "ShowWay": 0,
+     "SummonAreaGroup": [],
+     "UseGroupHate": 1,
+     "ViewAngle": 180,
+     "ViewR": 99.0
+    }
+   },
+   "FixDropPos": null,
+   "Grade": 0,
+   "HatePrefab": 0,
+   "HateType": "Protege",
+   "HateValue": 0,
+   "Index": 6,
+   "IsElite": 0,
+   "IsFixedFace": 0,
+   "SpawnPos": [
+    [
+     10.0,
+     3.6,
+     60.0
+    ],
+    [
+     15.0,
+     3.6,
+     59.0
+    ],
+    [
+     20.0,
+     3.6,
+     61.0
+    ],
+    [
+     13.0,
+     3.6,
+     63.0
+    ],
+    [
+     50.0,
+     3.6,
+     60.0
+    ],
+    [
+     45.0,
+     3.6,
+     59.0
+    ],
+    [
+     40.0,
+     3.6,
+     61.0
+    ],
+    [
+     47.0,
+     3.6,
+     63.0
+    ]
+   ],
+   "Weight": {
+    "3": 100
+   }
+  },
+  {
+   "Angle": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "AssignSID": {
+    "3": [
+     2101
+    ]
+   },
+   "CheckDropInfo": {},
+   "CustomAI": {
+    "2101": {
+     "AIMethod": 0,
+     "AIParamLv": [
+      1
+     ],
+     "BackToBornPos": 0,
+     "BroadcastCatch": 0,
+     "ChooseNewArea": 0,
+     "CurveMoveLine": [],
+     "DefCnt": 0,
+     "DodgeCD": 300,
+     "DodgeMaxTimes": 0,
+     "FunctionPoint": [],
+     "GroupHateDelay": 0,
+     "GuardDis": 99.0,
+     "GuardTime": 120,
+     "LiftHeigh": 15,
+     "MonsterSID": 40011,
+     "NearDis": 4.0,
+     "NewPatrolPos": [],
+     "PatrolFace": [
+      60,
+      60
+     ],
+     "RangedAreaGroup": [],
+     "RangedAreaWeight": {},
+     "SceneAttentionArea": [],
+     "SearchDis": 99.0,
+     "ShowCatchAni": 1,
+     "ShowPosID": [],
+     "ShowWarning": 0,
+     "ShowWay": 0,
+     "SummonAreaGroup": [],
+     "UseGroupHate": 1,
+     "ViewAngle": 180,
+     "ViewR": 99.0
+    }
+   },
+   "DefaultAI": {
+    "3": {
+     "AIMethod": 0,
+     "AIParamLv": [
+      1
+     ],
+     "BackToBornPos": 0,
+     "BroadcastCatch": 0,
+     "ChooseNewArea": 0,
+     "CurveMoveLine": [],
+     "DefCnt": 0,
+     "DodgeCD": 300,
+     "DodgeMaxTimes": 0,
+     "FunctionPoint": [],
+     "GroupHateDelay": 0,
+     "GuardDis": 99.0,
+     "GuardTime": 120,
+     "LiftHeigh": 15,
+     "MonsterSID": 40011,
+     "NearDis": 4.0,
+     "NewPatrolPos": [],
+     "PatrolFace": [
+      60,
+      60
+     ],
+     "RangedAreaGroup": [],
+     "RangedAreaWeight": {},
+     "SceneAttentionArea": [],
+     "SearchDis": 99.0,
+     "ShowCatchAni": 1,
+     "ShowPosID": [],
+     "ShowWarning": 0,
+     "ShowWay": 0,
+     "SummonAreaGroup": [],
+     "UseGroupHate": 1,
+     "ViewAngle": 180,
+     "ViewR": 99.0
+    }
+   },
+   "FixDropPos": null,
+   "Grade": 0,
+   "HatePrefab": 0,
+   "HateType": "Protege",
+   "HateValue": 0,
+   "Index": 7,
+   "IsElite": 0,
+   "IsFixedFace": 0,
+   "SpawnPos": [
+    [
+     18.0,
+     3.6,
+     58.5
+    ],
+    [
+     18.0,
+     3.6,
+     62.5
+    ],
+    [
+     22.0,
+     3.6,
+     62.5
+    ],
+    [
+     26.0,
+     3.6,
+     58.5
+    ],
+    [
+     30.0,
+     3.6,
+     58.5
+    ],
+    [
+     30.0,
+     3.6,
+     62.5
+    ],
+    [
+     34.0,
+     3.6,
+     58.5
+    ],
+    [
+     38.0,
+     3.6,
+     62.5
+    ],
+    [
+     42.0,
+     3.6,
+     58.5
+    ],
+    [
+     42.0,
+     3.6,
+     62.5
+    ]
+   ],
+   "Weight": {
+    "3": 100
+   }
+  },
+  {
+   "Angle": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "AssignSID": {
+    "4": [
+     3123
+    ]
+   },
+   "CheckDropInfo": {},
+   "CustomAI": {},
+   "DefaultAI": {
+    "4": {
+     "AIMethod": 0,
+     "AIParamLv": [
+      5
+     ],
+     "BackToBornPos": 0,
+     "BroadcastCatch": 0,
+     "ChooseNewArea": 0,
+     "CurveMoveLine": [],
+     "DefCnt": 0,
+     "DodgeCD": 300,
+     "DodgeMaxTimes": 1,
+     "FunctionPoint": [],
+     "GroupHateDelay": 0,
+     "GuardDis": 99.0,
+     "GuardTime": 120,
+     "LiftHeigh": 15,
+     "MonsterSID": 0,
+     "NearDis": 2.0,
+     "NewPatrolPos": [],
+     "PatrolFace": [
+      60,
+      60
+     ],
+     "RangedAreaGroup": [
+      2
+     ],
+     "RangedAreaWeight": {},
+     "SceneAttentionArea": [],
+     "SearchDis": 99.0,
+     "ShowCatchAni": 1,
+     "ShowPosID": [],
+     "ShowWarning": 0,
+     "ShowWay": 0,
+     "SummonAreaGroup": [],
+     "UseGroupHate": 1,
+     "ViewAngle": 180,
+     "ViewR": 99.0
+    }
+   },
+   "FixDropPos": null,
+   "Grade": 5,
+   "HatePrefab": 0,
+   "HateType": "Protege",
+   "HateValue": 0,
+   "Index": 8,
+   "IsElite": 1,
+   "IsFixedFace": 0,
+   "SpawnPos": [
+    [
+     27.0,
+     3.6,
+     58.5
+    ],
+    [
+     30.0,
+     3.6,
+     58.5
+    ],
+    [
+     30.0,
+     3.6,
+     61.5
+    ],
+    [
+     33.0,
+     3.6,
+     58.5
+    ],
+    [
+     36.0,
+     3.6,
+     61.5
+    ]
+   ],
+   "Weight": {
+    "4": 10
+   }
+  },
+  {
+   "Angle": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "AssignSID": {
+    "2": [
+     2081
+    ]
+   },
+   "CheckDropInfo": {},
+   "CustomAI": {
+    "2081": {
+     "AIMethod": 0,
+     "AIParamLv": [
+      1
+     ],
+     "BackToBornPos": 0,
+     "BroadcastCatch": 0,
+     "ChooseNewArea": 0,
+     "CurveMoveLine": [],
+     "DefCnt": 0,
+     "DodgeCD": 300,
+     "DodgeMaxTimes": 0,
+     "FunctionPoint": [],
+     "GroupHateDelay": 0,
+     "GuardDis": 99.0,
+     "GuardTime": 120,
+     "LiftHeigh": 15,
+     "MonsterSID": 20811,
+     "NearDis": 4.0,
+     "NewPatrolPos": [],
+     "PatrolFace": [
+      60,
+      60
+     ],
+     "RangedAreaGroup": [],
+     "RangedAreaWeight": {},
+     "SceneAttentionArea": [],
+     "SearchDis": 99.0,
+     "ShowCatchAni": 1,
+     "ShowPosID": [],
+     "ShowWarning": 0,
+     "ShowWay": 0,
+     "SummonAreaGroup": [],
+     "UseGroupHate": 1,
+     "ViewAngle": 180,
+     "ViewR": 99.0
+    }
+   },
+   "DefaultAI": {
+    "2": {
+     "AIMethod": 0,
+     "AIParamLv": [
+      1
+     ],
+     "BackToBornPos": 0,
+     "BroadcastCatch": 0,
+     "ChooseNewArea": 0,
+     "CurveMoveLine": [],
+     "DefCnt": 0,
+     "DodgeCD": 300,
+     "DodgeMaxTimes": 0,
+     "FunctionPoint": [],
+     "GroupHateDelay": 0,
+     "GuardDis": 99.0,
+     "GuardTime": 120,
+     "LiftHeigh": 15,
+     "MonsterSID": 20811,
+     "NearDis": 4.0,
+     "NewPatrolPos": [],
+     "PatrolFace": [
+      60,
+      60
+     ],
+     "RangedAreaGroup": [],
+     "RangedAreaWeight": {},
+     "SceneAttentionArea": [],
+     "SearchDis": 99.0,
+     "ShowCatchAni": 1,
+     "ShowPosID": [],
+     "ShowWarning": 0,
+     "ShowWay": 0,
+     "SummonAreaGroup": [],
+     "UseGroupHate": 1,
+     "ViewAngle": 180,
+     "ViewR": 99.0
+    }
+   },
+   "FixDropPos": null,
+   "Grade": 0,
+   "HatePrefab": 0,
+   "HateType": "Protege",
+   "HateValue": 0,
+   "Index": 9,
+   "IsElite": 0,
+   "IsFixedFace": 0,
+   "SpawnPos": [
+    [
+     2.3,
+     2.137,
+     50.0
+    ],
+    [
+     2.3,
+     1.244,
+     46.0
+    ],
+    [
+     57.7,
+     2.133,
+     50.0
+    ],
+    [
+     57.7,
+     1.244,
+     46.0
+    ],
+    [
+     30.0,
+     3.6,
+     58.5
+    ]
+   ],
+   "Weight": {
+    "2": 100
+   }
+  }
+ ],
+ "movebuildpos": null,
+ "phasechallengepos": {},
+ "posline": {},
+ "relifepos": [],
+ "scenenpc": {
+  "npc": [],
+  "transfer": [
+   {
+    "Facing": [
+     0.0,
+     0.0,
+     -1.0
+    ],
+    "GlobalPrefab": 1001061,
+    "Paths": [],
+    "Pos": [
+     30.0,
+     3.6,
+     60.5
+    ],
+    "SID": 1001,
+    "Scale": [
+     0.366,
+     0.375,
+     0.37
+    ]
+   }
+  ]
+ },
+ "scenesummon": {
+  "Circle": []
+ },
+ "sightpos": {
+  "ReadyPos": null,
+  "StartPos": {}
+ },
+ "staticevt": [],
+ "summonarea": [],
+ "survivalData": null,
+ "thundercenterpos": null,
+ "thunderstormsafepos": null,
+ "transfernpc": {},
+ "transferpos": [],
+ "trapGroup": {},
+ "windsummonpos": null
+}

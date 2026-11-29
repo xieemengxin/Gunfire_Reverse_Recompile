@@ -1,0 +1,6 @@
+{
+  "id": "example_temple",
+  "name": "示例古建筑寺庙地图",
+  "version": "0.1.0",
+  "requires": ["example_stage"]
+}

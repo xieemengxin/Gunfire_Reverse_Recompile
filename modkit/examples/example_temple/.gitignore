@@ -1,0 +1,7 @@
+# 素材转换结果与来自第三方素材的贴图 / 网格（授权由使用者自行确认，见 README.md）
+/models/
+/maps/temple/visual/
+/maps/temple/textures/
+/maps/temple/build_stats.json
+# Unity 工具打出的客户端包（由 map.json + 上面的素材生成）
+/maps/temple/client/
