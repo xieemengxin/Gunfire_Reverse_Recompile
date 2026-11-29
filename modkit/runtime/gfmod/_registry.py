@@ -110,7 +110,6 @@ def state():
         'ok': g_Ok,
         'error': g_Error,
         'weapons': [d['sid'] for d in g_Decls if d['kind'] == 'weapon'],
-        'attacks': [d['sid'] for d in g_Decls if d['kind'] == 'attack'],
         'skills': [d['sid'] for d in g_Decls if d['kind'] == 'skill'],
         'modes': [d['sid'] for d in g_Decls if d['kind'] == 'mode'],
         'resources': [d['sid'] for d in g_Decls if d['kind'] == 'resource'],

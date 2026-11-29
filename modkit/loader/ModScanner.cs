@@ -78,13 +78,6 @@ public sealed class ModelTexture
     public bool Srgb = true;
 }
 
-public sealed class AttackRow
-{
-    public int Sid;
-    public int Base;
-    public Dictionary<string, string> Name = new();
-}
-
 /// <summary>新增英雄（客户端一侧，只有从零的一种，docs/hero_from_scratch.md）：herodata / modeldata 等行从无参构造开始填（HeroScratch），不借任何原版英雄的行。</summary>
 public sealed class HeroRow
 {
@@ -270,7 +263,6 @@ public sealed class ModInfo
     public List<string> Requires = new();
     public List<string> Modules = new();
     public List<WeaponRow> Weapons = new();
-    public List<AttackRow> Attacks = new();
     public List<SkillRow> Skills = new();
     public List<ModeRow> ModeRows = new();
     public List<ResourceRow> ResourceRows = new();
@@ -373,14 +365,12 @@ public static class ModScanner
                 throw new InvalidDataException($"mod '{mod.Id}': client.json 无法解析: {e.Message}");
             }
 
-            if (client.TryGetProperty("attacks", out var attacks))
-                foreach (var a in attacks.EnumerateArray())
-                    mod.Attacks.Add(new AttackRow
-                    {
-                        Sid = a.GetProperty("sid").GetInt32(),
-                        Base = a.GetProperty("base").GetInt32(),
-                        Name = StrMap(a, "name")
-                    });
+            // 旧版本 SDK 打出的 @attack 派生技能（"attacks": [{sid, base, …}]）：@attack 已删除，整个 mod 不启用；空数组照常读
+            if (client.TryGetProperty("attacks", out var attacks) && attacks.ValueKind == JsonValueKind.Array && attacks.GetArrayLength() > 0)
+            {
+                var a0 = attacks[0];
+                throw new InvalidDataException(AttackRemoved(mod.Id, a0.TryGetProperty("sid", out var asid) && asid.ValueKind == JsonValueKind.Number ? asid.GetInt32() : 0));
+            }
 
             if (client.TryGetProperty("skills", out var skills) && skills.ValueKind == JsonValueKind.Array)
                 foreach (var k in skills.EnumerateArray())
@@ -533,6 +523,9 @@ public static class ModScanner
 
         return mod;
     }
+
+    public static string AttackRemoved(string mod, int sid) =>
+        $"mod '{mod}' 技能 {sid}: client.json 里是 @attack 派生技能（以原版技能为底换号克隆），这种写法已删除；请用 @skill 从零写（docs/skill_from_scratch.md）后重新构建";
 
     public static string HeroBaseRemoved(string mod, int sid, int baseSid) =>
         $"mod '{mod}' 英雄 {sid}: client.json 里是克隆形态（base={baseSid}），这种写法已删除；请用从零的 @hero（不写 base，见 docs/hero_from_scratch.md）重新构建";
@@ -844,22 +837,14 @@ public static class ModScanner
             weaponOwner[row.Sid] = mod.Id;
         }
 
-        var attackOwner = new Dictionary<int, string>();
-        foreach (var mod in mods)
-        foreach (var row in mod.Attacks)
-        {
-            if (attackOwner.TryGetValue(row.Sid, out var owner))
-                return $"技能 SID {row.Sid} 冲突: '{owner}' 与 '{mod.Id}'";
-            attackOwner[row.Sid] = mod.Id;
-        }
-
+        var skillOwner = new Dictionary<int, string>();
         var skillRows = new Dictionary<int, SkillRow>();
         foreach (var mod in mods)
         foreach (var row in mod.Skills)
         {
-            if (attackOwner.TryGetValue(row.Sid, out var owner))
+            if (skillOwner.TryGetValue(row.Sid, out var owner))
                 return $"技能 SID {row.Sid} 冲突: '{owner}' 与 '{mod.Id}'";
-            attackOwner[row.Sid] = mod.Id;
+            skillOwner[row.Sid] = mod.Id;
             var bad = SkillMath.Check(row);
             if (bad != null) return $"mod '{mod.Id}' 的主动技能 {row.Sid}: {bad}";
             skillRows[row.Sid] = row;

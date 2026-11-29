@@ -102,7 +102,7 @@ class MonsterDash(Primitive):    # 怪物冲锋（只用于 @skill(host="monster
 
 
 class NodeApi(object):
-    """gfmod.node：既是 @attack 派生技能里"按节点号取另一个节点类"的函数 node(cls, number)，也提供 @skill 的节点原语 node.WinkPos 等。"""
+    """gfmod.node：@skill 的节点原语 node.WinkPos 等。"""
     WinkPos = WinkPos
     DirectPos = DirectPos
     Timer = Timer
@@ -115,10 +115,6 @@ class NodeApi(object):
     PowerJump = PowerJump
     EventTrigger = EventTrigger
     MonsterDash = MonsterDash
-
-    def __call__(self, cls, number):
-        from . import _apply
-        return _apply.find_node(cls, number)
 
 
 class W(object):
@@ -1566,22 +1562,19 @@ def check_free(iSID):
         raise ValueError('skill sid %d is already used by the game' % iSID)
     from . import _apply
     sPkg = _game('cl_perform.load').g_PerformPath.get(iSID)
-    if sPkg is not None and sPkg not in (SKILL_PKG, _apply.ATTACK_PKG):
+    if sPkg is not None and sPkg != SKILL_PKG:
         raise ValueError('skill sid %d is already used by the game' % iSID)
     if _apply._platform().GetPerformPath(iSID):
         raise ValueError('skill sid %d is already used by the game' % iSID)
 
 
 def prepare(decls):
-    # 全部 @skill 先校验并建好模块（不写表）；与 @attack 共用技能号：两边不能重号
+    # 全部 @skill 先校验并建好模块（不写表）
     from . import _category
     _category.begin_round(d['sid'] for d in decls if d['kind'] == 'skill' and d['meta'].get('category') == 'career')
-    lAttack = set(d['sid'] for d in decls if d['kind'] == 'attack')
     for dDecl in decls:
         if dDecl['kind'] != 'skill':
             continue
-        if dDecl['sid'] in lAttack:
-            raise ValueError('skill sid %d is also declared by @attack' % dDecl['sid'])
         build(dDecl)
 
 

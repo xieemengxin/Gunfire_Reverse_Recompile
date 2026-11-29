@@ -123,8 +123,8 @@ class Api(object):
 
 # ---- 技能引用 ----
 def check_skill(iSkill, sWhere):
-    """招式的技能必须是怪物技能：本轮的 @skill(host="monster")、由原版怪物技能派生的 @attack，或游戏自己的怪物技能（m_PFType == PF_TYPE_MONSTERACT，
-    怪物 Attack 只放这一类，cl_betree/monsteragent.py:4219）。返回 'skill' / 'attack' / 'game'。"""
+    """招式的技能必须是怪物技能：本轮的 @skill(host="monster")，或游戏自己的怪物技能（m_PFType == PF_TYPE_MONSTERACT，
+    怪物 Attack 只放这一类，cl_betree/monsteragent.py:4219）。返回 'skill' / 'game'。"""
     if not _is_int(iSkill) or iSkill <= 0:
         raise ValueError('%s: skill must be a skill sid, got %r' % (sWhere, iSkill))
     for d in _registry.declarations('skill'):
@@ -135,12 +135,6 @@ def check_skill(iSkill, sWhere):
             return 'skill'
     oPerform = _game('cl_perform')
     iType = getattr(_game('cl_commondefines'), 'PF_TYPE_MONSTERACT', None)
-    for d in _registry.declarations('attack'):
-        if d['sid'] == iSkill:
-            oBase = oPerform.GetPerformModule(d['base'])
-            if oBase is None or (iType is not None and getattr(oBase, 'm_PFType', None) != iType):
-                raise ValueError('%s: skill %d is an @attack whose base %r is not a game monster skill' % (sWhere, iSkill, d['base']))
-            return 'attack'
     oCls = oPerform.GetPerformModule(iSkill)
     if oCls is None:
         raise ValueError('%s: skill %d not found (needs @skill(host="monster") in a loaded mod, or a game monster skill)' % (sWhere, iSkill))

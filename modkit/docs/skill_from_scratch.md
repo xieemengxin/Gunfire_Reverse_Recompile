@@ -42,7 +42,8 @@ class Pugilist:
 
 ### 规则
 
-- **SID**：取 9001–9999 的空号，与 `@attack` 共用号段，两边不能重号。SDK、运行时（`_check_perform_free`）、加载器三处都会检查。
+- **SID**：取 9001–9999 的空号，不能与游戏或别的 `@skill` 重号。SDK、运行时（`check_free`）、加载器三处都会检查。
+- **不克隆原版技能**：以原版技能为底、换号克隆的 `@attack` 已删除（派生技能在客户端借原版技能的委托、`attackdata / careerpfdata / skillinfo` 行与输入类）。写 `@attack` 构建报错（`@attack（以原版技能为底、换号克隆的派生技能）已删除：技能用 @skill 从零写……`），运行时 `gfmod.attack(...)` 抛 `ValueError`，旧产物里的 `"attacks"` 项加载器整套不启用；`gfmod.node(cls, 节点号)` 随之删除。
 - **按键**：Unity `KeyCode` 名，不能用 `W A S D E Q R F`（移动 / 主副技能 / 换弹 / 交互）。`F` 是交互键，所以示例里的崩拳用 Z。
 - **节点**：内部类必须继承 `node.WinkPos` / `node.DirectPos` / `node.Timer`，按**声明顺序**编号为 0、1、2……
   - 节点依次运行：上一个结束时建下一个，两层用同一条规则。
@@ -62,7 +63,7 @@ class Pugilist:
 - **`extra_skills`**：
   - 只接受 `@skill`。写法可以是 SID、`{"skill": SID}` 或 `{"skill": SID, "key": 键}`。
   - 键缺省取 `@skill` 的 key，写了就是这个英雄单独改键。
-  - 引用 `@attack` 或原版技能会报错，原因见下文"已修的隐患"。
+  - 引用原版技能会报错，原因见下文"已修的隐患"。
 
 ### 节点原语与参数
 
@@ -293,11 +294,11 @@ class Shot(node.RayCast):
 
 ## 已修的隐患：额外技能抢 E 位
 
-`OCPlayerBase.AddPerform` 收到生涯类型（0x8001）且位置不是"附带"的技能时，会调 `CreateCareerAttInfo`，**销毁并重建 E 位输入对象**，最后加进来的那个技能占 E。旧的 `extra_skills` 允许放 `@attack` 派生的英雄技能（大多是生涯类型的 MAIN），会把 E 键抢走。
+`OCPlayerBase.AddPerform` 收到生涯类型（0x8001）且位置不是"附带"的技能时，会调 `CreateCareerAttInfo`，**销毁并重建 E 位输入对象**，最后加进来的那个技能占 E。旧的 `extra_skills` 允许放原版的英雄技能（大多是生涯类型的 MAIN），会把 E 键抢走。
 
 现在的规则：`extra_skills` 只接受 `@skill`。它们是非生涯类型，客户端只写 `Sid2Id`，不建任何输入对象。三处都会检查：
 
-- SDK：查本 mod 里的 `@attack`；
+- SDK：查本 mod 里的声明；
 - 运行时：查所有声明；
 - 加载器：检查技能是否在已安装 mod 的 `@skill` 里。
 
@@ -333,7 +334,7 @@ class Shot(node.RayCast):
 
 ## 游戏已占用的技能号（构建期检查）
 
-- `gfmod build` 用入库的清单 `modkit/sdk/gfmod_sdk/data/game_skill_sids.json` 拦住 `@skill` / `@attack` 用了游戏已占用的号（例：9093 是原版 `cl_platformdata/pc/attack/p9093.py`）。
+- `gfmod build` 用入库的清单 `modkit/sdk/gfmod_sdk/data/game_skill_sids.json` 拦住 `@skill` 用了游戏已占用的号（例：9093 是原版 `cl_platformdata/pc/attack/p9093.py`）。
 - 清单从反编译的逻辑层目录生成：`cl_perform/load.py`、`cl_platformdata/pc|mobile/__init__.py` 的 `g_PerformPath[...]` 行，加上 `cl_perform/**`、`cl_platformdata/**` 下的 `p<号>.py`（与运行时 `_skill.check_free` 查的同一批）。重新生成：`modkit/sdk/gfmod game-ids --src decompiled_data1_full/clientlogic`。
 - 客户端表（`careerpfdata` / `attackdata` 等）没有导出文件，构建期查不到；加载器补行时若发现某个 mod 技能号已有游戏的行，BepInEx 日志 `[Error] mod 技能 N 的号在客户端表 … 里已被游戏占用`。
 

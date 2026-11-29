@@ -13,7 +13,7 @@ import time
 from . import _log
 
 STATE = (
-    ('_apply', ('g_Saved', 'g_Epoch', 'g_AttackKind')),
+    ('_apply', ('g_Saved', 'g_Epoch')),
     ('_act', ('g_Acts', 'g_Layout', 'g_Saved')),
     ('_level', ('g_Own', 'g_Lines', 'g_OwnPools', 'g_PoolKeys', 'g_RoundPools', 'g_Inserts', 'g_InsertLayers', 'g_Restore')),
     ('_insert', ('g_Shift',)),

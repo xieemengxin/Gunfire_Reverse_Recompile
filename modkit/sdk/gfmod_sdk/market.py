@@ -37,7 +37,7 @@ TAGS = [  # 标签 id -> 显示名（declares 的种类自动映射成标签）
     ("ui", {"SimpleCN": "界面", "English": "UI"}),
 ]
 TAG_IDS = [t for t, _ in TAGS]
-KIND_TO_TAG = {"weapons": "weapons", "attacks": "weapons", "patches": "weapons", "skills": "skills", "heroes": "heroes", "monsters": "monsters",
+KIND_TO_TAG = {"weapons": "weapons", "patches": "weapons", "skills": "skills", "heroes": "heroes", "monsters": "monsters",
                "levels": "levels", "maps": "maps", "acts": "acts", "awakens": "awakens", "modes": "modes"}
 SORTS = ("updated", "downloads", "rating", "name")
 

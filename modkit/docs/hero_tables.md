@@ -7,7 +7,7 @@
 
 `@hero(base=…)`（以原版英雄为底的“变体英雄”）已删除：它让 mod 英雄在两层都顶替原版英雄的号——逻辑层局内 `m_SID` 换成 base、按 base 技能号写死的入口走“技能别名层”、
 客户端创建期把英雄号临时换成 base（`SidScope`）、`IsLion / IsOwl` 视同 base、`herodata / herorelevancedata / heroaudiodata` 行克隆 base 的——违反“不顶替原版 ID”的硬规则。
-一并删掉的还有只对它有意义的 `@hero(skills= / replace=)`。
+一并删掉的还有只对它有意义的 `@hero(skills= / replace=)`，以及换号克隆原版技能的 `@attack`（见 `skill_from_scratch.md`「规则」）。
 
 - SDK：`@hero(base=…)` 构建报错（`hero 的 base=（以原版英雄为底的克隆写法）已删除：新英雄从零写……见 modkit/docs/hero_from_scratch.md`）。
 - 运行时：`gfmod.hero(base=…)` 抛 `ValueError: hero …: base= (a copy of a game hero) has been removed; declare the hero from scratch: …`，整套 mod 不启用。

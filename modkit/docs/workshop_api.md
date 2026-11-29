@@ -70,7 +70,7 @@ SDK：`gfmod pack` / `gfmod market-index` / `gfmod market-serve`（`sdk/gfmod_sd
 | `fingerprint` | string | 装好后应得到的 mod 指纹（该 mod 单独的指纹，算法同 `ModScanner.Fingerprint`）；缺省则不校验 |
 | `changelog` | string | 更新说明 |
 
-**`declares`**：与 `client.json` 同源——`client.json` 每个顶层数组（`weapons attacks patches skills modes resources heroes awakens monsters levels maps acts passives states …`，不限于已知种类），
+**`declares`**：与 `client.json` 同源——`client.json` 每个顶层数组（`weapons patches skills modes resources heroes awakens monsters levels maps acts passives states …`，不限于已知种类），
 条目有 `sid` 就记 `sid`，否则记 `id`，统一写成字符串（数字也接受）。`gfmod pack` 自动生成。
 
 ## 压缩包格式

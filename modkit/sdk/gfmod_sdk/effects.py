@@ -246,7 +246,7 @@ def hero_passives(value, path, lineno):
 # ---- 构建期 ----
 def validate(decls, seen_perform):
     """号段、占用（游戏已占用的技能号 / 状态号清单）、重号、英雄引用的被动必须是本 mod 的 @passive。
-    seen_perform：build._validate 的 perform 号命名空间（@skill / @attack / @awaken / @grade 共用），被动也登记进去。"""
+    seen_perform：build._validate 的 perform 号命名空间（@skill / @awaken / @grade 共用），被动也登记进去。"""
     from . import game_ids
     states = {}
     for d in decls:

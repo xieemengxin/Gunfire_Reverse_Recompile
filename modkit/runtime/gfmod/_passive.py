@@ -147,13 +147,13 @@ def build(decl):
 
 
 def prepare(decls):
-    """全部 @passive 先校验并建好模块（不写表）：号段、与 @skill / @attack / @awaken / @grade 不重号、不被游戏占用。"""
-    lOther = set(d['sid'] for d in decls if d['kind'] in ('skill', 'attack', 'awaken', 'grade'))
+    """全部 @passive 先校验并建好模块（不写表）：号段、与 @skill / @awaken / @grade 不重号、不被游戏占用。"""
+    lOther = set(d['sid'] for d in decls if d['kind'] in ('skill', 'awaken', 'grade'))
     for d in decls:
         if d['kind'] != KIND:
             continue
         if d['sid'] in lOther:
-            raise ValueError('passive %d: sid is also declared by @skill / @attack / @awaken / @grade' % d['sid'])
+            raise ValueError('passive %d: sid is also declared by @skill / @awaken / @grade' % d['sid'])
         build(d)
 
 

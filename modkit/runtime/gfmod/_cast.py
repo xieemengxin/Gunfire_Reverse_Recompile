@@ -1,5 +1,5 @@
 # 被动 / 状态发起的即时效果与"服务器发起的技能"。
-#   * fx.cast(owner, sid, target=)：游戏自己的技能（或 @attack 派生的技能）按"服务器校验"放出——与原版 cl_evact.EventCBUsePerformEvtTarget
+#   * fx.cast(owner, sid, target=)：游戏自己的技能按"服务器校验"放出——与原版 cl_evact.EventCBUsePerformEvtTarget
 #     （cl_evact/__init__.py:4400）同一做法：owner.GetPerformIfNoThenNew(sid) 取 / 建技能实例，cl_war.UsePerform(owner, 技能, {'VID', 'Custom'})；
 #     数据里没有客户端节点数据（Net），CSkill.Init 判成 CRT_CHECK_SERVER，节点在逻辑层自己检测（cl_perform/skill.py）。
 #     @skill 现在只有客户端校验一种模式（节点的 InitSuccess 没有客户端数据时 Halt：gfmod-no-client），所以对 @skill 号这里先拒绝并记一条

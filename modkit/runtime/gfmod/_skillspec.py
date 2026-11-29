@@ -1007,7 +1007,7 @@ def check_ammo(where, ammo):
 
 
 def check_fire(where, fire, kind_of_skill):
-    """fire={槽: {"skill", "trigger", "burst", "burst_interval", "name"}} -> 规范化的槽表。kind_of_skill(SID) -> 平台技能的 kind 或 None（原版 / @attack 技能）。"""
+    """fire={槽: {"skill", "trigger", "burst", "burst_interval", "name"}} -> 规范化的槽表。kind_of_skill(SID) -> 平台技能的 kind 或 None（原版技能）。"""
     if not isinstance(fire, dict) or not fire:
         raise SpecError('%s 的 fire 必须是非空的 {槽号: {"skill": SID, "trigger": …}}' % where)
     out = {}

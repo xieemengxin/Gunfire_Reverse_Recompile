@@ -34,7 +34,6 @@ static class ResMissDiag
         foreach (var m in Plugin.Scan.Mods)
         {
             foreach (var w in m.Weapons) Add(w.Sid, m.Id, "weapon");
-            foreach (var a in m.Attacks) Add(a.Sid, m.Id, "attack");
             foreach (var s in m.Skills) Add(s.Sid, m.Id, "skill");
             foreach (var h in m.Heroes) { Add(h.Sid, m.Id, "hero"); Add(h.Shape, m.Id, "hero-shape"); Add(h.Career, m.Id, "hero-career"); }
             foreach (var mo in m.Monsters) { Add(mo.Sid, m.Id, "monster"); Add(mo.Shape, m.Id, "monster-shape"); }

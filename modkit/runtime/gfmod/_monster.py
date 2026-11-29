@@ -143,7 +143,7 @@ def _body(oAuthor, oBase, skip):
 
 
 def _check_performs(sid, oBaseTpl, dTpl):
-    # 与 base 不同的技能必须存在（新增的技能用 @attack 声明）
+    # 与 base 不同的技能必须存在（新增的技能用 @skill(host="monster") 声明）
     oPerform = _a()._game('cl_perform')
     lNew = []
     for sAttr in ('m_PerformList', 'm_AttPerform'):

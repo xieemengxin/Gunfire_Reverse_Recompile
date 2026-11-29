@@ -127,7 +127,7 @@ def test_invalid(tmp_path, src, msg):
 
 
 def test_passive_and_awaken_share_namespace():
-    # 被动与 @skill / @attack / @awaken / @grade 共用 perform 号命名空间（build._validate 的 seen["attack"]）
+    # 被动与 @skill / @awaken / @grade 共用 perform 号命名空间（build._validate 的 seen["skill"]）
     d = {"kind": "passive", "sid": 18601, "path": "x.py", "lineno": 3}
     with pytest.raises(DeclarationError, match="重号"):
         E.validate([d], {18601: "y.py:9"})

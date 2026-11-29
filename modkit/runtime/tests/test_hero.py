@@ -5,7 +5,6 @@ import sys
 
 import pytest
 
-from test_attack import declare_attack
 from test_registry import declare_weapon
 
 SLOTS = {'Career': 9090, 'Throw': 9084}
@@ -399,37 +398,14 @@ def test_public_decorator(game):
     assert 'skills' not in d['meta'] and 'replace' not in d['meta']
 
 
-def test_node_helper(game):
-    declare_attack(game, sid=9055, base=1331, nodes={4: {'Hit': classmethod(lambda cls, skill: game.gfmod.node(cls, 6).Hit(skill))}})
-    apply(game)
-    oMod = game.cl_perform.g_PerformModule[9055]
-    assert oMod.CCartoon4.Hit(5) == 'dmg-5'
-    assert game.gfmod.node(oMod.CCartoon4, 6) is oMod.CCartoon6
-    with pytest.raises(ValueError, match='not found'):
-        game.gfmod.node(oMod.CCartoon4, 77)
-
-
-def test_attack_with_hero_skill_base(game):
-    # 英雄技能（careerpf / throw 目录）与武器技能走同一套 perform 登记：@attack 可直接以它们为 base
-    declare_attack(game, sid=9056, base=1332, attrs={'m_BaseAttrData': {'Radius': 8}, 'm_BaseArgData': {'L3Mul': 4}}, name='Smash')
-    declare_attack(game, sid=9057, base=1434, attrs={'m_BaseAttrData': {'Att': 70000}})
-    apply(game)
-    a, b = game.cl_perform.GetPerformModule(9056), game.cl_perform.GetPerformModule(9057)
-    assert a.m_BaseAttrData == {'ColdTime': 4, 'Att': 30000, 'Radius': 8} and a.m_BaseArgData == {'L3Mul': 4}
-    assert b.m_BaseAttrData == {'ColdTime': 8, 'Att': 70000}
-    assert game.cl_perform.GetPerformModule(1332).m_BaseAttrData['Radius'] == 5
-    assert game.cl_perform.load.g_PerformPath[9056] == 'gfmods_gen.attack'
-    info = importlib.import_module('gfmod._apply').inspect_attack(9056)
-    assert info['found'] and info['kind'] == 'careerpf'
-
-
-def test_start_weapon_whose_skill_is_a_mod_attack(game):
-    # 实机启动时出过的错：开局武器引用了同一 mod 里派生的技能。校验英雄时技能还没登记，
+def test_start_weapon_whose_skill_is_a_mod_skill(game):
+    # 实机启动时出过的错：开局武器引用了同一 mod 里的技能。校验英雄时技能还没登记，
     # 不能为了查类型把武器类提前建出来。
+    from test_weapon_fire import declare_fire
     reg = game.gfmod._registry
-    declare_attack(game, sid=9063, base=9404)
+    declare_fire(game, sid=9063)
     cls = type('Cannon', (), {'__module__': 'gfmods.alpha.x'})
-    reg.declare('weapon', 'alpha', 1950, 1202, cls, {'name': 'c', 'skills': {0: {'skill': 9063, 'trigger': None}}})
+    reg.declare('weapon', 'alpha', 1950, 1202, cls, {'name': 'c', 'skills': {0: {'skill': 9063, 'trigger': 'TRIGGER_SINGLE'}}})
     declare_hero(game, start_weapon=1950)
     apply(game)
     assert game.cl_hero.GetHeroData(540).m_InitWeapon == 1950

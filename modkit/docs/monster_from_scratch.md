@@ -101,7 +101,7 @@ class AcidJuggernaut:
   也盖掉代码刷怪（房间挑战召唤、`spawn_monster.py`）并入的 `GetAIConfParam(HATESEARCH)` 的 99——想让它一刷出来就全图找人，就别写 `sense` 或写大。
 - 线路的 `AIMethod`（游击 / 掩体等）换不掉行为树：`GetMonsterBetree` 总是返回 `(0, 树)`，`GetAITempParam(0)` 只并入缺省档位的参数。
 - 阶段最多 8 个、`hp_below` 按整百分比严格递减；`cooldown_scale` 只在该阶段被动启用期间生效（换阶段时游戏撤销）。
-- 招式的技能：本 mod 的 `@skill(host="monster")`、由原版怪物技能派生的 `@attack`，或原版怪物技能号（`m_PFType == PF_TYPE_MONSTERACT`）；英雄技能报错。
+- 招式的技能：本 mod 的 `@skill(host="monster")`，或原版怪物技能号（`m_PFType == PF_TYPE_MONSTERACT`）；英雄技能报错。
 
 ## 动画触发器的构建期核对（`monster_anim` 的 `trigger`）
 

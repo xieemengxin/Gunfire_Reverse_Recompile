@@ -445,13 +445,9 @@ def test_check_skill_kinds(skills):
     reg = game.gfmod._registry
     reg.g_Decls.append({'kind': 'skill', 'mod_id': 'alpha', 'sid': 46001, 'base': None, 'cls': object, 'meta': {'host': 'monster'}})
     reg.g_Decls.append({'kind': 'skill', 'mod_id': 'alpha', 'sid': 9081, 'base': None, 'cls': object, 'meta': {'host': None}})
-    reg.g_Decls.append({'kind': 'attack', 'mod_id': 'alpha', 'sid': 9301, 'base': SLAM, 'cls': object, 'meta': {}})
-    reg.g_Decls.append({'kind': 'attack', 'mod_id': 'alpha', 'sid': 9302, 'base': 9002, 'cls': object, 'meta': {}})
-    assert _ai.check_skill(46001, 'w') == 'skill' and _ai.check_skill(9301, 'w') == 'attack'
+    assert _ai.check_skill(46001, 'w') == 'skill'
     with pytest.raises(ValueError, match='host="monster"'):
         _ai.check_skill(9081, 'w')
-    with pytest.raises(ValueError, match='not a game monster skill'):
-        _ai.check_skill(9302, 'w')
 
 
 # ---- 校验 ----

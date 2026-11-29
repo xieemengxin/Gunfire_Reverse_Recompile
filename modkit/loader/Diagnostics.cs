@@ -16,7 +16,6 @@ static class Diagnostics
     public static void Install(Harmony harmony)
     {
         modIds = Plugin.Scan.Mods.SelectMany(m => m.Weapons).Select(w => w.Sid)
-                       .Concat(Plugin.Scan.Mods.SelectMany(m => m.Attacks).Select(a => a.Sid))
                        .Concat(Plugin.Scan.Mods.SelectMany(m => m.Monsters).Select(m => m.Sid))
                        .Concat(Plugin.Scan.Mods.SelectMany(m => m.Levels).Select(l => l.Id)).ToHashSet();
         var postfix = new HarmonyMethod(typeof(Diagnostics).GetMethod(nameof(LookupPostfix), BindingFlags.Static | BindingFlags.NonPublic));

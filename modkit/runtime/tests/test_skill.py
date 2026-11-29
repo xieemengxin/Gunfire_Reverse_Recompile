@@ -175,15 +175,6 @@ def test_inner_class_must_be_primitive(game):
         apply(game)
 
 
-def test_sid_shared_with_attack_and_game(game):
-    from test_attack import declare_attack
-    declare_attack(game, sid=9081, base=9404)
-    declare_skill(game, sid=9081)
-    with pytest.raises(ValueError, match='also declared by @attack'):
-        apply(game)
-    assert 9081 not in game.cl_perform.g_PerformModule
-
-
 def test_sid_used_by_game(game):
     declare_skill(game, sid=9404)
     with pytest.raises(ValueError, match='already used by the game'):
@@ -318,7 +309,6 @@ def test_hero_extra_skills_take_skill_keys(game):
 
 
 @pytest.mark.parametrize('extra,msg', [
-    ([9058], 'must be declared with @skill'),          # @attack 派生（生涯类型）：会抢 E 位
     ([1331], 'must be declared with @skill'),          # 原版技能
     ([{'key': 'Z', 'skill': 9081}, {'key': 'Z', 'skill': 9082}], 'twice'),
     ([9081, {'skill': 9082, 'key': 'Z'}], 'twice'),
@@ -328,8 +318,6 @@ def test_hero_extra_skills_take_skill_keys(game):
     (['9081'], 'each extra skill'),
 ])
 def test_hero_extra_skills_invalid(game, extra, msg):
-    from test_attack import declare_attack
-    declare_attack(game, sid=9058, base=1332)
     declare_skill(game, sid=9081, key='Z')
     declare_skill(game, sid=9082, key='G')
     declare_hero(game, extra=extra)

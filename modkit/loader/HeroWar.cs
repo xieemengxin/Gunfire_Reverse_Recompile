@@ -115,71 +115,14 @@ static class HeroWarOutPatch
     static void Postfix() => HeroWar.End("OutWarClear");
 }
 
-// 按技能 SID 常量选输入类的地方（CreateCareerAttInfo：1329 -> ASFormShift、1334 -> ASHulkStrengthen、1342 -> ASXianYinNormal……）：
-// 派生技能在这个函数执行期间对它读到的 SID 是 base 的（"技能道具"的 SID 临时换成 base，函数返回后还原），于是走与 base 完全相同的分支。
-// 为什么不在入口换参数：函数只收 performid，SID 是它内部经 ItemPropCache.GetPropByItem(performid).SID 读的；输入对象的构造函数也读同一处，
-// 所以对象记下的是 base 的 SID（同一套表、同一份委托，等价）。AddClientSkill / CreateMouseCareer 不换：它们要拿技能 SID 与 herodata 里登记的（自己的）技能比。
-static class AttackAlias
-{
-    public static int BaseOf(int sid)
-    {
-        if (!Plugin.Active) return sid;
-        foreach (var mod in Plugin.Scan.Mods)
-        foreach (var a in mod.Attacks)
-            if (a.Sid == sid) return a.Base;
-        return sid;
-    }
-}
-
+// E 位输入对象的创建（CreateCareerAttInfo）：mod 英雄的技能都是 @skill（非生涯类型），正常不会走到这里；走到了就记下来（诊断）
 [HarmonyPatch(typeof(OCPlayerBase), nameof(OCPlayerBase.CreateCareerAttInfo))]
-static class CreateCareerAttInfoPatch
+static class CreateCareerAttInfoDiagPatch
 {
-    static void Prefix(int performid, out (NewItemProp prop, int own) __state)
-    {
-        __state = (null, 0);
-        if (HeroWar.Active == null) return;
-        try
-        {
-            var prop = ItemPropCache.GetPropByItem(performid);
-            if (prop == null) return;
-            var own = prop.SID;
-            var baseSid = AttackAlias.BaseOf(own);
-            HeroWar.Diag("CreateCareerAttInfo", $"performid={performid} sid={own} as={baseSid}", 40);
-            if (baseSid == own) return;
-            prop.SID = baseSid;
-            __state = (prop, own);
-        }
-        catch (Exception e)
-        {
-            Plugin.L.LogError($"CreateCareerAttInfo 别名失败: {e}");
-        }
-    }
+    static void Prefix(int performid) =>
+        HeroWar.Diag("CreateCareerAttInfo", $"performid={performid} sid={HeroWar.PerformSid(performid)}", 40);
 
-    static void Postfix(OCPlayerBase __instance, int performid, (NewItemProp prop, int own) __state)
-    {
-        if (__state.prop != null)
-        {
-            __state.prop.SID = __state.own;
-            // 输入对象的构造函数读到的是 base 的 SID（上面临时换的）；对象记的技能 SID 写回自己的，performid 本来就是自己的
-            try
-            {
-                foreach (var o in new AttackSkillBase[] { __instance.PlayerSkillAttInfo, __instance.PlayerUnitSkillInfo })
-                    if (o != null && o.PerformID == performid) o.PerformSID = __state.own;
-            }
-            catch (Exception e)
-            {
-                Plugin.L.LogError($"GFDIAG 写回技能 SID 失败: {e.Message}");
-            }
-        }
-
-        HeroWar.DiagSlots("after CreateCareerAttInfo", __instance);
-    }
-
-    static Exception Finalizer(Exception __exception, (NewItemProp prop, int own) __state)
-    {
-        if (__exception != null && __state.prop != null) __state.prop.SID = __state.own;
-        return __exception;
-    }
+    static void Postfix(OCPlayerBase __instance) => HeroWar.DiagSlots("after CreateCareerAttInfo", __instance);
 }
 
 [HarmonyPatch(typeof(OCPlayerBase), nameof(OCPlayerBase.CreateMouseCareer))]
@@ -252,38 +195,6 @@ static class HulkReloadCtorDiag { static void Postfix(int ownerid, int performid
 
 [HarmonyPatch(typeof(ASRightMouse), MethodType.Constructor, typeof(int), typeof(int))]
 static class RightMouseCtorDiag { static void Postfix(int ownerid, int performid) => InputCtorDiag.Log("ASRightMouse(Right)", ownerid, performid); }
-
-// 派生技能在客户端写死的"需要变身状态"表里与 base 等价（见 ClientSkills 的委托别名，同一思路）
-static class SkillState
-{
-    public static void Alias(Il2CppSystem.Collections.Generic.Dictionary<int, int> table)
-    {
-        if (!Plugin.Active || table == null) return;
-        try
-        {
-            foreach (var mod in Plugin.Scan.Mods)
-            foreach (var a in mod.Attacks)
-                if (table.ContainsKey(a.Base) && !table.ContainsKey(a.Sid))
-                    table[a.Sid] = table[a.Base];
-        }
-        catch (Exception e)
-        {
-            Plugin.L.LogError($"派生技能的状态表别名失败: {e}");
-        }
-    }
-}
-
-[HarmonyPatch(typeof(ASCareerMouse), MethodType.Constructor, typeof(int), typeof(int))]
-static class CareerMouseStatePatch
-{
-    static void Postfix(ASCareerMouse __instance) => SkillState.Alias(__instance.skillsid2state);
-}
-
-[HarmonyPatch(typeof(ASCareerSpace), MethodType.Constructor, typeof(int), typeof(int))]
-static class CareerSpaceStatePatch
-{
-    static void Postfix(ASCareerSpace __instance) => SkillState.Alias(__instance.skillsid2state);
-}
 
 // 兜底：创建本地英雄时抛异常会让后面的初始化全部跳过，玩家卡在局内（鼠标焦点、Esc 菜单都坏）。mod 英雄时记下异常并吞掉，让调用方继续往下走。
 [HarmonyPatch(typeof(HeroCtrlMgr), nameof(HeroCtrlMgr.SetHeroCtrl))]

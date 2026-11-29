@@ -60,7 +60,7 @@ public class Plugin : BasePlugin
         SkillBar.OffsetY = Config.Bind("SkillBar", "OffsetY", 110f, "技能栏离屏幕下缘的距离（参考分辨率像素）。").Value;
 
         foreach (var mod in Scan.Mods)
-            L.LogMessage($"mod {mod.Id}@{mod.Version} 新增主动技能 {mod.Skills.Count} 个，新增武器 {mod.Weapons.Count} 把，技能 {mod.Attacks.Count} 个，修改原版武器 {mod.Patches.Count} 处，新增怪物 {mod.Monsters.Count} 个，新增关卡 {mod.Levels.Count} 个，新增地图 {mod.Maps.Count} 张");
+            L.LogMessage($"mod {mod.Id}@{mod.Version} 新增主动技能 {mod.Skills.Count} 个，新增武器 {mod.Weapons.Count} 把，修改原版武器 {mod.Patches.Count} 处，新增怪物 {mod.Monsters.Count} 个，新增关卡 {mod.Levels.Count} 个，新增地图 {mod.Maps.Count} 张");
         L.LogMessage($"指纹 {Scan.Fingerprint}");
 
         Bootstrap.WriteSession();

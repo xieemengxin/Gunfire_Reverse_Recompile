@@ -16,7 +16,9 @@ class DeclarationError(Exception):
 
 _WEAPON_PARAMS = ("sid", "base", "name", "desc", "skills", "effects", "model", "inscribable", "start_inscriptions", "tags",
                   "template", "fire", "stats", "ammo", "drop")      # 与运行时 gfmod.weapon 的参数次序相同
-_ATTACK_PARAMS = ("sid", "base", "name")
+ATTACK_REMOVED = ("@attack（以原版技能为底、换号克隆的派生技能）已删除：技能用 @skill 从零写——英雄技能 kind=\"active\"（缺省）、"
+                  "武器开火技能 kind=\"shoot\" / \"charge\" / \"continuous\"、怪物技能 host=\"monster\"，"
+                  "见 modkit/docs/skill_from_scratch.md 与 modkit/docs/weapon_fire.md")
 _PATCH_PARAMS = ("sid", "name", "desc", "skills", "effects")
 _MONSTER_PARAMS = ("sid", "base", "name", "model", "skeleton", "attrs", "elite", "scale", "exp", "passives")   # 与运行时 gfmod.monster 的参数次序相同
 _AI_USE_PARAMS = ("sid", "weight", "dist", "repeat", "when")              # gfmod.ai.use
@@ -35,7 +37,6 @@ _SKILL_PARAMS = ("sid", "key", "name", "cooldown", "desc", "icon", "hold", "char
 _RESOURCE_PARAMS = ("id", "max", "gain", "only_in_mode", "decay", "decay_delay", "reset_on_death", "name")   # 与运行时 gfmod.resource 的参数次序相同   # 与运行时 gfmod.skill 的参数次序相同
 _EXTRA_KEY_RESERVED = ("W", "A", "S", "D", "E", "Q", "R", "F")      # 与运行时 _hero.EXTRA_KEY_RESERVED / 加载器同值
 _EXTRA_KEY_RE = re.compile(r"^([A-Z]|F([1-9]|1[0-2])|Mouse[3-6]|Keypad[0-9]|Alpha[5-9])$")
-_NODE_RE = re.compile(r"^Node([0-9]+)$")
 
 
 def _deco_name(func):
@@ -268,32 +269,6 @@ def _effects(value, path, lineno):
     if isinstance(value, bool) or not isinstance(value, int):
         raise DeclarationError(path, lineno, "weapon 的 effects 必须是一把现有武器的 SID（int）")
     return value
-
-
-def _attack(call, cls, path, lineno):
-    args = _parse_args("attack", _ATTACK_PARAMS, ("sid", "base"), call, path, lineno)
-    nodes = {}
-    for item in cls.body:
-        if not isinstance(item, ast.ClassDef) or not item.name.startswith("Node"):
-            continue
-        m = _NODE_RE.match(item.name)
-        if not m:
-            raise DeclarationError(path, item.lineno, "内部类名 %s 不合法，应为 Node 加十进制整数" % item.name)
-        num = int(m.group(1))
-        if num in nodes:
-            raise DeclarationError(path, item.lineno, "节点号 %d 重复（%s），另一处在第 %d 行"
-                                   % (num, item.name, nodes[num]))
-        nodes[num] = item.lineno
-    name = args.get("name")
-    return {
-        "kind": "attack",
-        "sid": args["sid"],
-        "base": args["base"],
-        "name": {} if name is None else _text_map(name, path, lineno, "name"),
-        "class_name": cls.name,
-        "lineno": lineno,
-        "nodes": sorted(nodes),
-    }
 
 
 def _hero(call, cls, path, lineno):
@@ -1165,7 +1140,7 @@ def read_declarations(py_path):
             elif isinstance(deco, ast.Call) and _deco_name(deco.func) == "patch_weapon":
                 result.append(_patch_weapon(deco, node, py_path, deco.lineno))
             elif isinstance(deco, ast.Call) and _deco_name(deco.func) == "attack":
-                result.append(_attack(deco, node, py_path, deco.lineno))
+                raise DeclarationError(py_path, deco.lineno, ATTACK_REMOVED)
             elif isinstance(deco, ast.Call) and _deco_name(deco.func) == "hero":
                 result.append(_hero(deco, node, py_path, deco.lineno))
             elif isinstance(deco, ast.Call) and _deco_name(deco.func) == "resource":

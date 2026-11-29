@@ -1,6 +1,5 @@
 # 各 kind 的声明 -> 游戏表。游戏模块都在函数里按需导入。
 import copy
-import re
 import importlib
 import sys
 import types
@@ -28,10 +27,6 @@ SID_MIN = 1001
 SID_MAX = 1999
 OURS = '_gfmod'
 BULLET_TYPES = (4502, 4503, 4504)
-ATTACK_SID_MIN = 9000
-ATTACK_SID_MAX = 9999
-ATTACK_PKG = 'gfmods_gen.attack'
-NODE_RE = re.compile(r'^Node(\d+)$')
 SKIP_ATTRS = ('__dict__', '__weakref__', '__qualname__')
 
 
@@ -339,18 +334,6 @@ def inspect_weapon(sid):
     return dInfo
 
 
-def _check_perform_free(iSID):
-    oPerform = _game('cl_perform')
-    oMod = oPerform.g_PerformModule.get(iSID)
-    if oMod is not None and not getattr(oMod, OURS, False):
-        raise ValueError('attack sid %d is already used by the game' % iSID)
-    sPkg = _game('cl_perform.load').g_PerformPath.get(iSID)
-    if sPkg is not None and sPkg not in (ATTACK_PKG, _skill.SKILL_PKG):
-        raise ValueError('attack sid %d is already used by the game' % iSID)
-    if _platform().GetPerformPath(iSID):
-        raise ValueError('attack sid %d is already used by the game' % iSID)
-
-
 def _ensure_pkg(sName):
     oPkg = sys.modules.get(sName)
     if oPkg is None:
@@ -361,130 +344,6 @@ def _ensure_pkg(sName):
             sParent, sChild = sName.rsplit('.', 1)
             setattr(sys.modules[sParent], sChild, oPkg)
     return oPkg
-
-
-def _clone_module(oBase, sName):
-    oLoader = getattr(getattr(oBase, '__spec__', None), 'loader', None)
-    oCode = oLoader.get_code(oBase.__name__) if oLoader is not None else None
-    if oCode is None:
-        raise ValueError('attack: cannot get code object of module %s' % oBase.__name__)
-    oMod = types.ModuleType(sName)
-    oMod.__package__ = oBase.__package__
-    if getattr(oBase, '__file__', None):
-        oMod.__file__ = oBase.__file__
-    exec(oCode, oMod.__dict__)
-    return oMod
-
-
-def _find_nodes(oMod, iNode):
-    # 新模块里 m_SID == iNode 的节点类：{全局名: 类}
-    oBaseCartoon = _game('cl_perform.cartoon.mobject').CBaseCartoon
-    dFound = {}
-    for sKey, oVal in list(vars(oMod).items()):
-        if (isinstance(oVal, type) and issubclass(oVal, oBaseCartoon)
-                and oVal.__module__ == oMod.__name__ and oVal.m_SID == iNode):
-            dFound[sKey] = oVal
-    return dFound
-
-
-g_AttackKind = {}   # 派生技能 SID -> base 技能所在目录（attack / careerpf / throw ...）
-
-
-def find_node(cls, number):
-    # 派生技能的节点方法里要用同一个技能里的另一个节点类（如 蓄力冲拳的命中节点要启动伤害节点）：
-    # cls 是被覆盖的节点类（__module__ 是克隆出来的模块），按节点号在那份模块里找
-    oMod = sys.modules.get(cls.__module__)
-    if oMod is None:
-        raise ValueError('gfmod.node: module %r of %r is not loaded' % (cls.__module__, cls))
-    dFound = _find_nodes(oMod, number)
-    lCls = list(dFound.values())
-    if not lCls:
-        raise ValueError('gfmod.node: node %r not found in %s' % (number, cls.__module__))
-    return lCls[0]
-
-
-def _build_attack(decl):
-    if 'built' in decl:
-        return decl['built']
-    iSID = decl['sid']
-    if isinstance(iSID, bool) or not isinstance(iSID, int) or not (ATTACK_SID_MIN <= iSID <= ATTACK_SID_MAX):
-        raise ValueError('attack sid %r out of range %d-%d' % (iSID, ATTACK_SID_MIN, ATTACK_SID_MAX))
-    _check_perform_free(iSID)
-    oPerform = _game('cl_perform')
-    if oPerform.GetPerformModule(decl['base']) is None:
-        raise ValueError('attack %d: base skill %r not found' % (iSID, decl['base']))
-    oBaseMod = oPerform.g_PerformModule[decl['base']]
-    sName = '%s.p%d' % (ATTACK_PKG, iSID)
-    oMod = _clone_module(oBaseMod, sName)
-    g_AttackKind[iSID] = oBaseMod.__name__.rsplit('.', 2)[-2] if oBaseMod.__name__.count('.') >= 2 else ''
-    dNodes = {}
-    dPerform = {}
-    for k, v in decl['cls'].__dict__.items():
-        if k in SKIP_ATTRS:
-            continue
-        oMatch = NODE_RE.match(k)
-        if oMatch:
-            dNodes[int(oMatch.group(1))] = v
-        else:
-            dPerform[k] = v
-    for iNode, oInner in dNodes.items():
-        dFound = _find_nodes(oMod, iNode)
-        if not dFound:
-            raise ValueError('attack %d: node %d not found in base skill %r' % (iSID, iNode, decl['base']))
-        if len(set(id(c) for c in dFound.values())) > 1:
-            raise ValueError('attack %d: node %d is ambiguous in base skill %r' % (iSID, iNode, decl['base']))
-        dBody = {k: v for k, v in oInner.__dict__.items() if k not in SKIP_ATTRS}
-        dBody['__module__'] = sName
-        oOrig = list(dFound.values())[0]
-        oNew = type(oOrig.__name__, (oOrig,), dBody)
-        for sKey in dFound:
-            setattr(oMod, sKey, oNew)
-    oOrigPerform = oMod.CPerform
-    dBody = {}
-    for k, v in dPerform.items():
-        if isinstance(v, dict) and isinstance(getattr(oOrigPerform, k, None), dict):
-            v = _merge(getattr(oOrigPerform, k), v)
-        dBody[k] = v
-    dBody['__module__'] = sName
-    dBody['m_SID'] = iSID
-    sPerfName = _pick_name(decl['meta'].get('name'))
-    if sPerfName is not None:
-        dBody['m_Name'] = sPerfName
-    oMod.CPerform = type('CPerform', (oOrigPerform,), dBody)
-    setattr(oMod, OURS, True)
-    decl['built'] = oMod
-    return oMod
-
-
-def apply_attack(decl):
-    oMod = _build_attack(decl)
-    iSID = decl['sid']
-    _ensure_pkg('gfmods_gen')
-    _ensure_pkg(ATTACK_PKG)
-    sys.modules[oMod.__name__] = oMod
-    setattr(sys.modules[ATTACK_PKG], 'p%d' % iSID, oMod)
-    _tables.set_item(_game('cl_perform'), 'g_PerformModule', iSID, oMod)
-    _tables.set_item(_game('cl_perform.load'), 'g_PerformPath', iSID, ATTACK_PKG)
-
-
-def inspect_attack(sid):
-    oCls = _game('cl_perform').GetPerformModule(sid)
-    dInfo = {'found': oCls is not None}
-    if oCls is None:
-        return dInfo
-    oMod = _game('cl_perform').g_PerformModule[sid]
-    oBaseCartoon = _game('cl_perform.cartoon.mobject').CBaseCartoon
-    dInfo['module'] = oMod.__name__
-    dInfo['name'] = oCls.m_Name
-    dInfo['base_class'] = oCls.__mro__[1].__module__
-    dInfo['kind'] = g_AttackKind.get(sid, '')
-    dNodes = {}
-    for oVal in vars(oMod).values():
-        if isinstance(oVal, type) and issubclass(oVal, oBaseCartoon) and oVal.__module__ == oMod.__name__:
-            bOver = any(b.__module__ == oMod.__name__ and issubclass(b, oBaseCartoon) for b in oVal.__bases__)
-            dNodes[str(oVal.m_SID)] = {'class': oVal.__qualname__, 'overridden': bOver}
-    dInfo['nodes'] = dNodes
-    return dInfo
 
 
 # ---- 修改现有武器 ----
@@ -590,15 +449,14 @@ def inspect_patch(sid):
     return dInfo
 
 
-# 先应用的在前：武器引用技能，所以 attack 最前。
+# 先应用的在前：武器引用技能，所以 skill 最前。
 # patch_weapon 在 weapon 之前：以被修改的原版武器为 base 的新武器，继承的是修改后的结果
 # （_build_weapon 在建类时就把 base 的 dict 合并进去，必须晚于补丁）。
-KIND_ORDER = ['attack', 'skill', 'state', 'passive', 'mode', 'patch_weapon', 'weapon', 'resource', 'grade', 'hero', 'awaken', 'monster', 'game_map', 'level']
+KIND_ORDER = ['skill', 'state', 'passive', 'mode', 'patch_weapon', 'weapon', 'resource', 'grade', 'hero', 'awaken', 'monster', 'game_map', 'level']
 # 允许同一 (kind, sid) 多次声明的 kind（多个 mod / 同一 mod 多次），按声明顺序依次应用
 REPEATABLE_KINDS = frozenset(['patch_weapon'])
 
 HANDLERS = {
-    'attack': apply_attack,
     'skill': _skill.apply_skill,
     'mode': _mode.apply_mode,
     'resource': _resource.apply_resource,

@@ -175,21 +175,9 @@ def test_build_without_skills_keeps_client_json(tmp_path):
     assert "skills" not in c
 
 
-def test_build_rejects_attack_as_extra_skill(tmp_path):
-    attack = 'from gfmod import attack\n@attack(sid=9060, base=1331)\nclass A:\n    pass\n'
-    with pytest.raises(DeclarationError, match="@attack 派生"):
-        build_mod(tmp_path, {"logic/a.py": attack, "logic/h.py": HERO % "[9060]"})
-
-
 def test_build_rejects_duplicate_resolved_keys(tmp_path):
     with pytest.raises(DeclarationError, match="重复"):
         build_mod(tmp_path, {"logic/s.py": PUNCH, "logic/h.py": HERO % '[9081, {"skill": 9082, "key": "Z"}]'})
-
-
-def test_build_sid_shared_with_attack(tmp_path):
-    attack = 'from gfmod import attack\n@attack(sid=9081, base=1331)\nclass A:\n    pass\n'
-    with pytest.raises(DeclarationError, match="重复"):
-        build_mod(tmp_path, {"logic/a.py": attack, "logic/s.py": PUNCH})
 
 
 def test_build_sid_range(tmp_path):
@@ -318,9 +306,6 @@ def test_mode_bad(tmp_path, old, new, msg):
 def test_mode_build_checks(tmp_path):
     with pytest.raises(DeclarationError, match="没有在本 mod 里用 @mode 声明"):
         build_mod(tmp_path / "a", {"logic/m.py": MODE_SRC.replace('modes=["fist"]', 'modes=["palm"]')})
-    attack = 'from gfmod import attack\n@attack(sid=9060, base=1331)\nclass A:\n    pass\n'
-    with pytest.raises(DeclarationError, match="@attack 派生"):
-        build_mod(tmp_path / "b", {"logic/m.py": MODE_SRC.replace('"Mouse1": 9081', '"Mouse1": 9060'), "logic/a.py": attack})
     with pytest.raises(DeclarationError, match="重复"):
         build_mod(tmp_path / "c", {"logic/m.py": MODE_SRC + MODE_SRC.split("@mode")[0].split("@skill")[0] + "@mode" + MODE_SRC.split("@mode")[1].split("@hero")[0]})
 

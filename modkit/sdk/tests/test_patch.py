@@ -6,13 +6,6 @@ from gfmod_sdk.build import build
 from gfmod_sdk.extract import DeclarationError, read_declarations
 from helpers import GUN, fake_compile, make_mod
 
-ATK = '''from gfmod import attack
-
-@attack(sid=%d, base=9404, name="a")
-class B%d:
-    pass
-'''
-
 
 def w(tmp_path, src):
     p = tmp_path / "a.py"
@@ -173,7 +166,7 @@ def test_patch_may_use_other_sid_than_weapons(tmp_path):
 # ---- client.json ----
 
 def test_client_json_full_content_and_key_order(tmp_path):
-    src = '''from gfmod import weapon, attack, patch_weapon
+    src = '''from gfmod import weapon, patch_weapon
 
 @weapon(sid=1903, base=1002, name="三")
 class W3:
@@ -181,10 +174,6 @@ class W3:
 
 @patch_weapon(1005, desc={"SimpleCN": "新描述"})
 class PB:
-    pass
-
-@attack(sid=9050, base=9404)
-class A:
     pass
 
 @patch_weapon(1002, name={"SimpleCN": "铁骑·改"}, desc={"SimpleCN": "弹匣更大的铁骑"},
@@ -196,7 +185,7 @@ class PA:
     s = make_mod(tmp_path / "s", files={"logic/a.py": src})
     build(str(s), str(out), fake_compile)
     c = json.loads((out / "example_gun/client.json").read_text(encoding="utf-8"))
-    assert list(c) == ["attacks", "patches", "weapons", "monsters", "acts", "levels"]
+    assert list(c) == ["patches", "weapons", "monsters", "acts", "levels"]
     assert c["patches"] == [
         {"sid": 1002, "name": {"SimpleCN": "铁骑·改"}, "desc": {"SimpleCN": "弹匣更大的铁骑"},
          "skills": {"0": {"skill": 9050, "trigger": "TRIGGER_SINGLE"}, "10": {"skill": 9060, "trigger": None}},
@@ -205,21 +194,21 @@ class PA:
     ]
     assert list(c["patches"][0]) == ["sid", "name", "desc", "skills", "effects"]
     assert list(c["patches"][0]["skills"]) == ["0", "10"]
-    assert [x["sid"] for x in c["weapons"]] == [1903] and [x["sid"] for x in c["attacks"]] == [9050]
+    assert [x["sid"] for x in c["weapons"]] == [1903] and "attacks" not in c
     text = (out / "example_gun/client.json").read_text(encoding="utf-8")
-    assert text.index('"attacks"') < text.index('"patches"') < text.index('"weapons"')
+    assert text.index('"patches"') < text.index('"weapons"')
     assert '"name": null' in text
 
 
 def test_client_json_no_patches_default(tmp_path):
     c = build_files(tmp_path, {"logic/guns.py": GUN % (1901, 1)})
     assert c["patches"] == []
-    assert list(c) == ["attacks", "patches", "weapons", "monsters", "acts", "levels"]
+    assert list(c) == ["patches", "weapons", "monsters", "acts", "levels"]
 
 
 def test_patch_only_mod(tmp_path):
     c = build_files(tmp_path, {"logic/a.py": "@patch_weapon(1002, effects=1404)\nclass P: pass\n"})
-    assert c["weapons"] == [] and c["attacks"] == [] and len(c["patches"]) == 1
+    assert c["weapons"] == [] and "attacks" not in c and len(c["patches"]) == 1
 
 
 # ---- CLI ----

@@ -65,11 +65,14 @@ def patch_weapon(sid, name=None, desc=None, skills=None, effects=None):
     return deco
 
 
-def attack(sid, base, name=None):
-    def deco(cls):
-        _registry.declare('attack', _mod_id_of(cls), sid, base, cls, {'name': name})
-        return cls
-    return deco
+ATTACK_REMOVED = ('gfmod.attack (@attack: a copy of a game skill under a new sid) has been removed; write the skill from scratch with '
+                  '@skill(sid, name=..., ...) - hero skills kind="active", weapon skills kind="shoot" / "charge" / "continuous", monster skills host="monster"; '
+                  'see modkit/docs/skill_from_scratch.md and modkit/docs/weapon_fire.md')
+
+
+def attack(*args, **kwargs):
+    # 克隆原版技能的 @attack 已删除（派生技能在客户端借原版技能的号、委托与表行）：写了就报错，指向从零的 @skill
+    raise ValueError(ATTACK_REMOVED)
 
 
 def hero(sid, base=None, name=None, desc=None, start_weapon=None, extra_skills=None, modes=None, keys=None,
@@ -101,15 +104,14 @@ def hero(sid, base=None, name=None, desc=None, start_weapon=None, extra_skills=N
     return deco
 
 
-# node(cls, number)：派生技能（@attack）的节点方法里取同一个技能里的另一个节点类（节点的方法里 CCartoon6.Init(...) 这类全局名在作者模块里不存在，要经它找到克隆出来的那份）。
-# node.WinkPos / node.DirectPos / node.Timer：@skill 的节点原语（节点类继承它们）。
+# node.WinkPos / node.DirectPos / node.Timer …：@skill 的节点原语（节点类继承它们）。
 node = _skill.NodeApi()
 
 
 def skill(sid, key=None, name=None, cooldown=None, desc=None, icon=None, hold=False, charge_time=1.0, charges=1, interval=0.0, cost=None, aim=None,
           blocking=True, cancel_by=None, hold_move_scale=1.0, kind='active', category='skill', host='hero', range=None, interruptible=True,
           backswing=0.0, repeat_from=None):
-    # 从零实现的主动技能（不克隆原版技能）。sid 取 9001–9999 的空号（与 @attack 共用号段）；key：作为额外技能时的按键（Unity KeyCode 名，不能用 W/A/S/D/E/Q/R/F；
+    # 从零实现的主动技能（不克隆原版技能）。sid 取 9001–9999 的空号；key：作为额外技能时的按键（Unity KeyCode 名，不能用 W/A/S/D/E/Q/R/F；
     # 只经 @mode / @hero(keys=...) 绑定的技能可以不写）；name、cooldown 必填；
     # cooldown：冷却秒数（换算成 m_BaseAttrData['ColdTime']，类体可覆盖）；hold=True：按住蓄力、松开释放，charge_time 秒蓄满；
     # charges：充能格数（MaxCover，一格冷却完接着下一格，每格 cooldown 秒）；interval：两次使用的最小间隔（UseInterval，秒）。
@@ -164,7 +166,7 @@ def resource(id, max, gain=None, only_in_mode=None, decay=0.0, decay_delay=3.0, 
 
 
 def awaken(sid, hero, name=None, desc=None, icon=None, max_level=1, weight=10, tree=1, desc_max=None):
-    # 英雄专属觉醒（局内拿金杯时三选一的升级）。从零生成觉醒模块（CTalent），不克隆原版觉醒。sid 取 9001–9999 的空号（与 @skill / @attack 共用号段）；
+    # 英雄专属觉醒（局内拿金杯时三选一的升级）。从零生成觉醒模块（CTalent），不克隆原版觉醒。sid 取 18500–19999 的空号（被动号段，与 @grade / @passive 共用）；
     # hero：本 mod 的 @hero（觉醒按它的 Career 归属）；max_level：最多几级（1–5，再次抽到同一个就升一级）；weight：金杯三选一里的相对权重；
     # tree：归到英雄 trees= 的第几棵树（1–3）；name / desc / icon 只有客户端用（desc 可写 {语言: [每级一条]}）。
     # 类体：mods = [{"skill": SID, "param": "节点名.参数" | cooldown | charges | charge_time | hold_move_scale | aim.<参数>,
@@ -364,8 +366,8 @@ def _purge_mod_modules():
 
 def _result(session):
     dState = _registry.state()
-    _log.write('boot ok=%s mods=%s weapons=%s attacks=%s skills=%s heroes=%s monsters=%s levels=%s maps=%s%s' % (
-        dState['ok'], dState['mods'], dState['weapons'], dState['attacks'], dState['skills'], dState['heroes'], dState['monsters'], dState['levels'], dState['maps'],
+    _log.write('boot ok=%s mods=%s weapons=%s skills=%s heroes=%s monsters=%s levels=%s maps=%s%s' % (
+        dState['ok'], dState['mods'], dState['weapons'], dState['skills'], dState['heroes'], dState['monsters'], dState['levels'], dState['maps'],
         ('\n' + dState['error']) if dState['error'] else ''))
     dState['fingerprint'] = session.get('fingerprint')
     dState['hook_errors'] = list(_hooks.g_Errors)
@@ -448,12 +450,6 @@ def _result(session):
             dState['inspect_passives'][str(iSID)] = _passive.inspect_passive(iSID)
         for iSID in [d['sid'] for d in _registry.declarations('state')]:
             dState['inspect_states'][str(iSID)] = _state.inspect_state(iSID)
-    except Exception:
-        dState['inspect_error'] = traceback.format_exc()
-    dState['inspect_attacks'] = {}
-    try:
-        for iSID in dState['attacks']:
-            dState['inspect_attacks'][str(iSID)] = _apply.inspect_attack(iSID)
     except Exception:
         dState['inspect_error'] = traceback.format_exc()
     return dState

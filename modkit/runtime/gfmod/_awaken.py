@@ -349,8 +349,8 @@ def _hero_decl(iHero):
 
 
 def prepare(decls):
-    """全部 @awaken / @grade 先校验（英雄是 mod 英雄、号不与 @skill / @attack / 游戏撞、等级被动每级只有一个）。"""
-    lSkill = set(d['sid'] for d in decls if d['kind'] in ('skill', 'attack'))
+    """全部 @awaken / @grade 先校验（英雄是 mod 英雄、号不与 @skill / 游戏撞、等级被动每级只有一个）。"""
+    lSkill = set(d['sid'] for d in decls if d['kind'] == 'skill')
     dSeen = {}
     dGradeLv = {}
     for d in decls:
@@ -361,7 +361,7 @@ def prepare(decls):
         if _hero_decl(spec['hero']) is None:
             raise ValueError('%s: hero %r must be a @hero without base (awakens and grade passives belong to its own Career)' % (sWhere, spec['hero']))
         if d['sid'] in lSkill or d['sid'] in dSeen:
-            raise ValueError('%s: sid is also declared by another @skill / @attack / @awaken / @grade' % sWhere)
+            raise ValueError('%s: sid is also declared by another @skill / @awaken / @grade' % sWhere)
         dSeen[d['sid']] = True
         check_free(d['sid'])
         if d['kind'] == 'grade':

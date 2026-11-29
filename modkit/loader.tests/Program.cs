@@ -92,25 +92,22 @@ string W(int sid) => $"{{\"sid\":{sid},\"base\":1002,\"name\":{{\"English\":\"g\
     var root = NewRoot(); var d = Path.Combine(root, "m"); Directory.CreateDirectory(d);
     File.WriteAllText(Path.Combine(d, "mod.json"), "{\"id\":\"m\",\"version\":\"1\",\"modules\":[]}");
     File.WriteAllText(Path.Combine(d, "client.json"),
-        "{\"attacks\":[{\"sid\":9050,\"base\":9404,\"name\":{\"English\":\"b\"}}]," +
+        "{\"attacks\":[]," +
         "\"weapons\":[{\"sid\":1902,\"base\":1002,\"name\":{},\"desc\":{}," +
         "\"skills\":{\"1\":{\"skill\":9050,\"trigger\":null},\"0\":{\"skill\":9050,\"trigger\":\"TRIGGER_SINGLE\"}}}]}");
     var r = ModScanner.Scan(root);
     var w = r.Ok ? r.Mods[0].Weapons[0] : null;
-    Check("读取技能与武器攻击槽", r.Ok && r.Mods[0].Attacks.Count == 1 && r.Mods[0].Attacks[0].Base == 9404 &&
-          w.Skills.Count == 2 && w.Skills[0].Trigger == "TRIGGER_SINGLE" && w.Skills[1].Trigger == null && w.Skills[1].Skill == 9050, r.Error);
+    Check("读取武器攻击槽（空的 attacks 数组照常读）", r.Ok && w.Skills.Count == 2 && w.Skills[0].Trigger == "TRIGGER_SINGLE" && w.Skills[1].Trigger == null &&
+          w.Skills[1].Skill == 9050, r.Error);
 }
 {
-    string A(int sid) => $"{{\"attacks\":[{{\"sid\":{sid},\"base\":9404,\"name\":{{}}}}],\"weapons\":[]}}";
-    var root = NewRoot();
-    foreach (var id in new[] { "a", "b" })
-    {
-        var d = Path.Combine(root, id); Directory.CreateDirectory(d);
-        File.WriteAllText(Path.Combine(d, "mod.json"), $"{{\"id\":\"{id}\",\"version\":\"1\"}}");
-        File.WriteAllText(Path.Combine(d, "client.json"), A(9050));
-    }
+    // 旧版本 SDK 打出的 @attack 派生技能：@attack 已删除，整套不启用，指向 @skill
+    var root = NewRoot(); var d = Path.Combine(root, "m"); Directory.CreateDirectory(d);
+    File.WriteAllText(Path.Combine(d, "mod.json"), "{\"id\":\"m\",\"version\":\"1\",\"modules\":[]}");
+    File.WriteAllText(Path.Combine(d, "client.json"), "{\"attacks\":[{\"sid\":9050,\"base\":9404,\"name\":{}}],\"weapons\":[]}");
     var r = ModScanner.Scan(root);
-    Check("跨 mod 技能 SID 冲突", !r.Ok && r.Error.Contains("9050") && r.Error.Contains("'a'") && r.Error.Contains("'b'"), r.Error);
+    Check("旧产物里的 @attack 派生技能 -> 整套不启用，指向 @skill", !r.Ok && r.Mods.Count == 0 && r.Error.Contains("9050") && r.Error.Contains("@attack") &&
+          r.Error.Contains("@skill") && r.Error.Contains("skill_from_scratch.md"), r.Error);
 }
 
 {
@@ -868,11 +865,10 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
     Bad("同一 mod 内重号", Skill(9081, "Z", timer.Replace("\"index\":1", "\"index\":0")) + "," + Skill(9081, "X", timer.Replace("\"index\":1", "\"index\":0")), contains: "9081");
     Bad("英雄额外技能不是 @skill", Skill(9081, "Z", timer.Replace("\"index\":1", "\"index\":0")), HeroJ(540, "{\"key\":\"X\",\"skill\":9060}"), "9060");
     root = NewRoot();
-    Mod(root, "a", "a");
-    File.WriteAllText(Path.Combine(root, "a", "client.json"), "{\"weapons\":[],\"attacks\":[{\"sid\":9081,\"base\":1331,\"name\":{}}]}");
+    SkillMod(root, "a", "a", Skill(9081, "Z", timer.Replace("\"index\":1", "\"index\":0")));
     SkillMod(root, "b", "b", Skill(9081, "Z", timer.Replace("\"index\":1", "\"index\":0")));
     var clash = ModScanner.Scan(root);
-    Check("@skill 与 @attack 跨 mod 重号", !clash.Ok && clash.Error.Contains("9081") && clash.Error.Contains("'a'") && clash.Error.Contains("'b'"), clash.Error);
+    Check("@skill 跨 mod 重号", !clash.Ok && clash.Error.Contains("9081") && clash.Error.Contains("'a'") && clash.Error.Contains("'b'"), clash.Error);
 
     Bad("第一个节点要求命中", Skill(9081, "Z", Node(0, "DirectPos", "{\"radius\":2.0,\"when\":\"after_hit\"}")), contains: "第一个节点");
     Bad("不认识的 when", Skill(9081, "Z", Node(0, "Timer", "{\"time\":0.2}") + "," + Node(1, "Timer", "{\"time\":0.2,\"when\":\"later\"}")), contains: "when");

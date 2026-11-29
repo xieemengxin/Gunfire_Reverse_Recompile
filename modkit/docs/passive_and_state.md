@@ -266,7 +266,7 @@ class Bloodlust:
 - 现在：`_perform.new_module / check_perform_free / register_perform / check_state_free / register_state / make_class`，模块带 `_gfmod`（与 `_skill` / `_apply` 的占用检查同名）与 `_gfmod_kind`；
   `g_Claims[(perform|state, 号)] = 声明种类` 是进程级认领（模块跨轮复用，另一种仍在声明的内容要用同号时报错）。本轮只有 `@passive` / `@state` 用它。
 - `@skill` 迁移要点（等武器开火任务改完 `_skill.py` 再做，行为不变）：`build` 里的 `types.ModuleType` + `setattr(oMod, OURS, True)` 换成 `_perform.new_module(SKILL_PKG, 'p%d' % sid, 'skill')`；
-  `check_free` 换成 `_perform.check_perform_free(sid, 'skill', SKILL_PKG)`（注意 `@attack` 的包也算"我们的"：`check_perform_free` 认 `gfmods_gen.` 前缀）；`apply_skill` 的四行登记换成 `_perform.register_perform(oMod, SKILL_PKG, sid, 'skill')`；`_round.STATE` 已含 `g_Claims`。
+  `check_free` 换成 `_perform.check_perform_free(sid, 'skill', SKILL_PKG)`（`check_perform_free` 认 `gfmods_gen.` 前缀）；`apply_skill` 的四行登记换成 `_perform.register_perform(oMod, SKILL_PKG, sid, 'skill')`；`_round.STATE` 已含 `g_Claims`。
 - `@awaken` / `@grade` 迁移：`_module` 的类体改用 `_effect.collect_body`（`attrs` 写法已经一致，`on_gain` / `on_lose` 签名一致），`m_EnableActionInfo` 用 `_passive._enable` 同一套（就能在觉醒里写 `@on` / `@every`）；
   `_register_module` 换成 `_perform.register_perform`；`check_free` 换成 `check_perform_free(sid, 'awaken', PKG)`。`mods`（技能参数修正）保持在 `_awaken` 里。
 

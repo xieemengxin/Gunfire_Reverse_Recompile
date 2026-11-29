@@ -141,17 +141,16 @@ def test_hero_skill_rejected_as_move(tmp_path):
     assert "英雄技能" in build_err(tmp_path, src)
 
 
-def test_monster_skill_decl_and_attack_accepted():
+def test_monster_skill_decl_accepted():
     # @skill(host="monster") 由另一处实现（提取出 host 字段）；这里直接给出声明，核对引用规则
     decl = {"kind": "monster", "sid": 40031, "path": "a.py", "lineno": 3, "passives": None, "skeleton": 21013, "attrs": None, "elite": None,
-            "scale": None, "exp": None, "ai": {"moves": [{"sid": 46001, "lineno": 4}, {"sid": 9301, "lineno": 5}], "phases": [], "sense": None,
+            "scale": None, "exp": None, "ai": {"moves": [{"sid": 46001, "lineno": 4}], "phases": [], "sense": None,
                                               "keep_distance": None, "tree": None, "lineno": 3}}
     skill = {"kind": "skill", "sid": 46001, "host": "monster", "path": "a.py", "lineno": 1}
-    attack = {"kind": "attack", "sid": 9301, "base": 21011, "path": "a.py", "lineno": 2}
-    B._check_monsters([decl, skill, attack])
+    B._check_monsters([decl, skill])
     skill["host"] = None
     with pytest.raises(DeclarationError, match="英雄技能"):
-        B._check_monsters([decl, skill, attack])
+        B._check_monsters([decl, skill])
 
 
 def test_game_skill_outside_monster_range_warns(tmp_path, capsys):

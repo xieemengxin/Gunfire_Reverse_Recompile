@@ -18,7 +18,7 @@
 
 - 武器技能不能写 `key / cooldown / hold / charge_time / charges / interval / cost / aim / blocking / cancel_by / hold_move_scale / icon`（SDK 与运行时都拦）；
   不参与 `@skill` 之间的阻塞 / 打断（开枪不打断英雄技能，英雄技能也不挡开枪）；英雄的按键 / 额外技能 / 形态不能引用武器技能。
-- 号段：9001–9999 的空号（与 `@skill` / `@attack` 共用，`gfmod build` 查游戏占用清单）。客户端行进 `attackdata`（与原版 9002 同表；英雄技能仍进 `careerpfdata`）：
+- 号段：9001–9999 的空号（与英雄的 `@skill` 共用，`gfmod build` 查游戏占用清单）。客户端行进 `attackdata`（与原版 9002 同表；英雄技能仍进 `careerpfdata`）：
   `EatBullet = m_BulletUse`（类体可写，缺省 1）、`FobidType 1001`、`CanHitFlaw 1`。逻辑层 `m_CheckForbid = FORBID_ATTACK(1001)`、`m_ForbidRule 0`。
 - `trigger` 白名单：客户端认得的 17 个值（`_skillspec.TRIGGERS`；写错在原版里是"武器能拿起但开不了火"），放平台武器技能时还要与 kind 相配（`KIND_TRIGGERS`）。
   DOWN_SAVE / FLYSWORD / QTEATT / DUALBLADES / TWICE_* / AUTOFIRE / CAN_BREAK_SHOOT 带专属组件或特例，暂不开放给平台技能（原版技能仍可放）。

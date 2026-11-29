@@ -16,15 +16,15 @@ from . import skillspec as S
 from .errors import BuildError
 from .extract import DeclarationError, read_declarations
 
-__all__ = ["BuildError", "WEAPON_SID_RANGE", "ATTACK_SID_RANGE", "SKILL_SID_RANGE", "MONSTER_SID_RANGE", "HERO_SID_RANGE", "MONSTER_MODEL_OFFSET", "LEVEL_ID_RANGE", "MAP_ID_RANGE", "ID_RE", "build",
+__all__ = ["BuildError", "WEAPON_SID_RANGE", "SKILL_SID_RANGE", "MONSTER_SID_RANGE", "HERO_SID_RANGE", "MONSTER_MODEL_OFFSET", "LEVEL_ID_RANGE", "MAP_ID_RANGE", "ID_RE", "build",
            "load_mod_json"]
 
 # 客户端按 1001 <= id <= 1999 判断是不是武器，所以只能用这个范围；是否与游戏现有武器冲突在加载时检查
 WEAPON_SID_RANGE = (1001, 1999)
 BASE_WEAPON_SID = 1202        # 原版唯一的基础武器（初始武器位）：熔炉
-ATTACK_SID_RANGE = (9000, 9999)
-# @skill（从零写的主动技能）：与 @attack 共用技能号，号段内 9001 起（见 skillspec.SKILL_SID_MIN）
+# @skill（从零写的主动技能）：号段内 9001 起（见 skillspec.SKILL_SID_MIN）
 SKILL_SID_RANGE = (9001, 9999)
+ATTACK_SID_RANGE = (9000, 9999)     # @attack 已删除；只为 skills/gfmod-workflow/scripts/list_ids.py 还读它而保留
 # @skill(host="monster")（怪物 AI 施放的技能）：原版没有用到的 46000–49999（见 skillspec.MONSTER_SKILL_SID_MIN）
 MONSTER_SKILL_SID_RANGE = (S.MONSTER_SKILL_SID_MIN, S.MONSTER_SKILL_SID_MAX)
 AWAKEN_SID_RANGE = (S.AWAKEN_SID_MIN, S.AWAKEN_SID_MAX)   # @awaken / @grade：被动号段（不占玩家可施放技能的 9001–9999）
@@ -106,14 +106,13 @@ def _module_name(rel):
 
 
 def _validate(decls):
-    ranges = {"weapon": ("武器", WEAPON_SID_RANGE), "attack": ("攻击技能", ATTACK_SID_RANGE), "skill": ("主动技能", SKILL_SID_RANGE),
+    ranges = {"weapon": ("武器", WEAPON_SID_RANGE), "skill": ("主动技能", SKILL_SID_RANGE),
               "awaken": ("觉醒", AWAKEN_SID_RANGE), "grade": ("英雄等级被动", AWAKEN_SID_RANGE),
               "patch_weapon": ("武器", WEAPON_SID_RANGE), "hero": ("英雄", HERO_SID_RANGE), "monster": ("怪物", MONSTER_SID_RANGE),
               "level": ("关卡", LEVEL_ID_RANGE), "game_map": ("地图", MAP_ID_RANGE)}
-    seen = {"weapon": {}, "attack": {}, "hero": {}, "monster": {}, "level": {}, "game_map": {}}
-    seen["skill"] = seen["attack"]        # @skill 与 @attack 共用技能号：两边不能重号
-    seen["awaken"] = seen["attack"]       # 觉醒 / 等级被动也是技能模块（同一个技能号命名空间；号段不同，见 AWAKEN_SID_RANGE）
-    seen["grade"] = seen["attack"]
+    seen = {"weapon": {}, "skill": {}, "hero": {}, "monster": {}, "level": {}, "game_map": {}}
+    seen["awaken"] = seen["skill"]        # 觉醒 / 等级被动也是技能模块（同一个技能号命名空间；号段不同，见 AWAKEN_SID_RANGE）
+    seen["grade"] = seen["skill"]
     acts = {}
     modes = {}
     for d in decls:
@@ -146,7 +145,7 @@ def _validate(decls):
                                    "%s %d 超出%s区间 [%d, %d]" % (what, d["sid"], label, lo, hi))
         if d["kind"] == "patch_weapon":
             continue        # 同一 mod 内可对同一 sid 写多个 patch，按声明顺序叠加
-        if d["kind"] in ("skill", "attack", "awaken", "grade"):
+        if d["kind"] in ("skill", "awaken", "grade"):
             occupied = game_ids.skill_sids()
             if occupied is None:
                 raise BuildError("缺少游戏已占用技能号清单 %s（python3 -m gfmod_sdk.game_ids --src <反编译目录>/clientlogic 生成）" % game_ids.DATA_PATH)
@@ -203,7 +202,7 @@ def _validate(decls):
     _check_modes(decls)
     _check_resources(decls)
     _check_awakens(decls)
-    effects.validate(decls, seen["attack"])      # 被动与技能 / 觉醒共用 perform 号命名空间
+    effects.validate(decls, seen["skill"])       # 被动与技能 / 觉醒共用 perform 号命名空间
     _check_monsters(decls)
     for d in decls:
         if d["kind"] == "patch_weapon" and d["sid"] in seen["weapon"]:
@@ -240,19 +239,15 @@ def _check_monster_skills(decls):
 
 
 def _check_extra_skills(decls):
-    """英雄的 extra_skills 只能是 @skill（非生涯类型，按键与技能栏由加载器负责）。引用本 mod 的 @attack 直接报错（生涯类型的 MAIN 技能会在客户端抢 E 位）；
+    """英雄的 extra_skills 只能是 @skill（非生涯类型，按键与技能栏由加载器负责）。
     引用本 mod 的 @skill 时，没写键就取它的 key。引用别的 mod 的技能只能在加载时核对（键缺省也由加载器按那个 @skill 补）。"""
     skills = {d["sid"]: d for d in decls if d["kind"] == "skill"}
-    attacks = {d["sid"]: d for d in decls if d["kind"] == "attack"}
     for d in decls:
         if d["kind"] != "hero":
             continue
         keys = {}
         for one in d["extra_skills"]:
             sid = one["skill"]
-            if sid in attacks:
-                raise DeclarationError(d["path"], d["lineno"],
-                                       "extra_skills 里的 %d 是 @attack 派生的技能：额外技能只能用 @skill 声明（@attack 派生的技能请放进 skills= 的槽位）" % sid)
             if one["key"] is None and sid in skills:
                 one["key"] = skills[sid]["key"]
                 if one["key"] is None:
@@ -384,8 +379,7 @@ def hero_shape(d):
 
 
 def _check_scratch_heroes(decls):
-    """英雄：Career / 模型号的区间与唯一性；slots / career_skills 引用本 mod 的技能时必须是 @skill；attrs 的属性名必须认识。"""
-    attacks = {d["sid"] for d in decls if d["kind"] == "attack"}
+    """英雄：Career / 模型号的区间与唯一性；attrs 的属性名必须认识。"""
     careers, shapes = {}, {}
     for d in decls:
         if d["kind"] != "hero":
@@ -400,10 +394,6 @@ def _check_scratch_heroes(decls):
         if sh in shapes:
             raise DeclarationError(d["path"], d["lineno"], "hero %d 的模型号 %d 与英雄 %d 重复" % (d["sid"], sh, shapes[sh]))
         careers[c], shapes[sh] = d["sid"], d["sid"]
-        for what, sids in (("slots", list(d["slots"].values())), ("career_skills", d["career_skills"])):
-            for sid in sids:
-                if sid in attacks:
-                    raise DeclarationError(d["path"], d["lineno"], "hero %d 的 %s 引用的 %d 是 @attack 派生的技能，只能用 @skill" % (d["sid"], what, sid))
         unknown = sorted(set(d["attrs"]) - set(SCRATCH_BASE_ATTR))
         if unknown:
             raise DeclarationError(d["path"], d["lineno"], "hero %d 的 attrs 里有不认识的属性: %s（可用：%s）"
@@ -571,15 +561,13 @@ def _pair(v, ints=False):
     return isinstance(v, (list, tuple)) and len(v) == 2 and all((_is_int(x) if ints else _num(x)) for x in v)
 
 
-def _check_monster_skill(d, sid, skills, attacks, where):
-    """招式的技能：本 mod 的 @skill(host="monster")、本 mod 的 @attack（派生技能），或原版怪物技能号。"""
+def _check_monster_skill(d, sid, skills, where):
+    """招式的技能：本 mod 的 @skill(host="monster")，或原版怪物技能号。"""
     if not _is_int(sid) or sid <= 0:
         raise DeclarationError(d["path"], d["lineno"], "%s 的技能号必须是整数，得到 %r" % (where, sid))
     if sid in skills:
         if skills[sid].get("host") != "monster":
             raise DeclarationError(d["path"], d["lineno"], "%s 的技能 %d 是英雄技能（@skill 没有 host=\"monster\"），怪物招式要用 @skill(host=\"monster\")" % (where, sid))
-        return
-    if sid in attacks:
         return
     occupied = game_ids.skill_sids()
     lo, hi = MONSTER_SKILL_RANGE
@@ -594,8 +582,8 @@ def _check_monster_skill(d, sid, skills, attacks, where):
         _warn("%s:%s: %s 的技能 %d 不在原版怪物技能号范围 [%d, %d]，可能不是怪物技能（运行时会按 m_PFType 再查）" % (d["path"], d["lineno"], where, sid, lo, hi))
 
 
-def _check_move(d, m, skills, attacks, where):
-    _check_monster_skill(d, m["sid"], skills, attacks, where)
+def _check_move(d, m, skills, where):
+    _check_monster_skill(d, m["sid"], skills, where)
     w = "%s 的 ai.use(%r)" % (where, m["sid"])
     weight = m.get("weight", 10)
     if not _is_int(weight) or weight <= 0:
@@ -608,11 +596,11 @@ def _check_move(d, m, skills, attacks, where):
         raise DeclarationError(d["path"], m["lineno"], "%s：repeat 必须是整数 (下限, 上限)，1 <= 下限 <= 上限，得到 %r" % (w, rep))
 
 
-def _check_monster_ai(d, skills, attacks):
+def _check_monster_ai(d, skills):
     ai = d["ai"]
     where = "monster %d 的 AI" % d["sid"]
     for m in ai["moves"]:
-        _check_move(d, m, skills, attacks, "%s.moves" % where)
+        _check_move(d, m, skills, "%s.moves" % where)
     if len(ai["phases"]) > AI_MAX_PHASES:
         raise DeclarationError(d["path"], ai["lineno"], "%s.phases 最多 %d 个阶段" % (where, AI_MAX_PHASES))
     last = 100
@@ -629,7 +617,7 @@ def _check_monster_ai(d, skills, attacks):
         if cd is not None and (not _num(cd) or cd <= 0):
             raise DeclarationError(d["path"], p["lineno"], "%s：cooldown_scale 必须是正数（冷却乘的倍数）或 None，得到 %r" % (w, cd))
         for m in p.get("add", []):
-            _check_move(d, m, skills, attacks, "%s 的 add" % w)
+            _check_move(d, m, skills, "%s 的 add" % w)
     sense = ai["sense"]
     if sense is not None:
         if not isinstance(sense, dict):
@@ -650,7 +638,6 @@ def _check_monster_ai(d, skills, attacks):
 def _check_monsters(decls):
     """@monster：skeleton 形态的骨架号、属性、精英 / 体型 / 经验、招式与阶段；两种形态的 passives 必须是本 mod 的 @passive。"""
     skills = {d["sid"]: d for d in decls if d["kind"] == "skill"}
-    attacks = {d["sid"] for d in decls if d["kind"] == "attack"}
     passives = {d["sid"] for d in decls if d["kind"] == "passive"}
     for d in decls:
         if d["kind"] != "monster":
@@ -685,7 +672,7 @@ def _check_monsters(decls):
         exp = d.get("exp")
         if exp is not None and (not _is_int(exp) or exp < 0):
             raise DeclarationError(d["path"], d["lineno"], "%s 的 exp 必须是非负整数（击杀经验），得到 %r" % (where, exp))
-        _check_monster_ai(d, skills, attacks)
+        _check_monster_ai(d, skills)
 
 
 def _anim_steps(sk):
@@ -817,15 +804,10 @@ def _check_resources(decls):
 
 
 def _check_modes(decls):
-    """形态引用的技能（enter、keys）若在本 mod，必须是 @skill；英雄的 modes 必须是本 mod 声明的形态，keys 里的技能同理。"""
-    skills = {d["sid"] for d in decls if d["kind"] == "skill"}
-    attacks = {d["sid"] for d in decls if d["kind"] == "attack"}
+    """形态的 enter 技能不能被两个形态共用；英雄的 modes 必须是本 mod 声明的形态。"""
     modes = {d["sid"]: d for d in decls if d["kind"] == "mode"}
     enters = {}
     for d in modes.values():
-        for sid in [d["enter"]] + [b["skill"] for b in d["keys"].values()]:
-            if sid in attacks:
-                raise DeclarationError(d["path"], d["lineno"], "mode %s 引用的 %d 是 @attack 派生的技能，形态只能用 @skill" % (d["sid"], sid))
         if d["enter"] in enters:
             raise DeclarationError(d["path"], d["lineno"], "技能 %d 已经是形态 %s 的 enter 技能" % (d["enter"], enters[d["enter"]]))
         enters[d["enter"]] = d["sid"]
@@ -835,9 +817,6 @@ def _check_modes(decls):
         for m in d["modes"]:
             if m not in modes:
                 raise DeclarationError(d["path"], d["lineno"], "hero %d 的形态 %r 没有在本 mod 里用 @mode 声明" % (d["sid"], m))
-        for k, b in d["keys"].items():
-            if b["skill"] is not None and b["skill"] in attacks:
-                raise DeclarationError(d["path"], d["lineno"], "hero %d 的键 %s 绑的 %d 是 @attack 派生的技能，只能用 @skill" % (d["sid"], k, b["skill"]))
         extra_keys = {o["key"] for o in d["extra_skills"] if o["key"]}
         both = sorted(extra_keys & set(d["keys"]))
         if both:
@@ -1581,10 +1560,6 @@ def build(src_dir, out_dir, compile_file=None, hero_check=_default_hero_check, s
     final_meta["modules"] = modules
     final_meta["gfmod"] = 1
     client = {
-        "attacks": [
-            {"sid": d["sid"], "base": d["base"], "name": d["name"]}
-            for d in sorted((d for d in decls if d["kind"] == "attack"), key=lambda d: d["sid"])
-        ],
         "patches": [
             {"sid": d["sid"], "name": d["name"], "desc": d["desc"],
              "skills": {str(k): d["skills"][k] for k in sorted(d["skills"])}, "effects": d["effects"]}

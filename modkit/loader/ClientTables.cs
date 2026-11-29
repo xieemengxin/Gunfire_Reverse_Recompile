@@ -1,5 +1,5 @@
 // 客户端表：把 mod 声明的行加进游戏的 TableData 字典。
-// 行以 base 行的浅拷贝为起点，只覆盖声明里给出的字段。
+// 新增内容的行以模板行（template 武器的外形模板、骨架怪物、like 关……）的浅拷贝为起点，只覆盖声明里给出的字段，行的号是 mod 自己的。
 using System;
 using System.Collections.Generic;
 using System.Reflection;
@@ -95,59 +95,6 @@ static class ClientTables
     static IEnumerable<string> Slots(WeaponRow w)
     {
         foreach (var (slot, f) in w.Fire) yield return $"{slot}:{f.Skill}/{f.Trigger}";
-    }
-
-    /// <summary>技能的两张参数表：从 base 行克隆。</summary>
-    public static void InjectAttackData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.attackdataclass> table, string source)
-    {
-        if (!Plugin.Active || table == null) return;
-        try
-        {
-            var lang = CurrentLanguage();
-            var added = 0;
-            foreach (var mod in Plugin.Scan.Mods)
-            foreach (var a in mod.Attacks)
-            {
-                if (table.ContainsKey(a.Sid) || !table.ContainsKey(a.Base)) continue;
-                var row = table[a.Base].MemberwiseClone().Cast<DataHelper.attackdataclass>();
-                var name = Pick(a.Name, lang);
-                if (name != null) row.Name = name;
-                table[a.Sid] = row;
-                added++;
-            }
-
-            if (added > 0) Plugin.L.LogMessage($"客户端技能表 attackdata（{source}）：补入 {added} 行");
-        }
-        catch (Exception e)
-        {
-            Plugin.L.LogError($"写 attackdata 失败（{source}）: {e}");
-        }
-    }
-
-    public static void InjectSkillInfo(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.skillinfoclass> table, string source)
-    {
-        if (!Plugin.Active || table == null) return;
-        try
-        {
-            var lang = CurrentLanguage();
-            var added = 0;
-            foreach (var mod in Plugin.Scan.Mods)
-            foreach (var a in mod.Attacks)
-            {
-                if (table.ContainsKey(a.Sid) || !table.ContainsKey(a.Base)) continue;
-                var row = table[a.Base].MemberwiseClone().Cast<DataHelper.skillinfoclass>();
-                var name = Pick(a.Name, lang);
-                if (name != null) row.Name = name;
-                table[a.Sid] = row;
-                added++;
-            }
-
-            if (added > 0) Plugin.L.LogMessage($"客户端技能表 skillinfo（{source}）：补入 {added} 行");
-        }
-        catch (Exception e)
-        {
-            Plugin.L.LogError($"写 skillinfo 失败（{source}）: {e}");
-        }
     }
 
     /// <summary>
@@ -514,51 +461,24 @@ static class WeaponTablePatch
         ClientTables.Inject(__result, "GetPressData");
 }
 
+// 武器技能（@skill(kind=...)）的行：与原版武器技能同表
 [HarmonyPatch(typeof(TableData.attackdata))]
 static class AttackTablePatch
 {
     [HarmonyPostfix]
     [HarmonyPatch(nameof(TableData.attackdata.GetData))]
-    static void GetData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.attackdataclass> __result)
-    {
-        ClientTables.InjectAttackData(__result, "GetData");
-        ModSkills.InjectAttackRows(__result, "attackdata.GetData", null, true);      // 武器技能（@skill(kind=...)）的行：与原版武器技能同表
-    }
+    static void GetData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.attackdataclass> __result) =>
+        ModSkills.InjectAttackRows(__result, "attackdata.GetData", null, true);
 
     [HarmonyPostfix]
     [HarmonyPatch(nameof(TableData.attackdata.GetNormalData))]
-    static void GetNormalData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.attackdataclass> __result)
-    {
-        ClientTables.InjectAttackData(__result, "GetNormalData");
-        ModSkills.InjectAttackRows(__result, "attackdata.GetNormalData", null, true);      // 武器技能（@skill(kind=...)）的行：与原版武器技能同表
-    }
+    static void GetNormalData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.attackdataclass> __result) =>
+        ModSkills.InjectAttackRows(__result, "attackdata.GetNormalData", null, true);
 
     [HarmonyPostfix]
     [HarmonyPatch(nameof(TableData.attackdata.GetPressData))]
-    static void GetPressData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.attackdataclass> __result)
-    {
-        ClientTables.InjectAttackData(__result, "GetPressData");
-        ModSkills.InjectAttackRows(__result, "attackdata.GetPressData", null, true);      // 武器技能（@skill(kind=...)）的行：与原版武器技能同表
-    }
-}
-
-[HarmonyPatch(typeof(TableData.skillinfo))]
-static class SkillInfoTablePatch
-{
-    [HarmonyPostfix]
-    [HarmonyPatch(nameof(TableData.skillinfo.GetData))]
-    static void GetData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.skillinfoclass> __result) =>
-        ClientTables.InjectSkillInfo(__result, "GetData");
-
-    [HarmonyPostfix]
-    [HarmonyPatch(nameof(TableData.skillinfo.GetNormalData))]
-    static void GetNormalData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.skillinfoclass> __result) =>
-        ClientTables.InjectSkillInfo(__result, "GetNormalData");
-
-    [HarmonyPostfix]
-    [HarmonyPatch(nameof(TableData.skillinfo.GetPressData))]
-    static void GetPressData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.skillinfoclass> __result) =>
-        ClientTables.InjectSkillInfo(__result, "GetPressData");
+    static void GetPressData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.attackdataclass> __result) =>
+        ModSkills.InjectAttackRows(__result, "attackdata.GetPressData", null, true);
 }
 
 [HarmonyPatch]
@@ -654,43 +574,4 @@ static class HeroTablePatch
     [HarmonyPatch(nameof(TableData.herodata.GetPressData))]
     static void GetPressData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.herodataclass> __result) =>
         ClientTables.InjectHeroData(__result, "GetPressData");
-}
-
-// 英雄技能（careerpf / throw 目录的 perform）的客户端行与武器技能的 attackdata 是同一种行类型（attackdataclass）：派生技能同样克隆 base 的行
-[HarmonyPatch(typeof(TableData.careerpfdata))]
-static class CareerPfTablePatch
-{
-    [HarmonyPostfix]
-    [HarmonyPatch(nameof(TableData.careerpfdata.GetData))]
-    static void GetData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.attackdataclass> __result) =>
-        ClientTables.InjectAttackData(__result, "careerpfdata.GetData");
-
-    [HarmonyPostfix]
-    [HarmonyPatch(nameof(TableData.careerpfdata.GetNormalData))]
-    static void GetNormalData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.attackdataclass> __result) =>
-        ClientTables.InjectAttackData(__result, "careerpfdata.GetNormalData");
-
-    [HarmonyPostfix]
-    [HarmonyPatch(nameof(TableData.careerpfdata.GetPressData))]
-    static void GetPressData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.attackdataclass> __result) =>
-        ClientTables.InjectAttackData(__result, "careerpfdata.GetPressData");
-}
-
-[HarmonyPatch(typeof(TableData.throwdata))]
-static class ThrowTablePatch
-{
-    [HarmonyPostfix]
-    [HarmonyPatch(nameof(TableData.throwdata.GetData))]
-    static void GetData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.attackdataclass> __result) =>
-        ClientTables.InjectAttackData(__result, "throwdata.GetData");
-
-    [HarmonyPostfix]
-    [HarmonyPatch(nameof(TableData.throwdata.GetNormalData))]
-    static void GetNormalData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.attackdataclass> __result) =>
-        ClientTables.InjectAttackData(__result, "throwdata.GetNormalData");
-
-    [HarmonyPostfix]
-    [HarmonyPatch(nameof(TableData.throwdata.GetPressData))]
-    static void GetPressData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.attackdataclass> __result) =>
-        ClientTables.InjectAttackData(__result, "throwdata.GetPressData");
 }

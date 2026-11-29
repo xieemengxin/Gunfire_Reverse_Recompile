@@ -157,7 +157,7 @@ class Sturdy:
 import cl_action
 from gfmod import fx, node, skill
 
-@skill(sid=9081, key="Z", cooldown=6.0, hold=True, charge_time=1.0, name={"SimpleCN": "崩拳"})   # sid 取 9001–9999 的空号（与 @attack 共用）
+@skill(sid=9081, key="Z", cooldown=6.0, hold=True, charge_time=1.0, name={"SimpleCN": "崩拳"})   # sid 取 9001–9999 的空号
 class CollapsingFist:
     m_BaseAttrData = {"Att": 60000}                                  # 逻辑层 CPerform 属性
     show = {"start": [{"do": "weapon_down"}], "end": [{"do": "weapon_up"}]}   # 客户端表现时间线
@@ -172,7 +172,7 @@ class CollapsingFist:
             fx.launch(skill, height=3.0, time=0.9)                   # 平台效果：击飞（Boss / 霸体 / 免控不吃）
 ```
 
-- 不以任何原版技能为底：逻辑层从零生成模块（非生涯类型 `PF_TYPE_COMMON`，不进原版输入体系），客户端由加载器按 `client.json` 的同一份节点图建同号节点、读键（按下 / 按住蓄力 / 松开）、画技能栏。
+- 不以任何原版技能为底（换号克隆原版技能的 `@attack` 已删除，写了构建报错并指向 `@skill`）：逻辑层从零生成模块（非生涯类型 `PF_TYPE_COMMON`，不进原版输入体系），客户端由加载器按 `client.json` 的同一份节点图建同号节点、读键（按下 / 按住蓄力 / 松开）、画技能栏。
 - 形态：`@mode(id, enter, exit_key, forbid, keys, show, crosshair)` 声明一个形态（形态内的按键可以占用原版键 Mouse0 / Mouse1 / E / Q / LeftShift / F / R，可声明技能不可用时交还原版；`crosshair` 换掉原版武器准星，例如按技能充能格数分段的圆环，见 `docs/skill_from_scratch.md`「形态准星」），`@hero(modes=["fist"], keys={"E": 9090, "Q": None})` 挂上并覆盖形态外的原版键。
 - 落点指示器：`@skill(aim={"max_range": 15, "shape": "sector", "radius": 5, "angle": 140})` 按住瞄准、松开释放，落点交给 `JumpAttack(toward="mark")`；`gfmod build` 会拦住游戏已占用的技能号（清单 `gfmod_sdk/data/game_skill_sids.json`，`gfmod game-ids --src <clientlogic>` 重新生成）。
 - 资源条：`@resource(id, max, gain={"damage": …, "kill": …}, only_in_mode=…)`，技能用 `@skill(cost={"rage": "full"})` 花费；`fx.invulnerable(skill, 秒)` 给施放者免伤，
