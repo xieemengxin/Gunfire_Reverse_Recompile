@@ -53,7 +53,8 @@ class RicochetShell:
               "English": "GFMod sample weapon: the shell bounces twice off walls and floors, then explodes on an enemy or on the third landing."},
         fire={0: {"skill": 9861, "trigger": "TRIGGER_SINGLE", "name": "单发"}},
         stats={"Att": 22000, "AttSpeed": 110, "BulletSpeed": 32, "AttDis": 90, "Radius": 3, "CrazyEff": 20000, "Pierce": 1},
-        ammo={"type": "special", "clip": 6, "reload_time": 2.2})
+        ammo={"type": "special", "clip": 6, "reload_time": 2.2},
+        drop=True)                      # template 武器缺省不进掉落池（武器箱 / 商店）；示例要能在武器箱里拿到，声明进
 class RicochetCannon:
     pass
 
@@ -103,6 +104,7 @@ class OrbRay:
         fire={0: {"skill": 9862, "trigger": "TRIGGER_AUTO", "name": "全自动"},
               1: {"skill": 9863, "trigger": "TRIGGER_SINGLE", "burst": 3, "burst_interval": 0.08, "name": "点射"}},
         stats={"Att": 6000, "AttSpeed": 420, "Trajectory": 300, "BulletSpeed": 260, "AttDis": 120, "Pierce": 1, "CrazyEff": 20000},
-        ammo={"type": "standard", "clip": 45, "reload_time": 1.8})
+        ammo={"type": "standard", "clip": 45, "reload_time": 1.8},
+        drop=True)
 class TripleRayGun:
     pass

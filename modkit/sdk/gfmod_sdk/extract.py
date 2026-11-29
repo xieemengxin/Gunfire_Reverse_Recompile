@@ -15,7 +15,7 @@ class DeclarationError(Exception):
 
 
 _WEAPON_PARAMS = ("sid", "base", "name", "desc", "skills", "effects", "model", "inscribable", "start_inscriptions", "tags",
-                  "template", "fire", "stats", "ammo")      # 与运行时 gfmod.weapon 的参数次序相同
+                  "template", "fire", "stats", "ammo", "drop")      # 与运行时 gfmod.weapon 的参数次序相同
 _ATTACK_PARAMS = ("sid", "base", "name")
 _PATCH_PARAMS = ("sid", "name", "desc", "skills", "effects")
 _MONSTER_PARAMS = ("sid", "base", "name", "model")
@@ -209,9 +209,13 @@ def _weapon(call, cls, path, lineno):
         for k in ("fire", "stats", "ammo"):
             if k in args:
                 raise DeclarationError(path, lineno, "weapon 的 %s= 只用于 template 武器（base 武器在类体里改 m_ItemAttr / m_ComponentAttr，槽用 skills=）" % k)
+    drop = args.get("drop")
+    if drop is not None and not isinstance(drop, bool):
+        raise DeclarationError(path, lineno, "weapon 的 drop 必须是 True 或 False（进不进掉落池；缺省 base 武器进、template 武器不进）")
     desc = args.get("desc")
     out = dict({
         "kind": "weapon",
+        "drop": drop if drop is not None else tpl is None,
         "sid": args["sid"],
         "base": args.get("base"),
         "name": _text_map(args["name"], path, lineno, "name"),

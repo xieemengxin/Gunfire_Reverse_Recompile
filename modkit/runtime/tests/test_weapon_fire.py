@@ -434,3 +434,70 @@ def test_example_ricochet_boots_and_matches_sdk(game, finder_mod, tmp_path):
     oMod.CCartoon1.Hit(sk)
     assert [c[2:] for c in calls(game, 'WeaponDamage')[-2:]] == [({'Att': 40}, False), ({'Att': 100}, True)]
     assert sk.m_Shown[1][1][0] == [3.0] and sk.m_Shown[1][2]['explosion'] is True
+
+
+# ---- 武器组件：实机武器箱里 template 武器创建时抛 AttributeError（铭刻组件构造时要手持组件，Hold 排在了 Inscription 后面） ----
+
+def test_template_components_in_game_order_and_create(game):
+    from test_inscribe import FakeGame as InsGame
+    declare_fire(game)
+    declare_template_weapon(game)
+    apply(game)
+    oCls = game.cl_item.GetItemCls(1951)
+    assert list(oCls.m_ComponentAttr) == ['Enhance', 'Bullet', 'Perform', 'Hold', 'Snipe', 'Inscription']      # 原版 115 把武器的次序
+    assert oCls.m_ComponentAttr['Hold'] == game.cl_item.GetItemCls(1002).m_ComponentAttr['Hold']             # 手持移速取模板
+    item = oCls.Create(InsGame(), 0, 1)              # 照真游戏 _InitComponent 的次序逐个建组件，铭刻组件构造时查 Hold
+    assert item.GetComponent('Inscription') is not None and item.GetComponent('Hold') is not None
+
+
+def test_template_without_hold_gets_default_components(game):
+    import types
+    weapondata = importlib.import_module('cl_platformdata.pc.weapon.weapondata')
+    tpl = types.ModuleType('cl_platformdata.pc.weapon.i1205')
+    tpl.CItem = type('CItem', (weapondata.CWeaponData,), {'m_SID': 1205, 'm_Type': 2, 'm_ComponentAttr': {'Inscription': {}, 'Bullet': {'BulletType': 4503}}})
+    game.cl_item.g_ItemModule[1205] = tpl
+    declare_fire(game)
+    declare_template_weapon(game, template=1205)
+    apply(game)
+    comp = game.cl_item.GetItemCls(1951).m_ComponentAttr
+    assert list(comp) == ['Enhance', 'Bullet', 'Perform', 'Hold', 'Snipe', 'Inscription'] and comp['Hold']['HoldAction'] is None
+
+
+@pytest.mark.parametrize('comp,needle', [
+    ({'Inscription': {}, 'Hold': {}}, 'created before'),
+    ({'Inscription': {}}, 'created before'),
+    ({'Bullet': {}}, 'missing'),
+])
+def test_check_components(game, comp, needle):
+    with pytest.raises(ValueError, match=needle):
+        game.gfmod._apply.check_components(1951, comp, ('Bullet', 'Perform') if needle == 'missing' else ())
+
+
+def test_bad_component_order_fails_whole_mod(game):
+    # base 武器的类体把 Inscription 写在了没有 Hold 的组件表里：整轮回滚，武器不进任何表（不会出现在武器箱里）
+    import types
+    weapondata = importlib.import_module('cl_platformdata.pc.weapon.weapondata')
+    base = types.ModuleType('cl_platformdata.pc.weapon.i1205')
+    base.CItem = type('CItem', (weapondata.CWeaponData,), {'m_SID': 1205, 'm_Type': 2, 'm_ComponentAttr': {'Bullet': {'BulletType': 4503}}})
+    game.cl_item.g_ItemModule[1205] = base
+    cls = type('Bad', (object,), {'__module__': 'gfmods.alpha.x', 'm_ComponentAttr': {'Inscription': {}}})
+    game.gfmod._registry.declare('weapon', 'alpha', 1953, 1205, cls, {'name': 'bad'})
+    errs = apply_err(game)
+    assert any('created before' in e for e in errs), errs
+    assert 1953 not in game.pc.g_WeaponPut and game.cl_item.GetItemCls(1953) is None
+
+
+@pytest.mark.parametrize('drop,expect', [(None, False), (True, True), (False, False)])
+def test_template_weapon_drop_pool_only_when_declared(game, drop, expect):
+    declare_fire(game)
+    declare_template_weapon(game, drop=drop)
+    apply(game)
+    assert (1951 in game.pc.g_WeaponPut) is expect and (1951 in game.pc.g_WeaponInternalPut) is expect
+    assert 1951 in game.pc.g_WeaponUnlock and game.pc.g_ItemPath[1951] == 'weapon'
+
+
+def test_base_weapon_still_drops_by_default(game):
+    from test_registry import declare_weapon
+    declare_weapon(game, sid=1901)
+    apply(game)
+    assert 1901 in game.pc.g_WeaponPut

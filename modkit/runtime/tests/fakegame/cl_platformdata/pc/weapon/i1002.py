@@ -11,4 +11,6 @@ class CItem(CWeaponData):
         'Bullet': {'BulletType': 4502, 'Speed': 10, 'Damage': {'Base': 5, 'Crit': 1}},
         'Fire': {'Rate': 3},
         'Perform': {'AttPerform': {0: (9002, 3, 200, 0), 1: (9002, 3, 125, 0)}},
+        'Hold': {'WarriorAttr': {'MoveSpeed': (0, 0)}, 'HoldAction': None},       # 真游戏：Hold 在 Inscription 之前（铭刻组件构造时要它）
+        'Snipe': {'IsSupport': 0},
     }

@@ -24,7 +24,12 @@ class CInscriptionComponent(object):
             iNum = self.m_Item.m_Game.GetInscriptionNum()
         self.m_InscriptionNum = iNum
 
+    def GetDisableInscription(self):
+        # 真代码 cominscription.py:1093：要手持组件已经建好（物品按字典次序建组件，Hold 必须排在 Inscription 前面）
+        return [] if self.m_Item.GetComponent('Hold').IsHold() is None else []
+
     def ResetInscription(self):
+        self.GetDisableInscription()          # 真代码 ResetInscription -> GetAllInscription -> GetDisableInscription
         for iSID, iType in self.m_Item.m_Game.m_InscriptionPool:
             if len(self.m_Inscription) >= self.m_InscriptionNum:
                 break

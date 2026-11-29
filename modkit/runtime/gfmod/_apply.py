@@ -104,7 +104,37 @@ def _set_att_skills(iSID, dComp, dSkills):
 
 # @weapon(template=...) 从模板取的字段：外形 / 类别 / 商店与 AI 相关（不涉及伤害与弹道的数值）
 TEMPLATE_FIELDS = ('m_Shape', 'm_Type', 'm_CanDoubleHold', 'm_Quality', 'm_ShopCash', 'm_bCanSell', 'm_AIAccuracyRate', 'm_AIWeaponDam', 'm_ClassifyTag')
-TEMPLATE_COMPONENTS = ('Hold', 'Snipe')       # 组件结构取模板的（手持时的移速、开镜）；Bullet / Perform 从零生成，Enhance / Inscription 是空的标准件
+# 武器组件：物品 _InitComponent 按 m_ComponentAttr 的字典次序逐个建（cl_item/baseitem.py:196），组件之间有构造期依赖：
+# 铭刻组件构造时 ResetInscription -> GetAllInscription -> GetDisableInscription 要 GetComponent('Hold').IsHold()（cominscription.py:1096），
+# Hold 必须先建。原版 122 把武器的次序：Enhance, Bullet, Perform, Hold, [Spoolup], Snipe, [Inscription]（115 把六件全有，6 把多 Spoolup，1202 没有 Inscription）
+COMPONENT_ORDER = ('Enhance', 'Bullet', 'Perform', 'Hold', 'Spoolup', 'Snipe', 'Inscription')
+COMPONENT_DEPENDS = {'Inscription': ('Hold',)}       # 组件 -> 构造时要已经存在的组件
+TEMPLATE_REQUIRED = ('Enhance', 'Bullet', 'Perform', 'Hold', 'Snipe', 'Inscription')     # template 武器六件全有（原版主武器的标准件）
+TEMPLATE_KEEP = ('Enhance', 'Hold', 'Snipe')         # 取模板的结构（强化 / 手持移速 / 开镜）；Bullet / Perform 从零生成，Inscription 是空的标准件；Spoolup（预热）属于模板的特殊机制，不带
+DEFAULT_COMPONENTS = {                               # 模板缺这一件时的缺省（原版 1002 的值）
+    'Enhance': {},
+    'Hold': {'WarriorAttr': {'MoveSpeed': (0, 0)}, 'HoldAction': None},
+    'Snipe': {'IsSupport': 0, 'Shape': 0, 'WarriorAttr': {'MoveSpeed': (0, 0)}, 'ItemAttr': {}, 'SnipeFov': 0, 'SnipeTime': 0},
+    'Inscription': {},
+}
+
+
+def check_components(iSID, dComp, required=()):
+    """武器组件表的静态自检（所有 mod 武器，登记前）：必需的组件都在、构造期依赖的组件排在前面（物品按字典次序建组件）。
+    不过就抛 ValueError（整轮回滚，这个 mod 不生效），不让一把创建时会抛异常的武器进掉落池（武器箱 CreateEquip 抛异常会让整个小游戏初始化失败）。"""
+    if not isinstance(dComp, dict):
+        raise ValueError('weapon %d: m_ComponentAttr must be a dict' % iSID)
+    lKeys = list(dComp)
+    for sName in required:
+        if sName not in dComp:
+            raise ValueError('weapon %d: component %s is missing (a main weapon needs %s)' % (iSID, sName, ', '.join(required)))
+    for sName, lNeed in sorted(COMPONENT_DEPENDS.items()):
+        if sName not in dComp:
+            continue
+        for sDep in lNeed:
+            if sDep not in dComp or lKeys.index(sDep) > lKeys.index(sName):
+                raise ValueError('weapon %d: component %s needs %s to be created before it (component order %s; the game builds components in dict order)'
+                                 % (iSID, sName, sDep, lKeys))
 
 
 def _template_weapon(decl):
@@ -147,10 +177,12 @@ def _template_weapon(decl):
         dBullet = {'MaxBullet': dAmmo['clip'], 'FillTime': int(round(dAmmo['reload_time'] * 100)), 'BulletType': dAmmo['type'],
                    'Fill': S.RELOAD_SKILL, 'Chamber': 0, 'DualFill': S.DUAL_RELOAD_SKILL, 'BulletVerticalAcc': 0, 'DelayAutoFillFrame': 0,
                    'FillBulletCnt': 1}
-    dComp = {'Enhance': {}, 'Bullet': dBullet, 'Perform': {'AttPerform': dAtt}, 'Inscription': {}}
-    for sComp in TEMPLATE_COMPONENTS:
-        if sComp in dTplComp:
-            dComp[sComp] = copy.deepcopy(dTplComp[sComp])
+    dMade = {'Bullet': dBullet, 'Perform': {'AttPerform': dAtt}}
+    for sComp in TEMPLATE_REQUIRED:
+        if sComp in dMade:
+            continue
+        dMade[sComp] = copy.deepcopy(dTplComp[sComp]) if sComp in TEMPLATE_KEEP and sComp in dTplComp else copy.deepcopy(DEFAULT_COMPONENTS[sComp])
+    dComp = dict((k, dMade[k]) for k in COMPONENT_ORDER if k in dMade)       # 原版次序（Hold 在 Inscription 之前）
     oData = None
     for oKlass in oTpl.__mro__:
         if oKlass.__name__ == 'CWeaponData':
@@ -177,6 +209,7 @@ def _template_weapon(decl):
             dBody[k] = v
     _inscribe.prepare_body(iSID, dMeta, dBody, oTpl)
     _check_bullet(dBody['m_ComponentAttr'], iSID)
+    check_components(iSID, dBody['m_ComponentAttr'], TEMPLATE_REQUIRED)
     oCls = type(oAuthor.__name__, (oData,), dBody)
     sModName = 'cl_platformdata.%s.weapon.i%d' % (_platform_name(), iSID)
     oMod = types.ModuleType(sModName)
@@ -228,6 +261,7 @@ def _build_weapon(decl):
         dBody['m_Name'] = sName
     _inscribe.prepare_body(iSID, decl['meta'], dBody, oBase)
     _check_bullet(dBody.get('m_ComponentAttr', getattr(oBase, 'm_ComponentAttr', None)), iSID)
+    check_components(iSID, dBody.get('m_ComponentAttr', getattr(oBase, 'm_ComponentAttr', {})))
     oCls = type(oAuthor.__name__, (oBase,), dBody)
     sModName = 'cl_platformdata.%s.weapon.i%d' % (_platform_name(), iSID)
     oMod = types.ModuleType(sModName)
@@ -242,14 +276,28 @@ def _init_putdata():
     _game('cl_putdata').Init()
 
 
+def drops(decl):
+    """进不进掉落池（g_WeaponPut / g_WeaponInternalPut；武器箱、商店、按类型掉落都从它取，图鉴 Illus 也与它取交集）：
+    写了 drop= 按它；没写时 base 武器进（原有行为），template 武器不进（声明 drop=True 才进）。"""
+    oDrop = decl['meta'].get('drop')
+    if oDrop is not None and not isinstance(oDrop, bool):
+        raise ValueError('weapon %d: drop must be True or False, got %r' % (decl['sid'], oDrop))
+    if oDrop is not None:
+        return bool(oDrop)
+    return decl['meta'].get('template') is None
+
+
 def apply_weapon(decl):
     oCls, oMod = _build_weapon(decl)
     iSID = decl['sid']
     P = _platform()
     _tables.set_item(P, 'g_ItemPath', iSID, 'weapon')
     _tables.add_member(P, 'g_WeaponUnlock', iSID)
-    _tables.set_item(P, 'g_WeaponPut', iSID, 1)
-    _tables.add_member(P, 'g_WeaponInternalPut', iSID)
+    if drops(decl):
+        _tables.set_item(P, 'g_WeaponPut', iSID, 1)
+        _tables.add_member(P, 'g_WeaponInternalPut', iSID)
+    else:
+        _log.write('GFDIAG fire logic weapon-no-drop sid=%d (template weapon without drop=True: not in the drop / chest pools)' % iSID)
     _tables.set_item(P, 'g_WeaponTypeBySID', iSID, oCls.m_Type)
     _tables.add_to_group(P, 'g_WeaponSIDByType', oCls.m_Type, iSID)
     for iTag in getattr(oCls, 'm_ClassifyTag', ()):

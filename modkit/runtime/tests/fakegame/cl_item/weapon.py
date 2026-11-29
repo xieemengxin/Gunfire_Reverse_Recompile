@@ -4,6 +4,7 @@ import cl_formula
 import cl_item.defines as itemdef
 from cl_item.defines import EQUIP_TYPE_MAINWEAPON
 from cl_item.component.cominscription import CInscriptionComponent, MAX_INSCRIPTION_NUM
+from cl_item.component.comhold import CHoldComponent, CPlainComponent
 
 MAX_ENHANCE_NUM = 1
 
@@ -14,6 +15,10 @@ class CEnhanceComponent(object):
 
     def GetAllEnhanceSID(self):
         return list(self.m_Enhance)
+
+
+COMPONENT_CLASS = {'Bullet': CPlainComponent, 'Hold': CHoldComponent, 'Perform': CPlainComponent, 'Spoolup': CPlainComponent, 'Snipe': CPlainComponent,
+                   'Inscription': CInscriptionComponent, 'Enhance': CEnhanceComponent}     # 真代码 component.g_ComponentClass
 
 
 class CWeapon(object):
@@ -37,11 +42,11 @@ class CWeapon(object):
     def Init(self, iGrade=1):
         self.m_MaxGrade = self.m_Game.m_MaxGrade
         self.SetBaseGrade(iGrade)
+        # 真代码 baseitem._InitComponent：按 m_ComponentAttr 的字典次序逐个建，认不得的名字跳过（CreateItemComponent 返回 None）
         for sCom, dParser in self.m_ComponentAttr.items():
-            if sCom == 'Inscription':
-                self.m_Component[sCom] = CInscriptionComponent(self, dParser)
-            elif sCom == 'Enhance':
-                self.m_Component[sCom] = CEnhanceComponent(self, dParser)
+            oCls = COMPONENT_CLASS.get(sCom)
+            if oCls is not None:
+                self.m_Component[sCom] = oCls(self, dParser)
 
     def GetComponent(self, sName):
         return self.m_Component.get(sName)

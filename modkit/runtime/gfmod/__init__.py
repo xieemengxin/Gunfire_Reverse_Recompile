@@ -36,7 +36,7 @@ def _mod_id_of(cls):
 
 
 def weapon(sid, base=None, name=None, desc=None, skills=None, effects=None, model=None, inscribable=None, start_inscriptions=None, tags=None,
-           template=None, fire=None, stats=None, ammo=None):
+           template=None, fire=None, stats=None, ammo=None, drop=None):
     # effects：命中特效沿用哪把武器的，只有客户端用，逻辑层忽略
     # model：模型目录（外观），声明了就使用自己的外形号（= sid）；目录内容只有客户端用
     # inscribable：以 1202 为 base 的基础武器（初始武器位）可带铭刻、被工匠升级 / 蚀刻（缺省不放开，与熔炉一样）
@@ -45,11 +45,12 @@ def weapon(sid, base=None, name=None, desc=None, skills=None, effects=None, mode
     # template（与 base 二选一）：从零生成的武器，原版武器（号或类型名 rifle / hand_cannon / …）只当外形、动作、准星、开镜的模板；
     #   fire={槽: {"skill", "trigger", "burst", "burst_interval", "name"}}（必填）、stats={m_ItemAttr}（必填 Att / AttSpeed，其余取平台缺省、不取模板）、
     #   ammo={"type", "clip", "reload_time"}（缺省沿用模板的弹匣与换弹）。见 docs/weapon_fire.md
+    # drop：进不进掉落池（武器箱 / 商店 / 按类型掉落）；缺省 base 武器进、template 武器不进（写 drop=True 才进）
     def deco(cls):
         _registry.declare('weapon', _mod_id_of(cls), sid, base, cls,
                           {'name': name, 'desc': desc, 'skills': skills, 'model': model,
                            'inscribable': inscribable, 'start_inscriptions': start_inscriptions, 'tags': tags,
-                           'template': template, 'fire': fire, 'stats': stats, 'ammo': ammo})
+                           'template': template, 'fire': fire, 'stats': stats, 'ammo': ammo, 'drop': drop})
         return cls
     return deco
 

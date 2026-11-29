@@ -175,6 +175,7 @@ class G:
     ('@weapon(sid=1951, template=1002, name="x", fire={0: {"skill": 9861, "trigger": "TRIGGER_AUTO"}}, stats={"Att": 1})', "AttSpeed"),
     ('@weapon(sid=1951, template=1002, name="x", fire={0: {"skill": 9861, "trigger": "TRIGGER_AUTO"}}, stats={"Att": 1, "AttSpeed": 1}, ammo={"type": "rocket", "clip": 3})', "ammo.type"),
     ('@weapon(sid=1951, base=1002, name="x", stats={"Att": 1})', "只用于 template"),
+    ('@weapon(sid=1951, base=1002, name="x", drop="yes")', "drop 必须是"),
 ])
 def test_template_extract_errors(tmp_path, weapon_src, needle):
     src = 'from gfmod import weapon\n\n%s\nclass G:\n    pass\n' % weapon_src
@@ -237,3 +238,13 @@ def test_spec_helpers():
     assert len(S.TRIGGERS) == 17 and "TRIGGER_ALLBULLET" not in S.TRIGGERS
     assert all(t in S.TRIGGERS for ts in S.KIND_TRIGGERS.values() for t in ts)
     assert S.visual_ok("mod:assets/a.bundle#orb") and not S.visual_ok("mod:../a.bundle#orb") and not S.visual_ok("gfmod:cube")
+
+
+def test_drop_default(tmp_path):
+    ds = {d["sid"]: d for d in read_declarations(w(tmp_path, SHOT + '''
+
+@weapon(sid=1953, base=1002, name="b")
+class B:
+    pass
+'''))if d["kind"] == "weapon"}
+    assert ds[1951]["drop"] is False and ds[1953]["drop"] is True        # template 武器声明 drop=True 才进掉落池；base 武器照旧

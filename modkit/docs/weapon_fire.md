@@ -128,6 +128,15 @@ class RicochetCannon:
 | 客户端行 | 克隆 base 行，`skills` 覆盖槽的 HitSkill / HitSkillType | 克隆模板行，`ItemSkillInfo` 整个按 `fire` 重写（只留声明的槽，每槽 HitSkill / HitSkillType / ContMaxCnt / ContCD / TriggerName），`BulletInfo[0]`、`BulletFlyInfo[0]` 换成声明的值 |
 | 槽 | `skills={槽: {"skill", "trigger"}}` | `fire={槽: {"skill", "trigger", "burst", "burst_interval", "name"}}`（trigger 必填） |
 
+**组件表**（实机第一轮订正）：物品按 `m_ComponentAttr` 的字典次序逐个建组件（`baseitem._InitComponent`），铭刻组件构造时
+`ResetInscription -> GetAllInscription -> GetDisableInscription` 要 `GetComponent('Hold').IsHold()`，Hold 必须排在 Inscription 前面。
+template 武器按原版 115 把武器的次序生成六件：`Enhance, Bullet, Perform, Hold, Snipe, Inscription`（Enhance / Hold / Snipe 取模板的，模板没有就用 1002 的缺省；
+Spoolup 属于模板的特殊机制，不带）。所有 mod 武器（base 与 template）登记前做组件表自检（`_apply.check_components`：必需件齐全、构造期依赖排在前面），
+不过就整轮回滚、mod 不生效，不让一把创建时会抛异常的武器进掉落池（武器箱 `CreateEquip` 抛异常会让整个武器箱小游戏初始化失败）。
+
+**掉落池**：`drop=`。缺省 base 武器进（原有行为）、template 武器不进；声明 `drop=True` 才进 `g_WeaponPut / g_WeaponInternalPut`
+（武器箱、商店、按类型掉落都从它取，图鉴 Illus 的武器集合也与它取交集）。不进池的武器仍登记物品路径、类型与解锁，能用 `drop_weapon.py` 拿到。
+
 类型名：`rifle 1002 / shotgun 1201 / hand_cannon 1205 / grenade_launcher 1404 / beam 1402 / bow 1505 / charge_cannon 1406`，也可直接写原版武器号。
 `ammo={"type": "standard|large|special", "clip": 弹匣, "reload_time": 秒}`（换弹技能用原版通用的 1003 / 1004）。template 武器暂不支持 `inscribable`、`aim`（开镜沿用模板）、`ShowInfo`（武器详情页的数值文字沿用模板的）。
 

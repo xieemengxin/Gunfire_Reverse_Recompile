@@ -74,7 +74,7 @@ def new_hero(game, fg=None, grades=(3, 5), attrs=None, base=1950, mains=True):
         for pos, g in zip((1, 2), grades):
             gun = importlib.import_module('cl_item.weapon').CGun(fg)       # 主武器：带铭刻组件
             gun.m_SID = 1002
-            gun.m_ComponentAttr = {'Inscription': {}, 'Enhance': {}}
+            gun.m_ComponentAttr = {'Enhance': {}, 'Hold': {}, 'Inscription': {}}      # 真游戏的次序：Hold 先于 Inscription
             gun.Init(g)
             give(hero, gun, pos)
     return fg, hero
