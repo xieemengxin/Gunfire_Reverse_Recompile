@@ -1,0 +1,44 @@
+{
+  "attacks": [],
+  "patches": [],
+  "weapons": [
+    {
+      "sid": 1960,
+      "base": 1202,
+      "name": {
+        "SimpleCN": "铭刻手炮",
+        "TraditionCN": "銘刻手炮",
+        "English": "Etched Cannon"
+      },
+      "desc": {
+        "SimpleCN": "GFMod 示例开局武器：和熔炉一样无限备弹，但可以带铭刻，也能在工匠处升级、蚀刻。",
+        "English": "GFMod sample starting weapon: infinite ammo like the Furnace, but it can carry inscriptions and be upgraded or etched at the smith."
+      },
+      "skills": {},
+      "effects": null,
+      "model": null,
+      "inscribable": true
+    }
+  ],
+  "monsters": [],
+  "acts": [],
+  "levels": [],
+  "heroes": [
+    {
+      "sid": 560,
+      "base": 205,
+      "name": {
+        "SimpleCN": "炮手",
+        "TraditionCN": "砲手",
+        "English": "Gunner"
+      },
+      "desc": {
+        "SimpleCN": "GFMod 示例英雄：开局携带可带铭刻的手炮。",
+        "English": "GFMod sample hero: starts with an inscribable cannon."
+      },
+      "skills": {},
+      "start_weapon": 1960,
+      "extra_skills": []
+    }
+  ]
+}

@@ -15,6 +15,7 @@ __all__ = ["BuildError", "WEAPON_SID_RANGE", "ATTACK_SID_RANGE", "MONSTER_SID_RA
 
 # 客户端按 1001 <= id <= 1999 判断是不是武器，所以只能用这个范围；是否与游戏现有武器冲突在加载时检查
 WEAPON_SID_RANGE = (1001, 1999)
+BASE_WEAPON_SID = 1202        # 原版唯一的基础武器（初始武器位）：熔炉
 ATTACK_SID_RANGE = (9000, 9999)
 # 逻辑层英雄 SID 在网络里是 2 字节；官方英雄 201–223，mod 英雄取 500–999（加载器 ModScanner、运行时 _hero 同值）
 HERO_SID_RANGE = (500, 999)
@@ -130,6 +131,16 @@ def _validate(decls):
                 for a in d["topology"][0]:
                     if a not in areas:
                         raise DeclarationError(d["path"], d["lineno"], "topology 里的区域 %r 不在 rooms 里" % (a,))
+    by_sid = {d["sid"]: d for d in decls if d["kind"] == "weapon"}
+    for d in decls:
+        if d["kind"] == "weapon" and d.get("inscribable"):
+            # 基础武器（初始武器位）带铭刻：base 链必须通到 1202（原版唯一的基础武器），中途的 mod 武器也要是基础武器
+            cur, hops = d, 0
+            while cur is not None and cur["base"] in by_sid and hops < 64:
+                cur, hops = by_sid[cur["base"]], hops + 1
+            if cur is None or cur["base"] != BASE_WEAPON_SID:
+                raise DeclarationError(d["path"], d["lineno"],
+                                       "weapon %d 声明了 inscribable，但它的 base 链没有通到 %d（只有基础武器能这样用）" % (d["sid"], BASE_WEAPON_SID))
     for d in decls:
         if d["kind"] == "patch_weapon" and d["sid"] in seen["weapon"]:
             raise DeclarationError(d["path"], d["lineno"],
@@ -621,7 +632,8 @@ def build(src_dir, out_dir, compile_file=None):
         "weapons": [
             {"sid": d["sid"], "base": d["base"], "name": d["name"], "desc": d["desc"],
              "skills": {str(k): d["skills"][k] for k in sorted(d["skills"])},
-             "effects": d["effects"], "model": d.get("model_data")}
+             "effects": d["effects"], "model": d.get("model_data"),
+             **({"inscribable": True} if d.get("inscribable") else {})}
             for d in sorted((d for d in decls if d["kind"] == "weapon"), key=lambda d: d["sid"])
         ],
         "monsters": [

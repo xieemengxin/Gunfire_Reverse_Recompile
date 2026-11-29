@@ -11,7 +11,7 @@ class DeclarationError(Exception):
         Exception.__init__(self, "%s:%s: %s" % (self.path, lineno, message))
 
 
-_WEAPON_PARAMS = ("sid", "base", "name", "desc", "skills", "effects", "model")
+_WEAPON_PARAMS = ("sid", "base", "name", "desc", "skills", "effects", "model", "inscribable", "start_inscriptions", "tags")
 _ATTACK_PARAMS = ("sid", "base", "name")
 _PATCH_PARAMS = ("sid", "name", "desc", "skills", "effects")
 _MONSTER_PARAMS = ("sid", "base", "name", "model")
@@ -99,10 +99,26 @@ def _skills(value, path, lineno):
     return out
 
 
+def _inscribe_fields(args, path, lineno):
+    # 基础武器带铭刻的三个参数；规则与运行时 _inscribe.check_meta 相同
+    insc = args.get("inscribable")
+    if insc is not None and not isinstance(insc, bool):
+        raise DeclarationError(path, lineno, "weapon 的 inscribable 必须是 True 或 False")
+    start = args.get("start_inscriptions")
+    if start is not None and (not _is_int(start) or not 0 <= start <= 6):
+        raise DeclarationError(path, lineno, "weapon 的 start_inscriptions 必须是 0–6 的整数")
+    if start is not None and not insc:
+        raise DeclarationError(path, lineno, "weapon 的 start_inscriptions 只在 inscribable=True 时有意义")
+    tags = args.get("tags")
+    if tags is not None and (not isinstance(tags, (list, tuple)) or not tags or any(not _is_int(t) or t <= 0 for t in tags)):
+        raise DeclarationError(path, lineno, "weapon 的 tags 必须是正整数的非空列表")
+    return {"inscribable": bool(insc), "start_inscriptions": start, "tags": None if tags is None else list(tags)}
+
+
 def _weapon(call, cls, path, lineno):
     args = _parse_args("weapon", _WEAPON_PARAMS, ("sid", "base", "name"), call, path, lineno)
     desc = args.get("desc")
-    return {
+    return dict({
         "kind": "weapon",
         "sid": args["sid"],
         "base": args["base"],
@@ -113,7 +129,7 @@ def _weapon(call, cls, path, lineno):
         "model": _model(args.get("model"), path, lineno, "weapon"),
         "class_name": cls.name,
         "lineno": lineno,
-    }
+    }, **_inscribe_fields(args, path, lineno))
 
 
 def _patch_weapon(call, cls, path, lineno):

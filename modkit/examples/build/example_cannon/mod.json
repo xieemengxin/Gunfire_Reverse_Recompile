@@ -1,0 +1,10 @@
+{
+  "id": "example_cannon",
+  "name": "示例开局武器（带铭刻）",
+  "version": "0.1.0",
+  "requires": [],
+  "modules": [
+    "cannon"
+  ],
+  "gfmod": 1
+}

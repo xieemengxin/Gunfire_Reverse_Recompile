@@ -12,6 +12,7 @@ from . import _level
 from . import _act
 from . import _map
 from . import _hero
+from . import _inscribe
 
 # 客户端用写死的范围判断一个 ID 是不是武器（WeaponDefine.IsWeapon: 1001 <= id <= 1999），
 # 掉落物模型、武器信息面板都依赖它，所以 mod 武器只能用这个范围里游戏没占用的 ID。
@@ -123,6 +124,7 @@ def _build_weapon(decl):
     sName = _pick_name(decl['meta'].get('name'))
     if sName is not None:
         dBody['m_Name'] = sName
+    _inscribe.prepare_body(iSID, decl['meta'], dBody, oBase)
     _check_bullet(dBody.get('m_ComponentAttr', getattr(oBase, 'm_ComponentAttr', None)), iSID)
     oCls = type(oAuthor.__name__, (oBase,), dBody)
     sModName = 'cl_platformdata.%s.weapon.i%d' % (_platform_name(), iSID)
@@ -153,6 +155,8 @@ def apply_weapon(decl):
     oItem = _game('cl_item')
     _tables.set_item(oItem, 'g_ItemModule', iSID, oMod)
     sys.modules[oMod.__name__] = oMod
+    if oCls.m_Type == _game('cl_commondefines').EQUIP_TYPE_FUNDAMENTALWEAPON and not getattr(oCls, _inscribe.FLAG, False):
+        _inscribe.exclude_from_enhance(iSID)      # 不带铭刻的基础武器照 1202 办：强化排除表里加上它
     iPut = _game('cl_commondefines').PUT_WEAPON
     oPut = _game('cl_putdata')
     _tables.rebind_item(oPut, 'g_PutInfo', iPut, P.g_WeaponPut)
@@ -176,6 +180,9 @@ def inspect_weapon(sid):
     dInfo['path'] = _platform().GetItemPath(sid)
     dAtt = oCls.m_ComponentAttr.get('Perform', {}).get('AttPerform', {})
     dInfo['att_perform'] = {str(k): v[0] for k, v in dAtt.items()}
+    if getattr(oCls, _inscribe.FLAG, False):
+        dInfo['inscribable'] = {'component': 'Inscription' in oCls.m_ComponentAttr, 'tags': list(getattr(oCls, 'm_ClassifyTag', ())),
+                                'start_inscriptions': getattr(oCls, 'm_GfStartInscriptions', None)}
     return dInfo
 
 

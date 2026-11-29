@@ -27,12 +27,16 @@ def _mod_id_of(cls):
     return lParts[1]
 
 
-def weapon(sid, base, name, desc=None, skills=None, effects=None, model=None):
+def weapon(sid, base, name, desc=None, skills=None, effects=None, model=None, inscribable=None, start_inscriptions=None, tags=None):
     # effects：命中特效沿用哪把武器的，只有客户端用，逻辑层忽略
     # model：模型目录（外观），声明了就使用自己的外形号（= sid）；目录内容只有客户端用
+    # inscribable：以 1202 为 base 的基础武器（初始武器位）可带铭刻、被工匠升级 / 蚀刻（缺省不放开，与熔炉一样）
+    # start_inscriptions：开局铭刻条数（0-6）；缺省沿用游戏对"此刻新造的武器"的规则。只在 inscribable=True 时有意义
+    # tags：铭刻 / 强化适用的分类标签（缺省沿用 base 的 m_ClassifyTag；也可直接在类体里写 m_ClassifyTag）
     def deco(cls):
         _registry.declare('weapon', _mod_id_of(cls), sid, base, cls,
-                          {'name': name, 'desc': desc, 'skills': skills, 'model': model})
+                          {'name': name, 'desc': desc, 'skills': skills, 'model': model,
+                           'inscribable': inscribable, 'start_inscriptions': start_inscriptions, 'tags': tags})
         return cls
     return deco
 
