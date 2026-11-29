@@ -71,6 +71,41 @@
         "SimpleCN": "进阶拳",
         "English": "Advanced Combo"
       }
+    },
+    {
+      "sid": 9069,
+      "base": 1335,
+      "name": {}
+    },
+    {
+      "sid": 9070,
+      "base": 1681,
+      "name": {}
+    },
+    {
+      "sid": 9071,
+      "base": 1337,
+      "name": {}
+    },
+    {
+      "sid": 9072,
+      "base": 1439,
+      "name": {}
+    },
+    {
+      "sid": 9073,
+      "base": 8020,
+      "name": {}
+    },
+    {
+      "sid": 9074,
+      "base": 5327,
+      "name": {}
+    },
+    {
+      "sid": 9075,
+      "base": 5337,
+      "name": {}
     }
   ],
   "patches": [],

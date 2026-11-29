@@ -53,7 +53,7 @@ static class HeroWar
             diagCount.Clear();
             Active = HeroAlias.FindMod(CharaterData.CurFightheroSID);
             if (Active != null)
-                Plugin.L.LogMessage($"GFDIAG war-begin hero={Active.Sid} base={Active.Base} CurWarHeroSID={HeroCtrlMgr.CurWarHeroSID} ({where})");
+                Plugin.L.LogMessage($"GFDIAG war-begin hero={Active.Sid} base={Active.Base} ({where})");
         }
         catch (Exception e)
         {
@@ -69,25 +69,20 @@ static class HeroWar
         Active = null;
     }
 
-    /// <summary>拳师在 herodata 里登记给 Left / Right / Space / Reload 的技能（这些位的输入对象由 CreateMouseCareer 建，不该占 E 位）。</summary>
-    public static bool IsMouseSlotSkill(int sid)
+    /// <summary>各输入位对象最终绑定的技能（类型与技能 SID）：E 位 / Left / Right / Reload / Space / Q。</summary>
+    public static void DiagSlots(string when, OCPlayerBase p)
     {
-        var a = Active;
-        if (a == null) return false;
+        if (Active == null || p == null) return;
         try
         {
-            var row = Singleton<DataHelper.HeroData>.Instance?.GetHeroData(a.Sid);
-            var skill = row?.Skill;
-            if (skill == null) return false;
-            foreach (var slot in new[] { "Left", "Right", "Space", "Reload" })
-                if (skill.ContainsKey(slot) && skill[slot] == sid) return true;
+            string D(string name, AttackSkillBase o) => o == null ? $"{name}=-" : $"{name}={o.GetType().Name}({o.PerformSID})";
+            Diag("slots", $"{when}: {D("E", p.PlayerSkillAttInfo)} {D("Left", p.LeftMouseASSlot)} {D("Right", p.RightMouseASSlot)} " +
+                          $"{D("Reload", p.ReloadMouseASSlot)} {D("Space", p.SpaceASSlot)} {D("Q", p.ThrowAttInfo)}", 80);
         }
         catch (Exception e)
         {
-            Plugin.L.LogError($"读英雄技能位失败: {e}");
+            Plugin.L.LogError($"GFDIAG 技能位记录失败: {e.Message}");
         }
-
-        return false;
     }
 
     public static int PerformSid(int performId)
@@ -101,6 +96,12 @@ static class HeroWar
 static class HeroWarBeginPatch
 {
     static void Prefix() => HeroWar.Begin("SetHeroCtrl");
+}
+
+[HarmonyPatch(typeof(HeroCtrlMgr), nameof(HeroCtrlMgr.SetHeroCtrl))]
+static class HeroWarAfterSetPatch
+{
+    static void Postfix() { if (HeroWar.Active != null) Plugin.L.LogMessage($"GFDIAG war-hero-set CurWarHeroSID={HeroCtrlMgr.CurWarHeroSID}"); }
 }
 
 [HarmonyPatch(typeof(HeroCtrlMgr), nameof(HeroCtrlMgr.ClearHero))]
@@ -134,19 +135,56 @@ static class IsOwlPatch
     }
 }
 
-// E 位保护：CreateCareerAttInfo 对每个"生涯技能"都会重建 E 位的输入对象（OCPlayerBase 的 +0x98），子类型为 1 的技能默认建 ASCareerNormal。
-// 拳师在 herodata 里登记给 Left / Right / Space / Reload 的技能由 CreateMouseCareer 另建输入对象，不应再占 E 位——否则按 E 放出的是其中某个技能
-// （实机：E 触发 CAction1331 的蓄力，姿态外抛 NRE、鼠标水平轴被锁）。只在本局本地玩家用 mod 英雄时生效。
+// 按技能 SID 常量选输入类的地方（CreateCareerAttInfo：1329 -> ASFormShift、1334 -> ASHulkStrengthen、1342 -> ASXianYinNormal……）：
+// 派生技能在这个函数执行期间对它读到的 SID 是 base 的（"技能道具"的 SID 临时换成 base，函数返回后还原），于是走与 base 完全相同的分支。
+// 为什么不在入口换参数：函数只收 performid，SID 是它内部经 ItemPropCache.GetPropByItem(performid).SID 读的；输入对象的构造函数也读同一处，
+// 所以对象记下的是 base 的 SID（同一套表、同一份委托，等价）。AddClientSkill / CreateMouseCareer 不换：它们要拿技能 SID 与 herodata 里登记的（自己的）技能比。
+static class AttackAlias
+{
+    public static int BaseOf(int sid)
+    {
+        if (!Plugin.Active) return sid;
+        foreach (var mod in Plugin.Scan.Mods)
+        foreach (var a in mod.Attacks)
+            if (a.Sid == sid) return a.Base;
+        return sid;
+    }
+}
+
 [HarmonyPatch(typeof(OCPlayerBase), nameof(OCPlayerBase.CreateCareerAttInfo))]
 static class CreateCareerAttInfoPatch
 {
-    static bool Prefix(int performid)
+    static void Prefix(int performid, out (NewItemProp prop, int own) __state)
     {
-        if (HeroWar.Active == null) return true;
-        var sid = HeroWar.PerformSid(performid);
-        var skip = HeroWar.IsMouseSlotSkill(sid);
-        HeroWar.Diag("CreateCareerAttInfo", $"performid={performid} sid={sid} skip_mouse_slot_skill={skip}", 40);
-        return !skip;
+        __state = (null, 0);
+        if (HeroWar.Active == null) return;
+        try
+        {
+            var prop = ItemPropCache.GetPropByItem(performid);
+            if (prop == null) return;
+            var own = prop.SID;
+            var baseSid = AttackAlias.BaseOf(own);
+            HeroWar.Diag("CreateCareerAttInfo", $"performid={performid} sid={own} as={baseSid}", 40);
+            if (baseSid == own) return;
+            prop.SID = baseSid;
+            __state = (prop, own);
+        }
+        catch (Exception e)
+        {
+            Plugin.L.LogError($"CreateCareerAttInfo 别名失败: {e}");
+        }
+    }
+
+    static void Postfix(OCPlayerBase __instance, (NewItemProp prop, int own) __state)
+    {
+        if (__state.prop != null) __state.prop.SID = __state.own;
+        HeroWar.DiagSlots("after CreateCareerAttInfo", __instance);
+    }
+
+    static Exception Finalizer(Exception __exception, (NewItemProp prop, int own) __state)
+    {
+        if (__exception != null && __state.prop != null) __state.prop.SID = __state.own;
+        return __exception;
     }
 }
 
@@ -156,8 +194,11 @@ static class CreateMouseCareerDiagPatch
     static void Prefix(int performSID, int performid, int performSubType) =>
         HeroWar.Diag("CreateMouseCareer", $"sid={performSID} performid={performid} subtype={performSubType}", 40);
 
-    static void Postfix(int performSID, bool __result) =>
+    static void Postfix(OCPlayerBase __instance, int performSID, bool __result)
+    {
         HeroWar.Diag("CreateMouseCareer-result", $"sid={performSID} created={__result}", 40);
+        HeroWar.DiagSlots("after CreateMouseCareer", __instance);
+    }
 }
 
 [HarmonyPatch(typeof(OCPlayerBase), nameof(OCPlayerBase.AddClientSkill))]

@@ -81,3 +81,41 @@ class Release:                   # 姿态内 E 位：退出姿态
 @attack(sid=9068, base=1336, name={"SimpleCN": "进阶拳", "English": "Advanced Combo"})
 class AdvancedCombo:             # 右键：进阶式
     pass
+
+
+# ---- 附带技能链与被动：原版苍玦的 1334 带着 1330/1331/1335/1336/1681/1337/1332（附带位置，客户端据此建各技能位的输入对象），
+# 1434 带着 1439/8020，1329 带着被动 5327，另有通用被动 5337。拳师身上不留任何 base 技能：附带链由英雄的技能别名换成下面这些自己的编号。
+
+@attack(sid=9069, base=1335)
+class SkillFrom1335:
+    pass
+
+
+@attack(sid=9070, base=1681)
+class SkillFrom1681:
+    pass
+
+
+@attack(sid=9071, base=1337)
+class SkillFrom1337:
+    pass
+
+
+@attack(sid=9072, base=1439)
+class SkillFrom1439:
+    pass
+
+
+@attack(sid=9073, base=8020)
+class SkillFrom8020:
+    pass
+
+
+@attack(sid=9074, base=5327)
+class PassiveFrom5327:
+    pass
+
+
+@attack(sid=9075, base=5337)
+class PassiveFrom5337:
+    pass

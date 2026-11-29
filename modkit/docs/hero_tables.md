@@ -112,6 +112,39 @@ Career 号（如 118）与英雄 SID（220）、模型号 Shape（1018）是三�
 | `HeroCtrlMgr.CurWarHeroSID` 的其它读取方（`OCHero220Sound`、`LionHeroRotate`、`Hero219PropMonitor_Logic`、相机、`HeroHandSkinCtrl` 等按英雄号建的组件） | `CurWarHeroSID` 是静态字段，读取点是内联偏移访问，`client_xrefs` 无法列全；已知的 `IsLion/IsOwl` 之外的比较**未覆盖** | **未覆盖，待实机诊断**（见 GFDIAG）。若发现具体组件按 220 建，再按"入口别名"逐个补；备选是 `CurWarHeroSID` 局内保存 base 而 `herodata` 取 mod 行，但那会回到行替换方案，与"自己注册"的要求冲突 |
 | 按 `PerformSubType` / 技能 SID 常量选输入类（`CreateCareerAttInfo` 里 1334 → `ASHulkStrengthen`、1342 → `ASXianYinNormal`…） | 派生技能走子类型默认分支（`ASCareerNormal`） | 子类型 1 的派生技能与原版同走默认；1334 的派生（退出姿态）**不会**得到 `ASHulkStrengthen`（未覆盖，影响退出姿态的 E 位表现） |
 
+### 附带技能链与 E 位（实机根因与修复）
+- **分流条件**（`OCPlayerBase.AddPerform @0x18ffdb0`）：类型 0x8001（生涯技能）且**位置 != 2（PERFORM_POS_EXT）**走 `CreateCareerAttInfo`（建 E 位输入对象，按 SID 常量选类）；位置 == 2（附带技能）走 `AddClientSkill`（→ `CreateMouseCareer` 建 Left/Right/Reload、Space）。
+  位置来自逻辑层 `CPerform.GetPerformPos()`：`m_MainPerform`（被别的技能当附带技能拉进来）非空即 EXT（`cl_perform/mobject.py:352`）。
+- **原版苍玦的结构**（`m_ExtPerform`）：1334（`''`、退出姿态）带着 `(1330, 1331, 1335, 1336, 1681, 1337, 1332)`；1434（Throw）带着 `(1439, 8020)`；1329（Career）带着 `(5327,)`。
+  `m_PerformList` 里虽然也写了 1330 等，但 1334 排在最前，附带链先把它们加成 EXT；之后列表里的同号项 `iPerform in self.m_Perform` 直接返回已有的（`cl_container/performcon.py:162`）。
+  所以原版里姿态内四个位的技能都是 EXT，走 `AddClientSkill`；这也回答了“原版 1331 为什么不占 E 位”——它根本不走 `CreateCareerAttInfo`。
+- **派生后的分叉**（实机日志 `GFDIAG`）：`@attack` 克隆的 9067（1334）继承 base 的 `m_ExtPerform`，于是英雄身上多出一整套 base 的 1330…1332（EXT，`CreateMouseCareer` 拿它们跟 `herodata[501].Skill`（自己的 9062…）比，`created=False`）；
+  而列表里自己的 9062/9060/9061/9068 作为**主技能**进来，走 `CreateCareerAttInfo`（子类型 1 的默认分支 `ASCareerNormal`，抢 E 位），`CreateMouseCareer` 一次都没被调用。
+  `CreateCareerAttInfo` 对 9064（1329 的派生）抛 NRE：该函数按 SID 常量选类（1329 → `ASFormShift`、1334 → `ASHulkStrengthen`、1342 → `ASXianYinNormal` …，`0x1900380` 里 `cmp ebx, 0x531/0x536/0x53e`），
+  派生 SID 落到子类型默认分支后用到只有专属类才初始化的东西（具体空引用的字段没有定位到——函数只抛不留栈；分支已按 SID 别名改回 base，见下）。
+- **修法一：附带链的技能别名**（逻辑层，`_hero._new_perform`，包 `cl_resmgr.CResManager.NewPerform`）：mod 英雄建技能时，把实例的 `m_ExtPerform` 里的 base 技能按英雄的技能别名换成自己的（`1334'` → `(9062, 9060, 9069, 9068, 9070, 9071, 9061)`，`1434'` → `(9072, 9073)`，`1329'` → `(9074,)`）。
+  结果与原版结构一一对应：派生技能全是 EXT，走 `AddClientSkill → CreateMouseCareer`，英雄身上没有 base 技能。`m_ModHero` 现在在 `InitHero` 调原函数之前就设置（建技能发生在 `InitHero` 里）。
+  `@hero(replace={…})` 要把附带链里的技能（1335、1681、1337、1439、8020）、被动（5327、5337）都列进去；1310（冲刺）是全体英雄共用的，不换。
+- **修法二：`CreateCareerAttInfo` 里按 SID 常量选类的别名**（客户端，`CreateCareerAttInfoPatch`）：函数执行期间把"技能道具"的 SID 临时换成 base 的（`ItemPropCache.GetPropByItem(performid).SID`），
+  返回（或抛异常，`Finalizer`）后还原。派生技能因此走与 base 完全相同的分支（1329' → `ASFormShift`，1334' → `ASHulkStrengthen`）。
+  评估过的替代方案：① 入口换参数——函数只收 `performid`，SID 是内部读的，不可行；② 全局给 `NewItemProp.get_SID` 做别名——会让 `AddClientSkill/CreateMouseCareer` 拿 base SID 去比 herodata 里自己的技能，破坏匹配，且影响面太大；
+  ③ 本方案（只在这一个函数的调用期间、只对 mod 英雄局内）最窄。输入对象的构造函数读到的也是 base 的 SID，所以对象记下的 `PerformSID` 是 base 的（同一套表与委托，等价）。
+- 已删除的猜测性补丁：“跳过登记在 Left/Right/Space/Reload 的技能的 `CreateCareerAttInfo`”——派生技能现在都是 EXT，不再走那里。
+- 诊断（实机一轮即可定位，日志关键字 `GFDIAG`，客户端 `LogOutput.log`）：`war-begin` / `war-hero-set`（设置后的 `CurWarHeroSID`）/ `war-end`、`AddClientSkill`、`CreateMouseCareer` 与 `-result`、`CreateCareerAttInfo`（performid、sid、as=别名后的 SID）、
+  `input-ctor`、`InitiativeSkill.AddSkill`、`CSkillLoad.DoAction`、**`slots`（E / Left / Right / Reload / Space / Q 各位输入对象的类型与技能 SID，在 `CreateCareerAttInfo` 与 `CreateMouseCareer` 之后各记一次）**；
+  逻辑层 `runtime.log`：`hero-init`、`skill-alias`、**`ext-chain`（附带链的每次替换）**。
+- 手炮换弹与 Reload 位：`CreateMouseCareer` 只在技能 SID 等于 `herodata.Skill["Reload"]` 时才建 `ASHulkReload`；`ASHulkReload.ShootCanAttack` 用 `StateManager.HasStateSID`（固定状态）判断是否在姿态里，姿态外 R 走武器换弹；派生后行为一致（未验证姿态内两者的优先级）。
+
+## 客户端
+| 类别 | 说明 | 处理 |
+|---|---|---|
+| `CSkillLoad` 的委托字典（`m_SkillAction/End/Halt/CacheIndex/Delegate`，按技能 SID） | 派生技能必须有项，否则放不出 | 已别名（`ClientSkills.Alias`，每个 `@attack` 指向 base） |
+| `ASCareerMouse / ASCareerSpace` 的 `skillsid2state`（按技能 SID 要变身状态 33604） | 表里没有的技能 `CheckState` 返回 false | 已别名（`SkillState.Alias`，两个类构造函数后补） |
+| `careerpfdata / throwdata / skillinfo / attackdata` 行（按技能 SID） | 图标、说明、禁止规则 | 已补行（克隆 base） |
+| `HeroCtrlMgr.IsLion / IsOwl`（按 `CurWarHeroSID` 比较 220 / 219 的公共方法） | 苍玦 / 呦呦专属判断的公共入口 | 已别名（`HeroAlias.BaseOf`，`HeroWar.cs`） |
+| `HeroCtrlMgr.CurWarHeroSID` 的其它读取方（`OCHero220Sound`、`LionHeroRotate`、`Hero219PropMonitor_Logic`、相机、`HeroHandSkinCtrl` 等按英雄号建的组件） | `CurWarHeroSID` 是静态字段，读取点是内联偏移访问，`client_xrefs` 无法列全；已知的 `IsLion/IsOwl` 之外的比较**未覆盖** | **未覆盖，待实机诊断**（见 GFDIAG）。若发现具体组件按 220 建，再按"入口别名"逐个补；备选是 `CurWarHeroSID` 局内保存 base 而 `herodata` 取 mod 行，但那会回到行替换方案，与"自己注册"的要求冲突 |
+| 按 `PerformSubType` / 技能 SID 常量选输入类（`CreateCareerAttInfo` 里 1334 → `ASHulkStrengthen`、1342 → `ASXianYinNormal`…） | 派生技能走子类型默认分支（`ASCareerNormal`） | 子类型 1 的派生技能与原版同走默认；1334 的派生（退出姿态）**不会**得到 `ASHulkStrengthen`（未覆盖，影响退出姿态的 E 位表现） |
+
 ### E 位保护（本次实机故障的修复）
 - 机制（`OCPlayerBase.AddPerform @0x18ffdb0` → `CreateCareerAttInfo @0x1900380`）：每个生涯技能（类型 0x8001，位置不是 2）的添加包都会 `CreateCareerAttInfo(performid)`：
   先销毁 `OCPlayerBase+0x98`（E 位输入对象），再按 `CareerSkilldata.GetData(sid)` 的子类型（`+0x80`）选类——子类型 1 且 SID 不在特例里（1325 / 1333 / 1334 / 1342 / 1343 …）时默认建 `ASCareerNormal`。

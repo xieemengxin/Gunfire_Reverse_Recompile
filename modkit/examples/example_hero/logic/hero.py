@@ -22,7 +22,8 @@ class QuakeCannon:
             "English": "GFMod sample hero: a fist fighter with a charged punch, a ground smash and a rising uppercut."},
       # 全部技能位都是拳师自己的编号：E / Q、姿态内的 Left / Right / Space / Reload 与退出姿态（''）
       skills={"Career": 9064, "Throw": 9065, "Left": 9062, "Right": 9068, "Space": 9061, "Reload": 9060, "": 9067},
-      replace={1435: 9066},      # 不占技能位的姿态内技能也换成自己的
+      # 不占技能位的技能（姿态内的投掷位、附带链里的技能、被动）也换成自己的；1310（冲刺）是所有英雄共用的，不换
+      replace={1435: 9066, 1335: 9069, 1681: 9070, 1337: 9071, 1439: 9072, 8020: 9073, 5327: 9074, 5337: 9075},
       start_weapon=1950)
 class Brawler:
     m_BaseAttr = {'HPMax': 10000, 'MoveSpeed': 580}       # 与苍玦的 m_BaseAttr 递归合并：只写不同的

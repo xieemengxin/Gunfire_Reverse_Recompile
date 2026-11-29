@@ -20,6 +20,7 @@ class CBaseHeroData(object):
     m_StateUseTransFactor = ()
 
     def InitBaseAttr(self, oHero):
+        oHero.m_ModHeroSeen = getattr(oHero, 'm_ModHero', 0)
         oHero.m_HeroName = self.m_HeroName
         oHero.m_Career = self.m_Career
         oHero.m_Shape = self.m_Shape

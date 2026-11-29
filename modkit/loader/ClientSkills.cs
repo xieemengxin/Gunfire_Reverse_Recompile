@@ -36,12 +36,15 @@ static class ClientSkills
                 added++;
             }
 
-            if (missing > 0)
+            if (added == 0 && missing > 0)
             {
-                // base 的委托还没注册：游戏还没初始化到这一步，下次再试
+                // 一个 base 的委托都没有：游戏还没初始化到这一步，下次再试
                 Plugin.L.LogInfo($"客户端技能注册（{when}）：{missing} 个 base 尚未就绪，稍后重试");
                 return;
             }
+
+            // 有的 base 没有客户端委托（被动、纯逻辑层的技能等），它们的派生没有客户端动作可别名，不是错误
+            if (missing > 0) Plugin.L.LogInfo($"客户端技能注册（{when}）：{missing} 个 base 没有客户端委托（纯逻辑层技能），跳过");
 
             done = true;
             if (added > 0) Plugin.L.LogMessage($"客户端技能注册（{when}）：{added} 个派生技能已指向各自的 base");

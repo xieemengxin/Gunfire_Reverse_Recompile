@@ -364,6 +364,7 @@ def _init_hero(orig, self, iHeroGrade, iPlayerGrade, iHeroSID):
     oData = oHero.GetHeroData(iHeroSID)
     if oData is None:
         raise ValueError('mod hero %d has no data' % iHeroSID)
+    self.m_ModHero = iHeroSID                # 先记下：InitHero 里建技能（含附带技能链）时就要按 mod 英雄的技能别名走
     oHero.GetHeroData(iBase)                 # 确保 base 的缓存项存在，之后才能还原
     dCache = oHero.g_HeroMoudleObj
     oOld = dCache.get(iBase)
@@ -375,7 +376,6 @@ def _init_hero(orig, self, iHeroGrade, iPlayerGrade, iHeroSID):
             dCache.pop(iBase, None)
         else:
             dCache[iBase] = oOld
-    self.m_ModHero = iHeroSID
     diag('hero-init', 'mod=%d logic_sid=%d perform_list=%r hero_perform=%r init_weapon=%r' % (
         iHeroSID, iBase, tuple(getattr(self, 'm_PerformList', ())), getattr(self, 'm_HeroPerform', None), oData.m_InitWeapon))
     return oRet
@@ -421,6 +421,21 @@ def skill_map_of(oWho):
     iMod = getattr(oWho, 'm_ModHero', 0)
     dDecl = decl_of(iMod) if iMod else None
     return (dDecl or {}).get('skill_map') or {}
+
+
+def _new_perform(orig, self, iPerform, oOwner, iLevel):
+    # 技能的"附带技能链"（CPerform.m_ExtPerform）：原版苍玦的 1334 带着 1330/1331/1335/1336/1681/1337/1332，1434 带着 1439/8020，1329 带着 5327。
+    # 这些附带技能以"附带位置"（PERFORM_POS_EXT）加进英雄，客户端 AddPerform 对它们走 AddClientSkill（建 Left/Right/Reload/Space 的输入对象），
+    # 而不是对主技能走的 CreateCareerAttInfo。派生技能继承了 base 的 m_ExtPerform，不换的话英雄会带上一整套 base 技能，
+    # 自己的派生技能则被当成主技能（位置不同，客户端走另一条分支）。所以按这个英雄的技能别名把附带链换成自己的。
+    oPerform = orig(self, iPerform, oOwner, iLevel)
+    dMap = skill_map_of(oOwner)
+    if dMap and oPerform is not None and getattr(oPerform, 'm_ExtPerform', None):
+        lNew = tuple(dMap.get(x, x) for x in oPerform.m_ExtPerform)
+        if lNew != tuple(oPerform.m_ExtPerform):
+            diag('ext-chain', '%s %r -> %r' % (iPerform, tuple(oPerform.m_ExtPerform), lNew))
+            oPerform.m_ExtPerform = lNew
+    return oPerform
 
 
 def _hero_of(oFirst, sKind):
@@ -537,6 +552,7 @@ def install():
     _hooks.wrap('cl_hero', 'CBaseHero.InitHero')(_init_hero)
     _hooks.wrap('cl_hero', 'CBaseHero.GetInitWeaponSID')(_init_weapon_sid)
     _hooks.wrap('cl_netattr', 'GetPropValue')(_prop_value)
+    _hooks.wrap('cl_resmgr', 'CResManager.NewPerform')(_new_perform)
     install_skill_alias()
     for sName in ('CreateWarEndReport', 'CreatePhaseEndReport', 'CreateLevelEndReport'):
         _hooks.wrap('cl_warmgr.mobject', 'CWarManager.' + sName)(_fix_report)

@@ -596,3 +596,28 @@ def test_unknown_slot_with_unrelated_skill_is_rejected(game):
     declare_hero(game, skills={'Nope': 9069})
     with pytest.raises(ValueError, match='slot'):
         apply(game)
+
+
+def test_ext_chain_translated_to_own_skills(game):
+    # 原版 1334 带着 1330/1331/1332（附带位置，客户端走 AddClientSkill）；派生的 9081 继承 base 的链，要换成自己的，英雄身上不留 base 技能
+    for sid, base in ((9081, 1334), (9082, 1330), (9083, 1331), (9084, 1332)):
+        declare_attack(game, sid=sid, base=base)
+    declare_hero(game, skills={'Left': 9082, 'Reload': 9083, 'Space': 9084, '': 9081})
+    apply(game)
+    install(game)
+    oHero = new_hero_obj(game)
+    res = importlib.import_module('cl_resmgr').CResManager()
+    assert res.NewPerform(9081, oHero, 1).m_ExtPerform == (9082, 9083, 9084)
+    assert res.NewPerform(1334, oHero, 1).m_ExtPerform == (9082, 9083, 9084)     # 同一个英雄的别名（base 技能被换也一样）
+    oVan = game.cl_hero.CBaseHero()
+    oVan.InitHero(5, 10, 220)
+    assert res.NewPerform(1334, oVan, 1).m_ExtPerform == (1330, 1331, 1332)       # 原版英雄不受影响
+    assert res.NewPerform(9081, oVan, 1).m_ExtPerform == (1330, 1331, 1332)
+
+
+def test_mod_hero_marker_set_before_perform_init(game):
+    # InitHero 里建技能（含附带技能链）时就要认得出 mod 英雄，所以标记在调原函数之前设置
+    declare_hero(game)
+    apply(game)
+    install(game)
+    assert new_hero_obj(game).m_ModHeroSeen == 501
