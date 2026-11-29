@@ -1,9 +1,7 @@
 // 从零英雄的"纯 mod 路径"资源：modeldata 行里 Res/Characters/Hero/<模型号>/<模型号>[_后缀] 的请求，直接交出 mod 资源包里的预制体，
 // 不经任何原版模板（Looks 那一套是"换掉原版预制体的贴图 / 网格"，这里没有可换的原版）。
 //
-// 覆盖的入口（GameCoder.Engine.DYResourceManager）：Load（同步，ObjectPoolManager.CreatePersistGameObject / CreateGameObjectByPrefab* 都经它取预制体）、
-// LoadAsync（回调立即给预制体）、CreateGameObject、CreateObjectAsync（同步实例化后直接返回）、IsAssetExists（返回 true）。
-// CreateObjectAsyncRight 返回值类型（含字符串的结构体）不便构造，命中时只记诊断（目前没查到英雄资源走它）。
+// 资源入口的拦截与 mod 地图的预制体在同一处：ModResources（所有会走到 LoseResource 的入口）。
 //
 // 生命周期：资源包与预制体整局常驻（DontUnloadUnusedAsset，挂在 DontDestroyOnLoad 的未激活节点下），不进 DYResourceManager 的池，
 // ClearResourcePool / WarOverClearResourcePool 不会动到它们；ObjectPoolManager 按预制体实例号建池，同一个预制体对象 = 同一个池，复用正常。
@@ -11,7 +9,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using HarmonyLib;
 using UnityEngine;
 
 namespace GFMod.Loader;
@@ -154,62 +151,5 @@ static class HeroAssets
             Plugin.L.LogError($"GFDIAG hero-scratch res-error {api} path={path}: {e}");
             return null;
         }
-    }
-}
-
-[HarmonyPatch(typeof(GameCoder.Engine.DYResourceManager))]
-static class HeroAssetPatches
-{
-    [HarmonyPrefix, HarmonyPriority(Priority.First), HarmonyPatch(nameof(GameCoder.Engine.DYResourceManager.Load))]
-    static bool Load(string __0, ref UnityEngine.Object __result)
-    {
-        var p = HeroAssets.For(__0, "Load", out var matched);
-        if (!matched) return true;
-        __result = p;                 // 没有就交 null（与原版"资源不存在"同结果），不让原版去包里找一个不存在的路径
-        return false;
-    }
-
-    [HarmonyPrefix, HarmonyPriority(Priority.First), HarmonyPatch(nameof(GameCoder.Engine.DYResourceManager.LoadAsync))]
-    static bool LoadAsync(string __0, Il2CppSystem.Action<UnityEngine.Object> __2)
-    {
-        var p = HeroAssets.For(__0, "LoadAsync", out var matched);
-        if (!matched) return true;
-        try { __2?.Invoke(p); }
-        catch (Exception e) { Plugin.L.LogError($"GFDIAG hero-scratch res-error LoadAsync callback path={__0}: {e}"); }
-        return false;
-    }
-
-    [HarmonyPrefix, HarmonyPriority(Priority.First), HarmonyPatch(nameof(GameCoder.Engine.DYResourceManager.CreateGameObject))]
-    static bool CreateGameObject(string __0, bool __1, ref GameObject __result)
-    {
-        var p = HeroAssets.For(__0, "CreateGameObject", out var matched);
-        if (!matched) return true;
-        __result = p != null ? HeroAssets.Spawn(p, __1) : null;
-        return false;
-    }
-
-    [HarmonyPrefix, HarmonyPriority(Priority.First), HarmonyPatch(nameof(GameCoder.Engine.DYResourceManager.CreateObjectAsync))]
-    static bool CreateObjectAsync(string __0, bool __2, ref Transform __result)
-    {
-        var p = HeroAssets.For(__0, "CreateObjectAsync", out var matched);
-        if (!matched) return true;
-        __result = p != null ? HeroAssets.Spawn(p, __2).transform : null;
-        return false;
-    }
-
-    [HarmonyPrefix, HarmonyPriority(Priority.First), HarmonyPatch(nameof(GameCoder.Engine.DYResourceManager.CreateObjectAsyncRight))]
-    static void CreateObjectAsyncRight(string __0)
-    {
-        if (HeroAssets.Match(__0).Hero != null)
-            HeroScratch.Diag("res-async-right", $"CreateObjectAsyncRight path={__0}: not served by the mod (report this path)");
-    }
-
-    [HarmonyPrefix, HarmonyPriority(Priority.First), HarmonyPatch(nameof(GameCoder.Engine.DYResourceManager.IsAssetExists))]
-    static bool IsAssetExists(string __0, ref bool __result)
-    {
-        var p = HeroAssets.For(__0, "IsAssetExists", out var matched);
-        if (!matched) return true;
-        __result = p != null;
-        return false;
     }
 }

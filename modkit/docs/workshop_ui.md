@@ -107,6 +107,8 @@
   `CreateObjectAsync / Right`、`LoadAsyncObjectList`、`LoadSubSprite / LoadSubSpriteInAtlas`、`LoadFontAsset`、`BindObject`、`SaveAssetBundle`，以及 `EngineLogicLink.L2CLog`
   （逻辑层日志里含 `ERROR: ReadFile:` 时记 `Logicdata`，含 `CreateScene Fail` 时记 `Mapdata`）。
 * 所以**任何经原版加载入口、最终找不到的路径**都会触发；mod 往各表补的行里指向不存在资源的路径、或逻辑层读不到的数据文件，都是嫌疑。被我们拦截并"matched"的路径（HeroAssets / MapAssets / Looks）不进原版，不会计数。
+* `via=[…]` 是托管栈，il2cpp 一侧的调用者看不到（实机只有 `LoseResource` 一帧）；入口要按 IDA 的调用者查。实机的 `10540_Teammate` 与 mod 地图 `AreaN / EffectRoot` 四条都来自进局预载入
+  `WarSceneManager.PrefabAllRes → LoadAsyncObjectList`（当时没拦）；现在 mod 的路径在所有会走到 `LoseResource` 的入口都拦下（`loader/ModResources.cs`，诊断 `GFDIAG res-preload / res-pool`）。
 * 常驻诊断（`loader/ResMissDiag.cs`）：`GFDIAG res-miss path=… owner=<mod:表:编号 | mod-icon-marker | none> via=[调用栈前几帧]`（每个路径一次）与 `GFDIAG integrity-warning via=… count=… first=[…]`（提示被显示时）。
   `owner` 按路径里的数字段匹配 mod 声明的编号（武器 / 技能 / 英雄 / 英雄模型号 / Career / 怪物 / 关卡 / 地图）。装机后看日志即可定位；`owner=none` 说明与 mod 编号无关（原版自身或其它插件，如测试机上同装的 GuGuMod）。
 

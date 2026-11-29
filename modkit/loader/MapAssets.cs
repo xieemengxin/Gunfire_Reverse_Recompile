@@ -1,6 +1,6 @@
 // mod 自带地图的客户端资源：场景包路径、预制体。
 //  - DYResourceManager.GetAssetBundlePath("data<地图号>") 返回 mod 目录里的场景包（游戏用 LoadFromFileAsync(路径, 0, 50) 加载，所以场景包带 50 字节前缀，打包时加好）。
-//  - DYResourceManager.Load / IsAssetExists 等：路径是 mod 地图的预制体时，从 mod 的资源包里取（资源包用 AssetBundle.LoadFromFile，不带前缀）。
+//  - 路径是 mod 地图声明的预制体时，从 mod 的资源包里取（资源包用 AssetBundle.LoadFromFile，不带前缀）；各加载入口的拦截在 ModResources。
 //    预制体材质用的是工程里的替身 shader（不进包），加载后统一换成游戏自己的场景 shader。
 //  - layerculldistancedata 按场景名查行：mod 地图没有行，取 like 地图的。
 using System;
@@ -39,6 +39,9 @@ static class MapAssets
     }
 
     public static bool Any => Ids.Length > 0;
+
+    /// <summary>路径是某个 mod 地图声明的预制体（client.json maps[].prefabs）。</summary>
+    public static bool Declares(string path) => Any && MapPaths.MayBeMapPath(Ids, path) && MapPaths.ByPrefab(Mods, path) != null;
 
     public static string SceneBundlePath(string name)
     {
@@ -142,23 +145,6 @@ static class MapResourcePatches
         if (path == null) return;
         __result = path;
         MapDiag.Arm(__0);
-    }
-
-    [HarmonyPrefix, HarmonyPatch(nameof(GameCoder.Engine.DYResourceManager.Load))]
-    static bool Load(string __0, ref UnityEngine.Object __result)
-    {
-        var go = MapAssets.Prefab(__0);
-        if (go == null) return true;
-        __result = go;
-        return false;
-    }
-
-    [HarmonyPrefix, HarmonyPatch(nameof(GameCoder.Engine.DYResourceManager.IsAssetExists))]
-    static bool Exists(string __0, ref bool __result)
-    {
-        if (!MapPaths.MayBeMapPath(MapAssets.Ids, __0) || MapPaths.ByPrefab(Plugin.Scan.Mods, __0) == null) return true;
-        __result = true;
-        return false;
     }
 }
 

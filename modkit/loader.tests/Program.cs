@@ -612,6 +612,19 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
     var g = A(9502, M("Dash.distance", new[] { 0.5 }, new[] { 1.0 }));
     var t3 = AwakenMath.Totals(new[] { (rows[0], 1), (g, 1) });
     Check("觉醒修正：觉醒与等级被动一起算（12 × 1.15 + 0.5 = 14.3）", Math.Abs(AwakenMath.Value(12, t3[(9081, "Dash.distance")]) - 14.3) < 1e-9);
+
+    // 从零英雄每级的行号（herogradepfdata 占位键 / sublimedata 英雄专属升华那一格）：个位 = 等级（界面按键 % 10 定格子）、各英雄各级不重、
+    // 高于原版 sublimedata 的键（6531–6805）、不落进 @awaken / @grade 的被动号段
+    var ids = new HashSet<int>();
+    var rowOk = true;
+    foreach (var hero in new[] { 1, 99, 540, 541, 999, 9999 })
+        for (var k = 1; k <= 5; k++)
+        {
+            var id = AwakenMath.GradeRowId(hero, k);
+            rowOk &= id % 10 == k && ids.Add(id) && id > 6805 && (id < AwakenMath.SidMin || id > AwakenMath.SidMax) && id >= AwakenMath.GradeRowBase;
+        }
+
+    Check("从零英雄每级行号：个位 = 等级、不重、避开原版升华键与被动号段", rowOk && AwakenMath.GradeRowId(540, 3) == 9_005_403);
 }
 
 // ---- 背包三武器版式（BagUiModel）与武器的 inscribable 声明 ----

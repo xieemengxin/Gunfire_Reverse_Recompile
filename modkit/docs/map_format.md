@@ -91,6 +91,9 @@ assets.bundle         资源包，原样（加载器用 AssetBundle.LoadFromFile
 
 - `DYResourceManager.GetAssetBundlePath("data<地图号>")` 的返回值换成 mod 目录里的 `scene.bundle`（场景包在字典里按名缓存，名字不变所以没问题）。
 - `DYResourceManager.Load` / `IsAssetExists` 对 mod 地图的预制体路径直接从 `assets.bundle` 取（`ScenePrefabComponent.CreateAsset` → `IsAssetExists` + `Utility.CreateGameObjectByPrefab_Parent` → `DYResourceManager.Load`，确认）。
+  进局预载入 `WarSceneManager.PrefabAllRes` 把 `ScenePrefabComponent.PrefabPathDict`（各区域的 `AreaN` / `EffectRoot`）交给 `DYResourceManager.LoadAsyncObjectList`，它按路径找包、找不到就
+  `LoseResource`（大厅"检测到资源缺失"）后从列表去掉——原版地图缺路径时就是这样，不影响进图（之后 `Load` 取到 null 跳过）。mod 地图声明的预制体在这里先放进 `gameObjectPool`，
+  原版当作已载入（`ModResources.cs`；`CreateObjectAsyncRight` 同理）。其余加载入口（`LoadAsync / CreateGameObject / CreateObjectAsync`）也对这些路径直接交出预制体。
   材质的替身 shader 换成游戏的 `Lightweight Render Pipeline/M1/Scene`（找不到依次退到 Simple Lit、Unlit、Standard）。
 - `DataHelper.LayerCullDistanceData.GetSceneData(场景名)`：mod 地图没有行时取 `like` 地图的。
 - 其它按地图号 / 场景名查的表：`levelnotify`（按线路名取提示位置，mod 线路没有行；取用处 `ThreeDObjData.Init` 只在初始化时读表，缺行的行为需游戏内确认）、

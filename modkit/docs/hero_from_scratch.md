@@ -60,10 +60,11 @@ class Pugilist:
 
 | 表 | 内容 | 依据 |
 |---|---|---|
-| `herodata[sid]` | `ID / Name / HeroBrief / Career / Shape / DefendTrend / StartGun`；`Skill = {"Career", "Throw", "": 1310}`；`BaseAttr`（Hp / Shield / ShieldRate / ShieldInterval / MoveSpeed / Armor，来自 attrs）；`HeroGradeInfo` 1–5 级都指向自己的 herogradepfdata 行，`CostNeed 999999 / LevelNeed 999`（等级面板按 1–5 直接取，缺键 KeyNotFound；需求达不到 = 不出可升级提示）；`TalentIconInfo` 1–3；图标号；`Showable = 1`；`DefaultLock / CanGold / Gold / CanGSCashUnlock / GSCashConsume = 0` | `Skill` 三个键：选人 `PCCharaterPanel_Logic.SetHeroInfo`、技能说明 `ShowByType`、技能视频 `GetMainAndMinorClip`、背包技能页 `PC_SkillInfo_Logic.InitSkillInfo` 都 `get_Item`；`BaseAttr.MoveSpeed` 是 `GetSpeedMul`（0x180ff12e0）/ `SetTpsAni`（0x18151c1b0）的除数；`Showable` 是 `HeroData.UpdateAvaibleData` 的 `cmp [rax+0x7c],1` |
+| `herodata[sid]` | `ID / Name / HeroBrief / Career / Shape / DefendTrend / StartGun`；`Skill = {"Career", "Throw", "": 1310}`；`BaseAttr`（Hp / Shield / ShieldRate / ShieldInterval / MoveSpeed / Armor，来自 attrs）；`HeroGradeInfo` 1–5 级都指向自己的 herogradepfdata 行，`CostNeed 0 / LevelNeed 1`（等级面板按 1–5 直接取，缺键 KeyNotFound；mod 英雄始终满级，见第 11 节）；`TalentIconInfo` 1–3；图标号；`Showable = 1`；`DefaultLock / CanGold / Gold / CanGSCashUnlock / GSCashConsume = 0` | `Skill` 三个键：选人 `PCCharaterPanel_Logic.SetHeroInfo`、技能说明 `ShowByType`、技能视频 `GetMainAndMinorClip`、背包技能页 `PC_SkillInfo_Logic.InitSkillInfo` 都 `get_Item`；`BaseAttr.MoveSpeed` 是 `GetSpeedMul`（0x180ff12e0）/ `SetTpsAni`（0x18151c1b0）的除数；`Showable` 是 `HeroData.UpdateAvaibleData` 的 `cmp [rax+0x7c],1` |
 | `modeldata[shape]` | 路径一律 `Res/Characters/Hero/<shape>/<shape>[后缀]`：`HandModelFile = HandSkinModelFile = …/<shape>`、`TeamModelFile = _Teammate`、`ModelFile = _Body`、`GalleryModelFile = _Show`；`_Show_Home` / `_Selecthome` 由游戏在 HandModelFile 后面拼。音效、死亡计时（`DieInfo`）、跳跃、布娃娃模板路径、半径 / 高度共用 1001 那一行的（所有英雄模型共用的数据，不是外观） | `NewPlayerObject.CreateModel`（0x181379a30）、`ShowCurHeroModel`（0x180cc6650）、`InitHeroList`（0x180c8fe00）、`ShowModelOnWarEnd`（0x180bc4cd0）、`CreateTeamHero3DModel`（0x1811c56f0）；`OCRagdollPlayAni.CreateRagdoll` 用 `get_Item` 取 `DieInfo[0]` |
 | `herogradepfdata` | 每级一行：声明了 `@grade` 的级，键就是那条等级被动的技能号（原版也是），`Name / Desc` = 它的名字 / 说明；没声明的级用占位键 `9000000 + sid × 10 + 级`。`HeroGradeInfo[级] = {HeroGradepfID, CostNeed 0, LevelNeed 1}` | `GetHeroGradepfData`（0x1809f2e10）缺行返回 null，调用方直接用；等级面板见第 11 节 |
 | `talentdata` | 每个 `@awaken` 一行，见第 10 节 | |
+| `sublimedata` | 每条 `@grade` 一行（键 `9000000 + sid × 10 + 级`，`ID = sid`、`ItemType 5`），始终视为已拥有：选人界面下方五格 / 背包天赋页 / 成长面板显示等级被动、点亮 | `SublimeData.GetHeroSublimeData`（0x180be2db0）遍历整张表按 `ID` 取；见第 12 节"选人界面的信息区" |
 | `throwdata` | Throw 位 @skill 的行（careerpfdata 的行 @skill 本来就有） | 选人 / 技能页按 `Skill["Throw"]` 取 throwdata |
 | `icondata` | 每个 @skill 一行（键 `9100000 + 技能号`；@skill 表行的 `IconID` 指向它），每个从零英雄最多 6 行（键 `9200000 + sid × 10 + k`：0 头像四种、1 附加、2 祝福、3–5 觉醒）。从原版 3002 行复制（借它的图集路径），给了 PNG 的字段把路径最后一段换成 `gfmodicn_<键>_<字段>`，`LoadSubSprite / LoadSubSpriteInAtlas` 前缀据此交出 mod 的图；没给的保留原版路径 | `InitSkillInfo` 等按 `IconID` 取行后直接读 `IconPath`，缺行空引用 |
 | `newseasondata.HeroIDLst` | 每个赛季（含经典模式）都补进去 | 不在白名单里选人界面提示“当前赛季无法使用” |
@@ -130,14 +131,22 @@ class Pugilist:
   技能手的骨名都在武器骨架内、bindpose 自洽、`hero_fpp_<Career>_A_L/R` 是根的直接子节点、clip 路径是骨架路径的子集、状态齐全、层；第三人称的 Biped 挂点、`CapsuleCollider`、`GetChild(0)` 的 Animator、层 / tag 等（`herocheck_body.py`）。
 - 技能 / 形态里 `hand_anim` 用到的状态必须在 `hand.states` 里（`gfmod build` 核对）。
 
-### 纯 mod 路径资源（`HeroAssets.cs`）
+### 纯 mod 路径资源（`HeroAssets.cs`，入口拦截在 `ModResources.cs`）
 
-游戏请求 `Res/Characters/Hero/<shape>/<shape>[后缀]` 时，直接交出 mod 资源包里的预制体，不经任何原版模板：
-`DYResourceManager.Load`（`ObjectPoolManager.CreatePersistGameObject / CreateGameObjectByPrefab*` 都经它取预制体）、`LoadAsync`（回调立即给）、`CreateGameObject`、`CreateObjectAsync`（同步实例化后返回）、`IsAssetExists`（true）。
-`CreateObjectAsyncRight` 的返回值不便构造，命中时只记诊断（没查到英雄资源走它）。
-资源包与预制体整局常驻（`DontUnloadUnusedAsset`，挂在 `DontDestroyOnLoad` 的未激活节点下），不进 `DYResourceManager` 的池，`ClearResourcePool` 不会动它们；`ObjectPoolManager` 按预制体实例号建池，复用正常。
+游戏请求 `Res/Characters/Hero/<shape>/<shape>[后缀]` 时，直接交出 mod 资源包里的预制体，不经任何原版模板。这些路径不在游戏的任何资源包里，交给原版就是
+`DetectAssetBundle` 为空 → `DYResourceManager.LoseResource(path)`（累计到 `maxloseResourceCount = 1` 就出大厅的"检测到资源缺失"提示）。
+会走到 `LoseResource`（0x181388f40）的入口全部拦下（mod 地图声明的预制体同一套，见 `ModResources.cs` 文件头）：
+- `Load`（`ObjectPoolManager.CreatePersistGameObject / CreateGameObjectByPrefab*` 都经它取预制体）、`LoadAsync`（回调立即给）、`CreateGameObject`、`CreateObjectAsync`（同步实例化后返回）、`IsAssetExists`：命中就交出，不进原版。
+- `CreateObjectAsyncRight`（`ObjectPoolManager.CreateObjectAsync / SkillHitCreateObjectAsync` 经它）与 `LoadAsyncObjectList`：两者都先查 `DYResourceManager.gameObjectPool[路径]`。
+  命中时先把 mod 的预制体放进这个池，原版走"池里有"那一支（前者交出它；后者当作已载入、从列表去掉）。池只是字典，`ClearResourcePool / WarOverClearResourcePool` 只清字典不销毁对象，清掉后下次再放。
+- 实机的缺失记录 `res-miss path=…/10540_Teammate` 来自 `LoadAsyncObjectList`：进局预载入 `WarSceneManager.PrefabAllRes`（标签 `warscene_preload`）把 `HeroCtrlMgr.GetAsyncLoadHeroList`（队友模型）
+  与 `ScenePrefabComponent.PrefabPathDict`（mod 地图的 `AreaN / EffectRoot`）一起交给它；原版缺路径时 `LoseResource` + 从列表去掉、其余照常，之后 `Load` 取到 null 跳过。
+  mod 声明了却拿不到的路径在这里同样去掉（与 `Load` 交 null 一致，诊断由 `HeroAssets` / `MapAssets` 记）；列表里 mod 武器外观（`Looks` 别名）的路径按 `Load` 同一条规则改写成模板路径。
+- 其余调用者：`BindObject / OnResListLoadCompleted / SaveAssetBundle` 是找到包之后的回调（纯 mod 路径到不了），`LoadSubSprite(InAtlas) / LoadFontAsset` 是图标 / 字体（`Looks` / `ModIcons`），`EngineLogicLink.L2CLog` 报的是 "Logicdata" / "Mapdata"。
+
+资源包与预制体整局常驻（`DontUnloadUnusedAsset`，挂在 `DontDestroyOnLoad` 的未激活节点下）；`ObjectPoolManager` 按预制体实例号建池，复用正常。
 材质的替身 shader 按名字换成游戏的（`Shader.Find`；技能手 / 身体用 `Lightweight Render Pipeline/M1/Character`，`MaterialCtrl` 只认这个名字）。
-诊断：`GFDIAG hero-scratch res-roles / res-hit-<角色> / res-<入口>-<角色> / res-missing-… / shader-missing / bundle-failed`。
+诊断：`GFDIAG hero-scratch res-roles / res-hit-<角色> / res-<入口>-<角色> / res-missing-… / shader-missing / bundle-failed`、`GFDIAG res-preload tag=… seeded=… dropped=… rewritten=…`、`GFDIAG res-pool path=…`。
 
 ## 8. 第一人称技能手
 
@@ -231,6 +240,7 @@ class Sturdy:
 - 客户端：等级来自 home 的英雄等级（`GS2CHeroInfo → CharaterData.OwnHeroSIDDict[sid].grade`）= 满级；等级面板（`PCCharaterLevelPanel_Logic.RefreshLevelInfo`）每级显示 `herogradepfdata(HeroGradepfID).Desc`、
   满级时（`HeroGradeInfo.Count == 等级`）五行都点亮、升级按钮隐藏。`LevelNeed 1`：满级后"需要等级"标记按玩家等级判断。
 - 等级被动的 `mods` 在两层都按"英雄等级 ≥ 该级"生效（客户端：本局英雄是这个从零英雄时全部生效）。
+- 选人界面下方五格 / 背包天赋页：每条 `@grade` 也是一行 sublimedata（英雄专属升华那一格，点亮），见第 12 节。
 
 ## 12. 选人界面的 3D 模型（`SelectSlot.cs`）
 
@@ -243,18 +253,35 @@ class Sturdy:
 - `_Selecthome` 预制体的根必须是单位变换、脚底在原点、脸朝 +Z（槽位负责摆放；原版的根偏移是和各英雄自己的 clip 配套的）。`herocheck_body` 在构建时核对。
 - 官方以后发布 222 / 223 时要换座位（槽位按我们自己的 SID 建，不会冲突，但会和新英雄坐在同一处）。
 
+### 选人界面的信息区（`SelectInfo.cs`）
+
+`SelectCallBack → SelectHero(sid)`：…`SetHeroInfo(sid)` → `CurSelectHeroSID = sid` → `SetElementalLay` → 名字。`SetHeroInfo` 里任何一步抛异常，后面的都不做，界面停在上一个英雄（实机：选 540 显示苍玦的名字和下方五格）。
+- 技能数量：`SetHeroInfo` 对 Q 位调 `SetSkillDesc(Q, MaxCnt)`（0x180c948a0；背包技能页 `PC_SkillInfo_Logic.SetSkillDesc` 0x180ab3e60 逐行相同），这一支取
+  `ItemData.GetItemData(CommonProp[0].BulletType).MaxCnt`——原版 Q 位是投掷物，`BulletType` = 弹药物品（throwdata 里都是 4508）；@skill 的行 `BulletType = 0`，取到 null 空引用（实机每次选中都在这里 NRE）。
+  @skill 没有弹药物品：我们补的行在 MaxCnt 这一支数量 = 充能格数（`charges`，即 MaxCover）、名字 = 行的 Name，其余（冷却那一支、游戏自己的行）照旧。
+- 名字：左上角是一张书法字图（`lay_HeroInfo/img_heroname` 的 `Image.sprite`），由 `lay_HeroInfo` 的 Animator（控制器 `Hero_BaseInfo`）按 `type == 英雄号` 从 AnyState 切换，
+  没有对应状态的英雄号停在上一个英雄的字图上；`heroTranslateNameTxt` 只在非中文时显示名字。从零英雄：关掉字图的 `Image`（Animator 只写 sprite），
+  在它预留的子节点 `text_name`（缺省隐藏的 TMP，游戏代码没有用到）显示 herodata 的名字，翻译名置空；选回原版英雄时恢复。技能区的 Animator（`lay_mainpage`，`character_heroskill_tip`）对 `type > 223` 本来就切到 normal。
+- 下方五格是英雄专属升华（不是等级面板）：`SetLevelAni` 按 `SublimeData.GetHeroSublimeData(英雄号)`（整张 sublimedata 里 `ID == 英雄号` 的行）逐行画，键的个位 = 第几格，
+  图标 `icondata(IconID)`，点亮 = `SublimeManager.GetSublime(键).CurLevel > 0`，悬停 = `ShowLevelTips(键)` 的 Name / Desc，点未拥有的格子打开成长面板。原版新英雄的等级被动与这五格一级对一格（`herogradepfdata.SublimeID`：6936–6940 ↔ 6801–6805）。
+  从零英雄每条 `@grade` 补一行 sublimedata（键 `9000000 + sid × 10 + 级`，`ID = sid`、`ItemType 5`、一级、依赖上一级、`AddAttr` 空——属性由逻辑层的 @grade 加），
+  `GetSublime / HasSublime` 对这些键交出"已拥有 1 级"（满级生效）：五格点亮、悬停显示等级被动、点击不打开成长面板；背包天赋页（`PC_SkillInfo_Logic.InitTalentInfo`）、成长面板同一套。
+  没声明的等级没有行，那一格隐藏（选回原版英雄时恢复）。`@grade` 没有自己的图标参数：图标用英雄第 1 棵觉醒树的图（`model.json` 的 talent 图），再退到原版觉醒图标 2025。
+- 技能视频：`VideoPath` 为空时 `GetVideoClip` 直接返回 null（不加载、不记缺失），`PrepareVideo(null)` 什么都不做，视频区停止并释放画面（原版也有空路径的行，如 1420 冲拳）。
+- 诊断：`GFDIAG hero-scratch select-info ok / exception=…`（选中从零英雄后 `SetHeroInfo` 是否走完，不吞异常）、`… skill-count-… / select-name / sublimedata / level-slots-error / sublime-own-error`。
+
 ## 13. 诊断关键字（ASCII，可 grep）
 
 `GFDIAG hero-scratch-register / hero-scratch-init / hero-scratch-guard`（运行时 `runtime.log`）；
-`GFDIAG hero-scratch war-begin / herodata / modeldata / herogradepfdata / icondata / talentdata-… / res-… / gate-… / hud-e / hud-q / slots-… / guard-error-… / SetHeroCtrl-exception / select-slot-…`、`GFDIAG hand`、`GFDIAG hand-anim`、`GFDIAG awaken levels […] mods …`（客户端 `LogOutput.log`）；
+`GFDIAG hero-scratch war-begin / herodata / modeldata / herogradepfdata / sublimedata / icondata / talentdata-… / res-… / gate-… / hud-e / hud-q / slots-… / guard-error-… / SetHeroCtrl-exception / select-slot-… / select-info / select-name / skill-count-…`、`GFDIAG res-preload / res-pool`、`GFDIAG hand`、`GFDIAG hand-anim`、`GFDIAG awaken levels […] mods …`（客户端 `LogOutput.log`）；
 `GFDIAG awaken register / register-grade / choose-weights / gain / attr / enable-error / logic-error`（运行时 `runtime.log`）。
 自检脚本：`gfmod run examples/dev_scripts/check_scratch_hero.py`（逻辑层登记是否齐全、本地英雄的技能表与形态 / 资源状态）；
 `check_awakens.py`（觉醒库、各玩法金杯、等级被动、已获得的觉醒与各技能参数的基础值 / 修正后的值）；`grant_awaken.py`（直接给当前英雄某个觉醒 N 级）。
 
 ## 14. 未实机验证的点
 
-- 选人界面 / 背包技能页 / 结算 / 主界面对从零构造的行的实际表现（等级面板在 `m_MaxGrade = 0` 时的显示、空觉醒面板、技能视频面板 `VideoPath` 为空）。
-- 纯 mod 路径：`ObjectPoolManager` 的池对 mod 预制体的复用与回收、异步入口的调用方是否接受同步返回的实例。
+- 结算 / 主界面对从零构造的行的实际表现（等级面板在 `m_MaxGrade = 0` 时的显示、空觉醒面板）；选人信息区：`text_name` 的字号 / 位置是否合适、成长面板打开从零英雄时的显示。
+- 纯 mod 路径：`ObjectPoolManager` 的池对 mod 预制体的复用与回收、异步入口的调用方是否接受同步返回的实例；放进 `gameObjectPool` 的预制体被 `CreateObjectAsyncRight` 的调用方实例化是否正常。
 - 输入位作用域里惰性对象的实际行为（基类虚方法的返回值来自反编译，没有逐个跑过）。
 - `PlayerUnitSkillInfo`（+0xA0）其余 18 处读取。
 - 技能手 SMR 超出原版包围盒时被剔除（武器 SMR 不更新 bounds）。

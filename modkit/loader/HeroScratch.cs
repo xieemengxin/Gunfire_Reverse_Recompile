@@ -11,7 +11,7 @@ static class HeroScratch
 {
     const int GenericHero = 205;          // 只用来取"所有英雄共用"的占位：图标（mod 没给自己的图标时）
     const int GenericModel = 1001;        // 只用来取所有英雄模型共用的数据：起跳 / 落地音效、死亡计时、布娃娃模板路径（原版 23 个英雄模型同值）
-    public const int GradeRowBase = 9_000_000;   // herogradepfdata 的键：9000000 + SID * 10 + 级（原版键是 6xxx 的技能号）
+    public const int GradeRowBase = AwakenMath.GradeRowBase;   // herogradepfdata 的占位键 / sublimedata 的行：9000000 + SID * 10 + 级（原版键是 6xxx）
     const int Grades = 5;
 
     static readonly Dictionary<string, int> diag = new(StringComparer.Ordinal);
@@ -120,9 +120,9 @@ static class HeroScratch
         return r;
     }
 
-    public static int GradeRowId(int sid, int grade) => GradeRowBase + sid * 10 + grade;
+    public static int GradeRowId(int sid, int grade) => AwakenMath.GradeRowId(sid, grade);
 
-    static AwakenRow GradeOf(HeroRow h, int level)
+    public static AwakenRow GradeOf(HeroRow h, int level)
     {
         foreach (var g in h.Grades)
             if (g.GradeLevel == level) return g;
@@ -247,6 +247,91 @@ static class HeroScratch
         }
     }
 
+    // ---- sublimedata：英雄专属升华的五格 ----
+    // 选人界面下方五格（PCCharaterPanel_Logic.SetLevelAni / RefreshLevelAni）、背包天赋页（PC_SkillInfo_Logic.InitTalentInfo）、成长面板（PCGrowthPanel*.ShowHeroGrowthItem）
+    // 都按 SublimeData.GetHeroSublimeData(英雄号) 取：遍历整张 sublimedata，ID == 英雄号的行；键的个位 = 第几格（levelIconDict[键 % 10]）；
+    // 图标 = icondata(IconID)，点亮 = SublimeManager.GetSublime(键).CurLevel > 0，悬停说明 = ShowLevelTips(键) 的 Name / Desc，点未拥有的格子打开成长面板。
+    // 原版新英雄的等级被动与这五格是一级对一格（herogradepfdata.SublimeID：6936–6940 ↔ 6801–6805）。从零英雄没有升华：每条 @grade 一行，
+    // 键 = SublimeRowId（个位 = 等级），始终视为已拥有（SublimeOwnPatch），与 @grade 满级生效一致。没声明的等级没有行，那一格隐藏（SelectLevelSlotsPatch）。
+    const int HeroSublimeType = 5;            // sublimedata.ItemType：英雄专属（4 是通用升华树）
+
+    public static int SublimeRowId(int sid, int grade) => GradeRowId(sid, grade);
+
+    static Dictionary<int, (HeroRow Hero, AwakenRow Grade)> sublimeRows;
+
+    static Dictionary<int, (HeroRow Hero, AwakenRow Grade)> SublimeRows()
+    {
+        if (sublimeRows != null) return sublimeRows;
+        var map = new Dictionary<int, (HeroRow, AwakenRow)>();
+        foreach (var (_, h) in All())
+        foreach (var g in h.Grades)
+            if (g.GradeLevel >= 1 && g.GradeLevel <= Grades)
+                map[SublimeRowId(h.Sid, g.GradeLevel)] = (h, g);
+        if (Plugin.Active) sublimeRows = map;       // mod 还没扫完时不缓存空表
+        return map;
+    }
+
+    /// <summary>键是某个从零英雄的等级被动在 sublimedata 里的行。</summary>
+    public static bool IsGradeSublime(int id) => id >= GradeRowBase && SublimeRows().ContainsKey(id);
+
+    static readonly Dictionary<int, SublimeObject> ownedSublimes = new();
+
+    /// <summary>从零英雄等级被动那一格的"已拥有"对象（1 级；缓存，托管引用让它不被回收）；不是这种行返回 null。</summary>
+    public static SublimeObject OwnedSublime(int id)
+    {
+        if (!IsGradeSublime(id)) return null;
+        if (ownedSublimes.TryGetValue(id, out var o) && o != null) return o;
+        o = new SublimeObject(id, 1, true);
+        ownedSublimes[id] = o;
+        return o;
+    }
+
+    public static void InjectSublimeRows(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.sublimedataclass> table, string source)
+    {
+        if (table == null) return;
+        try
+        {
+            var added = 0;
+            var lang = ClientTables.CurrentLanguageCode();
+            foreach (var (_, h) in All())
+            foreach (var g in h.Grades)
+            {
+                if (g.GradeLevel < 1 || g.GradeLevel > Grades) continue;
+                var id = SublimeRowId(h.Sid, g.GradeLevel);
+                if (table.ContainsKey(id)) continue;
+                var r = new DataHelper.sublimedataclass();
+                r.ID = h.Sid;
+                r.ItemType = HeroSublimeType;
+                r.Name = ModSkills.Text(g.Name, lang) ?? "-";
+                r.Desc = AwakenTables.GradeText(g, lang);
+                r.IconID = ModIcons.AwakenIconId(g, h);      // @grade 没有自己的图：用英雄第 1 棵觉醒树的图（再退到原版觉醒图标）
+                r.VideoPath = "";
+                r.ImagePath = "";
+                // 每格一级（原版英雄专属升华都只有 1 级）；依赖上一级（原版五格是一条链，成长面板按它画连线 / 判断锁定）
+                var info = new DataHelper.SublimeGradeInfo();
+                info.CostNeed = 0;
+                info.NeedPlayerGrade = 0;
+                info.LevelCount = 0;
+                info.Desc = r.Desc;
+                info.Depend = new Il2CppSystem.Collections.Generic.Dictionary<int, int>();
+                var prev = GradeOf(h, g.GradeLevel - 1);
+                if (prev != null) info.Depend[SublimeRowId(h.Sid, prev.GradeLevel)] = 1;
+                info.AddAttr = new Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.AddAttrInfo>();    // 属性由逻辑层的 @grade 加，这里不重复
+                var levels = new Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.SublimeGradeInfo>();
+                levels[1] = info;
+                r.SublimeGrade = levels;
+                table[id] = r;
+                added++;
+            }
+
+            if (added > 0) Diag("sublimedata", $"{source}: added {added} rows ({string.Join(",", SublimeRows().Keys)})");
+        }
+        catch (Exception e)
+        {
+            Plugin.L.LogError($"写 sublimedata 失败（{source}）: {e}");
+        }
+    }
+
     // ---- newseasondata：每个赛季（含经典模式）的白名单都补进去 ----
     public static int AddToSeason(Il2CppSystem.Collections.Generic.List<int> lst)
     {
@@ -268,6 +353,20 @@ static class HeroGradeTablePatch
 
     [HarmonyPostfix, HarmonyPatch(nameof(TableData.herogradepfdata.GetPressData))]
     static void GetPressData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.herogradepfdataclass> __result) => HeroScratch.InjectGradeRows(__result, "GetPressData");
+}
+
+/// <summary>sublimedata：从零英雄每条 @grade 一行（英雄专属升华的那一格，见 HeroScratch.InjectSublimeRows）。SublimeData.Init 取 GetData 的字典本身（m_SublimeData）。</summary>
+[HarmonyPatch(typeof(TableData.sublimedata))]
+static class ScratchSublimeTablePatch
+{
+    [HarmonyPostfix, HarmonyPatch(nameof(TableData.sublimedata.GetData))]
+    static void GetData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.sublimedataclass> __result) => HeroScratch.InjectSublimeRows(__result, "GetData");
+
+    [HarmonyPostfix, HarmonyPatch(nameof(TableData.sublimedata.GetNormalData))]
+    static void GetNormalData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.sublimedataclass> __result) => HeroScratch.InjectSublimeRows(__result, "GetNormalData");
+
+    [HarmonyPostfix, HarmonyPatch(nameof(TableData.sublimedata.GetPressData))]
+    static void GetPressData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.sublimedataclass> __result) => HeroScratch.InjectSublimeRows(__result, "GetPressData");
 }
 
 /// <summary>throwdata：从零英雄 Throw 位的 @skill 补一行（选人 / 技能说明 / 技能视频面板按 herodata.Skill["Throw"] 取 throwdata 行，缺行空引用）。</summary>

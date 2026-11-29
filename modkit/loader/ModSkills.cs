@@ -100,6 +100,9 @@ static class ModSkills
 
     static bool OwnedRow(DataHelper.attackdataclass r) => r != null && ownRowObjects.Contains(r.Pointer);
 
+    /// <summary>表行是我们补的 @skill 行：返回它的 @skill；游戏自己的行（或 null）返回 null。</summary>
+    public static SkillRow OwnSkill(DataHelper.attackdataclass r) => OwnedRow(r) ? Find(r.ID) : null;
+
     /// <summary>
     ///     补 attackdataclass 行。weaponTable = false：英雄技能进 careerpfdata / throwdata（原有行为）；true：武器技能（kind != active）进 attackdata，
     ///     与原版武器技能 9002 等同一张表（射击方式类 SetPerformCD / ShootCanAttack 按 GetAllSkillData 取行）。

@@ -89,6 +89,14 @@ public static class AwakenMath
     public const int MaxLevel = 3;                          // _skillspec.AWAKEN_MAX_LEVEL（只能是 1 或 3）
     public const int SidMin = 18500, SidMax = 19999;        // _skillspec.AWAKEN_SID_MIN / MAX（@awaken / @grade 的被动号段）
 
+    /// <summary>
+    ///     从零英雄每级的客户端行号：herogradepfdata 的占位键（没声明 @grade 的级）与 sublimedata 的行（英雄专属升华那一格）同式（表不同）。
+    ///     个位 = 等级：选人界面 / 背包天赋页 / 成长面板按 sublimedata 键 % 10 定格子（PCCharaterPanel_Logic.SetLevelAni 的 levelIconDict[键 % 10]）。
+    /// </summary>
+    public const int GradeRowBase = 9_000_000;
+
+    public static int GradeRowId(int heroSid, int grade) => GradeRowBase + heroSid * 10 + grade;
+
     /// <summary>当前等级下各技能参数的修正总量：键 (技能 SID, 参数)。等级 &lt;= 0 的觉醒不算。</summary>
     public static Dictionary<(int Skill, string Param), ModTotal> Totals(IEnumerable<AwakenRow> rows, Func<int, int> levelOf)
         => Totals(rows.Select(r => (r, levelOf(r.Sid))));
