@@ -78,6 +78,8 @@ public sealed class HeroRow
     public SortedDictionary<string, int> Skills = new(StringComparer.Ordinal);   // 技能槽（Career / Throw / Left / Right / Space / Reload / ""）-> 技能 SID
     public int StartWeapon;                                                       // 0 表示沿用 base 的
     public List<(string Key, int Skill)> ExtraSkills = new();                     // 额外的主动技能：按键（Unity KeyCode 名）-> 技能 SID
+    public List<string> Modes = new();                                            // 挂上的形态（@mode id）
+    public SortedDictionary<string, KeyBind> Keys = new(StringComparer.Ordinal);  // 形态外的按键覆盖（可占用原版键；Skill 为 null 表示只吃掉）
 }
 
 /// <summary>新增怪物（客户端一侧）：按 SID 的 monsterdata 行。怪物沿用 base 的 DataSID，所以按 DataSID 的表不需要补行。</summary>
@@ -131,6 +133,24 @@ public sealed class SkillRow
     public string ModDir;
 }
 
+/// <summary>按键绑定：技能 SID（null 表示只吃掉这个原版键、不放技能）与技能不可用时的处理（swallow / vanilla）。</summary>
+public sealed class KeyBind
+{
+    public int? Skill;
+    public string Fallback = "swallow";
+}
+
+/// <summary>英雄的形态（@mode）：enter 技能切换进出；形态内的按键表、禁止的原版操作、进出时的表现。</summary>
+public sealed class ModeRow
+{
+    public string Id;
+    public int Enter;
+    public string ExitKey;
+    public SortedDictionary<string, KeyBind> Keys = new(StringComparer.Ordinal);
+    public List<string> Forbid = new();
+    public Dictionary<string, List<SkillStep>> Show = new(StringComparer.Ordinal);   // enter / exit
+}
+
 public sealed class SkillNodeRow
 {
     public int Index;
@@ -162,6 +182,7 @@ public sealed class ModInfo
     public List<WeaponRow> Weapons = new();
     public List<AttackRow> Attacks = new();
     public List<SkillRow> Skills = new();
+    public List<ModeRow> ModeRows = new();
     public List<PatchRow> Patches = new();
     public List<HeroRow> Heroes = new();
     public List<MonsterRow> Monsters = new();
@@ -262,6 +283,21 @@ public static class ModScanner
                 foreach (var k in skills.EnumerateArray())
                     mod.Skills.Add(ReadSkillRow(k, dir));
 
+            if (client.TryGetProperty("modes", out var modes) && modes.ValueKind == JsonValueKind.Array)
+                foreach (var m in modes.EnumerateArray())
+                {
+                    var row = new ModeRow
+                    {
+                        Id = Str(m, "id"),
+                        Enter = m.GetProperty("enter").GetInt32(),
+                        ExitKey = Str(m, "exit_key"),
+                        Forbid = StrList(m, "forbid")
+                    };
+                    ReadKeyBinds(m, "keys", row.Keys);
+                    ReadShow(m, row.Show);
+                    mod.ModeRows.Add(row);
+                }
+
             if (client.TryGetProperty("patches", out var patches))
                 foreach (var p in patches.EnumerateArray())
                 {
@@ -292,6 +328,8 @@ public static class ModScanner
                     if (h.TryGetProperty("extra_skills", out var es) && es.ValueKind == JsonValueKind.Array)
                         foreach (var e in es.EnumerateArray())
                             row.ExtraSkills.Add((e.GetProperty("key").GetString(), e.GetProperty("skill").GetInt32()));
+                    row.Modes = StrList(h, "modes");
+                    ReadKeyBinds(h, "keys", row.Keys);
                     mod.Heroes.Add(row);
                 }
 
@@ -395,6 +433,18 @@ public static class ModScanner
             }
 
         return row;
+    }
+
+    static void ReadKeyBinds(JsonElement owner, string name, SortedDictionary<string, KeyBind> into)
+    {
+        if (!owner.TryGetProperty(name, out var keys) || keys.ValueKind != JsonValueKind.Object) return;
+        foreach (var k in keys.EnumerateObject())
+        {
+            var b = new KeyBind();
+            if (k.Value.TryGetProperty("skill", out var sk) && sk.ValueKind == JsonValueKind.Number) b.Skill = sk.GetInt32();
+            b.Fallback = Str(k.Value, "fallback") ?? "swallow";
+            into[k.Name] = b;
+        }
     }
 
     static void ReadShow(JsonElement owner, Dictionary<string, List<SkillStep>> into)
@@ -525,17 +575,39 @@ public static class ModScanner
             skillRows[row.Sid] = row;
         }
 
+        var modeRows = new Dictionary<string, ModeRow>(StringComparer.Ordinal);
+        foreach (var mod in mods)
+        foreach (var row in mod.ModeRows)
+        {
+            if (modeRows.ContainsKey(row.Id)) return $"形态 id '{row.Id}' 重复（mod '{mod.Id}'）";
+            modeRows[row.Id] = row;
+            var bad = ModeLogic.Check(row, skillRows);
+            if (bad != null) return $"mod '{mod.Id}' 的形态 {row.Id}: {bad}";
+        }
+
         var heroOwner = new Dictionary<int, string>();
         foreach (var mod in mods)
         foreach (var row in mod.Heroes)
         {
+            foreach (var m in row.Modes)
+                if (!modeRows.ContainsKey(m)) return $"mod '{mod.Id}' 英雄 {row.Sid} 的形态 '{m}' 没有声明";
+            foreach (var kv in row.Keys)
+            {
+                if (!ModeLogic.BindKeyOk(kv.Key)) return $"mod '{mod.Id}' 英雄 {row.Sid} 的键 '{kv.Key}' 不可用";
+                if (kv.Value.Skill is int ks && !skillRows.ContainsKey(ks)) return $"mod '{mod.Id}' 英雄 {row.Sid} 的键 {kv.Key} 绑的 {ks} 不是 @skill 技能";
+            }
+
             // 额外技能只能是 @skill；没写键的取那个 @skill 的 key（SDK 只能补本 mod 的，别的 mod 的在这里补）
             for (var i = 0; i < row.ExtraSkills.Count; i++)
             {
                 var (key, sid) = row.ExtraSkills[i];
                 if (!skillRows.TryGetValue(sid, out var sk))
                     return $"mod '{mod.Id}' 英雄 {row.Sid} 的额外技能 {sid} 不是任何已安装 mod 用 @skill 声明的技能";
-                if (key == null) row.ExtraSkills[i] = (sk.Key, sid);
+                if (key == null)
+                {
+                    if (sk.Key == null) return $"mod '{mod.Id}' 英雄 {row.Sid} 的额外技能 {sid} 没有按键";
+                    row.ExtraSkills[i] = (sk.Key, sid);
+                }
             }
 
             if (heroOwner.TryGetValue(row.Sid, out var owner))

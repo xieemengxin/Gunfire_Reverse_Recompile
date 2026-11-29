@@ -22,6 +22,7 @@ CACHE_KEY = '_gfmod'
 DIAG_MAX = 20
 
 g_DiagCount = {}
+g_ModeHooks = {'enter': {}, 'required': {}}    # 由 _mode.prepare 填：enter 技能 -> 形态；技能 -> 只能在哪些形态内放
 
 
 def _game(name):
@@ -127,7 +128,10 @@ def collect(decl):
     dMeta = decl['meta']
     if isinstance(iSID, bool) or not isinstance(iSID, int) or not S.SKILL_SID_MIN <= iSID <= S.SKILL_SID_MAX:
         raise ValueError('skill sid %r out of range %d-%d' % (iSID, S.SKILL_SID_MIN, S.SKILL_SID_MAX))
-    check_key('skill %d' % iSID, dMeta.get('key'))
+    if dMeta.get('name') is None:
+        raise ValueError('skill %d: name is required' % iSID)
+    if dMeta.get('key') is not None:
+        check_key('skill %d' % iSID, dMeta.get('key'))
     fCool = dMeta.get('cooldown')
     if isinstance(fCool, bool) or not isinstance(fCool, (int, float)) or not 0 < fCool <= 600:
         raise ValueError('skill %d: cooldown must be seconds in (0, 600], got %r' % (iSID, fCool))
@@ -407,6 +411,12 @@ def build(decl):
 
     def Action(oSkill):
         diag('action-%d' % iSID, 'logic Action sid=%d' % iSID)
+        if iSID in g_ModeHooks['enter']:
+            from . import _mode
+            try:
+                _mode.toggle(oSkill, iSID)          # 形态的 enter 技能：进入 / 退出
+            except Exception:
+                _log.write('GFDIAG mode toggle-error sid=%d\n%s' % (iSID, traceback.format_exc()))
         _call_author(iSID, '-', 'Start', dCb.get('Start'), oAuthor, oSkill)
         oRoot.Init(oSkill, {}, 1, 0)
 
@@ -445,6 +455,15 @@ def build(decl):
         'm_PassRule': {},
         'm_ExtSynAttr': dExtSyn,
     }
+    if iSID in g_ModeHooks['required']:
+        def CanUse(self, oWarrior, dInfo, *args, **kwargs):
+            from . import _mode
+            sWhy = _mode.allowed(oWarrior, iSID)
+            if sWhy is not None:
+                diag('mode-refuse-%d' % iSID, 'logic refuse sid=%d reason=%s' % (iSID, sWhy))
+                return getattr(D, 'SKILLRET_FAIL', 0)
+            return oPerformBase.CanUse(self, oWarrior, dInfo, *args, **kwargs)
+        dBody['CanUse'] = CanUse
     dBody.update(dAttrs)
     oMod.CPerform = type('CPerform', (oPerformBase,), dBody)
     setattr(oMod, OURS, True)

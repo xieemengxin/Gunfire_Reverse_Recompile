@@ -205,13 +205,15 @@ def test_build_icon_missing(tmp_path):
 def test_example_brawler_builds(tmp_path):
     build(os.path.join(MODKIT, "examples", "example_brawler"), tmp_path / "out", fake_compile)
     c = json.loads((tmp_path / "out" / "example_brawler" / "client.json").read_text(encoding="utf-8"))
-    assert [s["sid"] for s in c["skills"]] == [9081, 9082, 9083]
-    assert [s["key"] for s in c["skills"]] == ["Z", "G", "V"]
+    assert [s["sid"] for s in c["skills"]] == [9081, 9082, 9083, 9090]
     assert c["skills"][0]["hold"] and not c["skills"][1]["hold"]
-    assert [n["kind"] for n in c["skills"][1]["nodes"]] == ["DirectPos", "Timer"]
+    assert [n["kind"] for n in c["skills"][0]["nodes"]] == ["WinkPos", "DirectPos", "Timer"]
     assert c["skills"][2]["forbid_rule"] == 0
-    assert c["heroes"][0]["sid"] == 540 and c["heroes"][0]["base"] == 205
-    assert c["heroes"][0]["extra_skills"] == [{"key": "Z", "skill": 9081}, {"key": "G", "skill": 9082}, {"key": "V", "skill": 9083}]
+    assert c["heroes"][0]["sid"] == 540 and c["heroes"][0]["base"] == 205 and c["heroes"][0]["modes"] == ["fist"]
+    assert c["heroes"][0]["keys"] == {"E": {"skill": 9090, "fallback": "swallow"}, "Q": {"skill": None, "fallback": "swallow"}}
+    mode = c["modes"][0]
+    assert mode["id"] == "fist" and mode["enter"] == 9090 and mode["exit_key"] == "F"
+    assert mode["keys"]["LeftShift"] == {"skill": 9083, "fallback": "vanilla"} and mode["keys"]["Mouse1"]["skill"] == 9081
 
 
 def test_interpolation_formula():
@@ -243,3 +245,64 @@ class K:
     assert d["nodes"][1]["charge"] == {"radius": [1.0, 2.0]} and abs(d["nodes"][2]["params"]["time"] - 0.5) < 1e-9
     assert "第一个节点" in err(tmp_path, src.replace("    class Dash(node.WinkPos):\n        distance = 5\n        stop_on_hit = True\n", ""))
     assert "之一" in err(tmp_path, src.replace('when = "after_hit"', 'when = "later"'))
+
+
+MODE_SRC = '''from gfmod import hero, mode, node, skill
+
+@skill(9090, "X", "变身", 0.5)
+class Shift:
+    class Wait(node.Timer):
+        time = 0.2
+
+@skill(9081, "Z", "崩拳", 6)
+class Fist:
+    class Dash(node.WinkPos):
+        distance = 5
+
+@mode(id="fist", enter=9090, exit_key="F", forbid=["fire", "aim"], keys={"Mouse1": 9081, "LeftShift": {"skill": 9081, "fallback": "vanilla"}},
+      show={"enter": [{"do": "weapon_down"}]})
+class FistMode:
+    pass
+
+@hero(sid=540, base=205, name="拳师", modes=["fist"], keys={"E": 9090, "Q": None})
+class H:
+    pass
+'''
+
+
+def test_mode_extracted_and_built(tmp_path):
+    decls = read_declarations(w(tmp_path, MODE_SRC))
+    m = [d for d in decls if d["kind"] == "mode"][0]
+    assert m["sid"] == "fist" and m["enter"] == 9090 and m["exit_key"] == "F" and m["forbid"] == ["fire", "aim"]
+    assert m["keys"] == {"LeftShift": {"skill": 9081, "fallback": "vanilla"}, "Mouse1": {"skill": 9081, "fallback": "swallow"}}
+    assert m["show"] == {"enter": [{"do": "weapon_down", "time": 0.1, "delay": 0.0}]}
+    c = build_mod(tmp_path / "b", {"logic/m.py": MODE_SRC})
+    assert c["modes"] == [{"id": "fist", "enter": 9090, "exit_key": "F", "keys": m["keys"], "forbid": ["fire", "aim"], "show": m["show"]}]
+    assert c["heroes"][0]["modes"] == ["fist"]
+    assert c["heroes"][0]["keys"] == {"E": {"skill": 9090, "fallback": "swallow"}, "Q": {"skill": None, "fallback": "swallow"}}
+
+
+@pytest.mark.parametrize("old,new,msg", [
+    ('id="fist"', 'id="Fist"', "id 必须"),
+    ('enter=9090,', 'enter="x",', "enter 必须"),
+    ('exit_key="F"', 'exit_key="Space"', "exit_key"),
+    ('"Mouse1": 9081', '"Space": 9081', "不可用"),
+    ('"fallback": "vanilla"', '"fallback": "maybe"', "fallback"),
+    ('forbid=["fire", "aim"]', 'forbid=["fire", "fly"]', "未知项"),
+    ('"Mouse1": 9081', '"F": 9081', "同时绑在"),
+    ('"Mouse1": 9081', '"Mouse1": 9090', "enter 技能"),
+    ('keys={"E": 9090, "Q": None}', 'keys={"Space": 9090}', "不可用"),
+])
+def test_mode_bad(tmp_path, old, new, msg):
+    assert old in MODE_SRC
+    assert msg in err(tmp_path, MODE_SRC.replace(old, new))
+
+
+def test_mode_build_checks(tmp_path):
+    with pytest.raises(DeclarationError, match="没有在本 mod 里用 @mode 声明"):
+        build_mod(tmp_path / "a", {"logic/m.py": MODE_SRC.replace('modes=["fist"]', 'modes=["palm"]')})
+    attack = 'from gfmod import attack\n@attack(sid=9060, base=1331)\nclass A:\n    pass\n'
+    with pytest.raises(DeclarationError, match="@attack 派生"):
+        build_mod(tmp_path / "b", {"logic/m.py": MODE_SRC.replace('"Mouse1": 9081', '"Mouse1": 9060'), "logic/a.py": attack})
+    with pytest.raises(DeclarationError, match="重复"):
+        build_mod(tmp_path / "c", {"logic/m.py": MODE_SRC + MODE_SRC.split("@mode")[0].split("@skill")[0] + "@mode" + MODE_SRC.split("@mode")[1].split("@hero")[0]})

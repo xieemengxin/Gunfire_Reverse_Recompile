@@ -702,10 +702,70 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
         var tmp = NewRoot();
         CopyDir(Path.Combine(built, "example_brawler"), Path.Combine(tmp, "example_brawler"));
         var ex = ModScanner.Scan(tmp);
-        Check("示例 example_brawler：三个 @skill、英雄键位 Z/G/V", ex.Ok && ex.Mods[0].Skills.Count == 3 &&
-              string.Join(",", ex.Mods[0].Heroes[0].ExtraSkills.ConvertAll(e => e.Key + "=" + e.Skill)) == "Z=9081,G=9082,V=9083", ex.Error);
+        Check("示例 example_brawler：@skill、拳法形态与英雄按键覆盖", ex.Ok && ex.Mods[0].Skills.Count >= 4 && ex.Mods[0].ModeRows.Count == 1 &&
+              ex.Mods[0].Heroes[0].Modes[0] == "fist" && ex.Mods[0].Heroes[0].Keys["E"].Skill == 9090 && ex.Mods[0].ModeRows[0].Keys["LeftShift"].Fallback == "vanilla", ex.Error);
     }
     else Console.WriteLine("skip 示例 example_brawler：没有 examples/build/example_brawler（先 gfmod build）");
+}
+
+// ---- 形态与按键覆盖：解析、校验、按下的决定、原版动作放行、消息格式 ----
+{
+    string Sk(int sid, string key) => $"{{\"sid\":{sid},\"key\":\"{key}\",\"name\":{{}},\"desc\":{{}},\"icon\":null,\"cooldown\":1.0,\"hold\":false,\"charge_time\":1.0,\"forbid_rule\":0,\"show\":{{}},\"nodes\":[{{\"index\":0,\"name\":\"W\",\"kind\":\"Timer\",\"params\":{{\"time\":0.2}},\"charge\":{{}},\"show\":{{}}}}]}}";
+    string ModeJ(string extra = "") => "{\"id\":\"fist\",\"enter\":9090,\"exit_key\":\"F\",\"keys\":{\"Mouse1\":{\"skill\":9081,\"fallback\":\"swallow\"},\"LeftShift\":{\"skill\":9083,\"fallback\":\"vanilla\"}},\"forbid\":[\"fire\",\"aim\",\"switch_weapon\"],\"show\":{\"enter\":[{\"do\":\"weapon_down\",\"time\":0.1,\"delay\":0.0}]}" + extra + "}";
+    string HeroM(string keys = "{\"E\":{\"skill\":9090,\"fallback\":\"swallow\"},\"Q\":{\"skill\":null,\"fallback\":\"swallow\"}}") =>
+        $"{{\"sid\":540,\"base\":205,\"name\":{{}},\"desc\":{{}},\"extra_skills\":[],\"modes\":[\"fist\"],\"keys\":{keys}}}";
+    string Write(string root, string modes, string heroes)
+    {
+        var d = Path.Combine(root, "a");
+        Directory.CreateDirectory(Path.Combine(d, "logic"));
+        File.WriteAllText(Path.Combine(d, "mod.json"), "{\"id\":\"a\",\"version\":\"1\",\"requires\":[],\"modules\":[\"m\"]}");
+        File.WriteAllText(Path.Combine(d, "client.json"), $"{{\"skills\":[{Sk(9090, "X")},{Sk(9081, "Z")},{Sk(9083, "V")}],\"modes\":[{modes}],\"heroes\":[{heroes}]}}");
+        File.WriteAllText(Path.Combine(d, "logic", "m.pyc"), "x");
+        return d;
+    }
+
+    var root = NewRoot();
+    Write(root, ModeJ(), HeroM());
+    var r = ModScanner.Scan(root);
+    var m = r.Ok ? r.Mods[0].ModeRows[0] : null;
+    Check("形态：解析 id / enter / 退出键 / 按键表 / forbid / 表现", m != null && m.Id == "fist" && m.Enter == 9090 && m.ExitKey == "F" && m.Keys["Mouse1"].Skill == 9081 &&
+          m.Keys["LeftShift"].Fallback == "vanilla" && string.Join(",", m.Forbid) == "fire,aim,switch_weapon" && m.Show["enter"][0].Do == "weapon_down", r.Error);
+    var h = r.Ok ? r.Mods[0].Heroes[0] : null;
+    Check("英雄：形态与形态外按键覆盖（Q 只吃掉）", h != null && h.Modes[0] == "fist" && h.Keys["E"].Skill == 9090 && h.Keys["Q"].Skill == null, r.Error);
+    root = NewRoot(); Write(root, ModeJ().Replace("9083", "9999"), HeroM());
+    Check("形态：按键绑的不是 @skill", !ModScanner.Scan(root).Ok);
+    root = NewRoot(); Write(root, ModeJ().Replace("\"enter\":9090", "\"enter\":1302"), HeroM());
+    Check("形态：enter 不是 @skill", !ModScanner.Scan(root).Ok);
+    root = NewRoot(); Write(root, ModeJ().Replace("\"fire\",", "\"fly\","), HeroM());
+    Check("形态：forbid 不认识", !ModScanner.Scan(root).Ok);
+    root = NewRoot(); Write(root, ModeJ().Replace("Mouse1", "Space"), HeroM());
+    Check("形态：键不可用", !ModScanner.Scan(root).Ok);
+    root = NewRoot(); Write(root, ModeJ(), HeroM().Replace("[\"fist\"]", "[\"palm\"]"));
+    Check("英雄：形态没声明", !ModScanner.Scan(root).Ok);
+    root = NewRoot(); Write(root, ModeJ(), HeroM("{\"E\":{\"skill\":1302,\"fallback\":\"swallow\"}}"));
+    Check("英雄：按键绑的不是 @skill", !ModScanner.Scan(root).Ok);
+    root = NewRoot(); Write(root, ModeJ() + "," + ModeJ(), HeroM());
+    Check("形态：id 重复", !ModScanner.Scan(root).Ok);
+
+    Check("原版键 -> 动作 / 键位设置 sid", ModeLogic.ActionOf("Mouse0") == "fire" && ModeLogic.ActionOf("LeftShift") == "unit" && ModeLogic.ActionOf("F") == "interact" && ModeLogic.ActionOf("Z") == null &&
+          ModeLogic.SettingSid("E") == 253 && ModeLogic.SettingSid("LeftShift") == 261 && ModeLogic.SettingSid("Z") == 0);
+    Check("可绑定的键：原版键 + 额外键", ModeLogic.BindKeyOk("Mouse1") && ModeLogic.BindKeyOk("E") && ModeLogic.BindKeyOk("Z") && !ModeLogic.BindKeyOk("Space") && !ModeLogic.BindKeyOk("W"));
+    Check("形态的客户端禁止类型（冲刺按 1310 的 1022）", string.Join(",", ModeLogic.ForbidTypes(m)) == "1001,1004,1007,1019,1023,1034" &&
+          ModeLogic.ForbidTypes(new ModeRow { Forbid = { "dash" } }).Contains(1022));
+    var sw = new KeyBind { Skill = 9081 };
+    var fb = new KeyBind { Skill = 9083, Fallback = "vanilla" };
+    Check("按下的决定：能放 -> 我们放；不能放 -> fallback；只吃掉 -> 吃掉",
+          ModeLogic.Decide(sw, false, true, false) == PressDecision.Fire && ModeLogic.Decide(sw, false, false, false) == PressDecision.Swallow &&
+          ModeLogic.Decide(fb, false, false, false) == PressDecision.Vanilla && ModeLogic.Decide(fb, false, true, false) == PressDecision.Fire &&
+          ModeLogic.Decide(new KeyBind { Skill = null }, false, true, false) == PressDecision.Swallow && ModeLogic.Decide(null, false, true, false) == PressDecision.Vanilla);
+    Check("退出键：有交互目标时交给原版交互，否则退出形态", ModeLogic.Decide(sw, true, true, true) == PressDecision.Vanilla && ModeLogic.Decide(sw, true, true, false) == PressDecision.Exit);
+    Check("没有绑定时：形态外放行；形态内按 forbid；E / Q 在形态内总不放行",
+          ModeLogic.VanillaAllowed("fire", null) && !ModeLogic.VanillaAllowed("fire", m) && !ModeLogic.VanillaAllowed("secondary", m) && !ModeLogic.VanillaAllowed("switch", m) &&
+          ModeLogic.VanillaAllowed("reload", m) && ModeLogic.VanillaAllowed("unit", m) && !ModeLogic.VanillaAllowed("active", m) && !ModeLogic.VanillaAllowed("grenade", m) && ModeLogic.VanillaAllowed("interact", m));
+    Check("形态广播格式", ModeMsg.TryParse("gfmod:mode:fist:1", out var mid, out var on) && mid == "fist" && on && ModeMsg.TryParse("gfmod:mode:fist:0", out _, out var off) && !off &&
+          !ModeMsg.TryParse("gfmod:mode:fist:2", out _, out _) && !ModeMsg.TryParse("gfmod:mode::1", out _, out _) && !ModeMsg.TryParse("gfmod:launch:1:1", out _, out _));
+    Check("资源广播格式", ResourceMsg.TryParse("gfmod:res:rage:57:100", out var rid, out var rv, out var rm) && rid == "rage" && rv == 57 && rm == 100 &&
+          !ResourceMsg.TryParse("gfmod:res:rage:101:100", out _, out _, out _) && !ResourceMsg.TryParse("gfmod:res:rage:5", out _, out _, out _) && !ResourceMsg.TryParse("gfmod:res:rage:1:0", out _, out _, out _));
 }
 
 void CopyDir(string from, string to)

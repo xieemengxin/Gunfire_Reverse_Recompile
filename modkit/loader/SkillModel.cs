@@ -40,7 +40,7 @@ public static class SkillMath
     public static string Check(SkillRow row)
     {
         if (row.Sid < SidMin || row.Sid > SidMax) return $"SID 不在 {SidMin}-{SidMax} 内";
-        if (!ModScanner.ExtraKeyOk(row.Key)) return $"按键 '{row.Key}' 不可用";
+        if (row.Key != null && !ModScanner.ExtraKeyOk(row.Key)) return $"按键 '{row.Key}' 不可用";     // 只经形态 / 按键覆盖绑定的技能可以没有键
         if (row.Nodes.Count == 0 || row.Nodes.Count > MaxNodes) return $"节点数 {row.Nodes.Count} 不在 1-{MaxNodes} 内";
         for (var i = 0; i < row.Nodes.Count; i++)
         {
@@ -224,4 +224,156 @@ public sealed class DiagLimiter
     }
 
     public void Reset() => counts.Clear();
+}
+
+/// <summary>
+///     形态与按键覆盖的纯规则（离线可测）。原版键按"动作"处理：玩家改过键位时按设置里的实际键（SettingSid -> SettingManager.GetMySettingVal）。
+///     动作与原版入口（InputGate 的前缀补丁）：fire = WeaponShotBaseLogic.OnFire/OnEndFire；secondary = OnSecondaryDown/Up；active = PCWarPanelManager.OnStartActiveSkills/OnButtonUpActiveSkills；
+///     grenade = OnThrowGrenadeDown/UP；unit = OnStartUnitSkills/OnEndUnitSkills；interact = TriggerManager.OPDown/OPUp；reload = PCWP_Hotkey_logic.FillBulletSkill；switch = HeroAttackCtrl.OnSwitchWeapon。
+/// </summary>
+public static class ModeLogic
+{
+    public static readonly string[] OverrideKeys = { "Mouse0", "Mouse1", "E", "Q", "LeftShift", "F", "R" };   // 与 _skillspec.OVERRIDE_KEYS 同值
+
+    public static string ActionOf(string key) => key switch
+    {
+        "Mouse0" => "fire",
+        "Mouse1" => "secondary",
+        "E" => "active",
+        "Q" => "grenade",
+        "LeftShift" => "unit",
+        "F" => "interact",
+        "R" => "reload",
+        _ => null
+    };
+
+    /// <summary>键位设置里这个动作的 sid（settinginfopcdata）：读出来的值取整就是 KeyCode。</summary>
+    public static int SettingSid(string key) => key switch
+    {
+        "Mouse0" => 269,
+        "Mouse1" => 258,
+        "E" => 253,
+        "Q" => 254,
+        "LeftShift" => 261,
+        "F" => 256,
+        "R" => 257,
+        _ => 0
+    };
+
+    public static bool BindKeyOk(string key) => Array.IndexOf(OverrideKeys, key) >= 0 || ModScanner.ExtraKeyOk(key);
+
+    /// <summary>形态禁止的原版操作 -> 客户端禁止类型（ForbidManager.AddOPForbid 用；与逻辑层 _skillspec.MODE_FORBID 对应，冲刺在客户端按 1310 的 FobidType 1022 查）。</summary>
+    public static readonly Dictionary<string, int[]> ClientForbid = new(StringComparer.Ordinal)
+    {
+        ["fire"] = new[] { 1001, 1034 },
+        ["reload"] = new[] { 1002, 1030 },
+        ["switch_weapon"] = new[] { 1004, 1023 },
+        ["aim"] = new[] { 1007, 1019 },
+        ["weapon_skill"] = new[] { 1014, 1019 },
+        ["grenade"] = new[] { 1010 },
+        ["dash"] = new[] { 1022, 1033 },
+        ["jump"] = new[] { 1011 },
+        ["drop_weapon"] = new[] { 1025 },
+    };
+
+    /// <summary>没有绑定时，形态内哪些原版动作被禁：动作 -> 禁止项（任一在 forbid 里就禁）。active（E）/ grenade（Q）在形态内总是禁（那是形态自己的键位）。</summary>
+    static readonly Dictionary<string, string[]> ActionForbids = new(StringComparer.Ordinal)
+    {
+        ["fire"] = new[] { "fire" },
+        ["secondary"] = new[] { "aim", "weapon_skill" },
+        ["switch"] = new[] { "switch_weapon" },
+        ["reload"] = new[] { "reload" },
+        ["unit"] = new[] { "dash" },
+        ["grenade"] = new[] { "grenade" },
+    };
+
+    public static List<int> ForbidTypes(ModeRow mode)
+    {
+        var set = new SortedSet<int>();
+        foreach (var f in mode.Forbid)
+            if (ClientForbid.TryGetValue(f, out var types))
+                foreach (var t in types) set.Add(t);
+        return new List<int>(set);
+    }
+
+    public static string Check(ModeRow row, Dictionary<int, SkillRow> skills)
+    {
+        if (string.IsNullOrEmpty(row.Id)) return "缺少 id";
+        if (!skills.ContainsKey(row.Enter)) return $"enter 技能 {row.Enter} 不是 @skill 技能";
+        if (row.ExitKey != null && !BindKeyOk(row.ExitKey)) return $"退出键 '{row.ExitKey}' 不可用";
+        foreach (var kv in row.Keys)
+        {
+            if (!BindKeyOk(kv.Key)) return $"键 '{kv.Key}' 不可用";
+            if (kv.Value.Skill is not int sid || !skills.ContainsKey(sid)) return $"键 {kv.Key} 绑的不是 @skill 技能";
+            if (kv.Value.Fallback != "swallow" && kv.Value.Fallback != "vanilla") return $"键 {kv.Key} 的 fallback '{kv.Value.Fallback}' 不认识";
+        }
+
+        foreach (var f in row.Forbid)
+            if (!ClientForbid.ContainsKey(f)) return $"forbid 里的 '{f}' 不认识";
+        return null;
+    }
+
+    /// <summary>原版动作在没有 mod 绑定时是否放行：不在形态里放行；在形态里按 forbid；E / Q 在形态内总是不放行。</summary>
+    public static bool VanillaAllowed(string action, ModeRow mode)
+    {
+        if (mode == null) return true;
+        if (action == "active" || action == "grenade") return false;
+        if (!ActionForbids.TryGetValue(action, out var names)) return true;
+        foreach (var n in names)
+            if (mode.Forbid.Contains(n)) return false;
+        return true;
+    }
+
+    /// <summary>
+    ///     一次按下的决定（down 时定，up 沿用）。swallow = 不交给原版。
+    ///     绑定了技能：能放 -> 吃掉（我们放）；不能放 -> 按 fallback（vanilla 交还原版、swallow 吃掉）。只吃掉的绑定（没有技能）总是吃掉。
+    ///     退出键：面前有可交互对象时交给原版交互，否则吃掉并退出形态。
+    /// </summary>
+    public static PressDecision Decide(KeyBind bind, bool isExit, bool canFire, bool hasInteractTarget)
+    {
+        if (isExit) return hasInteractTarget ? PressDecision.Vanilla : PressDecision.Exit;
+        if (bind == null) return PressDecision.Vanilla;
+        if (bind.Skill == null) return PressDecision.Swallow;
+        if (canFire) return PressDecision.Fire;
+        return bind.Fallback == "vanilla" ? PressDecision.Vanilla : PressDecision.Swallow;
+    }
+}
+
+public enum PressDecision { Vanilla, Swallow, Fire, Exit }
+
+/// <summary>逻辑层的形态广播："gfmod:mode:&lt;id&gt;:&lt;0|1&gt;"（_mode.MESSAGE）。</summary>
+public static class ModeMsg
+{
+    public const string Prefix = "gfmod:mode:";
+
+    public static bool TryParse(string text, out string id, out bool on)
+    {
+        id = null;
+        on = false;
+        if (text == null || !text.StartsWith(Prefix, StringComparison.Ordinal)) return false;
+        var parts = text.Substring(Prefix.Length).Split(':');
+        if (parts.Length != 2 || parts[0].Length == 0 || (parts[1] != "0" && parts[1] != "1")) return false;
+        id = parts[0];
+        on = parts[1] == "1";
+        return true;
+    }
+}
+
+/// <summary>逻辑层的资源广播："gfmod:res:&lt;id&gt;:&lt;当前值&gt;:&lt;上限&gt;"（_resource.MESSAGE，整数）。</summary>
+public static class ResourceMsg
+{
+    public const string Prefix = "gfmod:res:";
+
+    public static bool TryParse(string text, out string id, out int value, out int max)
+    {
+        id = null;
+        value = max = 0;
+        if (text == null || !text.StartsWith(Prefix, StringComparison.Ordinal)) return false;
+        var parts = text.Substring(Prefix.Length).Split(':');
+        if (parts.Length != 3 || parts[0].Length == 0) return false;
+        if (!int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out value)) return false;
+        if (!int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out max)) return false;
+        id = parts[0];
+        return max > 0 && value >= 0 && value <= max;
+    }
 }

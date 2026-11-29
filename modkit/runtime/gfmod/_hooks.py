@@ -116,6 +116,7 @@ def install_game_hooks():
     _savefilter.install()
     _hero.install()
     _inscribe.install()
+    _mode.install()
     wrap('cl_interface', 'CreateLogicGame')(_on_create)
     wrap('cl_interface', 'ReleaseLogicGame')(_on_release)
     reinstall()
@@ -125,3 +126,4 @@ from . import _netcheck  # noqa: E402  放在末尾：_netcheck 反过来用到�
 from . import _savefilter  # noqa: E402
 from . import _hero  # noqa: E402
 from . import _inscribe  # noqa: E402
+from . import _mode  # noqa: E402

@@ -17,7 +17,8 @@ _WEAPON_PARAMS = ("sid", "base", "name", "desc", "skills", "effects", "model", "
 _ATTACK_PARAMS = ("sid", "base", "name")
 _PATCH_PARAMS = ("sid", "name", "desc", "skills", "effects")
 _MONSTER_PARAMS = ("sid", "base", "name", "model")
-_HERO_PARAMS = ("sid", "base", "name", "desc", "skills", "start_weapon", "extra_skills", "replace")
+_HERO_PARAMS = ("sid", "base", "name", "desc", "skills", "start_weapon", "extra_skills", "replace", "modes", "keys")
+_MODE_PARAMS = ("id", "enter", "keys", "exit_key", "forbid", "show")   # 与运行时 gfmod.mode 的参数次序相同
 _LEVEL_PARAMS = ("id", "map", "rooms", "layer", "slot", "weight", "exclusive", "like", "info", "topology", "name", "insert_before")
 _GAME_MAP_PARAMS = ("id", "dir")
 _SKILL_PARAMS = ("sid", "key", "name", "cooldown", "desc", "icon", "hold", "charge_time")   # 与运行时 gfmod.skill 的参数次序相同
@@ -302,7 +303,59 @@ def _hero(call, cls, path, lineno):
         "skills": {} if skills is None else dict(skills),
         "start_weapon": weapon,
         "extra_skills": extra_out,
+        "modes": _hero_modes(args.get("modes"), path, lineno),
+        "keys": _hero_keys(args.get("keys"), path, lineno),
         "replace": {} if replace is None else dict(replace),
+        "class_name": cls.name,
+        "lineno": lineno,
+    }
+
+
+def _hero_modes(value, path, lineno):
+    if value is None:
+        return []
+    if not isinstance(value, (list, tuple)) or not all(isinstance(v, str) for v in value):
+        raise DeclarationError(path, lineno, "hero 的 modes 必须是 @mode id（字符串）的列表")
+    return list(value)
+
+
+def _hero_keys(value, path, lineno):
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise DeclarationError(path, lineno, "hero 的 keys 必须是 {键: @skill SID 或 None}")
+    return {k: _spec_call(path, lineno, S.check_key_binding, "hero 的 keys", k, v, True) for k, v in sorted(value.items(), key=lambda kv: str(kv[0]))}
+
+
+def _mode(call, cls, path, lineno):
+    args = _parse_args("mode", _MODE_PARAMS, ("id", "enter"), call, path, lineno)
+    mid = args["id"]
+    if not isinstance(mid, str) or not re.match(r"^[a-z][a-z0-9_]{0,23}$", mid):
+        raise DeclarationError(path, lineno, "mode 的 id 必须是小写字母开头的小写字母 / 数字 / 下划线（1–24 个字符）")
+    enter = args["enter"]
+    if not _is_int(enter):
+        raise DeclarationError(path, lineno, "mode 的 enter 必须是 @skill 的 SID（进入 / 退出的切换技能）")
+    exit_key = args.get("exit_key")
+    if exit_key is not None and not S.key_ok(exit_key, True):
+        raise DeclarationError(path, lineno, "mode 的 exit_key %r 不可用" % (exit_key,))
+    keys = args.get("keys") or {}
+    if not isinstance(keys, dict):
+        raise DeclarationError(path, lineno, "mode 的 keys 必须是 {键: SID 或 {\"skill\": SID, \"fallback\": ...}}")
+    out_keys = {k: _spec_call(path, lineno, S.check_key_binding, "mode %s" % mid, k, v) for k, v in sorted(keys.items(), key=lambda kv: str(kv[0]))}
+    if exit_key is not None and exit_key in out_keys:
+        raise DeclarationError(path, lineno, "mode %s 的退出键 %s 同时绑在 keys 里" % (mid, exit_key))
+    for k, b in out_keys.items():
+        if b["skill"] == enter:
+            raise DeclarationError(path, lineno, "mode %s 的键 %s 绑的是 enter 技能（退出用 exit_key）" % (mid, k))
+    return {
+        "kind": "mode",
+        "sid": mid,
+        "base": None,
+        "enter": enter,
+        "exit_key": exit_key,
+        "keys": out_keys,
+        "forbid": _spec_call(path, lineno, S.check_mode_forbid, "mode %s" % mid, args.get("forbid")),
+        "show": _spec_call(path, lineno, S.check_show, "mode %s" % mid, args.get("show"), S.MODE_SHOW_EVENTS),
         "class_name": cls.name,
         "lineno": lineno,
     }
@@ -367,12 +420,12 @@ def _skill_node(item, index, sid, path):
 
 
 def _skill(call, cls, path, lineno):
-    args = _parse_args("skill", _SKILL_PARAMS, ("sid", "key", "name", "cooldown"), call, path, lineno)
+    args = _parse_args("skill", _SKILL_PARAMS, ("sid", "name", "cooldown"), call, path, lineno)
     sid = args["sid"]
     if not _is_int(sid):
         raise DeclarationError(path, lineno, "skill 的 sid 必须是整数")
-    key = args["key"]
-    if not isinstance(key, str) or not re.match(S.KEY_RE, key) or key in S.KEY_RESERVED:
+    key = args.get("key")
+    if key is not None and (not isinstance(key, str) or not re.match(S.KEY_RE, key) or key in S.KEY_RESERVED):
         raise DeclarationError(path, lineno, "skill 的键 %r 不可用（除 %s 外的字母、F1-F12、Mouse3-6、Keypad0-9、Alpha5-9）"
                                % (key, "/".join(S.KEY_RESERVED)))
     cooldown = args["cooldown"]
@@ -638,6 +691,8 @@ def read_declarations(py_path):
                 result.append(_attack(deco, node, py_path, deco.lineno))
             elif isinstance(deco, ast.Call) and _deco_name(deco.func) == "hero":
                 result.append(_hero(deco, node, py_path, deco.lineno))
+            elif isinstance(deco, ast.Call) and _deco_name(deco.func) == "mode":
+                result.append(_mode(deco, node, py_path, deco.lineno))
             elif isinstance(deco, ast.Call) and _deco_name(deco.func) == "skill":
                 result.append(_skill(deco, node, py_path, deco.lineno))
             elif isinstance(deco, ast.Call) and _deco_name(deco.func) == "monster":

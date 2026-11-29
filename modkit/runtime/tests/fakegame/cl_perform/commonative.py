@@ -11,3 +11,6 @@ class CPerform(object):
     m_CheckForbid = -1
     m_ForbidRule = 0
     m_PassRule = {}
+
+    def CanUse(self, oWarrior, dInfo):
+        return 1

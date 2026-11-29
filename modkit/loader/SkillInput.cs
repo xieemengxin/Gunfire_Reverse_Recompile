@@ -61,7 +61,10 @@ public class SkillTicker : MonoBehaviour
 
 sealed class SkillBinding
 {
-    public SkillRow Row;
+    public SkillRow Row;            // null：只吃掉这个原版键（不放技能）
+    public KeyBind Bind;            // 原版键（Mouse0 / E / LeftShift …）的绑定；普通额外键为 null
+    public string Action;           // 原版动作名（ModeLogic.ActionOf）；普通额外键为 null
+    public bool IsExit;             // 形态的退出键（放的是 enter 切换技能）
     public KeyCode Key;
     public string KeyName;
     public readonly SkillKeyState State = new();
@@ -72,12 +75,15 @@ static class SkillInput
     static readonly Dictionary<int, double> pendingCharge = new();
     public static readonly List<SkillBinding> Bindings = new();
     static int boundHero = -1;
+    static string boundMode;
 
     public static void Reset()
     {
         Bindings.Clear();
         boundHero = -1;
+        boundMode = null;
         pendingCharge.Clear();
+        InputGate.Clear();
         SkillBar.Rebuild();
     }
 
@@ -89,25 +95,79 @@ static class SkillInput
         return r;
     }
 
-    static void Rebind(HeroRow hero)
+    /// <summary>原版键按玩家当前的键位设置（SettingManager.GetMySettingVal）；读不到或不是键盘 / 鼠标键时按名字。</summary>
+    static bool ResolveKey(string name, out KeyCode code)
     {
-        Bindings.Clear();
-        boundHero = hero.Sid;
-        foreach (var (key, sid) in hero.ExtraSkills)
+        var sid = ModeLogic.SettingSid(name);
+        if (sid > 0)
         {
-            var row = ModSkills.Find(sid);
-            if (row == null || key == null) continue;
-            if (!Enum.TryParse<KeyCode>(key, out var code))
+            try
             {
-                SkillDiag.Log("skill-key-bad-" + key, $"skill key-bad hero={hero.Sid} sid={sid} key={key}", 3);
-                continue;
+                var v = (int)Math.Round(Setting.SettingManager.GetMySettingVal(sid, false));
+                if (v > 0 && v < 600 && v != 510 && v != 511 && Enum.IsDefined(typeof(KeyCode), v))
+                {
+                    code = (KeyCode)v;
+                    return true;
+                }
             }
-
-            Bindings.Add(new SkillBinding { Row = row, Key = code, KeyName = key });
+            catch (Exception e)
+            {
+                SkillDiag.Log("skill-key-setting-" + name, $"skill key-setting-error key={name}: {e.Message}", 2);
+            }
         }
 
-        SkillDiag.Log("skill-bind-" + hero.Sid, $"skill bind hero={hero.Sid} keys={string.Join(",", Bindings.ConvertAll(b => b.KeyName + "=" + b.Row.Sid))}", 5);
+        return Enum.TryParse(name, out code);
+    }
+
+    static void Add(string key, SkillRow row, KeyBind bind, bool isExit)
+    {
+        if (!ResolveKey(key, out var code))
+        {
+            SkillDiag.Log("skill-key-bad-" + key, $"skill key-bad key={key}", 3);
+            return;
+        }
+
+        var action = ModeLogic.ActionOf(key);
+        Bindings.Add(new SkillBinding { Row = row, Bind = action != null ? bind ?? new KeyBind { Skill = row?.Sid } : null, Action = action, IsExit = isExit, Key = code, KeyName = key });
+    }
+
+    static void Rebind(HeroRow hero, string mode)
+    {
+        Bindings.Clear();
+        InputGate.Clear();
+        boundHero = hero.Sid;
+        boundMode = mode;
+        var row = mode != null ? ModeState.Row(mode) : null;
+        if (row != null)
+        {
+            // 形态内：形态的按键表 + 退出键（放 enter 切换技能）
+            foreach (var kv in row.Keys) Add(kv.Key, kv.Value.Skill is int sid ? ModSkills.Find(sid) : null, kv.Value, false);
+            if (row.ExitKey != null) Add(row.ExitKey, ModSkills.Find(row.Enter), new KeyBind { Skill = row.Enter }, true);
+        }
+        else
+        {
+            // 形态外：额外技能 + 按键覆盖
+            foreach (var (key, sid) in hero.ExtraSkills)
+            {
+                var sk = ModSkills.Find(sid);
+                if (sk != null && key != null) Add(key, sk, null, false);
+            }
+
+            foreach (var kv in hero.Keys) Add(kv.Key, kv.Value.Skill is int sid ? ModSkills.Find(sid) : null, kv.Value, false);
+        }
+
+        SkillDiag.Log($"skill-bind-{hero.Sid}-{mode ?? "-"}", $"skill bind hero={hero.Sid} mode={mode ?? "-"} keys={string.Join(",", Bindings.ConvertAll(b => b.KeyName + "(" + b.Key + ")=" + (b.Row?.Sid.ToString() ?? "swallow") + (b.Bind != null && b.Bind.Fallback == "vanilla" ? "/vanilla" : "") + (b.IsExit ? "/exit" : "")))}", 20);
         SkillBar.Rebuild();
+    }
+
+    /// <summary>本局英雄有形态或按键覆盖（原版输入入口要经 InputGate 判断）。</summary>
+    public static bool Overriding => HeroWar.Active != null && (HeroWar.Active.Modes.Count > 0 || HeroWar.Active.Keys.Count > 0);
+
+    public static SkillBinding BindingFor(string action)
+    {
+        foreach (var b in Bindings)
+            if (b.Action == action) return b;
+        return null;
     }
 
     /// <summary>此刻本地允许操作（与具体技能无关的部分）；不允许时返回原因。</summary>
@@ -138,36 +198,73 @@ static class SkillInput
         catch { return row.Cooldown; }
     }
 
+    /// <summary>这个绑定的技能此刻能不能放（原版入口在没收到本帧决定时也用它）。</summary>
+    public static bool CanFire(SkillBinding b, out string why)
+    {
+        why = null;
+        if (b.Row == null) { why = "no-skill"; return false; }
+        why = Blocked();
+        if (why != null) return false;
+        if (Remaining(b.Row) > 0.01) { why = "cooling"; return false; }
+        if (ModSkills.BusyLocal) { why = "busy"; return false; }
+        return true;
+    }
+
+    public static bool HasInteractTarget()
+    {
+        try
+        {
+            var tm = TriggerManager.instance;
+            return tm != null && !tm.CheckOP();        // CheckOP 为假 = 有可交互对象（会出现交互提示）
+        }
+        catch { return false; }
+    }
+
     public static void Tick()
     {
         var hero = HeroWar.Active;
-        if (hero == null || hero.ExtraSkills.Count == 0)
+        if (hero == null || (hero.ExtraSkills.Count == 0 && hero.Modes.Count == 0 && hero.Keys.Count == 0))
         {
             if (Bindings.Count > 0 || boundHero >= 0) Reset();
             return;
         }
 
-        if (boundHero != hero.Sid) Rebind(hero);
+        ModeState.Tick();
+        if (boundHero != hero.Sid || boundMode != ModeState.Current) Rebind(hero, ModeState.Current);
         if (Bindings.Count == 0) return;
-        var blocked = Blocked();
-        var busy = ModSkills.BusyLocal;
         var now = Time.time;
         foreach (var b in Bindings)
         {
             var down = Input.GetKeyDown(b.Key);
             var up = Input.GetKeyUp(b.Key);
-            var cooling = Remaining(b.Row) > 0.01;
-            var can = blocked == null && !cooling && !busy;
+            if (!down && !up && !b.State.Charging) continue;
+            var can = CanFire(b, out var why);
+            if (down && b.Action != null)
+            {
+                // 原版键：这一下按下交给谁，在原版分发（LateUpdate）之前定好，up 沿用
+                var dec = ModeLogic.Decide(b.Bind, b.IsExit, can, b.IsExit && HasInteractTarget());
+                InputGate.SetPress(b.Action, dec);
+                SkillDiag.Log($"skill-press-{b.KeyName}-{dec}-{why}", $"skill press key={b.KeyName} action={b.Action} decision={dec} why={why ?? "-"} mode={ModeState.Current ?? "-"}", 20);
+                if (dec == PressDecision.Exit)
+                {
+                    Fire(b, 0);
+                    continue;
+                }
+
+                if (dec != PressDecision.Fire) continue;
+            }
+            else if (down && !can)
+                SkillDiag.Log($"skill-key-refused-{b.Row?.Sid}-{why}", $"skill key refused sid={b.Row?.Sid} key={b.KeyName} why={why}", 10);
+
+            if (b.Row == null) continue;
             var d = SkillInputLogic.Step(b.State, down, up, can, b.Row.Hold, b.Row.ChargeTime, now, out var ratio);
-            if (down && !can)
-                SkillDiag.Log($"skill-key-refused-{b.Row.Sid}-{blocked}-{cooling}-{busy}", $"skill key refused sid={b.Row.Sid} key={b.KeyName} blocked={blocked ?? "-"} cooling={cooling} busy={busy}", 10);
             switch (d)
             {
                 case SkillDecision.StartCharge:
                     SkillDiag.Log("skill-charge-" + b.Row.Sid, $"skill charge-start sid={b.Row.Sid} key={b.KeyName}", 10);
                     break;
                 case SkillDecision.Cancel:
-                    SkillDiag.Log("skill-cancel-" + b.Row.Sid, $"skill charge-cancel sid={b.Row.Sid} reason={blocked ?? (cooling ? "cooling" : "busy")}", 10);
+                    SkillDiag.Log("skill-cancel-" + b.Row.Sid, $"skill charge-cancel sid={b.Row.Sid} reason={why}", 10);
                     break;
                 case SkillDecision.Fire:
                     Fire(b, ratio);
@@ -196,6 +293,7 @@ static class SkillInput
             var skill = SkillManager.InitSkill(HeroCtrlMgr.HeroID, actNum, sid, performId, true, null, new SkillCusData(), 0, false, 0, false);
             pendingCharge.Remove(sid);
             SkillDiag.Log("skill-init-" + sid, $"skill InitSkill sid={sid} performId={performId} act={actNum} charge={ratio:0.000} result={(skill != null ? "ok" : "null (IsCanUseSkill refused: forbid / Enable / energy)")}", 20);
+            if (skill != null) ModeState.OnSkillFired(sid);       // enter 切换技能：先在本地切换（逻辑层的广播随后确认）
         }
         catch (Exception e)
         {

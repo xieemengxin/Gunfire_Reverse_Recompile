@@ -478,6 +478,14 @@ sealed class SkillRun
                     weaponDown = true;
                     break;
                 case "weapon_up":
+                    if (ModeState.Holstered)
+                    {
+                        // 形态收着枪：技能结束时不抬枪（退出形态时才抬）
+                        weaponDown = false;
+                        SkillDiag.Log($"skill-step-holster-{Row.Sid}", $"skill step-skip sid={Row.Sid} do=weapon_up (mode holstered)", 5);
+                        return;
+                    }
+
                     CActionBase.AllWeaponUp(Skill, (float)(N(st, "time", 0.2) * 100), false);
                     weaponDown = false;
                     break;
@@ -531,7 +539,7 @@ sealed class SkillRun
         Finished = true;
         try
         {
-            if (Ctrl && weaponDown) CActionBase.AllWeaponUp(Skill, 20f, false);
+            if (Ctrl && weaponDown && !ModeState.Holstered) CActionBase.AllWeaponUp(Skill, 20f, false);
             if (fovUsed) FovTween.Release(0.15f);
             if (jumpUsed) SkillTicker.Later(0.6f, ResetJump);
         }
@@ -664,6 +672,7 @@ static class ModSkillsOutWarPatch
 {
     static void Postfix()
     {
+        ModeState.Clear("out-war");
         ModSkills.ClearAll("out-war");
         LaunchFx.Clear("out-war");
         SkillInput.Reset();

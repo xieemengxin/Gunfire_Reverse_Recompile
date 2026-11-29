@@ -18,6 +18,7 @@ import types
 from . import _log
 from . import _registry
 from . import _skill
+from . import _skillspec as S
 from . import _tables
 
 SID_MIN = 500
@@ -242,6 +243,8 @@ def build(decl):
                                  '@attack-derived or original skills belong in skills= slots)' % (sid, iSkill))
             if sKey is None:
                 sKey = dSkill['meta'].get('key')
+            if sKey is None:
+                raise ValueError('hero %d: extra skill %d has no key (give "key" here or key= on its @skill)' % (sid, iSkill))
             if not isinstance(sKey, str) or not re.match(EXTRA_KEY_RE, sKey) or sKey in EXTRA_KEY_RESERVED:
                 raise ValueError('hero %d: extra skill key %r is not allowed (a letter other than %s, F1-F12, Mouse3-6, Keypad0-9, Alpha5-9)'
                                  % (sid, sKey, '/'.join(EXTRA_KEY_RESERVED)))
@@ -254,6 +257,46 @@ def build(decl):
                 lList = tuple(lList) + (iSkill,) if isinstance(lList, tuple) else list(lList) + [iSkill]
         dBody['m_PerformList'] = lList
         decl['extra_resolved'] = lResolved
+    # 形态与形态外的按键覆盖：形态的 enter 技能、形态内按键的技能、keys 里的技能都要在英雄的技能列表里（逻辑层只认英雄有的技能）
+    lModeIds = dMeta.get('modes') or []
+    if not isinstance(lModeIds, (list, tuple)):
+        raise ValueError('hero %d: modes must be a list of @mode ids' % sid)
+    lAdd = []
+    from . import _mode
+    for sMode in lModeIds:
+        dModeDecl = None
+        for dOne in _registry.declarations('mode'):
+            if dOne['sid'] == sMode:
+                dModeDecl = dOne
+        if dModeDecl is None:
+            raise ValueError('hero %d: mode %r is not declared with @mode' % (sid, sMode))
+        dModeSpec = _mode.collect(dModeDecl)
+        lAdd.append(dModeSpec['enter'])
+        lAdd.extend(dBind['skill'] for _, dBind in sorted(dModeSpec['keys'].items()))
+    dKeysOut = {}
+    oKeys = dMeta.get('keys') or {}
+    if not isinstance(oKeys, dict):
+        raise ValueError('hero %d: keys must be {key: @skill sid or None}' % sid)
+    for sKey, oVal in sorted(oKeys.items()):
+        try:
+            dBind = S.check_key_binding('hero %d' % sid, sKey, oVal, allow_none=True)
+        except S.SpecError as e:
+            raise ValueError(str(e))
+        if dBind['skill'] is not None:
+            if _skill.find_decl(dBind['skill']) is None:
+                raise ValueError('hero %d: key %s skill %r must be declared with @skill' % (sid, sKey, dBind['skill']))
+            lAdd.append(dBind['skill'])
+        dKeysOut[sKey] = dBind
+    for iSkill in lAdd:
+        if iSkill not in lList:
+            lList = tuple(lList) + (iSkill,) if isinstance(lList, tuple) else list(lList) + [iSkill]
+    if lAdd:
+        dBody['m_PerformList'] = lList
+    for dOne in decl.get('extra_resolved') or []:
+        if dOne['key'] in dKeysOut:
+            raise ValueError('hero %d: key %s is used by both extra_skills and keys' % (sid, dOne['key']))
+    decl['modes_resolved'] = list(lModeIds)
+    decl['keys_resolved'] = dKeysOut
     iWeapon = dMeta.get('start_weapon')
     if iWeapon is not None:
         _check_start_weapon(sid, iWeapon)

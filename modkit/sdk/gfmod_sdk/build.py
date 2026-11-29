@@ -85,7 +85,13 @@ def _validate(decls):
     seen = {"weapon": {}, "attack": {}, "hero": {}, "monster": {}, "level": {}, "game_map": {}}
     seen["skill"] = seen["attack"]        # @skill 与 @attack 共用技能号：两边不能重号
     acts = {}
+    modes = {}
     for d in decls:
+        if d["kind"] == "mode":
+            if d["sid"] in modes:
+                raise DeclarationError(d["path"], d["lineno"], "mode id %r 重复，另一处在 %s" % (d["sid"], modes[d["sid"]]))
+            modes[d["sid"]] = "%s:%s" % (d["path"], d["lineno"])
+            continue
         if d["kind"] == "act":
             if d["sid"] in acts:
                 raise DeclarationError(d["path"], d["lineno"], "幕 id %r 重复，另一处在 %s" % (d["sid"], acts[d["sid"]]))
@@ -145,6 +151,7 @@ def _validate(decls):
                 raise DeclarationError(d["path"], d["lineno"],
                                        "weapon %d 声明了 inscribable，但它的 base 链没有通到 %d（只有基础武器能这样用）" % (d["sid"], BASE_WEAPON_SID))
     _check_extra_skills(decls)
+    _check_modes(decls)
     for d in decls:
         if d["kind"] == "patch_weapon" and d["sid"] in seen["weapon"]:
             raise DeclarationError(d["path"], d["lineno"],
@@ -168,11 +175,41 @@ def _check_extra_skills(decls):
                                        "extra_skills 里的 %d 是 @attack 派生的技能：额外技能只能用 @skill 声明（@attack 派生的技能请放进 skills= 的槽位）" % sid)
             if one["key"] is None and sid in skills:
                 one["key"] = skills[sid]["key"]
+                if one["key"] is None:
+                    raise DeclarationError(d["path"], d["lineno"], "extra_skills 里的 %d 没有按键（在这里写 \"key\"，或给它的 @skill 写 key=）" % sid)
             key = one["key"]
             if key is not None:
                 if key in keys:
                     raise DeclarationError(d["path"], d["lineno"], "extra_skills 的键 %r 重复（技能 %d 与 %d）" % (key, keys[key], sid))
                 keys[key] = sid
+
+
+def _check_modes(decls):
+    """形态引用的技能（enter、keys）若在本 mod，必须是 @skill；英雄的 modes 必须是本 mod 声明的形态，keys 里的技能同理。"""
+    skills = {d["sid"] for d in decls if d["kind"] == "skill"}
+    attacks = {d["sid"] for d in decls if d["kind"] == "attack"}
+    modes = {d["sid"]: d for d in decls if d["kind"] == "mode"}
+    enters = {}
+    for d in modes.values():
+        for sid in [d["enter"]] + [b["skill"] for b in d["keys"].values()]:
+            if sid in attacks:
+                raise DeclarationError(d["path"], d["lineno"], "mode %s 引用的 %d 是 @attack 派生的技能，形态只能用 @skill" % (d["sid"], sid))
+        if d["enter"] in enters:
+            raise DeclarationError(d["path"], d["lineno"], "技能 %d 已经是形态 %s 的 enter 技能" % (d["enter"], enters[d["enter"]]))
+        enters[d["enter"]] = d["sid"]
+    for d in decls:
+        if d["kind"] != "hero":
+            continue
+        for m in d["modes"]:
+            if m not in modes:
+                raise DeclarationError(d["path"], d["lineno"], "hero %d 的形态 %r 没有在本 mod 里用 @mode 声明" % (d["sid"], m))
+        for k, b in d["keys"].items():
+            if b["skill"] is not None and b["skill"] in attacks:
+                raise DeclarationError(d["path"], d["lineno"], "hero %d 的键 %s 绑的 %d 是 @attack 派生的技能，只能用 @skill" % (d["sid"], k, b["skill"]))
+        extra_keys = {o["key"] for o in d["extra_skills"] if o["key"]}
+        both = sorted(extra_keys & set(d["keys"]))
+        if both:
+            raise DeclarationError(d["path"], d["lineno"], "hero %d 的键 %s 同时出现在 extra_skills 和 keys 里" % (d["sid"], "、".join(both)))
 
 
 def _collect_skill_icons(src_dir, decls):
@@ -698,7 +735,7 @@ def build(src_dir, out_dir, compile_file=None):
     heroes = [
         {"sid": d["sid"], "base": d["base"], "name": d["name"], "desc": d["desc"],
          "skills": {k: d["skills"][k] for k in sorted(d["skills"])}, "start_weapon": d["start_weapon"],
-         "extra_skills": d["extra_skills"]}
+         "extra_skills": d["extra_skills"], **({"modes": d["modes"]} if d["modes"] else {}), **({"keys": d["keys"]} if d["keys"] else {})}
         for d in sorted((d for d in decls if d["kind"] == "hero"), key=lambda d: d["sid"])
     ]
     skills = [
@@ -711,6 +748,10 @@ def build(src_dir, out_dir, compile_file=None):
     ]
     if skills:                             # 没有 @skill 的 mod 的 client.json 保持不变
         client["skills"] = skills
+    modes = [{"id": d["sid"], "enter": d["enter"], "exit_key": d["exit_key"], "keys": d["keys"], "forbid": d["forbid"], "show": d["show"]}
+             for d in sorted((d for d in decls if d["kind"] == "mode"), key=lambda d: d["sid"])]
+    if modes:
+        client["modes"] = modes
     if heroes:                             # 没有英雄的 mod 的 client.json 保持不变
         client["heroes"] = heroes
     if map_products:                       # 没有地图的 mod 的 client.json 保持不变

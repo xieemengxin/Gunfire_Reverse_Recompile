@@ -1,14 +1,17 @@
-# 示例：从零实现的主动技能（@skill）。三个技能都不以任何原版技能为底：
-#   崩拳（Z，按住蓄力、松开冲拳）——冲刺 WinkPos（命中第一个敌人即停）-> 拳击 DirectPos（命中点前方的小范围，沿出拳方向把怪打飞）；
-#   震击（G）——以自身为球心的范围检测 DirectPos，推开并硬直；
-#   冲天拳（V）——前方近距离范围检测，命中的敌人被击飞（平台效果 gfmod.fx.launch），自己同时向上跃起。
-# 英雄"拳师"目前借太子（205）的壳：模型、职业、原版技能位都沿用 205，只多三个额外技能（自有英雄壳与职业是后续步骤）。
+# 示例英雄"拳师"：平时是普通的第一人称持枪英雄，E 变身进入"拳法形态"（没有持续时间，F 退出；死亡 / 复活 / 换关自动退出）。
+# 形态内禁用武器（开火、换枪、开镜、装填、投掷都不交给原版），按键改为：
+#   右键 = 崩拳（按住蓄力、松开冲拳：冲刺命中第一个敌人即停 -> 拳击把面前的敌人沿出拳方向打飞）
+#   Shift = 冲天拳（前方命中的敌人被击飞，自己跃起）；冲天拳冷却中时 Shift 交还原版冲刺
+#   E = 震击（以自身为中心的范围推开；"砸地"做好后替换）
+#   左键 = 手炮、Q = 终结技：后续批次加入（目前形态内这两个键只是不交给原版）
+# 形态外：E 只有"变身"，Q 被吃掉（外壳英雄 205 的原版 E / Q 不可用）。
+# 英雄借太子（205）的壳：模型、职业沿用 205（自有英雄壳与职业是后续步骤）。所有技能都是 @skill 从零写的，不以任何原版技能为底。
 #
 # 写法：节点（内部类）按声明顺序编号（第 0 个、第 1 个……），依次运行：上一个结束时建下一个；when="after_hit" 的节点只在上一个命中过时才建。
 # 类属性是两层共用的参数；charge 给出"蓄力为 0 / 蓄满"时的取值，按蓄力比例插值；Hit 等回调在逻辑层执行，用 cl_action 自由写。
 # show 是客户端表现时间线（只在施放者自己的屏幕上执行；节点的 hit 时间线每个节点只执行一次）。
 import cl_action
-from gfmod import fx, hero, node, skill
+from gfmod import fx, hero, mode, node, skill
 
 # ---- 手感参数：集中在这里调（[a, b] 表示 蓄力为 0 时 a、蓄满时 b）----
 FIST = {
@@ -31,6 +34,7 @@ FIST = {
     "hitstop": 0.07,                  # 命中顿帧（秒）
     "fov_punch": -7.0,                # 命中瞬间 FOV 变化（度，负数是往前冲的感觉），随后回弹
 }
+SHIFT = {"cooldown": 0.8}           # 变身 / 退出的切换技能
 QUAKE = {"cooldown": 10.0, "radius": 6.0, "knock_distance": 5.0, "knock_time": 0.35, "stun": 0.5}
 SKYWARD = {"cooldown": 8.0, "radius": 2.2, "offset": 1.8, "jump_height": 2.5, "launch_height": 3.5, "launch_time": 1.0}
 
@@ -39,15 +43,14 @@ def _lerp(pair, k):
     return pair[0] + (pair[1] - pair[0]) * k
 
 
-@skill(sid=9081, key="Z", cooldown=FIST["cooldown"], hold=True, charge_time=FIST["charge_time"],
+@skill(sid=9081, cooldown=FIST["cooldown"], hold=True, charge_time=FIST["charge_time"],
        name={"SimpleCN": "崩拳", "TraditionCN": "崩拳", "English": "Collapsing Fist"},
        desc={"SimpleCN": "按住蓄力（最多 1 秒），松开向准星方向冲出：撞到第一个敌人即停，一拳把面前的敌人沿出拳方向打飞；撞墙额外受伤。蓄力越久冲得越远、打得越重。",
              "English": "Hold to charge (up to 1 s), release to dash toward the crosshair: stop at the first enemy and punch everything in front "
                         "flying along the punch; extra damage on wall impact. Longer charge, longer dash, harder hit."})
 class CollapsingFist:
     m_BaseAttrData = {"Att": 60000}
-    show = {"start": [{"do": "weapon_down", "time": 0.1}, {"do": "fov", "delta": 10.0, "time": 0.12}],
-            "end": [{"do": "weapon_up", "time": 0.2}]}
+    show = {"start": [{"do": "fov", "delta": 10.0, "time": 0.12}]}
 
     class Dash(node.WinkPos):                          # 冲刺：命中第一个敌人即停
         radius = FIST["dash_radius"]
@@ -77,14 +80,13 @@ class CollapsingFist:
         time = FIST["knock_time"] + 0.1
 
 
-@skill(sid=9082, key="G", cooldown=QUAKE["cooldown"],
+@skill(sid=9082, cooldown=QUAKE["cooldown"],
        name={"SimpleCN": "震击", "TraditionCN": "震擊", "English": "Quake"},
        desc={"SimpleCN": "以拳击地：周围 6 米内的敌人受到伤害、被推开并硬直。",
              "English": "Punch the ground: enemies within 6 m are hit, pushed away and staggered."})
 class Quake:
     m_BaseAttrData = {"Att": 50000}
-    show = {"start": [{"do": "weapon_down", "time": 0.1}, {"do": "camera_shake", "time": 0.3, "speed": 9.0, "amp": [0.0, 0.0, 4.0]}],
-            "end": [{"do": "weapon_up", "time": 0.25}]}
+    show = {"start": [{"do": "camera_shake", "time": 0.3, "speed": 9.0, "amp": [0.0, 0.0, 4.0]}]}
 
     class Wave(node.DirectPos):
         radius = QUAKE["radius"]
@@ -96,19 +98,18 @@ class Quake:
             cl_action.PerformDamage(skill, {"Att": skill.m_Cache["Att"]})
             fx.knockback(skill, distance=QUAKE["knock_distance"], time=QUAKE["knock_time"], stun=QUAKE["stun"], lift=0.5)   # 方向：从自己指向目标
 
-    class Recover(node.Timer):                         # 收招：让技能多持续 0.4 秒，武器在结束时才抬起
+    class Recover(node.Timer):                         # 收招：让技能多持续 0.4 秒
         time = 0.4
 
 
-@skill(sid=9083, key="V", cooldown=SKYWARD["cooldown"],
+@skill(sid=9083, cooldown=SKYWARD["cooldown"],
        name={"SimpleCN": "冲天拳", "TraditionCN": "沖天拳", "English": "Skyward Fist"},
        desc={"SimpleCN": "向前上方挥出一拳并跃起：面前的敌人受到伤害并被击飞。",
              "English": "Leap with a rising punch: enemies in front of you are hit and launched into the air."})
 class SkywardFist:
     m_BaseAttrData = {"Att": 45000}
     m_ForbidRule = 0                                   # 技能期间不加禁止规则（要能起跳）
-    show = {"start": [{"do": "weapon_down", "time": 0.08}, {"do": "jump", "height": SKYWARD["jump_height"]}],
-            "end": [{"do": "weapon_up", "time": 0.2}]}
+    show = {"start": [{"do": "jump", "height": SKYWARD["jump_height"]}]}
 
     class Uppercut(node.DirectPos):
         radius = SKYWARD["radius"]
@@ -126,10 +127,29 @@ class SkywardFist:
         time = 0.6
 
 
+@skill(sid=9090, cooldown=SHIFT["cooldown"],
+       name={"SimpleCN": "拳法形态", "TraditionCN": "拳法形態", "English": "Fist Stance"},
+       desc={"SimpleCN": "收起枪械，进入拳法形态：右键崩拳、Shift 冲天拳、E 震击。再按 F（面前没有可交互对象时）退出。",
+             "English": "Holster your guns and enter Fist Stance: RMB Collapsing Fist, Shift Skyward Fist, E Quake. Press F (with nothing to interact with) to leave."})
+class FistStanceToggle:                               # 形态的 enter 切换技能：逻辑层按当前状态进入 / 退出
+    class Settle(node.Timer):
+        time = 0.25
+
+
+@mode(id="fist", enter=9090, exit_key="F",
+      forbid=["fire", "reload", "switch_weapon", "aim", "weapon_skill", "grenade", "drop_weapon"],
+      keys={"Mouse1": 9081, "LeftShift": {"skill": 9083, "fallback": "vanilla"}, "E": 9082},
+      show={"enter": [{"do": "weapon_down", "time": 0.15}, {"do": "fov", "delta": -4.0, "time": 0.15, "back": 0.2}],
+            "exit": [{"do": "weapon_up", "time": 0.25}]})
+class FistStance:
+    pass
+
+
 @hero(sid=540, base=205,
       name={"SimpleCN": "拳师", "TraditionCN": "拳師", "English": "Pugilist"},
-      desc={"SimpleCN": "GFMod 示例英雄：三个从零写的主动技能——崩拳（Z，按住蓄力）、震击（G）、冲天拳（V）。",
-            "English": "GFMod sample hero with three active skills written from scratch: Collapsing Fist (Z, hold), Quake (G), Skyward Fist (V)."},
-      extra_skills=[9081, 9082, 9083])                 # 键取各 @skill 的 key；也可以写 {"skill": 9081, "key": "X"} 给这个英雄改键
+      desc={"SimpleCN": "GFMod 示例英雄：平时持枪，E 进入拳法形态（右键崩拳、Shift 冲天拳、E 震击），F 退出。",
+            "English": "GFMod sample hero: guns by default, E enters Fist Stance (RMB Collapsing Fist, Shift Skyward Fist, E Quake), F leaves."},
+      modes=["fist"],
+      keys={"E": 9090, "Q": None})                    # 形态外：E 变身；Q 只吃掉（外壳英雄的原版投掷不可用）
 class Pugilist:
     pass

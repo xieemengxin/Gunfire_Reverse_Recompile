@@ -31,7 +31,7 @@ def err(tmp_path, src):
 def test_extract_hero(tmp_path):
     r = read_declarations(w(tmp_path, HERO % (501, 1950)))
     assert r == [{"kind": "hero", "sid": 501, "base": 220, "name": {"SimpleCN": "拳师", "English": "Brawler"},
-                  "desc": {"SimpleCN": "近战"}, "skills": {"Reload": 9051, "Space": 9052}, "start_weapon": 1950, "extra_skills": [], "replace": {},
+                  "desc": {"SimpleCN": "近战"}, "skills": {"Reload": 9051, "Space": 9052}, "start_weapon": 1950, "extra_skills": [], "modes": [], "keys": {}, "replace": {},
                   "class_name": "Brawler", "lineno": 3}]
 
 

@@ -182,6 +182,66 @@ class Pugilist:
 
 声明里的参数可以引用**文件顶层**定义的常量：字面量、常量表达式（`+ - * /`、取负）、对常量字典 / 列表的下标。示例把手感参数集中在 `FIST = {...}` 里，节点写 `charge = {"distance": FIST["dash_distance"]}`、`time = FIST["knock_time"] + 0.1`。函数调用等非常量表达式仍然报"必须是字面量"。
 
+## 形态与按键覆盖（`@mode`、`@hero(modes=, keys=)`）
+
+```python
+@mode(id="fist", enter=9090, exit_key="F",
+      forbid=["fire", "reload", "switch_weapon", "aim", "weapon_skill", "grenade", "drop_weapon"],
+      keys={"Mouse1": 9081, "LeftShift": {"skill": 9083, "fallback": "vanilla"}, "E": 9082},
+      show={"enter": [{"do": "weapon_down", "time": 0.15}], "exit": [{"do": "weapon_up", "time": 0.25}]})
+class FistStance:
+    pass
+
+@hero(sid=540, base=205, name="拳师", modes=["fist"], keys={"E": 9090, "Q": None})
+```
+
+- `enter`：进入 / 退出的**切换技能**（一个普通的 `@skill`）。形态外按它绑定的键（这里是英雄 `keys` 里的 E）进入；形态内按 `exit_key` 放同一个技能，逻辑层按当前状态切换。
+- `keys`：形态内的按键 → 技能。键可以是原版已占用的 `Mouse0 / Mouse1 / E / Q / LeftShift / F / R`（按玩家当前键位设置，`SettingManager.GetMySettingVal`），也可以是普通额外键。
+  值是 SID，或 `{"skill": SID, "fallback": "swallow" | "vanilla"}`：技能此刻不能放（冷却、被禁止、别的 mod 技能在放）时，`swallow` 仍吃掉这个键，`vanilla` 交还原版（冲天拳冷却时 Shift 照常冲刺）。
+- `forbid`：形态内禁止的原版操作：`fire / reload / switch_weapon / aim / weapon_skill / grenade / dash / jump / drop_weapon`。
+- 英雄 `keys`：形态外的按键覆盖；值为 `None` 表示只吃掉这个原版键（外壳英雄 205 的 Q 投掷 1410 在这个英雄身上不可用）。形态内只有形态的按键表与退出键生效，额外技能键（`extra_skills`）只在形态外生效。
+- 形态的 enter 技能、按键里的技能、英雄 `keys` 里的技能自动加进英雄的技能列表。`@skill` 的 `key` 可以不写（只经形态 / 按键覆盖绑定）。
+- 退出键 F 与原版"交互"冲突：**面前有可交互对象（`TriggerManager.instance.CheckOP()` 为假，即会出现交互提示）时 F 照常交互，否则 F 退出形态**。退出键可在 `@mode(exit_key=...)` 改。
+
+**逻辑层（权威）**：
+
+- 形态状态记在英雄对象上（`_gfmod_mode`），enter 技能的 Action 里切换；死亡（`CWarrior.Die`）与离开场景（`CWarrior.LeaveScene`，换关）时自动退出。
+- 禁止：每个形态登记一条自己的禁止规则（`cl_forbid.g_Rule2Forbid` 新行，号 19000 起），进入时 `Forbid`、退出时 `UnForbid`。开火的权威判定就在这里：`cl_perform/attack.py` 的 `CanUse` 在 `FORBID_ATTACK` 下返回失败，逻辑层不结算这一枪。
+- 形态技能（`keys` 里的）生成的 `CanUse` 先查英雄在不在这个形态里，不在就失败。
+- 状态变化广播：`GS2CMonsterActionSM(英雄, 1, "gfmod:mode:<id>:<0|1>", 0)`（与击飞同一条通道，场景里所有客户端都收到）。
+
+**客户端（加载器）**：
+
+- 状态：本地放出 enter 技能时先切换，逻辑层的广播随后确认（以它为准）；死亡（`HeroCtrlMgr.BeKillView`）、复活（`RelifeViewStart`）、换关（`WarLevelLoadOKView`）、离开战斗（`OutWarClear`）时退出。
+- 客户端禁止：形态内每帧 `ForbidManager.AddOPForbid(HeroID, "gfmod.mode", 类型)`（同一个 key 已有就直接返回；死亡 / 复活 / 离开战斗时游戏会 `ClearAll`，所以要每帧补），退出时 `DelOPForbid`。
+  类型：fire 1001/1034、reload 1002/1030、switch_weapon 1004/1023、aim 1007/1019、weapon_skill 1014/1019、grenade 1010、dash 1022/1033（客户端冲刺 1310 按 FobidType 1022 查）、jump 1011、drop_weapon 1025。
+  不禁 1013（`FORBID_USECAREERPF`）：mod 技能的表行 FobidType 是 1013，禁了会把自己的技能也挡住。
+- 原版输入的拦截：PC 键盘 / 鼠标都经同一个分发器（`GameManager.LateUpdate → DYInputManager.LateUpdate → DYKeyFun.Update`），在 LateUpdate 里分发，晚于加载器 `SkillTicker.Update`。
+  所以按下的那一帧加载器先定好"这一下交给谁"，再由各动作入口的前缀读这个决定（up 沿用同一个决定）：
+
+| 动作 | 前缀拦截的入口（都没有重载） | 原版禁止检查 |
+|---|---|---|
+| 开火（Mouse0） | `WeaponShotBaseLogic.OnFire()` / `OnEndFire()` | 1001（`ShootCanAttack → IsForbidBySkill`） |
+| 右键（开镜 / 武器技能） | `WeaponShotBaseLogic.OnSecondaryDown()` / `OnSecondaryUp()` | 开镜 1007，武器技能多为 1019 |
+| E 主技能 | `PCWarPanelManager.OnStartActiveSkills()` / `OnButtonUpActiveSkills()` | 1013（careerpf 里有 FobidType=0 的行挡不住，所以必须前缀） |
+| Q 投掷 | `PCWarPanelManager.OnThrowGrenadeDown()` / `OnThrowGrenadeUP()` | 1010 |
+| Shift 冲刺 | `PCWarPanelManager.OnStartUnitSkills()` / `OnEndUnitSkills()` | 1022 |
+| F 交互 | `TriggerManager.OPDown()` / `OPUp()`（交互真正在 OPUp 执行） | 1008 |
+| R 装填 | `UIScript.PCWP_Hotkey_logic.FillBulletSkill()` | 1002 |
+| 切枪（数字键 / 滚轮 / 切上一把） | `HeroAttackCtrl.OnSwitchWeapon(int, bool)` | 1004 |
+
+  进入形态时还调 `HeroAttackCtrl.ReleaseFire()`（停掉按住的连射）与 `CancelAllSight()`（退出开镜）。
+  不要拦 `PCWP_Hotkey_logic.StartActiveSkills / StartUnitSkills / ThrowGrenadeDown / ThrowGrenadeUP`：它们和别的方法共用同一段代码（同一个 RVA），拦了会波及另一个方法。
+- 表现：形态的 `enter / exit` 时间线不依赖技能对象（收枪 / 抬枪直接调 `HeroMotionCtrl.AllDown_MianWeapon / AllUp_MianWeapon`，FOV、顿帧照常；震屏需要技能对象，这里跳过）。
+  `enter` 里收了枪时，形态期间技能自己的 `weapon_up` 不执行（不然放一个技能就把枪抬起来了），退出形态时才抬。
+
+**日志**：
+
+- 逻辑层：`GFDIAG mode register id=… rule=19000 …`、`GFDIAG mode enter hero=… id=… why=toggle`、`GFDIAG mode exit … why=toggle|die|leave-scene`、形态外放形态技能被拒 `GFDIAG skill logic refuse sid=… reason=not-in-mode(...)`。
+- 客户端：`GFDIAG skill bind hero=… mode=fist keys=Mouse1(Mouse1)=9081,LeftShift(LeftShift)=9083/vanilla,…,F(F)=9090/exit`；
+  每次按下 `GFDIAG skill press key=… action=… decision=Fire|Swallow|Vanilla|Exit why=…`；原版入口被挡 `GFDIAG mode gate action=… down|up blocked by=press:…|bind|mode`；
+  状态 `GFDIAG mode state=fist why=predict|server|die|relife|level|out-war`、`GFDIAG mode enter id=… forbid=[…] holstered=True`。
+
 ## 平台效果：击退（`gfmod.fx.knockback`）
 
 **用法**：`fx.knockback(skill, victim=None, dir=None, distance=6.0, time=0.4, lift=0.0, stun=0.3, wall_att=0, wall_stun=0.6, falloff=None, anim=True)`，在节点的 `Hit` 里调用。
@@ -193,10 +253,11 @@ class Pugilist:
 - 参数范围：`0.5 ≤ distance ≤ 30`、`0.1 ≤ time ≤ 2`、`0 ≤ lift ≤ 4`、`0 ≤ stun / wall_stun ≤ 5`，越界抛 `ValueError`。
 - 免疫（返回 False）：Boss、免击退（`FIGHT3_KEY_IGNOREKNOCKBACK`）、跳跃 / 飞行中、没有移动控制、非怪物、已死亡；推动本身被拒（例如正在被击飞定身，定身禁止被推）也返回 False。
 
-**为什么原来的冲拳"打不出去"**：原写法是 `PushMoveVictim` 之后接 `PerformThumpMonster`。后者经 `GetThumped → monsteragent.Struck` 调 `StopMoving`，把刚开始的推动截断；
-推动速度 18、距离 2–4 米只有 0.1–0.2 秒；冲刺 `hit_over=False` 时玩家穿进怪堆。现在的做法：
+**为什么原来的冲拳"打不出去"**：推动只有 2–4 米、速度 18（0.1–0.2 秒就推完）；冲刺 `hit_over=False` 时玩家穿进怪堆，推的方向是从技能起点指向怪，穿过之后反而往回推；
+另外推动期间怪不再吃第二次推动（`CPushStatus.OnCheck` 对正在推的怪返回 0），`PerformThumpMonster` 自带的模型推动也被拒。
+（`monsteragent.Struck → StopMoving` 在怪处于推动状态时直接返回，并不截断推动。）现在的做法：
 
-1. 先 `monsteragent.Struck(怪, 'gfmod_knock', 推动时长 + stun)`（AI 暂停、停下当前移动、打断怪的技能），再 `m_MoveCtrl.PushMove(怪, 方向, 速度, 时长)`，推动不会再被硬直截断。
+1. 先 `monsteragent.Struck(怪, 'gfmod_knock', 推动时长 + stun)`（AI 暂停、停下当前移动、打断怪的技能），再 `m_MoveCtrl.PushMove(怪, 方向, 速度, 时长)`。速度建议不超过 40–50 m/s（原版上限），推动至少 2 帧。
 2. 推动时长后检查实际位移：不到期望距离的 60% 视为途中被挡（墙、障碍、导航边界），追加 `wall_att` 伤害与 `wall_stun` 硬直。追加伤害要用技能对象，技能已结束就跳过（日志写 `skipped(skill-ended)`），所以示例在拳击后接了一个比推动时长略长的 `Timer`。
 3. 冲刺 `stop_on_hit=True`：撞到第一个敌人就停；拳击是下一个节点（`when="after_hit"` 的 DirectPos，球心在角色前方），范围内的敌人都沿出拳方向被打飞。
 

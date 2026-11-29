@@ -12,6 +12,70 @@ DEFAULT_CHECK_FORBID = 1013  # 放之前查的禁止类型（FORBID_USECAREERPF�
 KEY_RESERVED = ('W', 'A', 'S', 'D', 'E', 'Q', 'R', 'F')  # 原版常用键（移动 / 主副技能 / 换弹 / 交互），与 _hero.EXTRA_KEY_RESERVED 同值
 KEY_RE = r'^([A-Z]|F([1-9]|1[0-2])|Mouse[3-6]|Keypad[0-9]|Alpha[5-9])$'  # Unity KeyCode 名
 
+# 形态（@mode）与英雄按键覆盖（@hero(keys=...)）可以占用的原版键：吃掉这个键时原版动作不触发（按 fallback 决定技能不可用时是否交还原版）
+OVERRIDE_KEYS = ('Mouse0', 'Mouse1', 'E', 'Q', 'LeftShift', 'F', 'R')
+FALLBACKS = ('swallow', 'vanilla')     # swallow：技能不可用（冷却 / 不能放）时仍吃掉这个键；vanilla：交还原版（如上勾拳冷却时 Shift 照常冲刺）
+# 形态内可禁止的原版操作：名字 -> 逻辑层的 FORBID_* 类型（逻辑层权威：形态期间这些操作的请求被拒），客户端另在输入入口拦截
+MODE_FORBID = {
+    'fire': (1001, 1034),              # FORBID_ATTACK、FORBID_AUTO_ATTACK
+    'reload': (1002, 1030),            # FORBID_FILLBULLET、FORBID_AUTO_FILLBULLET
+    'switch_weapon': (1004, 1023),     # FORBID_SWITCHWEAPON、FORBID_SWITCHWEAPONATTPF
+    'aim': (1007,),                    # FORBID_OPENSNIPE（开镜 / 右键）
+    'weapon_skill': (1014,),           # FORBID_WEAPONATIVE（武器技能）
+    'grenade': (1010,),                # FORBID_THROW
+    'dash': (1033,),                   # FORBID_DASH
+    'jump': (1011,),                   # FORBID_JUMP
+    'drop_weapon': (1025,),            # FORBID_DROPWEAPON
+}
+MODE_SHOW_EVENTS = ('enter', 'exit')
+
+
+def key_ok(key, allow_override=False):
+    import re
+    if not isinstance(key, str):
+        return False
+    if allow_override and key in OVERRIDE_KEYS:
+        return True
+    return bool(re.match(KEY_RE, key)) and key not in KEY_RESERVED
+
+
+def check_key_binding(where, key, value, allow_none=False):
+    """形态 / 英雄的按键绑定：值是技能 SID，或 {"skill": SID, "fallback": "swallow"|"vanilla"}；allow_none 时 None 表示只吃掉这个键（不放技能）。
+    返回 {"skill": SID 或 None, "fallback": ...}。"""
+    if not key_ok(key, True):
+        raise SpecError('%s：键 %r 不可用（Unity KeyCode 名：%s，或除 %s 外的字母、F1-F12、Mouse3-6、Keypad0-9、Alpha5-9）'
+                        % (where, key, ' / '.join(OVERRIDE_KEYS), '/'.join(KEY_RESERVED)))
+    if value is None and allow_none:
+        return {'skill': None, 'fallback': 'swallow'}
+    if isinstance(value, int) and not isinstance(value, bool):
+        return {'skill': value, 'fallback': 'swallow'}
+    if isinstance(value, dict) and set(value) <= set(['skill', 'fallback']) and 'skill' in value:
+        sid = value['skill']
+        if sid is not None and (not isinstance(sid, int) or isinstance(sid, bool)):
+            raise SpecError('%s：键 %s 的 skill 必须是技能 SID' % (where, key))
+        if sid is None and not allow_none:
+            raise SpecError('%s：键 %s 的 skill 不能为空' % (where, key))
+        fb = value.get('fallback', 'swallow')
+        if fb not in FALLBACKS:
+            raise SpecError('%s：键 %s 的 fallback 必须是 %s 之一' % (where, key, ' / '.join(FALLBACKS)))
+        return {'skill': sid, 'fallback': fb}
+    raise SpecError('%s：键 %s 的值必须是技能 SID 或 {"skill": SID, "fallback": "swallow"/"vanilla"}，实际为 %r' % (where, key, value))
+
+
+def check_mode_forbid(where, names):
+    if names is None:
+        return []
+    if not isinstance(names, (list, tuple)):
+        raise SpecError('%s 的 forbid 必须是列表（可用 %s）' % (where, ' / '.join(sorted(MODE_FORBID))))
+    out = []
+    for n in names:
+        if n not in MODE_FORBID:
+            raise SpecError('%s 的 forbid 有未知项 %r（可用 %s）' % (where, n, ' / '.join(sorted(MODE_FORBID))))
+        if n not in out:
+            out.append(n)
+    return out
+
+
 # 节点原语：参数名 -> (类型, 缺省值（None 表示必填）, 能否按蓄力插值, 取值范围或枚举)
 PRIMITIVES = {
     'WinkPos': {                                   # 冲刺：沿准星水平方向位移，路径上命中；逻辑层登记冲刺校验

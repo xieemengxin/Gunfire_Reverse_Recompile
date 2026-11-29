@@ -322,7 +322,7 @@ def test_example_brawler_boots_and_matches_sdk(game, finder_mod, tmp_path):
     mods = add_mods(tmp_path, finder_mod, [('example_brawler', _brawler_files())])
     st = game.gfmod._boot(session(mods))
     assert st['ok'], st['error']
-    assert st['skills'] == [9081, 9082, 9083] and st['heroes'] == [540]
+    assert st['skills'] == [9081, 9082, 9083, 9090] and st['heroes'] == [540] and st['modes'] == ['fist']
     sys.path.insert(0, os.path.join(MODKIT, 'sdk'))
     try:
         extract = importlib.import_module('gfmod_sdk.extract')
@@ -339,7 +339,7 @@ def test_example_brawler_boots_and_matches_sdk(game, finder_mod, tmp_path):
             assert c._gf_fixed == n['params'] and c._gf_charge == n['charge']        # 两层参数同一份
         assert info['cold_time'] == int(round(d['cooldown'] * 100))
     hero = game.cl_hero.GetHeroData(540)
-    assert hero.m_PerformList[-3:] == (9081, 9082, 9083) or list(hero.m_PerformList[-3:]) == [9081, 9082, 9083]
+    assert set([9081, 9082, 9083, 9090]) <= set(hero.m_PerformList)        # 形态的 enter 与按键技能自动加进英雄
 
 
 def test_example_brawler_hits(game, finder_mod, tmp_path):

@@ -8,7 +8,7 @@
   "skills": [
     {
       "sid": 9081,
-      "key": "Z",
+      "key": null,
       "name": {
         "SimpleCN": "崩拳",
         "TraditionCN": "崩拳",
@@ -24,19 +24,7 @@
       "charge_time": 1.0,
       "forbid_rule": 1044,
       "show": {
-        "end": [
-          {
-            "do": "weapon_up",
-            "time": 0.2,
-            "delay": 0.0
-          }
-        ],
         "start": [
-          {
-            "do": "weapon_down",
-            "time": 0.1,
-            "delay": 0.0
-          },
           {
             "do": "fov",
             "delta": 10.0,
@@ -131,7 +119,7 @@
     },
     {
       "sid": 9082,
-      "key": "G",
+      "key": null,
       "name": {
         "SimpleCN": "震击",
         "TraditionCN": "震擊",
@@ -147,19 +135,7 @@
       "charge_time": 1.0,
       "forbid_rule": 1044,
       "show": {
-        "end": [
-          {
-            "do": "weapon_up",
-            "time": 0.25,
-            "delay": 0.0
-          }
-        ],
         "start": [
-          {
-            "do": "weapon_down",
-            "time": 0.1,
-            "delay": 0.0
-          },
           {
             "do": "camera_shake",
             "amp": [
@@ -205,7 +181,7 @@
     },
     {
       "sid": 9083,
-      "key": "V",
+      "key": null,
       "name": {
         "SimpleCN": "冲天拳",
         "TraditionCN": "沖天拳",
@@ -221,19 +197,7 @@
       "charge_time": 1.0,
       "forbid_rule": 0,
       "show": {
-        "end": [
-          {
-            "do": "weapon_up",
-            "time": 0.2,
-            "delay": 0.0
-          }
-        ],
         "start": [
-          {
-            "do": "weapon_down",
-            "time": 0.08,
-            "delay": 0.0
-          },
           {
             "do": "jump",
             "height": 2.5,
@@ -284,6 +248,92 @@
           "show": {}
         }
       ]
+    },
+    {
+      "sid": 9090,
+      "key": null,
+      "name": {
+        "SimpleCN": "拳法形态",
+        "TraditionCN": "拳法形態",
+        "English": "Fist Stance"
+      },
+      "desc": {
+        "SimpleCN": "收起枪械，进入拳法形态：右键崩拳、Shift 冲天拳、E 震击。再按 F（面前没有可交互对象时）退出。",
+        "English": "Holster your guns and enter Fist Stance: RMB Collapsing Fist, Shift Skyward Fist, E Quake. Press F (with nothing to interact with) to leave."
+      },
+      "icon": null,
+      "cooldown": 0.8,
+      "hold": false,
+      "charge_time": 1.0,
+      "forbid_rule": 1044,
+      "show": {},
+      "nodes": [
+        {
+          "index": 0,
+          "name": "Settle",
+          "kind": "Timer",
+          "params": {
+            "time": 0.25,
+            "times": 1,
+            "when": "after"
+          },
+          "charge": {},
+          "show": {}
+        }
+      ]
+    }
+  ],
+  "modes": [
+    {
+      "id": "fist",
+      "enter": 9090,
+      "exit_key": "F",
+      "keys": {
+        "E": {
+          "skill": 9082,
+          "fallback": "swallow"
+        },
+        "LeftShift": {
+          "skill": 9083,
+          "fallback": "vanilla"
+        },
+        "Mouse1": {
+          "skill": 9081,
+          "fallback": "swallow"
+        }
+      },
+      "forbid": [
+        "fire",
+        "reload",
+        "switch_weapon",
+        "aim",
+        "weapon_skill",
+        "grenade",
+        "drop_weapon"
+      ],
+      "show": {
+        "enter": [
+          {
+            "do": "weapon_down",
+            "time": 0.15,
+            "delay": 0.0
+          },
+          {
+            "do": "fov",
+            "back": 0.2,
+            "delta": -4.0,
+            "time": 0.15,
+            "delay": 0.0
+          }
+        ],
+        "exit": [
+          {
+            "do": "weapon_up",
+            "time": 0.25,
+            "delay": 0.0
+          }
+        ]
+      }
     }
   ],
   "heroes": [
@@ -296,25 +346,25 @@
         "English": "Pugilist"
       },
       "desc": {
-        "SimpleCN": "GFMod 示例英雄：三个从零写的主动技能——崩拳（Z，按住蓄力）、震击（G）、冲天拳（V）。",
-        "English": "GFMod sample hero with three active skills written from scratch: Collapsing Fist (Z, hold), Quake (G), Skyward Fist (V)."
+        "SimpleCN": "GFMod 示例英雄：平时持枪，E 进入拳法形态（右键崩拳、Shift 冲天拳、E 震击），F 退出。",
+        "English": "GFMod sample hero: guns by default, E enters Fist Stance (RMB Collapsing Fist, Shift Skyward Fist, E Quake), F leaves."
       },
       "skills": {},
       "start_weapon": null,
-      "extra_skills": [
-        {
-          "key": "Z",
-          "skill": 9081
+      "extra_skills": [],
+      "modes": [
+        "fist"
+      ],
+      "keys": {
+        "E": {
+          "skill": 9090,
+          "fallback": "swallow"
         },
-        {
-          "key": "G",
-          "skill": 9082
-        },
-        {
-          "key": "V",
-          "skill": 9083
+        "Q": {
+          "skill": null,
+          "fallback": "swallow"
         }
-      ]
+      }
     }
   ]
 }

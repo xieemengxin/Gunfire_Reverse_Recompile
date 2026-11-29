@@ -108,6 +108,7 @@ def state():
         'weapons': [d['sid'] for d in g_Decls if d['kind'] == 'weapon'],
         'attacks': [d['sid'] for d in g_Decls if d['kind'] == 'attack'],
         'skills': [d['sid'] for d in g_Decls if d['kind'] == 'skill'],
+        'modes': [d['sid'] for d in g_Decls if d['kind'] == 'mode'],
         'heroes': [d['sid'] for d in g_Decls if d['kind'] == 'hero'],
         'patches': _unique([d['sid'] for d in g_Decls if d['kind'] == 'patch_weapon']),
         'monsters': [d['sid'] for d in g_Decls if d['kind'] == 'monster'],

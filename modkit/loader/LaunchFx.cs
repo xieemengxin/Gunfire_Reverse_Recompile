@@ -160,11 +160,17 @@ static class LaunchTriggerPatch
 {
     static bool Prefix(OCAni __instance, string aniname)
     {
-        if (aniname == null || !aniname.StartsWith(LaunchMsg.Prefix, StringComparison.Ordinal)) return true;
+        if (aniname == null || !aniname.StartsWith("gfmod:", StringComparison.Ordinal)) return true;
         try
         {
-            if (LaunchMsg.TryParse(aniname, out var h, out var t)) LaunchFx.Start(__instance, h, t);
-            else SkillDiag.Log("launch-bad", $"launch bad-message text={aniname}", 5);
+            if (aniname.StartsWith(LaunchMsg.Prefix, StringComparison.Ordinal))
+            {
+                if (LaunchMsg.TryParse(aniname, out var h, out var t)) LaunchFx.Start(__instance, h, t);
+                else SkillDiag.Log("launch-bad", $"launch bad-message text={aniname}", 5);
+            }
+            else if (ModeMsg.TryParse(aniname, out var id, out var on)) ModeState.OnSync(__instance.ObjectID, id, on);
+            else if (ResourceMsg.TryParse(aniname, out var rid, out var val, out var max)) ResourceState.OnSync(__instance.ObjectID, rid, val, max);
+            else SkillDiag.Log("gfmod-msg-bad", $"skill bad-message text={aniname}", 5);
         }
         catch (Exception e)
         {

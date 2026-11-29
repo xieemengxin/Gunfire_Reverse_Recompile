@@ -1,0 +1,123 @@
+import importlib
+
+import pytest
+
+from test_hero import declare_hero, install
+from test_skill import FakeSkill, apply, declare_skill, module
+
+
+def declare_mode(game, mid='fist', mod='alpha', enter=9090, keys=None, exit_key='F', forbid=None, show=None):
+    cls = type('Mode_%s' % mid, (object,), {'__module__': 'gfmods.%s.x' % mod})
+    game.gfmod._registry.declare('mode', mod, mid, None, cls,
+                                 {'enter': enter, 'keys': keys if keys is not None else {'Mouse1': 9081, 'LeftShift': {'skill': 9083, 'fallback': 'vanilla'}},
+                                  'exit_key': exit_key, 'forbid': forbid if forbid is not None else ['fire', 'aim', 'switch_weapon'], 'show': show})
+    return cls
+
+
+def setup_fist(game, hero_keys=None):
+    declare_skill(game, sid=9090, key='X', cooldown=0.5, nodes=[('Wait', 'Timer', {'time': 0.2})])
+    declare_skill(game, sid=9081, key='Z')
+    declare_skill(game, sid=9083, key='V')
+    declare_mode(game)
+    declare_hero(game, sid=540, base=205, attrs=None)
+    game.gfmod._registry.g_Decls[-1]['meta'].update({'modes': ['fist'], 'keys': hero_keys if hero_keys is not None else {'E': 9090, 'Q': None}})
+
+
+def hero_obj(iID=7):
+    return importlib.import_module('cl_warrior').CWarrior(iID)
+
+
+def cast(game, sid, oHero):
+    skill = FakeSkill()
+    skill.GetAttack = lambda: oHero
+    module(game, sid).Action(skill)
+    return skill
+
+
+def test_mode_registered_rule_and_hero_skills(game):
+    setup_fist(game)
+    apply(game)
+    forbid = importlib.import_module('cl_forbid')
+    assert dict(forbid.g_Rule2Forbid[19000]) == {1001: 1, 1034: 1, 1007: 1, 1004: 1, 1023: 1}
+    hero = game.cl_hero.GetHeroData(540)
+    assert set([9090, 9081, 9083]) <= set(hero.m_PerformList)
+    decl = importlib.import_module('gfmod._hero').decl_of(540)
+    assert decl['modes_resolved'] == ['fist']
+    assert decl['keys_resolved'] == {'E': {'skill': 9090, 'fallback': 'swallow'}, 'Q': {'skill': None, 'fallback': 'swallow'}}
+    st = game.gfmod._registry.state()
+    assert st['modes'] == ['fist']
+
+
+def test_toggle_enter_exit_forbid_and_broadcast(game):
+    setup_fist(game)
+    apply(game)
+    snet = importlib.import_module('cl_snetwar')
+    del snet.g_Sent[:]
+    oHero = hero_obj()
+    cast(game, 9090, oHero)
+    M = importlib.import_module('gfmod._mode')
+    assert M.mode_of(oHero) == 'fist' and oHero.m_ForbidRuleInfo == {19000: {'gfmod_mode_fist': 1}}
+    assert snet.g_Sent == [('ActionSM', 7, 1, 'gfmod:mode:fist:1', 0.0)]
+    cast(game, 9090, oHero)
+    assert M.mode_of(oHero) is None and oHero.m_ForbidRuleInfo == {}
+    assert snet.g_Sent[-1] == ('ActionSM', 7, 1, 'gfmod:mode:fist:0', 0.0)
+
+
+def test_mode_skills_only_in_mode(game):
+    setup_fist(game)
+    apply(game)
+    oHero = hero_obj()
+    fist = game.cl_perform.GetPerformModule(9081)
+    enter = game.cl_perform.GetPerformModule(9090)
+    assert fist().CanUse(oHero, {}) == 0                 # 不在形态里：形态技能放不出
+    assert enter().CanUse(oHero, {}) == 1                # enter 技能任何时候都能放
+    cast(game, 9090, oHero)
+    assert fist().CanUse(oHero, {}) == 1
+
+
+def test_die_and_leave_scene_exit_mode(game):
+    setup_fist(game)
+    apply(game)
+    install(game)
+    M = importlib.import_module('gfmod._mode')
+    oHero = hero_obj()
+    cast(game, 9090, oHero)
+    oHero.Die(1, None)
+    assert oHero.died == 1 and M.mode_of(oHero) is None and oHero.m_ForbidRuleInfo == {}
+    cast(game, 9090, oHero)
+    assert oHero.LeaveScene(5) == 5 and M.mode_of(oHero) is None
+
+
+@pytest.mark.parametrize('kw,msg', [
+    ({'mid': 'Fist'}, 'id must be'),
+    ({'enter': 1302}, 'must be declared with @skill'),
+    ({'enter': '9090'}, 'enter must be'),
+    ({'keys': {'Mouse1': 9999}}, 'must be declared with @skill'),
+    ({'keys': {'Space': 9081}}, '不可用'),
+    ({'keys': {'Mouse1': {'skill': 9081, 'fallback': 'maybe'}}}, 'fallback'),
+    ({'keys': {'Mouse1': 9090}}, 'enter skill'),
+    ({'keys': {'F': 9081}}, 'also bound'),
+    ({'forbid': ['fire', 'fly']}, '未知项'),
+    ({'exit_key': 'Space'}, 'exit_key'),
+])
+def test_mode_invalid(game, kw, msg):
+    declare_skill(game, sid=9090, key='X', cooldown=0.5, nodes=[('Wait', 'Timer', {'time': 0.2})])
+    declare_skill(game, sid=9081, key='Z')
+    declare_mode(game, **kw)
+    with pytest.raises(ValueError, match=msg):
+        apply(game)
+    assert 19000 not in importlib.import_module('cl_forbid').g_Rule2Forbid
+
+
+@pytest.mark.parametrize('meta,msg', [
+    ({'modes': ['nope']}, 'not declared with @mode'),
+    ({'modes': 'fist'}, 'modes must be a list'),
+    ({'keys': {'E': 1302}}, 'must be declared with @skill'),
+    ({'keys': {'Space': None}}, '不可用'),
+    ({'keys': {'Z': 9090}, 'extra_skills': [9081]}, 'both extra_skills and keys'),
+])
+def test_hero_mode_keys_invalid(game, meta, msg):
+    setup_fist(game)
+    game.gfmod._registry.g_Decls[-1]['meta'].update(meta)
+    with pytest.raises(ValueError, match=msg):
+        apply(game)
