@@ -41,7 +41,7 @@ def GetPerformPath(sid):
     return g_PerformPath.get(sid)
 
 
-g_MonsterConfigModule = ReadOnly([2101, 2102])
+g_MonsterConfigModule = ReadOnly([2101, 2102, 2182])
 g_MonsterAttrClassify = ReadOnly({2101: 3})
 g_MonsterFlaw = {}
 g_MonsterFlawRange = {45: [2101, 2102], 30: [2102]}

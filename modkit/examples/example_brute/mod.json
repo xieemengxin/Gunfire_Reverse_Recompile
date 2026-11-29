@@ -1,0 +1,15 @@
+{
+  "id": "example_brute",
+  "name": {
+    "SimpleCN": "示例：酸蚀重甲（全新种类的怪物）",
+    "English": "Example: Acid Juggernaut (a brand-new monster)"
+  },
+  "version": "0.1.0",
+  "author": "GFMod",
+  "description": {
+    "SimpleCN": "演示 @monster(skeleton=) + gfmod.ai + @skill(host=\"monster\")：借荒漠泰坦的模型与动画、全新的技能与 AI（震地重锤、腐蚀弹，半血后冷却缩短并加冲撞），放进第 1 幕第 1 关序的一个关卡里。",
+    "English": "Shows @monster(skeleton=) + gfmod.ai + @skill(host=\"monster\"): a desert titan's model and animations with brand-new skills and AI (ground slam, corrosive lob; below half HP shorter cooldowns plus a charge), placed in a level of act 1, stage 1."
+  },
+  "homepage": "",
+  "requires": []
+}

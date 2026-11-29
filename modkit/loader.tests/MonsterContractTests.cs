@@ -105,6 +105,15 @@ static partial class MonsterSkillTests
               string.Join(",", MonsterSkillMath.ChainNodeIds(3, 1, 3)) == "0,256,512,257,513,258,514" &&
               string.Join(",", MonsterSkillMath.ChainNodeIds(3, 0, 2)) == "0,256,512,1,257,513" &&
               string.Join(",", MonsterSkillMath.ChainNodeIds(2, null, 5)) == "0,256");
+
+        // ---- telegraph at="node"：Timer / MonsterDash 不等服务器节点数据（NeedCtrlNet = false，IDA 核对），InitSuccess 当场就调，数据可能还没到 ----
+        Check("契约：节点数据到了就画；没到时最多等 0.5 秒（每 0.05 秒再看一次），等不到按退路画（怪物脚下 / 已记的终点）",
+              MonsterSkillMath.TelegraphWait(true, 0) == "draw" && MonsterSkillMath.TelegraphWait(false, 0) == "wait" &&
+              MonsterSkillMath.TelegraphWait(false, 0.49) == "wait" && MonsterSkillMath.TelegraphWait(false, 0.5) == "fallback" &&
+              MonsterSkillMath.TelegraphWait(true, 0.3) == "draw");
+        Check("契约：等过的时间从「画到节点结束」里扣掉", Math.Abs(MonsterSkillMath.TelegraphTime(null, 0.8, 1.0, 0.1 + 0.2) - 0.5) < 1e-9);
+
+        RunExampleBrute(newRoot);
     }
 
     /// <summary>示例 example_brute 的真实产物（gfmod build examples/example_brute -o examples/build）整份过扫描与校验。</summary>

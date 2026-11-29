@@ -19,3 +19,25 @@ class CPerform(object):
 
     def CanUse(self, oWarrior, dInfo):
         return 1
+
+    # 实例接口（真游戏 cl_perform/mobject.CPerform：怪物 InitPerform 逐个 AddPerform(技能, 等级) 建实例并启用）；与 fakemonster.FakeMonsterSkill 相同
+    def __init__(self, oOwner, iLevel):
+        self.m_Owner = oOwner.m_ID
+        self.m_Level = iLevel
+        self.m_Enable = 0
+        self.m_Item = 0
+
+    def Enable(self, oWarrior, iNotify=0):
+        self.m_Enable = 1
+
+    def Disable(self, oWarrior, iNotify=1, iReleaseFlag=0):
+        self.m_Enable = 0
+
+    def SetLevel(self, oWarrior, iLevel):
+        self.m_Level = iLevel
+
+    def Release(self):
+        pass
+
+    def GetAttDistance(self):
+        return self.m_BaseAttrData.get('AttDistance', 0)

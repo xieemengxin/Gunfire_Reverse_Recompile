@@ -1,0 +1,486 @@
+{
+  "attacks": [],
+  "patches": [],
+  "weapons": [],
+  "monsters": [
+    {
+      "sid": 40101,
+      "base": null,
+      "name": {
+        "SimpleCN": "酸蚀重甲",
+        "English": "Acid Juggernaut"
+      },
+      "shape": null,
+      "model": null,
+      "skeleton": 21821,
+      "skills": [
+        46101,
+        46102,
+        46103
+      ],
+      "move_speed": 80,
+      "elite": null,
+      "scale": 1.15
+    }
+  ],
+  "acts": [],
+  "levels": [
+    {
+      "id": 8100111,
+      "like": 1101177,
+      "layer": 1,
+      "name": {
+        "SimpleCN": "酸蚀重甲的伏击",
+        "English": "Juggernaut Ambush"
+      }
+    }
+  ],
+  "skills": [
+    {
+      "sid": 46101,
+      "key": null,
+      "name": {
+        "SimpleCN": "震地重锤",
+        "English": "Ground Slam"
+      },
+      "desc": {
+        "SimpleCN": "蓄力砸地，圈内的英雄受伤并被击退"
+      },
+      "icon": null,
+      "cooldown": 6.0,
+      "hold": false,
+      "charge_time": 1.0,
+      "charges": 1,
+      "interval": 0.0,
+      "blocking": -1.0,
+      "cancel_by": [],
+      "hold_move_scale": 1.0,
+      "forbid_rule": 0,
+      "show": {
+        "start": [
+          {
+            "do": "monster_anim",
+            "trigger": "HugeFire",
+            "delay": 0.0,
+            "for": "all"
+          },
+          {
+            "do": "effect",
+            "at": "self",
+            "path": "Res/Effects/Prefabs/monster_new/2182/21822_xuli",
+            "time": 1.2,
+            "for": "all",
+            "scale": 1.0,
+            "delay": 0.0
+          },
+          {
+            "do": "sound",
+            "at": "self",
+            "path": "Res/SoundMA/AudioPrefab/Monster/2182/Monster_21821_charge",
+            "for": "all",
+            "delay": 0.0
+          }
+        ]
+      },
+      "nodes": [
+        {
+          "index": 0,
+          "name": "WindUp",
+          "kind": "Timer",
+          "params": {
+            "time": 1.0,
+            "times": 1,
+            "when": "after",
+            "at": "front",
+            "toward": null,
+            "offset": [
+              0.0,
+              0.0,
+              2.0
+            ],
+            "casting": true
+          },
+          "charge": {},
+          "show": {
+            "start": [
+              {
+                "do": "telegraph",
+                "color": "#ff5a1f",
+                "radius": 6.0,
+                "shape": "circle",
+                "angle": 90.0,
+                "at": "node",
+                "for": "all",
+                "length": 6.0,
+                "time": null,
+                "width": 2.0,
+                "delay": 0.0
+              }
+            ]
+          }
+        },
+        {
+          "index": 1,
+          "name": "Quake",
+          "kind": "DirectPos",
+          "params": {
+            "radius": 6.0,
+            "angle": 90.0,
+            "damage": "skill",
+            "explosion": false,
+            "height": 2.0,
+            "inner": 0.0,
+            "multiple_explode": false,
+            "near": 1.5,
+            "pierce_static": false,
+            "shape": "sphere",
+            "target": "enemy",
+            "when": "after",
+            "at": "prev_end",
+            "toward": "target",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "casting": true
+          },
+          "charge": {},
+          "show": {
+            "start": [
+              {
+                "do": "effect",
+                "at": "end",
+                "path": "Res/Effects/Prefabs/monster_new/2182/21822_zadi",
+                "time": 2.0,
+                "for": "all",
+                "scale": 1.0,
+                "delay": 0.0
+              },
+              {
+                "do": "sound",
+                "at": "end",
+                "path": "Res/SoundMA/AudioPrefab/Monster/2182/Monster_21821_attack",
+                "for": "all",
+                "delay": 0.0
+              },
+              {
+                "do": "camera_shake",
+                "amp": [
+                  0.0,
+                  0.0,
+                  5.0
+                ],
+                "range": 16.0,
+                "speed": 12.0,
+                "time": 0.35,
+                "for": "near",
+                "delay": 0.0
+              }
+            ]
+          }
+        }
+      ],
+      "host": "monster",
+      "range": [
+        0,
+        7.0
+      ],
+      "interruptible": false,
+      "backswing": 0.6,
+      "repeat_from": null
+    },
+    {
+      "sid": 46102,
+      "key": null,
+      "name": {
+        "SimpleCN": "腐蚀弹",
+        "English": "Corrosive Lob"
+      },
+      "desc": {
+        "SimpleCN": "抛出酸液弹，落地溅射并使英雄腐蚀减速"
+      },
+      "icon": null,
+      "cooldown": 4.0,
+      "hold": false,
+      "charge_time": 1.0,
+      "charges": 1,
+      "interval": 0.0,
+      "blocking": -1.0,
+      "cancel_by": [],
+      "hold_move_scale": 1.0,
+      "forbid_rule": 0,
+      "show": {},
+      "nodes": [
+        {
+          "index": 0,
+          "name": "Aim",
+          "kind": "Timer",
+          "params": {
+            "time": 0.4,
+            "times": 1,
+            "when": "after",
+            "at": "target_ground",
+            "toward": null,
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "casting": true
+          },
+          "charge": {},
+          "show": {
+            "start": [
+              {
+                "do": "monster_anim",
+                "trigger": "Attack",
+                "delay": 0.0,
+                "for": "all"
+              },
+              {
+                "do": "sound",
+                "at": "self",
+                "path": "Res/SoundMA/AudioPrefab/Monster/2182/Monster_21822_closeattack",
+                "for": "all",
+                "delay": 0.0
+              },
+              {
+                "do": "telegraph",
+                "color": "#7dff3a",
+                "radius": 2.5,
+                "shape": "circle",
+                "time": 1.4,
+                "angle": 90.0,
+                "at": "node",
+                "for": "all",
+                "length": 6.0,
+                "width": 2.0,
+                "delay": 0.0
+              }
+            ]
+          }
+        },
+        {
+          "index": 1,
+          "name": "Toss",
+          "kind": "Projectile",
+          "params": {
+            "bounces": 0,
+            "color": "#7dff3a",
+            "fuse": 3.0,
+            "gravity": 16.0,
+            "lob": true,
+            "radius": 0.4,
+            "size": 0.6,
+            "speed": 11.0,
+            "visual": "gfmod:orb",
+            "bounce": 0.6,
+            "carrier": "Res/Effects/Prefabs/weapon/9512/9512_trail",
+            "damage": "skill",
+            "hit_over": true,
+            "inner_radius": 0.0,
+            "pierce": 0,
+            "target": "enemy",
+            "trail": "",
+            "trail_time": 0.3,
+            "when": "after",
+            "at": "muzzle",
+            "toward": "target_ground",
+            "offset": [
+              0.0,
+              2.6,
+              1.6
+            ],
+            "casting": false
+          },
+          "charge": {},
+          "show": {}
+        },
+        {
+          "index": 2,
+          "name": "Splash",
+          "kind": "DirectPos",
+          "params": {
+            "explosion": true,
+            "radius": 2.5,
+            "angle": 90.0,
+            "damage": "skill",
+            "height": 2.0,
+            "inner": 0.0,
+            "multiple_explode": false,
+            "near": 1.5,
+            "pierce_static": false,
+            "shape": "sphere",
+            "target": "enemy",
+            "when": "after",
+            "at": "prev_end",
+            "toward": "target",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "casting": true
+          },
+          "charge": {},
+          "show": {
+            "start": [
+              {
+                "do": "effect",
+                "at": "end",
+                "path": "explosion_small",
+                "scale": 2.5,
+                "for": "all",
+                "time": 2.0,
+                "delay": 0.0
+              },
+              {
+                "do": "sound",
+                "at": "end",
+                "path": "sound_explosion",
+                "for": "all",
+                "delay": 0.0
+              }
+            ]
+          }
+        }
+      ],
+      "host": "monster",
+      "range": [
+        5.0,
+        24.0
+      ],
+      "interruptible": true,
+      "backswing": 0.5,
+      "repeat_from": "Aim"
+    },
+    {
+      "sid": 46103,
+      "key": null,
+      "name": {
+        "SimpleCN": "冲撞",
+        "English": "Ram"
+      },
+      "desc": {
+        "SimpleCN": "蓄力后沿直线冲锋，撞到英雄即停并将其撞飞"
+      },
+      "icon": null,
+      "cooldown": 8.0,
+      "hold": false,
+      "charge_time": 1.0,
+      "charges": 1,
+      "interval": 0.0,
+      "blocking": -1.0,
+      "cancel_by": [],
+      "hold_move_scale": 1.0,
+      "forbid_rule": 0,
+      "show": {},
+      "nodes": [
+        {
+          "index": 0,
+          "name": "Brace",
+          "kind": "Timer",
+          "params": {
+            "time": 0.8,
+            "times": 1,
+            "when": "after",
+            "at": "self",
+            "toward": "cast_target",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "casting": true
+          },
+          "charge": {},
+          "show": {
+            "start": [
+              {
+                "do": "telegraph",
+                "color": "#ffb000",
+                "length": 14.0,
+                "shape": "rect",
+                "width": 2.6,
+                "angle": 90.0,
+                "at": "node",
+                "for": "all",
+                "radius": 3.0,
+                "time": null,
+                "delay": 0.0
+              },
+              {
+                "do": "sound",
+                "at": "self",
+                "path": "Res/SoundMA/AudioPrefab/Monster/2182/Monster_21821_charge",
+                "for": "all",
+                "delay": 0.0
+              }
+            ]
+          }
+        },
+        {
+          "index": 1,
+          "name": "Rush",
+          "kind": "MonsterDash",
+          "params": {
+            "distance": 14.0,
+            "slide": 0.3,
+            "speed": 18.0,
+            "stop_on_hit": true,
+            "stop_on_wall": true,
+            "damage": "skill",
+            "full_time": false,
+            "max_distance": 30.0,
+            "overshoot": 0.0,
+            "push": true,
+            "target": "enemy",
+            "time": 0.0,
+            "when": "after",
+            "at": "self",
+            "toward": "cast_target",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "casting": true
+          },
+          "charge": {},
+          "show": {
+            "end": [
+              {
+                "do": "monster_anim",
+                "trigger": "Attack",
+                "delay": 0.0,
+                "for": "all"
+              },
+              {
+                "do": "camera_shake",
+                "range": 10.0,
+                "time": 0.25,
+                "amp": [
+                  0.0,
+                  0.0,
+                  3.0
+                ],
+                "for": "near",
+                "speed": 9.0,
+                "delay": 0.0
+              }
+            ]
+          }
+        }
+      ],
+      "host": "monster",
+      "range": [
+        5.0,
+        18.0
+      ],
+      "interruptible": false,
+      "backswing": 0.8,
+      "repeat_from": null
+    }
+  ]
+}
