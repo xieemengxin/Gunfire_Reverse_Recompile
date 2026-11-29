@@ -104,7 +104,7 @@ class K:
     ('desc="d"', 'desc="d", icon="a.jpg"', "PNG"),
     ('desc="d"', 'desc="d", look=1', "没有参数 look"),
     ('class Dash(node.WinkPos)', 'class Dash(WinkPos)', "必须继承节点原语"),
-    ('class Dash(node.WinkPos)', 'class Dash(node.JumpCrash)', "预留"),
+    ('class Dash(node.WinkPos)', 'class Dash(node.PowerJump)', "预留"),
     ('class Dash(node.WinkPos)', 'class Dash(node.Laser)', "必须继承节点原语"),
     ('radius = 1.4', 'radius = 1.4\n        distanse = 3', "没有参数 'distanse'"),
     ('radius = 1.4', 'radius = 99', "超出范围"),

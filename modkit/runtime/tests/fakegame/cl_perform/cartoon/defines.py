@@ -15,3 +15,7 @@ class WinkPosCartoon(CBaseCartoon):
 
 class RayCastCartoon(CBaseCartoon):
     pass
+
+
+class JumpCrashCartoon(CBaseCartoon):
+    pass

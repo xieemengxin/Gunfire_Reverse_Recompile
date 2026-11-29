@@ -12,7 +12,7 @@ public static class SkillMath
     public const int MaxNodes = 16;
     public const int ChargeKey = 0x47460001;     // 节点数据 Dict 里的蓄力键（_skillspec.CHARGE_KEY）
     public const int ChargeScale = 1000;
-    public static readonly string[] Kinds = { "WinkPos", "DirectPos", "Timer", "RayCast" };
+    public static readonly string[] Kinds = { "WinkPos", "DirectPos", "Timer", "RayCast", "JumpCrash" };
     public static readonly string[] Steps = { "weapon_down", "weapon_up", "camera_shake", "fov", "jump", "hitstop" };
 
     /// <summary>节点要求上一个节点命中过才建（when = after_hit）。</summary>
@@ -64,6 +64,26 @@ public static class SkillMath
         if (row.ChargeTime <= 0) return "charge_time 必须大于 0";
         if (row.Charges < 1 || row.Charges > 20) return $"charges {row.Charges} 不在 1-20 内";
         return null;
+    }
+
+    /// <summary>本机重力（绝对值，米/秒²）；读不到或不合理时按 20。</summary>
+    public static double Gravity(double raw)
+    {
+        var g = Math.Abs(raw);
+        return g < 1 || g > 200 || double.IsNaN(g) ? 20 : g;
+    }
+
+    /// <summary>
+    ///     起跳下砸的飞行时间：以 up 起跳到最高点（up/g），再从最高点带额外下落速度 down 落到目标高度（dy = 目标 - 起点，可为负）。
+    ///     下落距离 h = up²/(2g) - dy，解 h = down·t + g·t²/2；目标比最高点还高时只算上升段。
+    /// </summary>
+    public static double JumpFlightTime(double up, double down, double g, double dy)
+    {
+        var tUp = up / g;
+        var h = up * up / (2 * g) - dy;
+        if (h <= 0) return Math.Max(tUp, 0.05);
+        var tDown = (-down + Math.Sqrt(down * down + 2 * g * h)) / g;
+        return Math.Max(tUp + tDown, 0.05);
     }
 
     /// <summary>充能技能当前可用格数：逻辑层下发的是全部格子的总剩余时间（一格冷却完接着下一格），可用 = 格数 - ceil(总剩余 / 每格冷却)。</summary>

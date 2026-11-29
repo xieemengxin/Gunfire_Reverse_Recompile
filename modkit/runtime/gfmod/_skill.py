@@ -14,7 +14,8 @@ from . import _tables
 
 SKILL_PKG = 'gfmods_gen.skill'
 OURS = '_gfmod'
-LOGIC_BASE = {'WinkPos': 'WinkPosCartoon', 'DirectPos': 'DirectPosCartoon', 'Timer': 'TimerCartoon', 'RayCast': 'RayCastCartoon'}
+LOGIC_BASE = {'WinkPos': 'WinkPosCartoon', 'DirectPos': 'DirectPosCartoon', 'Timer': 'TimerCartoon', 'RayCast': 'RayCastCartoon',
+              'JumpCrash': 'JumpCrashCartoon'}
 # 不许在技能类里覆盖的 CPerform 属性：类型、动作表由生成器决定
 FIXED_ATTRS = ('m_SID', 'm_PFType', 'm_ActionInfo', 'm_HaltActionInfo', 'm_EndActionInfo', 'm_ExtPerform', 'm_Name')
 SKIP_ATTRS = ('__dict__', '__weakref__', '__qualname__', '__module__', '__doc__')
@@ -60,12 +61,20 @@ class RayCast(Primitive):
     _gf_kind = 'RayCast'
 
 
-class JumpCrash(Primitive):      # 预留
+class JumpCrash(Primitive):
     _gf_kind = 'JumpCrash'
 
 
 class JumpAttack(Primitive):     # 预留
     _gf_kind = 'JumpAttack'
+
+
+class PowerJump(Primitive):      # 预留
+    _gf_kind = 'PowerJump'
+
+
+class EventTrigger(Primitive):   # 预留
+    _gf_kind = 'EventTrigger'
 
 
 class NodeApi(object):
@@ -76,6 +85,8 @@ class NodeApi(object):
     RayCast = RayCast
     JumpCrash = JumpCrash
     JumpAttack = JumpAttack
+    PowerJump = PowerJump
+    EventTrigger = EventTrigger
 
     def __call__(self, cls, number):
         from . import _apply
@@ -298,6 +309,9 @@ def _logic_args(sKind, dVals):
     if sKind == 'RayCast':
         return (dVals['pierce'], dVals['distance'], RAY_SPEED), {'targettype': iTarget, 'effect': 0, 'radius': dVals['radius'],
                                                                 'flyover': 0.0, 'passid': 0}
+    if sKind == 'JumpCrash':
+        # 逻辑层只记下速度、登记冲刺检查（UpSpeed 非零 -> 不限冲刺时长）；落点由客户端物理决定，Over 时结束
+        return (dVals['h_speed'], dVals['up_speed'], dVals['down_speed']), {}
     return (int(round(dVals['time'] * 100)), dVals['times']), {}
 
 

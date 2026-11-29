@@ -310,6 +310,14 @@ sealed class SkillRun
                 c = r;
                 break;
             }
+            case "JumpCrash":
+            {
+                var j = new JumpCrashCartoon();
+                j.m_InitSuccessAct = (Il2CppSystem.Action<int>)(Action<int>)(_ => Guard("InitSuccess", i, () => EnableJumpCrash(i, n, j)));
+                j.m_TriggerAct = (Il2CppSystem.Action)(Action)(() => SkillDiag.Log($"skill-trigger-{Row.Sid}-{i}", $"skill node trigger sid={Row.Sid} node={i} kind=JumpCrash (past apex)", 5));
+                c = j;
+                break;
+            }
             case "Timer":
             {
                 var t = new TimerCartoon();
@@ -434,6 +442,38 @@ sealed class SkillRun
         {
             Steps(n.Show, "start", $"node{i}");
             r.EnableShow(Skill, pierce, dist, RaySpeed, Target(n), null, 0f, null, 0f, radius, 0f, 0, GO_ENUM.EXT_CHECK.CRT_EXTCHECK_ONE_DISTANCE);
+        }
+    }
+
+    void EnableJumpCrash(int i, SkillNodeRow n, JumpCrashCartoon j)
+    {
+        var up = (float)V(n, "up_speed", 9);
+        var h = (float)V(n, "h_speed", 10);
+        var down = (float)V(n, "down_speed", 12);
+        if (Ctrl)
+        {
+            MarkCharge(j);
+            var why = "fixed";
+            if (Flag(n, "aim"))
+            {
+                // 落在准星处：按抛物线估算飞行时间（起跳 -> 最高点 -> 带额外下落速度落到准星点的高度），水平速度 = 水平距离 / 飞行时间，不超过 h_speed
+                var self = CArgBase.CrtArgSelfPos(Skill);
+                var aim = CArgBase.GetGroundPos(Skill, CArgBase.GetSceneCenterPosition(Skill, j, false));
+                var g = SkillMath.Gravity(CharacterMotionManager.ReturnCurrentGravity());
+                var dist = new Vector2(aim.x - self.x, aim.z - self.z).magnitude;
+                var t = SkillMath.JumpFlightTime(up, down, g, aim.y - self.y);
+                h = (float)Math.Min(h, dist / t);
+                why = $"aim dist={dist:0.0} g={g:0.0} t={t:0.00}";
+            }
+
+            Steps(n.Show, "start", $"node{i}");
+            j.EnableCtrl(Skill, h, up, down);
+            SkillDiag.Log($"skill-init-{Row.Sid}-{i}", $"skill node InitSuccess sid={Row.Sid} node={i} kind=JumpCrash ctrl=True up={up:0.0} h={h:0.0} down={down:0.0} {why}", 10);
+        }
+        else
+        {
+            Steps(n.Show, "start", $"node{i}");
+            j.EnableShow(Skill, h, up, down);
         }
     }
 

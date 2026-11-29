@@ -780,6 +780,16 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
     Check("充能格数越界", SkillMath.Check(new SkillRow { Sid = 9091, Charges = 30, Nodes = { new SkillNodeRow { Index = 0, Kind = "RayCast" } } })?.Contains("charges") == true);
 }
 
+// ---- 第③批：起跳下砸的落点估算 ----
+{
+    var t = SkillMath.JumpFlightTime(10, 0, 20, 0);
+    Check("起跳下砸：平地、无额外下落速度 -> 2·up/g", Math.Abs(t - 1.0) < 1e-9, t.ToString());
+    var t2 = SkillMath.JumpFlightTime(10, 12, 20, 0);
+    Check("起跳下砸：额外下落速度让落地更快", t2 < t && t2 > 0.5, t2.ToString());
+    Check("起跳下砸：目标比最高点高时只算上升段", Math.Abs(SkillMath.JumpFlightTime(10, 0, 20, 5) - 0.5) < 1e-9 && SkillMath.JumpFlightTime(10, 0, 20, -5) > 1.0);
+    Check("重力：读不到时按 20", SkillMath.Gravity(0) == 20 && SkillMath.Gravity(-30) == 30 && SkillMath.Gravity(double.NaN) == 20);
+}
+
 void CopyDir(string from, string to)
 {
     Directory.CreateDirectory(to);

@@ -126,44 +126,44 @@
       "sid": 9082,
       "key": null,
       "name": {
-        "SimpleCN": "震击",
-        "TraditionCN": "震擊",
-        "English": "Quake"
+        "SimpleCN": "砸地",
+        "TraditionCN": "砸地",
+        "English": "Ground Slam"
       },
       "desc": {
-        "SimpleCN": "以拳击地：周围 6 米内的敌人受到伤害、被推开并硬直。",
-        "English": "Punch the ground: enemies within 6 m are hit, pushed away and staggered."
+        "SimpleCN": "朝准星处跃起，落地砸出冲击：周围的敌人受到伤害、被向外推开并硬直。",
+        "English": "Leap toward the crosshair and slam down: nearby enemies are hit, pushed outward and staggered."
       },
       "icon": null,
-      "cooldown": 10.0,
+      "cooldown": 7.0,
       "hold": false,
       "charge_time": 1.0,
       "charges": 1,
       "interval": 0.0,
-      "forbid_rule": 1044,
-      "show": {
-        "start": [
-          {
-            "do": "camera_shake",
-            "amp": [
-              0.0,
-              0.0,
-              4.0
-            ],
-            "speed": 9.0,
-            "time": 0.3,
-            "delay": 0.0
-          }
-        ]
-      },
+      "forbid_rule": 0,
+      "show": {},
       "nodes": [
         {
           "index": 0,
-          "name": "Wave",
+          "name": "Leap",
+          "kind": "JumpCrash",
+          "params": {
+            "aim": true,
+            "down_speed": 18.0,
+            "h_speed": 16.0,
+            "up_speed": 9.0,
+            "when": "after"
+          },
+          "charge": {},
+          "show": {}
+        },
+        {
+          "index": 1,
+          "name": "Impact",
           "kind": "DirectPos",
           "params": {
             "center": "self",
-            "radius": 6.0,
+            "radius": 5.5,
             "target": "enemy",
             "angle": 90.0,
             "height": 2.0,
@@ -173,14 +173,34 @@
             "when": "after"
           },
           "charge": {},
-          "show": {}
+          "show": {
+            "start": [
+              {
+                "do": "camera_shake",
+                "amp": [
+                  0.0,
+                  0.0,
+                  7.0
+                ],
+                "speed": 14.0,
+                "time": 0.35,
+                "delay": 0.0
+              },
+              {
+                "do": "hitstop",
+                "scale": 0.1,
+                "time": 0.05,
+                "delay": 0.0
+              }
+            ]
+          }
         },
         {
-          "index": 1,
+          "index": 2,
           "name": "Recover",
           "kind": "Timer",
           "params": {
-            "time": 0.4,
+            "time": 0.3,
             "times": 1,
             "when": "after"
           },
@@ -273,8 +293,8 @@
         "English": "Fist Stance"
       },
       "desc": {
-        "SimpleCN": "收起枪械，进入拳法形态：左键手炮、右键崩拳、Shift 冲天拳、E 震击。再按 F（面前没有可交互对象时）退出。",
-        "English": "Holster your guns and enter Fist Stance: RMB Collapsing Fist, Shift Skyward Fist, E Quake. Press F (with nothing to interact with) to leave."
+        "SimpleCN": "收起枪械，进入拳法形态：左键手炮、右键崩拳、Shift 冲天拳、E 砸地。再按 F（面前没有可交互对象时）退出。",
+        "English": "Holster your guns and enter Fist Stance: RMB Collapsing Fist, Shift Skyward Fist, E Ground Slam. Press F (with nothing to interact with) to leave."
       },
       "icon": null,
       "cooldown": 0.8,
@@ -436,8 +456,8 @@
         "English": "Pugilist"
       },
       "desc": {
-        "SimpleCN": "GFMod 示例英雄：平时持枪，E 进入拳法形态（右键崩拳、Shift 冲天拳、E 震击），F 退出。",
-        "English": "GFMod sample hero: guns by default, E enters Fist Stance (RMB Collapsing Fist, Shift Skyward Fist, E Quake), F leaves."
+        "SimpleCN": "GFMod 示例英雄：平时持枪，E 进入拳法形态（右键崩拳、Shift 冲天拳、E 砸地），F 退出。",
+        "English": "GFMod sample hero: guns by default, E enters Fist Stance (RMB Collapsing Fist, Shift Skyward Fist, E Ground Slam), F leaves."
       },
       "skills": {},
       "start_weapon": null,

@@ -2,7 +2,7 @@
 # 形态内禁用武器（开火、换枪、开镜、装填、投掷都不交给原版），按键改为：
 #   右键 = 崩拳（按住蓄力、松开冲拳：冲刺命中第一个敌人即停 -> 拳击把面前的敌人沿出拳方向打飞）
 #   Shift = 冲天拳（前方命中的敌人被击飞，自己跃起）；冲天拳冷却中时 Shift 交还原版冲刺
-#   E = 震击（以自身为中心的范围推开；"砸地"做好后替换）
+#   E = 砸地（朝准星处跃起，落地冲击：伤害、向外推开、硬直）
 #   左键 = 手炮（瞬发命中扫描 + 命中点爆炸；4 发充能、逐发恢复，最小间隔 0.33 秒）
 #   Q = 终结技：后续批次加入（目前形态内 Q 只是不交给原版）
 # 形态外：E 只有"变身"，Q 被吃掉（外壳英雄 205 的原版 E / Q 不可用）。
@@ -42,7 +42,13 @@ CANNON = {                          # 手炮（形态内左键）：4 发充能�
     "direct_att": 1.0, "blast_att": 0.7,              # 直击 / 爆炸伤害 = 技能 Att x 倍数
     "blast_radius": 3.0, "blast_knock": 3.0,          # 爆炸半径、把周围敌人向外推多远（米）
 }
-QUAKE = {"cooldown": 10.0, "radius": 6.0, "knock_distance": 5.0, "knock_time": 0.35, "stun": 0.5}
+SLAM = {                            # 砸地（形态内 E）：朝准星跃起，落地砸出冲击
+    "cooldown": 7.0,
+    "up_speed": 9.0, "max_h_speed": 16.0, "down_speed": 18.0,    # 起跳竖直速度、水平速度上限（按准星落点算，不超过它）、过最高点后的额外下落速度
+    "radius": 5.5, "att": 1.4,                                    # 冲击半径、伤害倍数
+    "knock_distance": 6.0, "knock_time": 0.35, "knock_lift": 0.8, "stun": 0.9,
+    "shake_amp": 7.0,
+}
 SKYWARD = {"cooldown": 8.0, "radius": 2.2, "offset": 1.8, "jump_height": 2.5, "launch_height": 3.5, "launch_time": 1.0}
 
 
@@ -87,26 +93,36 @@ class CollapsingFist:
         time = FIST["knock_time"] + 0.1
 
 
-@skill(sid=9082, cooldown=QUAKE["cooldown"],
-       name={"SimpleCN": "震击", "TraditionCN": "震擊", "English": "Quake"},
-       desc={"SimpleCN": "以拳击地：周围 6 米内的敌人受到伤害、被推开并硬直。",
-             "English": "Punch the ground: enemies within 6 m are hit, pushed away and staggered."})
-class Quake:
+@skill(sid=9082, cooldown=SLAM["cooldown"],
+       name={"SimpleCN": "砸地", "TraditionCN": "砸地", "English": "Ground Slam"},
+       desc={"SimpleCN": "朝准星处跃起，落地砸出冲击：周围的敌人受到伤害、被向外推开并硬直。",
+             "English": "Leap toward the crosshair and slam down: nearby enemies are hit, pushed outward and staggered."})
+class GroundSlam:
     m_BaseAttrData = {"Att": 50000}
-    show = {"start": [{"do": "camera_shake", "time": 0.3, "speed": 9.0, "amp": [0.0, 0.0, 4.0]}]}
+    m_ForbidRule = 0                                   # 跳跃期间不加禁止规则
 
-    class Wave(node.DirectPos):
-        radius = QUAKE["radius"]
+    class Leap(node.JumpCrash):                        # 抛物线起跳，落在准星处（水平速度不超过上限），落地结束
+        up_speed = SLAM["up_speed"]
+        h_speed = SLAM["max_h_speed"]
+        down_speed = SLAM["down_speed"]
+        aim = True
+
+    class Impact(node.DirectPos):                      # 落地点（此刻自己的位置）的冲击
+        radius = SLAM["radius"]
         center = "self"
         target = "enemy"
+        show = {"start": [{"do": "camera_shake", "time": 0.35, "speed": 14.0, "amp": [0.0, 0.0, SLAM["shake_amp"]]},
+                          {"do": "hitstop", "time": 0.05, "scale": 0.1}]}
 
         @classmethod
         def Hit(cls, skill):
-            cl_action.PerformDamage(skill, {"Att": skill.m_Cache["Att"]})
-            fx.knockback(skill, distance=QUAKE["knock_distance"], time=QUAKE["knock_time"], stun=QUAKE["stun"], lift=0.5)   # 方向：从自己指向目标
+            cl_action.PerformDamage(skill, {"Att": int(skill.m_Cache["Att"] * SLAM["att"])})
+            vCenter = cls.origin(skill) or skill.GetAttack().GetPos()      # 冲击中心（客户端报的球心；没有时用自己的位置）
+            fx.knockback(skill, away_from=vCenter, distance=SLAM["knock_distance"], time=SLAM["knock_time"],
+                         stun=SLAM["stun"], lift=SLAM["knock_lift"])
 
-    class Recover(node.Timer):                         # 收招：让技能多持续 0.4 秒
-        time = 0.4
+    class Recover(node.Timer):                         # 收招
+        time = 0.3
 
 
 @skill(sid=9083, cooldown=SKYWARD["cooldown"],
@@ -163,8 +179,8 @@ class HandCannon:
 
 @skill(sid=9090, cooldown=SHIFT["cooldown"],
        name={"SimpleCN": "拳法形态", "TraditionCN": "拳法形態", "English": "Fist Stance"},
-       desc={"SimpleCN": "收起枪械，进入拳法形态：左键手炮、右键崩拳、Shift 冲天拳、E 震击。再按 F（面前没有可交互对象时）退出。",
-             "English": "Holster your guns and enter Fist Stance: RMB Collapsing Fist, Shift Skyward Fist, E Quake. Press F (with nothing to interact with) to leave."})
+       desc={"SimpleCN": "收起枪械，进入拳法形态：左键手炮、右键崩拳、Shift 冲天拳、E 砸地。再按 F（面前没有可交互对象时）退出。",
+             "English": "Holster your guns and enter Fist Stance: RMB Collapsing Fist, Shift Skyward Fist, E Ground Slam. Press F (with nothing to interact with) to leave."})
 class FistStanceToggle:                               # 形态的 enter 切换技能：逻辑层按当前状态进入 / 退出
     class Settle(node.Timer):
         time = 0.25
@@ -181,8 +197,8 @@ class FistStance:
 
 @hero(sid=540, base=205,
       name={"SimpleCN": "拳师", "TraditionCN": "拳師", "English": "Pugilist"},
-      desc={"SimpleCN": "GFMod 示例英雄：平时持枪，E 进入拳法形态（右键崩拳、Shift 冲天拳、E 震击），F 退出。",
-            "English": "GFMod sample hero: guns by default, E enters Fist Stance (RMB Collapsing Fist, Shift Skyward Fist, E Quake), F leaves."},
+      desc={"SimpleCN": "GFMod 示例英雄：平时持枪，E 进入拳法形态（右键崩拳、Shift 冲天拳、E 砸地），F 退出。",
+            "English": "GFMod sample hero: guns by default, E enters Fist Stance (RMB Collapsing Fist, Shift Skyward Fist, E Ground Slam), F leaves."},
       modes=["fist"],
       keys={"E": 9090, "Q": None})                    # 形态外：E 变身；Q 只吃掉（外壳英雄的原版投掷不可用）
 class Pugilist:

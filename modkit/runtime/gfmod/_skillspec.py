@@ -105,6 +105,12 @@ PRIMITIVES = {
         'pierce': ('int', 0, False, (0, 10)),                 # 穿透几个敌人
         'target': ('enum', 'enemy', False, ('enemy', 'all')),
     },
+    'JumpCrash': {                                 # 起跳下砸：沿准星水平方向抛物线起跳，过最高点后加速下落，落地结束（后面接 DirectPos center="self" 做落地冲击）
+        'up_speed': ('float', 9.0, True, (1.0, 30.0)),        # 起跳竖直速度（米/秒）
+        'h_speed': ('float', 10.0, True, (0.0, 40.0)),        # 水平速度（米/秒）；aim=True 时是上限
+        'down_speed': ('float', 12.0, False, (0.0, 60.0)),    # 过最高点后额外的下落速度（砸地的"砸"）
+        'aim': ('bool', False, False, None),                  # True：按准星落点算水平速度（落在准星处，不超过 h_speed）
+    },
     'Timer': {                                     # 计时：每 time 秒调一次 Trigger，共 times 次；用来延时、维持技能
         'time': ('float', None, False, (0.04, 30.0)),
         'times': ('int', 1, False, (1, 100)),
@@ -114,7 +120,7 @@ PRIMITIVES = {
 NODE_COMMON = {
     'when': ('enum', 'after', False, ('after', 'after_hit')),   # after：上一个节点结束就建；after_hit：上一个节点命中过敌人才建（否则技能到此结束）
 }
-RESERVED_PRIMITIVES = ('JumpCrash', 'JumpAttack', 'PowerJump', 'EventTrigger')   # 留给以后的原语
+RESERVED_PRIMITIVES = ('JumpAttack', 'PowerJump', 'EventTrigger')   # 留给以后的原语
 NODE_CALLBACKS = ('Hit', 'End', 'Trigger', 'Active')    # 节点类里作者可写的逻辑层回调（classmethod，参数 (cls, skill)）
 SKILL_CALLBACKS = ('Start', 'End', 'Halt')              # 技能类里作者可写的逻辑层回调（classmethod，参数 (cls, skill)）
 SHOW_EVENTS_SKILL = ('start', 'end')

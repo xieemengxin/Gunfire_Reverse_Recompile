@@ -73,6 +73,10 @@ class Pugilist:
 | `Timer` 计时 | `time`（必填，秒）、`times`（1） | `(time × 100, times)`，不等客户端数据 | `(skill, time × 100, times)` |
 | `RayCast` 瞬发射线 | `distance`\*（60 米）、`radius`（0）、`pierce`（0）、`target` | `(pierce, distance, 500, targettype=, effect=0, radius=, flyover=0, passid=0)`：读客户端的 `Start / End / Ray`；命中敌人调 `Hit`，打到地形是 `HitStatic` | `(skill, 镜头中心, 镜头中心, 准星点, pierce, distance, 500, target, null, 0, null, 0, radius, 0, 0, CRT_EXTCHECK_ONE_DISTANCE)`：命中扫描，第一帧打完（原版 1331 是同一个节点但用飞行速度） |
 
+| `JumpCrash` 起跳下砸 | `up_speed`\*（9）、`h_speed`\*（10）、`down_speed`（12）、`aim`（False） | `(h_speed, up_speed, down_speed)`：只记速度并登记冲刺检查（`UpSpeed` 非零 → 不限冲刺时长）；客户端过最高点报 `Trigger`、落地报 `Over` | `(skill, h_speed, up_speed, down_speed)` → `CharacterMotionManager.JumpCrashState`：沿英雄朝向抛物线起跳，过最高点加 `down_speed` 下落，落地结束。`aim=True` 时按准星落点（`GetGroundPos(GetSceneCenterPosition)`）与本机重力估算飞行时间，水平速度 = 水平距离 / 飞行时间（不超过 `h_speed`） |
+
+落地冲击接一个 `DirectPos(center="self")`：它在 JumpCrash 结束（落地）时才建，此刻自己的位置就是落点（原版 1332 同样在落地后取自身位置建范围检测）。
+
 `DirectPos` 另有：`shape`（`sphere` / `sector`，扇形两层的参数都是 `[半径, 高度, 全角]`，方向是准星水平方向）、`angle`\*（90 度）、`height`（2 米）；
 `center` 多一个 `prev_end`：上一个节点的终点（客户端 `CArgBase.GetEndPositionInCrt(skill, 上一个节点的 m_SID)`：射线是命中点、没打中是最远处；冲刺是终点），逻辑层按客户端报的 `Start` 走，不用自己算。
 

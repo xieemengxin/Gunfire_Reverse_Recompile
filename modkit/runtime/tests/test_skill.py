@@ -126,7 +126,7 @@ def _bad_node_class(game):
     ({'nodes': [('Dash', 'WinkPos', {'charge': {'distance': [3.0, 8.0]}})]}, 'hold=True'),
     ({'hold': True, 'nodes': [('Dash', 'WinkPos', {'distance': 5.0, 'charge': {'distance': [3.0, 8.0]}})]}, '只能写一处'),
     ({'hold': True, 'nodes': [('W', 'Timer', {'time': 1.0, 'charge': {'time': [1.0, 2.0]}})]}, '不能随蓄力变化'),
-    ({'nodes': [('J', 'JumpCrash', {})]}, '预留'),
+    ({'nodes': [('J', 'PowerJump', {})]}, '预留'),
     ({'nodes': [('W', 'Timer', {'time': 1.0, 'show': {'hit': [{'do': 'sound'}]}})]}, '预留'),
     ({'nodes': [('W', 'Timer', {'time': 1.0, 'show': {'boom': []}})]}, '未知事件'),
     ({'attrs': {'m_SID': 1}}, 'cannot be set'),
@@ -653,3 +653,14 @@ def test_knockback_away_from(game):
     skill, m, snet = _knock_setup(game, pos=(0.0, 0.0, 3.0))
     assert game.gfmod.fx.knockback(skill, away_from=(0.0, 0.0, 0.0), distance=3.0, time=0.25)
     assert m.pushes[0][0] == (0.0, 0.0, 1.0)
+
+
+def test_jumpcrash_args(game):
+    declare_skill(game, nodes=[('Leap', 'JumpCrash', {'up_speed': 10.0, 'aim': True}), ('Slam', 'DirectPos', {'radius': 4.0})])
+    apply(game)
+    oMod = module(game, 9081)
+    assert issubclass(oMod.CCartoon0, importlib.import_module('cl_perform.cartoon.defines').JumpCrashCartoon)
+    skill = FakeSkill()
+    oMod.Action(skill)
+    cls, args, kw = skill.m_Shown[0]
+    assert args == (10.0, 10.0, 12.0) and kw == {}
