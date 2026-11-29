@@ -76,10 +76,24 @@ def prepare(decls):
     _level.install_insert_hooks()        # 读档时把存档里的原版层号 / 关序换成这一局的
     _hooks.wrap('cl_warmgr.mobject', 'CWarManager.GetBaseLayer')(_w_base_layer)
     _hooks.wrap('cl_warmgr.mobject', 'CWarManager.GetMaxLayer')(_w_max_layer)
+    _hooks.wrap('cl_warmgr.levelctrl', 'CLayerRandomChoose.OnLayerStart')(_w_layer_start)
 
 
 def _w_base_layer(orig, self, iLayerNum, *a, **k):
     return to_orig_layer(orig(self, iLayerNum, *a, **k))
+
+
+def _w_layer_start(orig, self, *a, **k):
+    # 一幕里没有任何关序能出某类附加内容（挑战 / 隐藏关 / 卷轴）时，游戏不建那一类的抽取器，抽取结果是 None，
+    # 之后按关序查数量的地方（GetMainLevelChallengeCnt 等）会因 "in None" 抛错、进不了下一关。
+    # 原版各幕总有可选的关序，遇不到；mod 幕的关可能都不支持。空结果统一成"各关序都是 0"。
+    res = orig(self, *a, **k)
+    d = getattr(self, 'm_LayerComonChoose', None)
+    if isinstance(d, dict):
+        for sFlag in list(d):
+            if d[sFlag] is None:
+                d[sFlag] = {}
+    return res
 
 
 def _w_max_layer(orig, self, *a, **k):

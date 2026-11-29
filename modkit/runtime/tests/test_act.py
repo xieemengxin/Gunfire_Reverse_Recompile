@@ -282,3 +282,15 @@ def test_act_first_with_insert_before_and_end(game, moddir):
     assert sorted(c) == [1, 2, 3, 4] and c[2]['CtrlSize'] == 3 and c[2]['CtrlInfo'][1]['NormalStore'] == (8100104,)
     assert c[1]['CtrlSize'] == 2 and c[4]['CtrlSize'] == 1
     assert game.gfmod._act.g_Layout['acts'][1]['after'] == 0 and game.gfmod._act.g_Layout['acts'][4]['after'] == 'end'
+
+
+def test_layer_choose_without_candidates_is_empty_not_none(game, moddir):
+    # 实机：mod 幕里没有关序能出挑战时抽取结果是 None，进第一关时 "in None" 抛错、进不了图
+    free_levels(game, moddir)
+    act(game)
+    apply(game)
+    hooks(game)
+    o = importlib.import_module('cl_warmgr.levelctrl').CLayerRandomChoose()
+    o.OnLayerStart({'layerchallenge': None, 'layerele': {1: 2}}, {}, 1)
+    assert o.m_LayerComonChoose == {'layerchallenge': {}, 'layerele': {1: 2}}
+    assert o.GetMainLevelChallengeCnt(1) == 0
