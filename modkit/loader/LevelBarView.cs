@@ -2,7 +2,7 @@
 // 入口：LevelBarView.Refresh(panel)，在加载界面（SceneProNew_logic）每次 LoadScene 之后调用（对象池复用的界面每次显示都会走到）。
 // 做法：1) 屏蔽原版——给原版 point_schedule 挂一个 CanvasGroup 把 alpha 设 0（不销毁、不改激活状态，原脚本照常跑、取组件不会报空）；
 //       2) 在同一个 SceneProNew 下、与原进度条同一块区域（拷贝 point_schedule 的版面）、排在最后（盖在背景之上）建一条自己的：
-//          连线（纯色矩形）+ 各节点图标（游戏自己的 icon_* 精灵，灰 / 青着色表示未到 / 已过，当前关加高亮光圈）+ mod 关的橙色与小菱形角标。
+//          连线（纯色矩形）+ 各节点图标（游戏自己的 icon_* 精灵，灰 / 青着色表示未到 / 已过，当前关加高亮光圈）+ mod 关的小菱形角标（图标本身与普通关同色）。
 // 素材：优先取原面板节点上 Image 的 Sprite 引用（Remember），取不到再按名字在已加载 Sprite 里找，再取不到就退成纯色方块（日志会写缺哪个）。
 using System;
 using System.Collections.Generic;
@@ -150,7 +150,8 @@ static class LevelBarView
             var sizeBase = BarModel.BaseSize(n.Kind);
             var size = new Vector2(sizeBase.W * m.Scale, sizeBase.H * m.Scale);
             var pos = new Vector2(n.X - half, 0);
-            var color = n.Modded ? (n.State == BarState.Upcoming ? ModDim : ModLit) : (n.State == BarState.Upcoming ? Gray : Teal);
+            // mod 关的图标与普通关同色：只用角标区分。整颗图标着成橙色会被看成“当前在这一关”（用户实测反馈）。
+            var color = n.State == BarState.Upcoming ? Gray : Teal;
             var baseSprite = Get(BaseName(n.Kind)) ?? (n.Kind == BarKind.Boss ? Get(GlowName(n.Kind)) : null);
             if (baseSprite == null) missing.Add(BaseName(n.Kind));
             UiKit.NewImage(bar, $"node_{n.Index}", baseSprite, color, size, pos);
@@ -159,7 +160,7 @@ static class LevelBarView
                 var glowSize = BarModel.GlowSize(n.Kind);
                 var glow = Get(GlowName(n.Kind));
                 if (glow == null) missing.Add(GlowName(n.Kind));
-                UiKit.NewImage(bar, $"glow_{n.Index}", glow, n.Modded ? new Color(1f, 0.85f, 0.5f, 1f) : Color.white, new Vector2(glowSize.W * m.Scale, glowSize.H * m.Scale), pos);
+                UiKit.NewImage(bar, $"glow_{n.Index}", glow, Color.white, new Vector2(glowSize.W * m.Scale, glowSize.H * m.Scale), pos);
             }
 
             if (n.Modded)
