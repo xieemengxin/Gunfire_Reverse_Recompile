@@ -1186,6 +1186,23 @@ void CopyDir(string from, string to)
     }
 }
 
+// ---- il2cpp 委托：Il2CppSystem.Delegate.Combine / Remove 返回的是 Il2CppSystem.Delegate 包装对象，C# 强转成具体委托类型必抛 InvalidCastException
+//      （实机第一轮：俯视镜头的 Camera.onPreCull 挂不上）。要写 .Cast<T>()（按 il2cpp 对象的真实类型重新包装） ----
+{
+    var modkitDir = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../.."));
+    var castRe = new System.Text.RegularExpressions.Regex(@"\(\s*[\w\.]+\s*\)\s*Il2CppSystem\.Delegate\.(Combine|Remove|RemoveAll)\s*\(");
+    var hits = new List<string>();
+    foreach (var dir in new[] { "loader", "devconsole" })
+        foreach (var f in Directory.GetFiles(Path.Combine(modkitDir, dir), "*.cs"))
+        {
+            var lines = File.ReadAllLines(f);
+            for (var i = 0; i < lines.Length; i++)
+                if (castRe.IsMatch(lines[i])) hits.Add($"{dir}/{Path.GetFileName(f)}:{i + 1}");
+        }
+    Check("il2cpp 委托合并的结果用 .Cast<T>() 而不是 C# 强转", hits.Count == 0, string.Join(", ", hits));
+    Check("il2cpp 委托强转的检查认得出实机出过的写法", castRe.IsMatch("Camera.onPreCull = (Camera.CameraCallback)Il2CppSystem.Delegate.Combine(Camera.onPreCull, cb);"));
+}
+
 failures += WorkshopTests.Run(NewRoot);
 failures += MarketTests.Run(NewRoot);
 failures += StateTests.Run(NewRoot);

@@ -192,14 +192,21 @@ static class CameraRig
         SkillDiag.Log("skill-view-end-" + why, $"skill view end why={why}", 10);
     }
 
+    static Camera.CameraCallback preCullCb, postRenderCb;      // 留住转换出来的 il2cpp 委托
+
     static void Hook()
     {
         if (hooked) return;
         hooked = true;
         try
         {
-            Camera.onPreCull = (Camera.CameraCallback)Il2CppSystem.Delegate.Combine(Camera.onPreCull, (Camera.CameraCallback)(Action<Camera>)PreCull);
-            Camera.onPostRender = (Camera.CameraCallback)Il2CppSystem.Delegate.Combine(Camera.onPostRender, (Camera.CameraCallback)(Action<Camera>)PostRender);
+            // Il2CppSystem.Delegate.Combine 返回的包装对象是 Il2CppSystem.Delegate 类型，C# 强转成 CameraCallback 会抛 InvalidCastException
+            // （实机第一轮）；要按 il2cpp 对象的真实类型重新包装：.Cast<T>()
+            preCullCb = (Camera.CameraCallback)(Action<Camera>)PreCull;
+            postRenderCb = (Camera.CameraCallback)(Action<Camera>)PostRender;
+            Camera.onPreCull = Il2CppSystem.Delegate.Combine(Camera.onPreCull, preCullCb).Cast<Camera.CameraCallback>();
+            Camera.onPostRender = Il2CppSystem.Delegate.Combine(Camera.onPostRender, postRenderCb).Cast<Camera.CameraCallback>();
+            SkillDiag.Log("skill-view-hooked", "skill view hook installed (Camera.onPreCull / onPostRender)", 1);
         }
         catch (Exception e)
         {
