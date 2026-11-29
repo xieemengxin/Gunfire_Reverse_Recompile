@@ -8,6 +8,7 @@ import tempfile
 
 from . import mesh
 from . import game_ids
+from . import monster_anims
 from . import modmeta
 from . import effects
 from . import skillspec as S
@@ -690,6 +691,56 @@ def _check_monsters(decls):
         if exp is not None and (not _is_int(exp) or exp < 0):
             raise DeclarationError(d["path"], d["lineno"], "%s 的 exp 必须是非负整数（击杀经验），得到 %r" % (where, exp))
         _check_monster_ai(d, skills, attacks)
+
+
+def _anim_steps(sk):
+    """技能（技能级时间线与每个节点的时间线）里的 monster_anim 步骤：[(位置说明, 步骤)]。"""
+    out = []
+    for ev, steps in sorted((sk.get("show") or {}).items()):
+        out += [("show[%s]" % ev, st) for st in steps if st.get("do") == "monster_anim"]
+    for n in sk.get("nodes", ()):
+        for ev, steps in sorted((n.get("show") or {}).items()):
+            out += [("%s.show[%s]" % (n["name"], ev), st) for st in steps if st.get("do") == "monster_anim"]
+    return out
+
+
+def _anim_vocab(d):
+    """骨架怪物的 Animator 触发器词表：声明了 model 时按 model.json 的 motion（动画跟着它），否则按骨架。返回 (词表或 None, 说明)。"""
+    motion = (d.get("model_data") or {}).get("motion")
+    if motion is not None:
+        return monster_anims.triggers_for(shape=motion), "模型 %d（model 的 motion）" % motion
+    info = monster_anims.skeleton_info(d["skeleton"])
+    what = "骨架 %d%s" % (d["skeleton"], "（%s，模型 %d）" % (info["name"], info["shape"]) if info else "")
+    return monster_anims.triggers_for(d["skeleton"]), what
+
+
+def _check_monster_anims(decls):
+    """monster_anim 的 trigger 对骨架的动画触发器词表（monster_anims：原版代码对这个模型的 Animator 设过的触发器）：
+    有词表时词表外的名字报错（CActionBase.Animator_SetTrigger 设一个不存在的触发器什么也不发生）；"Hit" 被 Animator_SetTrigger 直接丢掉，报错；
+    没有词表的骨架、state=（Animator 状态名，离线没有数据）给警告。一个技能被几只怪物用时按每只怪物的骨架分别核对。"""
+    skills = {d["sid"]: d for d in decls if d["kind"] == "skill" and d.get("host") == "monster"}
+    for d in sorted((d for d in decls if d["kind"] == "monster" and d.get("skeleton") is not None), key=lambda d: d["sid"]):
+        vocab, what = _anim_vocab(d)
+        for sid in d.get("skills") or ():
+            sk = skills.get(sid)
+            if sk is None:
+                continue
+            for where, st in _anim_steps(sk):
+                at = "monster %d 的技能 %d 的 %s" % (d["sid"], sid, where)
+                if st.get("trigger"):
+                    name = st["trigger"]
+                    if name in monster_anims.IGNORED:
+                        raise DeclarationError(sk["path"], sk["lineno"], "%s：monster_anim 的 trigger %r 会被游戏丢掉（CActionBase.Animator_SetTrigger 遇到 \"Hit\" 直接返回）" % (at, name))
+                    if vocab is None:
+                        _warn("%s:%s: %s：%s 没有动画触发器词表，monster_anim 的 trigger %r 没核对（名字不对时实机什么也不发生）"
+                              % (sk["path"], sk["lineno"], at, what, name))
+                    elif monster_anims.canonical(name) not in vocab:
+                        raise DeclarationError(sk["path"], sk["lineno"], "%s：monster_anim 的 trigger %r 不在%s的动画触发器里（%s）；"
+                                               "词表来自原版代码设过的触发器（sdk/gfmod_sdk/data/monster_anim_triggers.json），别的名字请用 state=（Animator 状态名）"
+                                               % (at, name, what, " / ".join(vocab)))
+                elif st.get("state"):
+                    _warn("%s:%s: %s：monster_anim 的 state %r 不核对（离线没有%s的 Animator 状态数据，名字不对时实机日志 skill monster_anim … state= 照打、动作不变）"
+                          % (sk["path"], sk["lineno"], at, st["state"], what))
 
 
 def _monster_client(d):
@@ -1443,6 +1494,7 @@ def build(src_dir, out_dir, compile_file=None, hero_check=_default_hero_check):
                     | _collect_hero_models(src_dir, decls, hero_check))
     assets = sorted(set(assets) | set(modmeta.validate(meta, src_dir)))   # 预览图随构建带上
     _check_hand_states(decls)
+    _check_monster_anims(decls)          # 要在 _collect_models 之后：声明了 model 的骨架怪物按 model 的 motion 取词表
     map_products = _build_maps(src_dir, decls)
     final_meta = dict(meta)
     final_meta["modules"] = modules

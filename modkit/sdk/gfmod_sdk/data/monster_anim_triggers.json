@@ -1,0 +1,10325 @@
+{
+"aliases": {
+"attack": "Attack"
+},
+"comment": "怪物骨架的动画触发器词表（monster_anim trigger 的构建期核对），由 gfmod_sdk.monster_anims 生成，勿手改",
+"ignored": [
+"Hit"
+],
+"shapes": {
+"2001": [
+"Attack"
+],
+"2002": [
+"Attack"
+],
+"2003": [
+"Attack"
+],
+"2004": [
+"Attack"
+],
+"2006": [
+"Attack",
+"JumpAttack",
+"JumpStart"
+],
+"2007": [
+"Attack",
+"JumpAttack",
+"JumpStart"
+],
+"2021": [
+"Attack",
+"AttackSpray",
+"ChargeAttack",
+"DodgeLeft",
+"DodgeRight",
+"SmashOver"
+],
+"2022": [
+"Attack",
+"AttackSpray",
+"ChargeAttack",
+"DodgeLeft",
+"DodgeRight",
+"SmashOver"
+],
+"2041": [
+"StartFiring"
+],
+"2043": [
+"StartFiring"
+],
+"2061": [
+"DodgeLeft",
+"DodgeRight",
+"ThrowHeavy"
+],
+"2062": [
+"DodgeLeft",
+"DodgeRight",
+"ThrowHeavy"
+],
+"2063": [
+"DodgeLeft",
+"DodgeRight",
+"ThrowHeavy"
+],
+"2064": [
+"DodgeLeft",
+"DodgeRight",
+"ThrowHeavy"
+],
+"2065": [
+"DodgeLeft",
+"DodgeRight",
+"ThrowHeavy"
+],
+"2081": [
+"Attack",
+"Attack2",
+"DodgeLeft",
+"DodgeRight",
+"Throw"
+],
+"2082": [
+"Attack",
+"Attack2",
+"DodgeLeft",
+"DodgeRight"
+],
+"2083": [
+"Attack",
+"DodgeLeft",
+"DodgeRight",
+"JumpAttack",
+"Throw"
+],
+"2084": [
+"Attack",
+"Attack2",
+"DodgeLeft",
+"DodgeRight"
+],
+"2085": [
+"Attack",
+"Attack2",
+"DodgeLeft",
+"DodgeRight"
+],
+"2086": [
+"Attack",
+"Attack2",
+"DodgeLeft",
+"DodgeRight"
+],
+"2087": [
+"Attack",
+"Attack2",
+"DodgeBack",
+"DodgeLeft",
+"DodgeRight"
+],
+"2088": [
+"Attack",
+"DodgeLeft",
+"DodgeRight",
+"JumpAttack",
+"Throw"
+],
+"2089": [
+"Attack",
+"Attack2",
+"DodgeBack",
+"DodgeForward",
+"DodgeLeft",
+"DodgeRight",
+"Fly",
+"Round"
+],
+"2091": [
+"Attack",
+"Dash",
+"DodgeLeft",
+"DodgeRight"
+],
+"2096": [
+"Attack",
+"DodgeLeft",
+"DodgeRight",
+"JumpAttack",
+"Throw"
+],
+"2098": [
+"Attack",
+"Attack2",
+"DodgeLeft",
+"DodgeRight",
+"Throw"
+],
+"2099": [
+"Attack",
+"DodgeLeft",
+"DodgeRight",
+"JumpAttack",
+"Throw"
+],
+"2101": [
+"DodgeLeft",
+"DodgeRight",
+"FastFire",
+"Reload"
+],
+"2102": [
+"Reload",
+"ShieldFire"
+],
+"2103": [
+"DodgeLeft",
+"DodgeRight",
+"FastFire",
+"Reload"
+],
+"2105": [
+"DodgeLeft",
+"DodgeRight",
+"FastFire",
+"Reload"
+],
+"2106": [
+"DodgeLeft",
+"DodgeRight",
+"FastFire",
+"Reload",
+"ShieldFire"
+],
+"2107": [
+"Reload",
+"ShieldFire"
+],
+"2108": [
+"DodgeLeft",
+"DodgeRight",
+"FastFire",
+"Reload"
+],
+"2109": [
+"DodgeLeft",
+"DodgeRight",
+"FastFire",
+"Reload"
+],
+"2110": [
+"DodgeLeft",
+"DodgeRight",
+"FastFire",
+"Reload"
+],
+"2112": [
+"DodgeLeft",
+"DodgeRight",
+"FastFire",
+"JellyfishAttack",
+"Reload",
+"reset"
+],
+"2121": [
+"Attack",
+"DodgeLeft",
+"DodgeRight",
+"Throw"
+],
+"2122": [
+"Attack",
+"Rush",
+"RushOver",
+"Shoot"
+],
+"2123": [
+"Attack",
+"ShieldAttack"
+],
+"2124": [
+"Attack",
+"Reload"
+],
+"2125": [
+"Attack",
+"HitGround",
+"ShieldAttack"
+],
+"2126": [
+"DodgeLeft",
+"DodgeRight",
+"EliteFire",
+"ShieldAttack"
+],
+"2127": [
+"Attack",
+"ShieldAttack"
+],
+"2128": [
+"DodgeLeft",
+"DodgeRight",
+"EliteFire",
+"ShieldAttack"
+],
+"2131": [
+"Reload",
+"ShieldAttack",
+"StartFiring"
+],
+"2133": [
+"AttackL",
+"AttackR",
+"AttackT",
+"Dive",
+"DiveOver",
+"DoubleAtt",
+"Firing",
+"Leap",
+"TripleAtt",
+"TripleAtt1",
+"TripleAtt2",
+"TripleAtt3",
+"TripleAtt4"
+],
+"2134": [
+"Attack",
+"HitWall",
+"Rush",
+"RushOver"
+],
+"2135": [
+"Attack",
+"Attack2",
+"DodgeForward",
+"DodgeLeft",
+"DodgeRight",
+"Fly",
+"HookSlam"
+],
+"2141": [
+"DodgeLeft",
+"DodgeRight",
+"FastFire",
+"MeleeAttack",
+"Reload"
+],
+"2142": [
+"Attack",
+"DodgeLeft",
+"DodgeRight",
+"Fire",
+"Reload"
+],
+"2143": [
+"DodgeLeft",
+"DodgeRight",
+"FastFire",
+"MeleeAttack",
+"Reload",
+"ThrowFire",
+"TribleFire"
+],
+"2144": [
+"DodgeLeft",
+"DodgeRight",
+"FastFire",
+"MeleeAttack",
+"Reload"
+],
+"2145": [
+"DodgeLeft",
+"DodgeRight",
+"FastFire",
+"MeleeAttack",
+"Reload",
+"ThrowFire",
+"TribleFire"
+],
+"2161": [
+"Attack",
+"DodgeLeft",
+"DodgeRight",
+"Fire",
+"Reload",
+"SquatFire"
+],
+"2162": [
+"Attack",
+"DodgeLeft",
+"DodgeRight",
+"Reload",
+"SquatFire"
+],
+"2163": [
+"Attack",
+"DodgeLeft",
+"DodgeRight",
+"Fire",
+"Reload",
+"SquatFire"
+],
+"2164": [
+"Attack",
+"PostDodge",
+"PreDodge",
+"Reload",
+"SquatFire"
+],
+"2165": [
+"Attack",
+"Fire",
+"PostDodge",
+"PreDodge",
+"Reload",
+"SquatFire"
+],
+"2181": [
+"Attack",
+"Back",
+"HugeFire",
+"Pull"
+],
+"2182": [
+"Attack",
+"HugeFire"
+],
+"2183": [
+"Attack",
+"Dash",
+"Quake_Start"
+],
+"2201": [
+"Attack",
+"Fire",
+"FireAround",
+"Reload"
+],
+"2202": [
+"Reload",
+"ShieldAttack"
+],
+"2203": [
+"FireLeft",
+"FireRight",
+"Reload",
+"ShieldAttack"
+],
+"2205": [
+"Attack",
+"Boom",
+"Fire",
+"Reload"
+],
+"2206": [
+"FireLeft",
+"FireRight",
+"JumpAttack",
+"Reload",
+"ShieldAttack",
+"StartFire",
+"sweeping_fire"
+],
+"2208": [
+"Reload"
+],
+"2221": [
+"Attack",
+"DodgeLeft",
+"DodgeRight"
+],
+"2222": [
+"Attack",
+"DodgeLeft",
+"DodgeRight"
+],
+"2223": [
+"Attack",
+"DodgeLeft",
+"DodgeRight"
+],
+"2224": [
+"Attack",
+"DodgeLeft",
+"DodgeRight"
+],
+"2225": [
+"Attack",
+"Charge"
+],
+"2226": [
+"Charge"
+],
+"2241": [
+"Attack",
+"DodgeBack",
+"DodgeLeft",
+"DodgeRight",
+"Throw",
+"ThrowHeavy"
+],
+"2242": [
+"Attack",
+"DodgeBack",
+"DodgeLeft",
+"DodgeRight",
+"Throw",
+"ThrowHeavy"
+],
+"2243": [
+"Attack",
+"DodgeBack",
+"DodgeLeft",
+"DodgeRight",
+"Throw",
+"ThrowHeavy"
+],
+"2244": [
+"Attack",
+"DodgeBack",
+"DodgeLeft",
+"DodgeRight",
+"Throw",
+"ThrowHeavy"
+],
+"2245": [
+"Attack",
+"DodgeBack",
+"DodgeLeft",
+"DodgeRight",
+"Throw",
+"ThrowHeavy"
+],
+"2246": [
+"DodgeBack",
+"DodgeLeft",
+"DodgeRight"
+],
+"2281": [
+"ThrowHeavy"
+],
+"2282": [
+"HugeFire"
+],
+"2283": [
+"DodgeLeft",
+"DodgeRight",
+"Prepare",
+"ThrowHeavy"
+],
+"2285": [
+"Summon",
+"ThrowHeavy"
+],
+"2301": [
+"Attack",
+"DodgeLeft",
+"DodgeRight"
+],
+"2321": [
+"Attack"
+],
+"2341": [
+"Attack"
+],
+"2342": [
+"Attack"
+],
+"2343": [
+"Attack"
+],
+"2344": [
+"Attack"
+],
+"2345": [
+"Attack"
+],
+"2346": [
+"Attack"
+],
+"2348": [
+"Attack"
+],
+"2361": [
+"Attack",
+"Back",
+"DodgeLeft",
+"DodgeRight",
+"Show"
+],
+"2381": [
+"Attack",
+"Attack02",
+"Fire01",
+"KnightDie",
+"KnightFire",
+"MountDie",
+"PartDie",
+"Reload",
+"Rush",
+"zadi"
+],
+"2383": [
+"Attack",
+"Attack02",
+"Fire01",
+"KnightDie",
+"KnightFire",
+"MountDie",
+"PartDie",
+"Reload",
+"Rush",
+"zadi"
+],
+"2385": [
+"KnightFire",
+"Reload"
+],
+"2386": [
+"Attack",
+"Attack02",
+"Dive",
+"DodgeBack",
+"Fire01",
+"Fire03",
+"KnightDie",
+"MountDie",
+"PartDie",
+"zadi"
+],
+"2387": [
+"Fire03",
+"Reload"
+],
+"2388": [
+"Attack02",
+"DodgeBack",
+"Fire01",
+"zadi"
+],
+"2401": [
+"Fire1",
+"Fire2",
+"Fire3"
+],
+"2403": [
+"Fire1",
+"Fire2",
+"Fire3"
+],
+"2421": [
+"Attack"
+],
+"2422": [
+"Attack",
+"Rush",
+"RushOver",
+"RushStart",
+"Shot"
+],
+"2423": [
+"Attack"
+],
+"3001": [
+"Attack",
+"Rush",
+"RushOver",
+"RushStart"
+],
+"3004": [
+"Attack"
+],
+"3021": [
+"Attack",
+"AttackSpray",
+"ChargeAttack",
+"DodgeLeft",
+"DodgeRight",
+"FlyAttack",
+"FlyOver",
+"SmashOver"
+],
+"3083": [
+"Attack",
+"Attack02",
+"DodgeLeft",
+"DodgeRight",
+"JumpAttack",
+"Rush",
+"RushOver",
+"Throw"
+],
+"3087": [
+"Attack",
+"Attack2",
+"DodgeBack",
+"DodgeLeft",
+"DodgeRight",
+"Rush",
+"Throw"
+],
+"3089": [
+"Attack",
+"Attack2",
+"DodgeBack",
+"DodgeLeft",
+"DodgeRight",
+"Rush",
+"Throw"
+],
+"3123": [
+"Attack",
+"HitGround",
+"ShieldAttack"
+],
+"3125": [
+"Attack",
+"EliteFire",
+"HitGround",
+"ShieldAttack"
+],
+"3126": [
+"Attack",
+"DodgeLeft",
+"DodgeRight",
+"EliteFire",
+"RushAttack",
+"ShieldAttack"
+],
+"3128": [
+"DodgeLeft",
+"DodgeRight",
+"EliteFire",
+"ShieldAttack"
+],
+"3134": [
+"Attack",
+"HitWall",
+"Rush",
+"RushOver",
+"Shoot",
+"heal"
+],
+"3142": [
+"Attack",
+"DodgeLeft",
+"DodgeRight",
+"Fire",
+"FirstSkill",
+"Reload",
+"SecondSkill"
+],
+"3164": [
+"Attack",
+"Fire",
+"IllusionEnd",
+"PreDodge",
+"SquatFire"
+],
+"3165": [
+"Attack",
+"SquatFire"
+],
+"3183": [
+"Assault",
+"Assault_Newstage",
+"Attack",
+"Attack_Newstage",
+"Dash",
+"Dash_NewStage",
+"Halt_0",
+"Halt_1",
+"Quake_NewStage",
+"Quake_Start",
+"StageChange",
+"StageChange_End"
+],
+"3201": [
+"Attack",
+"Fire",
+"Reload"
+],
+"3203": [
+"Fire",
+"FireLeft",
+"FireMid",
+"FireRight",
+"Reload",
+"RepelBack",
+"ShieldAttack"
+],
+"3242": [
+"DodgeBack",
+"DodgeLeft",
+"DodgeRight",
+"DoubleFire",
+"HeavyAttack",
+"HugeFire",
+"Throw"
+],
+"3281": [
+"ChangeShader",
+"ChangeShaderOver",
+"Dodge",
+"DodgeLeft",
+"HugeFire",
+"ThrowHeavy"
+],
+"3282": [
+"Attack",
+"DoubleFire",
+"HugeFire"
+],
+"3283": [
+"DodgeLeft",
+"DodgeRight",
+"Prepare",
+"ThrowHeavy"
+],
+"3299": [
+"Attack",
+"DoubleFire",
+"HugeFire"
+],
+"3381": [
+"Attack",
+"Fire01",
+"Fire02",
+"MountDie",
+"Reload",
+"Rush",
+"RushEnd",
+"RushOver",
+"RushReady",
+"SummonMount",
+"SummonShield"
+],
+"3382": [
+"Attack",
+"Fire01",
+"Fire02",
+"MountDie",
+"Reload",
+"Rush",
+"RushEnd",
+"RushOver",
+"RushReady",
+"SummonMount",
+"SummonShield"
+],
+"3385": [
+"Attack",
+"Attack02",
+"Fire01",
+"KnightFire",
+"Rush",
+"zadi"
+],
+"3386": [
+"Attack",
+"Attack02",
+"Dive",
+"DiveToLand",
+"Fire01",
+"KnightDie",
+"LandAttack",
+"MountDie",
+"PartDie",
+"SkyDive",
+"ToSky"
+],
+"3401": [
+"Fire1",
+"Fire2",
+"Fire3"
+],
+"3421": [
+"Attack",
+"JumpStart",
+"Recall",
+"Shot",
+"Summon"
+],
+"3901": [
+"Attack",
+"AttackBarrel",
+"AttackSingle",
+"GroundPound",
+"JumpPound",
+"Summon"
+],
+"3902": [
+"1to2",
+"2to3",
+"BreakHand",
+"HandPUsh",
+"HeavyPound_over",
+"HeavyPound_start",
+"MissileSummon_start",
+"MissionSummon_over",
+"RuneSummon",
+"RuneSummon_over",
+"SinglePound",
+"Sweep_L",
+"Sweep_R"
+],
+"3911": [
+"Heavypound",
+"Pushback",
+"Shoot",
+"Sprayleft",
+"Sprayright"
+],
+"3912": [
+"Heavypound",
+"Pushback",
+"Shoot",
+"Sprayleft",
+"Sprayright"
+],
+"3913": [
+"ArmFireEnd",
+"ArmFireL",
+"ArmFireR",
+"ArmFireStart",
+"FireEnd",
+"FireStart",
+"HitGround",
+"LaserEnd",
+"LaserStart",
+"Summon",
+"crack"
+],
+"3915": [
+"Attack",
+"Fire"
+],
+"3916": [
+"Fire"
+],
+"3917": [
+"Attack",
+"Dive",
+"Dodge",
+"HaltDodging",
+"SingleShot",
+"SpinStart",
+"Summon",
+"TripleShot"
+],
+"3921": [
+"3Far",
+"8Rush",
+"Far",
+"Rush",
+"Sweep",
+"SweepR"
+],
+"3924": [
+"Attack01",
+"Attack02",
+"Blink",
+"BlinkOver",
+"Charge",
+"ChargeEnd",
+"End",
+"FakeWalk",
+"Fire01",
+"Fire02",
+"Fire03",
+"Flash",
+"Halt",
+"Phase6",
+"Reach",
+"Rush"
+],
+"3926": [
+"Attack01",
+"Attack02",
+"Blink",
+"BlinkOver",
+"Charge",
+"ChargeEnd",
+"Fire01",
+"Fire02",
+"Fire03",
+"Halt",
+"Reach",
+"Rush"
+],
+"3931": [
+"Attack01",
+"ChargeEnd",
+"Fire01",
+"Halt",
+"Heavypound"
+],
+"3932": [
+"Attack",
+"AttackBarrel",
+"AttackSingle",
+"GroundPound",
+"JumpPound"
+],
+"3933": [
+"Attack",
+"Dive",
+"Dodge",
+"HaltDodging",
+"SingleShot",
+"Summon",
+"TripleShot"
+],
+"3934": [
+"Attack01",
+"Attack02",
+"Blink",
+"BlinkOver",
+"Fire01",
+"Fire02",
+"Fire03",
+"Halt",
+"Reach"
+],
+"5535": [
+"Attack"
+]
+},
+"skeletons": {
+"10221": {
+"data_sid": 1022,
+"name": "纯血木桩",
+"shape": 3083,
+"skills": [
+0
+],
+"triggers": [
+"Attack",
+"Attack02",
+"DodgeLeft",
+"DodgeRight",
+"JumpAttack",
+"Rush",
+"RushOver",
+"Throw"
+]
+},
+"10231": {
+"data_sid": 1023,
+"name": "护盾木桩",
+"shape": 3083,
+"skills": [
+0
+],
+"triggers": [
+"Attack",
+"Attack02",
+"DodgeLeft",
+"DodgeRight",
+"JumpAttack",
+"Rush",
+"RushOver",
+"Throw"
+]
+},
+"10241": {
+"data_sid": 1024,
+"name": "护甲木桩",
+"shape": 3083,
+"skills": [
+0
+],
+"triggers": [
+"Attack",
+"Attack02",
+"DodgeLeft",
+"DodgeRight",
+"JumpAttack",
+"Rush",
+"RushOver",
+"Throw"
+]
+},
+"10251": {
+"data_sid": 1022,
+"name": "纯血木桩(可位移)",
+"shape": 3083,
+"skills": [
+0
+],
+"triggers": [
+"Attack",
+"Attack02",
+"DodgeLeft",
+"DodgeRight",
+"JumpAttack",
+"Rush",
+"RushOver",
+"Throw"
+]
+},
+"10321": {
+"data_sid": 1025,
+"name": "纯血小木桩",
+"shape": 2101,
+"skills": [
+0
+],
+"triggers": [
+"DodgeLeft",
+"DodgeRight",
+"FastFire",
+"Reload"
+]
+},
+"10322": {
+"data_sid": 1028,
+"name": "纯血小木桩(可击杀)",
+"shape": 2101,
+"skills": [
+0,
+5355
+],
+"triggers": [
+"DodgeLeft",
+"DodgeRight",
+"FastFire",
+"Reload"
+]
+},
+"10331": {
+"data_sid": 1026,
+"name": "护盾小木桩",
+"shape": 2101,
+"skills": [
+0
+],
+"triggers": [
+"DodgeLeft",
+"DodgeRight",
+"FastFire",
+"Reload"
+]
+},
+"10341": {
+"data_sid": 1027,
+"name": "护甲小木桩",
+"shape": 2101,
+"skills": [
+0
+],
+"triggers": [
+"DodgeLeft",
+"DodgeRight",
+"FastFire",
+"Reload"
+]
+},
+"10351": {
+"data_sid": 1025,
+"name": "纯血小木桩(可位移)",
+"shape": 2101,
+"skills": [
+0
+],
+"triggers": [
+"DodgeLeft",
+"DodgeRight",
+"FastFire",
+"Reload"
+]
+},
+"20011": {
+"data_sid": 2001,
+"name": "魔化 独角金龟",
+"shape": 2001,
+"skills": [
+20011
+],
+"triggers": [
+"Attack"
+]
+},
+"20012": {
+"data_sid": 2001,
+"name": "魔化 独角金龟",
+"shape": 2001,
+"skills": [
+20011
+],
+"triggers": [
+"Attack"
+]
+},
+"20013": {
+"data_sid": 2001,
+"name": "魔化 独角金龟",
+"shape": 2001,
+"skills": [
+20011
+],
+"triggers": [
+"Attack"
+]
+},
+"20014": {
+"data_sid": 2001,
+"name": "魔化 独角金龟",
+"shape": 2001,
+"skills": [
+20011
+],
+"triggers": [
+"Attack"
+]
+},
+"20021": {
+"data_sid": 2002,
+"name": "大漠幼豚",
+"shape": 2002,
+"skills": [
+20021
+],
+"triggers": [
+"Attack"
+]
+},
+"20022": {
+"data_sid": 2002,
+"name": "大漠幼豚",
+"shape": 2002,
+"skills": [
+20021
+],
+"triggers": [
+"Attack"
+]
+},
+"20023": {
+"data_sid": 2002,
+"name": "大漠幼豚",
+"shape": 2002,
+"skills": [
+20021
+],
+"triggers": [
+"Attack"
+]
+},
+"20031": {
+"data_sid": 2003,
+"name": "灯笼鬼",
+"shape": 2003,
+"skills": [
+20031
+],
+"triggers": [
+"Attack"
+]
+},
+"20041": {
+"data_sid": 2004,
+"name": "自爆灯笼鬼",
+"shape": 2004,
+"skills": [
+4083,
+20041,
+20042,
+20043,
+30041
+],
+"triggers": [
+"Attack"
+]
+},
+"20042": {
+"data_sid": 2004,
+"name": "自爆灯笼鬼",
+"shape": 2004,
+"skills": [
+4083,
+20041,
+20042,
+20043,
+30041
+],
+"triggers": [
+"Attack"
+]
+},
+"20061": {
+"data_sid": 2006,
+"name": "寄居蟹",
+"shape": 2006,
+"skills": [
+5311,
+20061,
+20062
+],
+"triggers": [
+"Attack",
+"JumpAttack",
+"JumpStart"
+]
+},
+"20071": {
+"data_sid": 2007,
+"name": "寄居蟹",
+"shape": 2007,
+"skills": [
+20061,
+20062
+],
+"triggers": [
+"Attack",
+"JumpAttack",
+"JumpStart"
+]
+},
+"20211": {
+"data_sid": 2021,
+"name": "大漠土狼",
+"shape": 2021,
+"skills": [
+20211,
+20212,
+20213,
+38028,
+38029
+],
+"triggers": [
+"Attack",
+"AttackSpray",
+"ChargeAttack",
+"DodgeLeft",
+"DodgeRight",
+"SmashOver"
+]
+},
+"20212": {
+"data_sid": 2021,
+"name": "大漠土狼",
+"shape": 2021,
+"skills": [
+20211,
+20212,
+20213,
+38028,
+38029
+],
+"triggers": [
+"Attack",
+"AttackSpray",
+"ChargeAttack",
+"DodgeLeft",
+"DodgeRight",
+"SmashOver"
+]
+},
+"20221": {
+"data_sid": 2022,
+"name": "大漠土狼",
+"shape": 2022,
+"skills": [
+4176,
+20221,
+20222,
+20223,
+20225,
+20226,
+38028,
+38029
+],
+"triggers": [
+"Attack",
+"AttackSpray",
+"ChargeAttack",
+"DodgeLeft",
+"DodgeRight",
+"SmashOver"
+]
+},
+"20411": {
+"data_sid": 2041,
+"name": "大漠沙虫",
+"shape": 2041,
+"skills": [
+4082,
+20411,
+20412
+],
+"triggers": [
+"StartFiring"
+]
+},
+"20421": {
+"data_sid": 2042,
+"name": "大漠沙虫",
+"shape": 2041,
+"skills": [
+4082,
+20411,
+20412
+],
+"triggers": [
+"StartFiring"
+]
+},
+"20422": {
+"data_sid": 2042,
+"name": "大漠沙虫",
+"shape": 2041,
+"skills": [
+4082,
+20411,
+20412
+],
+"triggers": [
+"StartFiring"
+]
+},
+"20431": {
+"data_sid": 2043,
+"name": "#大漠飞虫",
+"shape": 2043,
+"skills": [
+20431,
+20432
+],
+"triggers": [
+"StartFiring"
+]
+},
+"20441": {
+"data_sid": 2044,
+"name": "大漠飞虫",
+"shape": 2043,
+"skills": [
+20431,
+20432
+],
+"triggers": [
+"StartFiring"
+]
+},
+"20451": {
+"data_sid": 2045,
+"name": "#【第五幕】大漠飞虫",
+"shape": 2045,
+"skills": [
+20451,
+20452
+],
+"triggers": []
+},
+"20611": {
+"data_sid": 2061,
+"name": "魔化 投雷散兵",
+"shape": 2061,
+"skills": [
+20611,
+38021,
+38022
+],
+"triggers": [
+"DodgeLeft",
+"DodgeRight",
+"ThrowHeavy"
+]
+},
+"20612": {
+"data_sid": 2061,
+"name": "魔化 投雷散兵",
+"shape": 2061,
+"skills": [
+20611,
+38021,
+38022
+],
+"triggers": [
+"DodgeLeft",
+"DodgeRight",
+"ThrowHeavy"
+]
+},
+"20621": {
+"data_sid": 2062,
+"name": "魔化 火雷散兵",
+"shape": 2062,
+"skills": [
+20621,
+38021,
+38022
+],
+"triggers": [
+"DodgeLeft",
+"DodgeRight",
+"ThrowHeavy"
+]
+},
+"20622": {
+"data_sid": 2062,
+"name": "魔化 火雷散兵",
+"shape": 2062,
+"skills": [
+20621,
+38021,
+38022
+],
+"triggers": [
+"DodgeLeft",
+"DodgeRight",
+"ThrowHeavy"
+]
+},
+"20631": {
+"data_sid": 2063,
+"name": "魔化 电雷散兵",
+"shape": 2063,
+"skills": [
+20631,
+38021,
+38022
+],
+"triggers": [
+"DodgeLeft",
+"DodgeRight",
+"ThrowHeavy"
+]
+},
+"20641": {
+"data_sid": 2064,
+"name": "魔化 毒雷散兵",
+"shape": 2064,
+"skills": [
+20641,
+38021,
+38022
+],
+"triggers": [
+"DodgeLeft",
+"DodgeRight",
+"ThrowHeavy"
+]
+},
+"20642": {
+"data_sid": 2064,
+"name": "魔化 毒雷散兵",
+"shape": 2064,
+"skills": [
+20641,
+38021,
+38022
+],
+"triggers": [
+"DodgeLeft",
+"DodgeRight",
+"ThrowHeavy"
+]
+},
+"20651": {
+"data_sid": 2065,
+"name": "渔夫",
+"shape": 2065,
+"skills": [
+20651,
+38021,
+38022,
+38036,
+38037
+],
+"triggers": [
+"DodgeLeft",
+"DodgeRight",
+"ThrowHeavy"
+]
+},
+"20652": {
+"data_sid": 2065,
+"name": "渔夫",
+"shape": 2065,
+"skills": [
+20651,
+38021,
+38022,
+38036,
+38037
+],
+"triggers": [
+"DodgeLeft",
+"DodgeRight",
+"ThrowHeavy"
+]
+},
+"20811": {
+"data_sid": 2081,
+"name": "魔化 徒甲兵",
+"shape": 2081,
+"skills": [
+20811,
+20812,
+20813,
+38021,
+38022
+],
+"triggers": [
+"Attack",
+"Attack2",
+"DodgeLeft",
+"DodgeRight",
+"Throw"
+]
+},
+"20812": {
+"data_sid": 2081,
+"name": "魔化 徒甲兵",
+"shape": 2081,
+"skills": [
+20811,
+20812,
+20813,
+38021,
+38022
+],
+"triggers": [
+"Attack",
+"Attack2",
+"DodgeLeft",
+"DodgeRight",
+"Throw"
+]
+},
+"20821": {
+"data_sid": 2082,
+"name": "魔化 徒甲兵",
+"shape": 2082,
+"skills": [
+20821,
+20822,
+38021,
+38022
+],
+"triggers": [
+"Attack",
+"Attack2",
+"DodgeLeft",
+"DodgeRight"
+]
+},
+"20831": {
+"data_sid": 2083,
+"name": "魔化 右矛兵",
+"shape": 2083,
+"skills": [
+20831,
+20832,
+20834,
+38021,
+38022
+],
+"triggers": [
+"Attack",
+"DodgeLeft",
+"DodgeRight",
+"JumpAttack",
+"Throw"
+]
+},
+"20832": {
+"data_sid": 2083,
+"name": "魔化 右矛兵",
+"shape": 2083,
+"skills": [
+20831,
+20832,
+20834,
+38021,
+38022
+],
+"triggers": [
+"Attack",
+"DodgeLeft",
+"DodgeRight",
+"JumpAttack",
+"Throw"
+]
+},
+"20833": {
+"data_sid": 2083,
+"name": "魔化 右矛兵",
+"shape": 2083,
+"skills": [
+20831,
+20832,
+20834,
+38021,
+38022
+],
+"triggers": [
+"Attack",
+"DodgeLeft",
+"DodgeRight",
+"JumpAttack",
+"Throw"
+]
+},
+"20834": {
+"data_sid": 2083,
+"name": "魔化 右矛兵",
+"shape": 2083,
+"skills": [
+20831,
+20832,
+20834,
+38021,
+38022
+],
+"triggers": [
+"Attack",
+"DodgeLeft",
+"DodgeRight",
+"JumpAttack",
+"Throw"
+]
+},
+"20841": {
+"data_sid": 2084,
+"name": "流寇刀手",
+"shape": 2084,
+"skills": [
+20811,
+20841,
+20842,
+38023,
+38024
+],
+"triggers": [
+"Attack",
+"Attack2",
+"DodgeLeft",
+"DodgeRight"
+]
+},
+"20851": {
+"data_sid": 2085,
+"name": "流寇电刀手",
+"shape": 2085,
+"skills": [
+20821,
+20851,
+20852,
+38023,
+38024
+],
+"triggers": [
+"Attack",
+"Attack2",
+"DodgeLeft",
+"DodgeRight"
+]
+},
+"20852": {
+"data_sid": 2085,
+"name": "流寇电刀手",
+"shape": 2085,
+"skills": [
+20821,
+20851,
+20852,
+38023,
+38024
+],
+"triggers": [
+"Attack",
+"Attack2",
+"DodgeLeft",
+"DodgeRight"
+]
+},
+"20861": {
+"data_sid": 2086,
+"name": "流寇火炬手",
+"shape": 2086,
+"skills": [
+20861,
+20862,
+38023,
+38024
+],
+"triggers": [
+"Attack",
+"Attack2",
+"DodgeLeft",
+"DodgeRight"
+]
+},
+"20871": {
+"data_sid": 2087,
+"name": "鲶人武士",
+"shape": 2087,
+"skills": [
+20871,
+20872,
+38031,
+38032,
+38035
+],
+"triggers": [
+"Attack",
+"Attack2",
+"DodgeBack",
+"DodgeLeft",
+"DodgeRight"
+]
+},
+"20872": {
+"data_sid": 2087,
+"name": "鲶人武士",
+"shape": 2087,
+"skills": [
+20871,
+20872,
+38031,
+38032,
+38035
+],
+"triggers": [
+"Attack",
+"Attack2",
+"DodgeBack",
+"DodgeLeft",
+"DodgeRight"
+]
+},
+"20873": {
+"data_sid": 2087,
+"name": "鲶人武士",
+"shape": 2087,
+"skills": [
+20871,
+20872,
+38031,
+38032,
+38035
+],
+"triggers": [
+"Attack",
+"Attack2",
+"DodgeBack",
+"DodgeLeft",
+"DodgeRight"
+]
+},
+"20881": {
+"data_sid": 2088,
+"name": "魔化 右矛兵",
+"shape": 2088,
+"skills": [
+4120,
+20831,
+20832,
+20834,
+38021,
+38022
+],
+"triggers": [
+"Attack",
+"DodgeLeft",
+"DodgeRight",
+"JumpAttack",
+"Throw"
+]
+},
+"20891": {
+"data_sid": 2089,
+"name": "六耳",
+"shape": 2089,
+"skills": [
+20891,
+20892,
+20893,
+20894,
+20897,
+20898,
+20899,
+38036,
+38037,
+38038
+],
+"triggers": [
+"Attack",
+"Attack2",
+"DodgeBack",
+"DodgeForward",
+"DodgeLeft",
+"DodgeRight",
+"Fly",
+"Round"
+]
+},
+"20911": {
+"data_sid": 2091,
+"name": "魔化 左枪兵",
+"shape": 2091,
+"skills": [
+20911,
+20912,
+38021,
+38022
+],
+"triggers": [
+"Attack",
+"Dash",
+"DodgeLeft",
+"DodgeRight"
+]
+},
+"20961": {
+"data_sid": 2096,
+"name": "魔化 右矛兵",
+"shape": 2096,
+"skills": [
+4221,
+20831,
+20832,
+20834,
+38021,
+38022
+],
+"triggers": [
+"Attack",
+"DodgeLeft",
+"DodgeRight",
+"JumpAttack",
+"Throw"
+]
+},
+"20981": {
+"data_sid": 2098,
+"name": "#NT#【出生测试】小型近战怪",
+"shape": 2098,
+"skills": [
+20811,
+20812,
+20813,
+38021,
+38022
+],
+"triggers": [
+"Attack",
+"Attack2",
+"DodgeLeft",
+"DodgeRight",
+"Throw"
+]
+},
+"20991": {
+"data_sid": 2099,
+"name": "新手指引持矛近战怪",
+"shape": 2099,
+"skills": [
+20831,
+20832,
+20834,
+38021,
+38022
+],
+"triggers": [
+"Attack",
+"DodgeLeft",
+"DodgeRight",
+"JumpAttack",
+"Throw"
+]
+},
+"21011": {
+"data_sid": 2101,
+"name": "魔化 左弩兵",
+"shape": 2101,
+"skills": [
+21011,
+38011,
+38021,
+38022
+],
+"triggers": [
+"DodgeLeft",
+"DodgeRight",
+"FastFire",
+"Reload"
+]
+},
+"21012": {
+"data_sid": 2101,
+"name": "魔化 左弩兵",
+"shape": 2101,
+"skills": [
+21011,
+38011,
+38021,
+38022
+],
+"triggers": [
+"DodgeLeft",
+"DodgeRight",
+"FastFire",
+"Reload"
+]
+},
+"21013": {
+"data_sid": 2101,
+"name": "魔化 左弩兵",
+"shape": 2101,
+"skills": [
+21011,
+38011,
+38021,
+38022
+],
+"triggers": [
+"DodgeLeft",
+"DodgeRight",
+"FastFire",
+"Reload"
+]
+},
+"21021": {
+"data_sid": 2102,
+"name": "魔化 徒盾弩兵",
+"shape": 2102,
+"skills": [
+4044,
+21021,
+21022,
+21023,
+21024,
+38012
+],
+"triggers": [
+"Reload",
+"ShieldFire"
+]
+},
+"21022": {
+"data_sid": 2102,
+"name": "魔化 徒盾弩兵",
+"shape": 2102,
+"skills": [
+4044,
+21021,
+21022,
+21023,
+21024,
+38012
+],
+"triggers": [
+"Reload",
+"ShieldFire"
+]
+},
+"21031": {
+"data_sid": 2103,
+"name": "马贼枪手",
+"shape": 2103,
+"skills": [
+21031,
+38017,
+38023,
+38024
+],
+"triggers": [
+"DodgeLeft",
+"DodgeRight",
+"FastFire",
+"Reload"
+]
+},
+"21051": {
+"data_sid": 2105,
+"name": "鲶人枪手",
+"shape": 2105,
+"skills": [
+21051,
+38019,
+38031,
+38032
+],
+"triggers": [
+"DodgeLeft",
+"DodgeRight",
+"FastFire",
+"Reload"
+]
+},
+"21061": {
+"data_sid": 2106,
+"name": "鲶人蚌兵",
+"shape": 2106,
+"skills": [
+4045,
+21061,
+21062,
+38012,
+38017,
+38031,
+38032
+],
+"triggers": [
+"DodgeLeft",
+"DodgeRight",
+"FastFire",
+"Reload",
+"ShieldFire"
+]
+},
+"21062": {
+"data_sid": 2106,
+"name": "鲶人蚌兵",
+"shape": 2106,
+"skills": [
+4045,
+21061,
+21062,
+38012,
+38017,
+38031,
+38032
+],
+"triggers": [
+"DodgeLeft",
+"DodgeRight",
+"FastFire",
+"Reload",
+"ShieldFire"
+]
+},
+"21071": {
+"data_sid": 2107,
+"name": "魔化 徒盾弩兵",
+"shape": 2107,
+"skills": [
+4044,
+4120,
+21021,
+21022,
+21023,
+21024,
+38012
+],
+"triggers": [
+"Reload",
+"ShieldFire"
+]
+},
+"21081": {
+"data_sid": 2108,
+"name": "玉面火枪手",
+"shape": 2108,
+"skills": [
+21081,
+38020,
+38036,
+38037
+],
+"triggers": [
+"DodgeLeft",
+"DodgeRight",
+"FastFire",
+"Reload"
+]
+},
+"21091": {
+"data_sid": 2109,
+"name": "玉面雷枪手",
+"shape": 2109,
+"skills": [
+21091,
+38020,
+38036,
+38037
+],
+"triggers": [
+"DodgeLeft",
+"DodgeRight",
+"FastFire",
+"Reload"
+]
+},
+"21101": {
+"data_sid": 2110,
+"name": "玉面毒枪手",
+"shape": 2110,
+"skills": [
+21101,
+38020,
+38036,
+38037
+],
+"triggers": [
+"DodgeLeft",
+"DodgeRight",
+"FastFire",
+"Reload"
+]
+},
+"21111": {
+"data_sid": 2111,
+"name": "玉面火枪手",
+"shape": 2108,
+"skills": [
+21111,
+38020,
+38036,
+38037
+],
+"triggers": [
+"DodgeLeft",
+"DodgeRight",
+"FastFire",
+"Reload"
+]
+},
+"21121": {
+"data_sid": 2112,
+"name": "剧毒鲶兵",
+"shape": 2112,
+"skills": [
+5310,
+21061,
+21121,
+21122,
+21123,
+21124,
+38012,
+38017,
+38031,
+38032
+],
+"triggers": [
+"DodgeLeft",
+"DodgeRight",
+"FastFire",
+"JellyfishAttack",
+"Reload",
+"reset"
+]
+},
+"21211": {
+"data_sid": 2121,
+"name": "中型近战怪",
+"shape": 2121,
+"skills": [
+7109,
+7110,
+21211,
+21212
+],
+"triggers": [
+"Attack",
+"DodgeLeft",
+"DodgeRight",
+"Throw"
+]
+},
+"21221": {
+"data_sid": 2122,
+"name": "黑面流寇",
+"shape": 2122,
+"skills": [
+4062,
+4111,
+21221,
+21222,
+21223,
+21224
+],
+"triggers": [
+"Attack",
+"Rush",
+"RushOver",
+"Shoot"
+]
+},
+"21222": {
+"data_sid": 2122,
+"name": "黑面流寇",
+"shape": 2122,
+"skills": [
+4062,
+4111,
+21221,
+21222,
+21223,
+21224
+],
+"triggers": [
+"Attack",
+"Rush",
+"RushOver",
+"Shoot"
+]
+},
+"21231": {
+"data_sid": 2123,
+"name": "魔化 马头锐士",
+"shape": 2123,
+"skills": [
+4045,
+4111,
+21231,
+21232,
+21233
+],
+"triggers": [
+"Attack",
+"ShieldAttack"
+]
+},
+"21232": {
+"data_sid": 2123,
+"name": "魔化 马头锐士",
+"shape": 2123,
+"skills": [
+4045,
+4111,
+21231,
+21232,
+21233
+],
+"triggers": [
+"Attack",
+"ShieldAttack"
+]
+},
+"21233": {
+"data_sid": 2123,
+"name": "魔化 马头锐士",
+"shape": 2123,
+"skills": [
+4045,
+4111,
+21231,
+21232,
+21233
+],
+"triggers": [
+"Attack",
+"ShieldAttack"
+]
+},
+"21241": {
+"data_sid": 2124,
+"name": "流寇恶徒",
+"shape": 2124,
+"skills": [
+4111,
+4363,
+21241,
+38012
+],
+"triggers": [
+"Attack",
+"Reload"
+]
+},
+"21251": {
+"data_sid": 2125,
+"name": "流寇帮凶",
+"shape": 2125,
+"skills": [
+4045,
+4111,
+4125,
+21251,
+21252,
+21253
+],
+"triggers": [
+"Attack",
+"HitGround",
+"ShieldAttack"
+]
+},
+"21261": {
+"data_sid": 2126,
+"name": "巡海夜叉",
+"shape": 2126,
+"skills": [
+4111,
+21261,
+21262,
+38033,
+38034
+],
+"triggers": [
+"DodgeLeft",
+"DodgeRight",
+"EliteFire",
+"ShieldAttack"
+]
+},
+"21262": {
+"data_sid": 2126,
+"name": "巡海夜叉",
+"shape": 2126,
+"skills": [
+4111,
+21261,
+21262,
+38033,
+38034
+],
+"triggers": [
+"DodgeLeft",
+"DodgeRight",
+"EliteFire",
+"ShieldAttack"
+]
+},
+"21271": {
+"data_sid": 2127,
+"name": "魔化 马头锐士",
+"shape": 2127,
+"skills": [
+4045,
+4111,
+4120,
+21231,
+21232
+],
+"triggers": [
+"Attack",
+"ShieldAttack"
+]
+},
+"21281": {
+"data_sid": 2128,
+"name": "雪山守卫",
+"shape": 2128,
+"skills": [
+4111,
+21281,
+21282,
+38039,
+38040
+],
+"triggers": [
+"DodgeLeft",
+"DodgeRight",
+"EliteFire",
+"ShieldAttack"
+]
+},
+"21282": {
+"data_sid": 2129,
+"name": "雪山守卫",
+"shape": 2128,
+"skills": [
+4111,
+21281,
+21282,
+38039,
+38040
+],
+"triggers": [
+"DodgeLeft",
+"DodgeRight",
+"EliteFire",
+"ShieldAttack"
+]
+},
+"21311": {
+"data_sid": 2131,
+"name": "蚂蚁盾兵",
+"shape": 2131,
+"skills": [
+4111,
+4400,
+21311,
+21312
+],
+"triggers": [
+"Reload",
+"ShieldAttack",
+"StartFiring"
+]
+},
+"21331": {
+"data_sid": 2133,
+"name": "浪鳍",
+"shape": 2133,
+"skills": [
+4111,
+5328,
+21331,
+21332,
+21333,
+21334,
+21335,
+21336,
+21337,
+21338
+],
+"triggers": [
+"AttackL",
+"AttackR",
+"AttackT",
+"Dive",
+"DiveOver",
+"DoubleAtt",
+"Firing",
+"Leap",
+"TripleAtt",
+"TripleAtt1",
+"TripleAtt2",
+"TripleAtt3",
+"TripleAtt4"
+]
+},
+"21341": {
+"data_sid": 2134,
+"name": "魔化 幽焰剑卫",
+"shape": 2134,
+"skills": [
+4111,
+5347,
+5370,
+21341,
+21342
+],
+"triggers": [
+"Attack",
+"HitWall",
+"Rush",
+"RushOver"
+]
+},
+"21351": {
+"data_sid": 2135,
+"name": "银钩雪猿",
+"shape": 2135,
+"skills": [
+4111,
+21351,
+21352,
+21353,
+21354,
+21355,
+21356,
+21357
+],
+"triggers": [
+"Attack",
+"Attack2",
+"DodgeForward",
+"DodgeLeft",
+"DodgeRight",
+"Fly",
+"HookSlam"
+]
+},
+"21411": {
+"data_sid": 2141,
+"name": "魔化 重弩锐士",
+"shape": 2141,
+"skills": [
+21411,
+21412,
+38012,
+38021,
+38022
+],
+"triggers": [
+"DodgeLeft",
+"DodgeRight",
+"FastFire",
+"MeleeAttack",
+"Reload"
+]
+},
+"21412": {
+"data_sid": 2141,
+"name": "魔化 重弩锐士",
+"shape": 2141,
+"skills": [
+21411,
+21412,
+38012,
+38021,
+38022
+],
+"triggers": [
+"DodgeLeft",
+"DodgeRight",
+"FastFire",
+"MeleeAttack",
+"Reload"
+]
+},
+"21421": {
+"data_sid": 2142,
+"name": "马贼隐士",
+"shape": 2142,
+"skills": [
+4070,
+21421,
+21422,
+21423,
+21424,
+38018,
+38028,
+38029
+],
+"triggers": [
+"Attack",
+"DodgeLeft",
+"DodgeRight",
+"Fire",
+"Reload"
+]
+},
+"21422": {
+"data_sid": 2142,
+"name": "马贼隐士",
+"shape": 2142,
+"skills": [
+4070,
+21421,
+21422,
+21423,
+21424,
+38018,
+38028,
+38029
+],
+"triggers": [
+"Attack",
+"DodgeLeft",
+"DodgeRight",
+"Fire",
+"Reload"
+]
+},
+"21431": {
+"data_sid": 2143,
+"name": "奔波儿灞",
+"shape": 2143,
+"skills": [
+21431,
+21432,
+21435,
+21436,
+38012,
+38033,
+38034
+],
+"triggers": [
+"DodgeLeft",
+"DodgeRight",
+"FastFire",
+"MeleeAttack",
+"Reload",
+"ThrowFire",
+"TribleFire"
+]
+},
+"21441": {
+"data_sid": 2144,
+"name": "魔化 重弩锐士",
+"shape": 2144,
+"skills": [
+4120,
+21411,
+21412,
+38012,
+38021,
+38022
+],
+"triggers": [
+"DodgeLeft",
+"DodgeRight",
+"FastFire",
+"MeleeAttack",
+"Reload"
+]
+},
+"21451": {
+"data_sid": 2145,
+"name": "灞波儿奔",
+"shape": 2145,
+"skills": [
+21432,
+21451,
+21452,
+21453,
+21454,
+21455,
+38012,
+38033,
+38034
+],
+"triggers": [
+"DodgeLeft",
+"DodgeRight",
+"FastFire",
+"MeleeAttack",
+"Reload",
+"ThrowFire",
+"TribleFire"
+]
+},
+"21611": {
+"data_sid": 2161,
+"name": "魔化 长弩锐士",
+"shape": 2161,
+"skills": [
+21611,
+21612,
+21621,
+38016,
+38025,
+38026
+],
+"triggers": [
+"Attack",
+"DodgeLeft",
+"DodgeRight",
+"Fire",
+"Reload",
+"SquatFire"
+]
+},
+"21621": {
+"data_sid": 2162,
+"name": "马贼军师",
+"shape": 2162,
+"skills": [
+21612,
+21621,
+21622,
+38015,
+38028,
+38029
+],
+"triggers": [
+"Attack",
+"DodgeLeft",
+"DodgeRight",
+"Reload",
+"SquatFire"
+]
+},
+"21622": {
+"data_sid": 2162,
+"name": "马贼军师",
+"shape": 2162,
+"skills": [
+21612,
+21621,
+21622,
+38015,
+38028,
+38029
+],
+"triggers": [
+"Attack",
+"DodgeLeft",
+"DodgeRight",
+"Reload",
+"SquatFire"
+]
+},
+"21631": {
+"data_sid": 2163,
+"name": "马贼门客",
+"shape": 2163,
+"skills": [
+7109,
+7110,
+7136,
+21613,
+21614,
+21621,
+21631,
+21632,
+38015,
+38028,
+38029
+],
+"triggers": [
+"Attack",
+"DodgeLeft",
+"DodgeRight",
+"Fire",
+"Reload",
+"SquatFire"
+]
+},
+"21641": {
+"data_sid": 2164,
+"name": "幽冥猎手",
+"shape": 2164,
+"skills": [
+21641,
+21642,
+21643,
+38061
+],
+"triggers": [
+"Attack",
+"PostDodge",
+"PreDodge",
+"Reload",
+"SquatFire"
+]
+},
+"21651": {
+"data_sid": 2165,
+"name": "雷鸣猎手",
+"shape": 2165,
+"skills": [
+21651,
+21652,
+21653,
+38061
+],
+"triggers": [
+"Attack",
+"Fire",
+"PostDodge",
+"PreDodge",
+"Reload",
+"SquatFire"
+]
+},
+"21811": {
+"data_sid": 2181,
+"name": "白鲛",
+"shape": 2181,
+"skills": [
+4111,
+21811,
+21812,
+21813
+],
+"triggers": [
+"Attack",
+"Back",
+"HugeFire",
+"Pull"
+]
+},
+"21812": {
+"data_sid": 2181,
+"name": "白鲛",
+"shape": 2181,
+"skills": [
+4111,
+21811,
+21812,
+21813
+],
+"triggers": [
+"Attack",
+"Back",
+"HugeFire",
+"Pull"
+]
+},
+"21821": {
+"data_sid": 2182,
+"name": "荒漠泰坦",
+"shape": 2182,
+"skills": [
+21821,
+21822
+],
+"triggers": [
+"Attack",
+"HugeFire"
+]
+},
+"21831": {
+"data_sid": 2183,
+"name": "蟹先锋",
+"shape": 2183,
+"skills": [
+21831,
+21832,
+21833
+],
+"triggers": [
+"Attack",
+"Dash",
+"Quake_Start"
+]
+},
+"22011": {
+"data_sid": 2201,
+"name": "流寇纵火者",
+"shape": 2201,
+"skills": [
+4063,
+4111,
+22011,
+22012,
+22013,
+22015,
+38013
+],
+"triggers": [
+"Attack",
+"Fire",
+"FireAround",
+"Reload"
+]
+},
+"22021": {
+"data_sid": 2202,
+"name": "八腕目",
+"shape": 2202,
+"skills": [
+4111,
+22021,
+22022,
+22023,
+50722
+],
+"triggers": [
+"Reload",
+"ShieldAttack"
+]
+},
+"22022": {
+"data_sid": 2202,
+"name": "运载 八腕目",
+"shape": 2202,
+"skills": [
+4111,
+22021,
+22022,
+22023,
+50722
+],
+"triggers": [
+"Reload",
+"ShieldAttack"
+]
+},
+"22031": {
+"data_sid": 2203,
+"name": "敖龙",
+"shape": 2203,
+"skills": [
+4107,
+4111,
+22031,
+22032,
+22033,
+22034
+],
+"triggers": [
+"FireLeft",
+"FireRight",
+"Reload",
+"ShieldAttack"
+]
+},
+"22051": {
+"data_sid": 2205,
+"name": "流寇电击者",
+"shape": 2205,
+"skills": [
+4071,
+4111,
+22051,
+22052,
+22053,
+22055,
+38013
+],
+"triggers": [
+"Attack",
+"Boom",
+"Fire",
+"Reload"
+]
+},
+"22061": {
+"data_sid": 2206,
+"name": "鳌灼",
+"shape": 2206,
+"skills": [
+5342,
+22031,
+22032,
+22033,
+22061,
+22062,
+22063
+],
+"triggers": [
+"FireLeft",
+"FireRight",
+"JumpAttack",
+"Reload",
+"ShieldAttack",
+"StartFire",
+"sweeping_fire"
+]
+},
+"22071": {
+"data_sid": 2207,
+"name": "【第五幕】八腕目",
+"shape": 2207,
+"skills": [
+4111,
+22071,
+22072,
+22073,
+50722
+],
+"triggers": []
+},
+"22081": {
+"data_sid": 2208,
+"name": "【第五幕】流寇纵火者",
+"shape": 2208,
+"skills": [
+4063,
+4111,
+22081,
+22082,
+22083,
+22085,
+38013
+],
+"triggers": [
+"Reload"
+]
+},
+"22211": {
+"data_sid": 2221,
+"name": "魔化 硝石勇士",
+"shape": 2221,
+"skills": [
+4046,
+7106,
+7118,
+38021,
+38022
+],
+"triggers": [
+"Attack",
+"DodgeLeft",
+"DodgeRight"
+]
+},
+"22212": {
+"data_sid": 2221,
+"name": "魔化 硝石勇士",
+"shape": 2221,
+"skills": [
+4046,
+7106,
+7118,
+38021,
+38022
+],
+"triggers": [
+"Attack",
+"DodgeLeft",
+"DodgeRight"
+]
+},
+"22221": {
+"data_sid": 2222,
+"name": "魔化 火硝勇士",
+"shape": 2222,
+"skills": [
+4049,
+22221,
+22223,
+38021,
+38022
+],
+"triggers": [
+"Attack",
+"DodgeLeft",
+"DodgeRight"
+]
+},
+"22222": {
+"data_sid": 2222,
+"name": "魔化 火硝勇士",
+"shape": 2222,
+"skills": [
+4049,
+22221,
+22223,
+38021,
+38022
+],
+"triggers": [
+"Attack",
+"DodgeLeft",
+"DodgeRight"
+]
+},
+"22231": {
+"data_sid": 2223,
+"name": "魔化 电硝勇士",
+"shape": 2223,
+"skills": [
+4050,
+22231,
+22233,
+38021,
+38022
+],
+"triggers": [
+"Attack",
+"DodgeLeft",
+"DodgeRight"
+]
+},
+"22232": {
+"data_sid": 2223,
+"name": "魔化 电硝勇士",
+"shape": 2223,
+"skills": [
+4050,
+22231,
+22233,
+38021,
+38022
+],
+"triggers": [
+"Attack",
+"DodgeLeft",
+"DodgeRight"
+]
+},
+"22241": {
+"data_sid": 2224,
+"name": "魔化 毒硝勇士",
+"shape": 2224,
+"skills": [
+4051,
+22241,
+22243,
+38021,
+38022
+],
+"triggers": [
+"Attack",
+"DodgeLeft",
+"DodgeRight"
+]
+},
+"22242": {
+"data_sid": 2224,
+"name": "魔化 毒硝勇士",
+"shape": 2224,
+"skills": [
+4051,
+22241,
+22243,
+38021,
+38022
+],
+"triggers": [
+"Attack",
+"DodgeLeft",
+"DodgeRight"
+]
+},
+"22251": {
+"data_sid": 2225,
+"name": "魔化 硝石飞蝠",
+"shape": 2225,
+"skills": [
+5343,
+22251,
+22252,
+22253
+],
+"triggers": [
+"Attack",
+"Charge"
+]
+},
+"22261": {
+"data_sid": 2226,
+"name": "【第五幕】魔化 硝石飞蝠",
+"shape": 2226,
+"skills": [
+5343,
+5452,
+22253,
+22261,
+22262,
+22263
+],
+"triggers": [
+"Charge"
+]
+},
+"22411": {
+"data_sid": 2241,
+"name": "魔化 投戟兵",
+"shape": 2241,
+"skills": [
+22411,
+22412,
+22413,
+38025,
+38026,
+38027
+],
+"triggers": [
+"Attack",
+"DodgeBack",
+"DodgeLeft",
+"DodgeRight",
+"Throw",
+"ThrowHeavy"
+]
+},
+"22412": {
+"data_sid": 2241,
+"name": "魔化 投戟兵",
+"shape": 2241,
+"skills": [
+22411,
+22412,
+22413,
+38025,
+38026,
+38027
+],
+"triggers": [
+"Attack",
+"DodgeBack",
+"DodgeLeft",
+"DodgeRight",
+"Throw",
+"ThrowHeavy"
+]
+},
+"22421": {
+"data_sid": 2242,
+"name": "烈焰沙蜥",
+"shape": 2242,
+"skills": [
+22421,
+22422,
+22423,
+38028,
+38029,
+38030
+],
+"triggers": [
+"Attack",
+"DodgeBack",
+"DodgeLeft",
+"DodgeRight",
+"Throw",
+"ThrowHeavy"
+]
+},
+"22422": {
+"data_sid": 2242,
+"name": "大漠沙蜥【任务目标】",
+"shape": 2242,
+"skills": [
+22421,
+22422,
+22423,
+38028,
+38029,
+38030
+],
+"triggers": [
+"Attack",
+"DodgeBack",
+"DodgeLeft",
+"DodgeRight",
+"Throw",
+"ThrowHeavy"
+]
+},
+"22423": {
+"data_sid": 2242,
+"name": "烈焰沙蜥",
+"shape": 2242,
+"skills": [
+22421,
+22422,
+22423,
+38028,
+38029,
+38030
+],
+"triggers": [
+"Attack",
+"DodgeBack",
+"DodgeLeft",
+"DodgeRight",
+"Throw",
+"ThrowHeavy"
+]
+},
+"22431": {
+"data_sid": 2243,
+"name": "雷霆沙蜥",
+"shape": 2243,
+"skills": [
+22423,
+22431,
+22432,
+38028,
+38029,
+38030
+],
+"triggers": [
+"Attack",
+"DodgeBack",
+"DodgeLeft",
+"DodgeRight",
+"Throw",
+"ThrowHeavy"
+]
+},
+"22432": {
+"data_sid": 2243,
+"name": "雷霆沙蜥",
+"shape": 2243,
+"skills": [
+22423,
+22431,
+22432,
+38028,
+38029,
+38030
+],
+"triggers": [
+"Attack",
+"DodgeBack",
+"DodgeLeft",
+"DodgeRight",
+"Throw",
+"ThrowHeavy"
+]
+},
+"22441": {
+"data_sid": 2244,
+"name": "剧毒沙蜥",
+"shape": 2244,
+"skills": [
+22423,
+22441,
+22442,
+38028,
+38029,
+38030
+],
+"triggers": [
+"Attack",
+"DodgeBack",
+"DodgeLeft",
+"DodgeRight",
+"Throw",
+"ThrowHeavy"
+]
+},
+"22442": {
+"data_sid": 2244,
+"name": "剧毒沙蜥",
+"shape": 2244,
+"skills": [
+22423,
+22441,
+22442,
+38028,
+38029,
+38030
+],
+"triggers": [
+"Attack",
+"DodgeBack",
+"DodgeLeft",
+"DodgeRight",
+"Throw",
+"ThrowHeavy"
+]
+},
+"22451": {
+"data_sid": 2245,
+"name": "魔化 投戟兵",
+"shape": 2245,
+"skills": [
+4120,
+22411,
+22412,
+22413,
+38025,
+38026,
+38027
+],
+"triggers": [
+"Attack",
+"DodgeBack",
+"DodgeLeft",
+"DodgeRight",
+"Throw",
+"ThrowHeavy"
+]
+},
+"22461": {
+"data_sid": 2246,
+"name": "【第五幕】烈焰沙蜥",
+"shape": 2246,
+"skills": [
+22461,
+22462,
+22463,
+38028,
+38029,
+38030
+],
+"triggers": [
+"DodgeBack",
+"DodgeLeft",
+"DodgeRight"
+]
+},
+"22811": {
+"data_sid": 2281,
+"name": "河童",
+"shape": 2281,
+"skills": [
+22813
+],
+"triggers": [
+"ThrowHeavy"
+]
+},
+"22821": {
+"data_sid": 2282,
+"name": "虚妄僧",
+"shape": 2282,
+"skills": [
+4084,
+22821,
+22822
+],
+"triggers": [
+"HugeFire"
+]
+},
+"22831": {
+"data_sid": 2283,
+"name": "虚无僧",
+"shape": 2283,
+"skills": [
+4088,
+22831,
+22832,
+22833,
+22834,
+22836,
+22837
+],
+"triggers": [
+"DodgeLeft",
+"DodgeRight",
+"Prepare",
+"ThrowHeavy"
+]
+},
+"22851": {
+"data_sid": 2285,
+"name": "虚空僧",
+"shape": 2285,
+"skills": [
+4351,
+22851,
+22852
+],
+"triggers": [
+"Summon",
+"ThrowHeavy"
+]
+},
+"22861": {
+"data_sid": 2286,
+"name": "【第五幕】虚空僧-火",
+"shape": 2286,
+"skills": [
+4351,
+22861,
+22862
+],
+"triggers": []
+},
+"23011": {
+"data_sid": 2301,
+"name": "伞妖",
+"shape": 2301,
+"skills": [
+23011,
+23012,
+23013
+],
+"triggers": [
+"Attack",
+"DodgeLeft",
+"DodgeRight"
+]
+},
+"23012": {
+"data_sid": 2302,
+"name": "【测试】伞妖",
+"shape": 2301,
+"skills": [
+23011,
+23012,
+23013
+],
+"triggers": [
+"Attack",
+"DodgeLeft",
+"DodgeRight"
+]
+},
+"23211": {
+"data_sid": 2321,
+"name": "招潮蟹",
+"shape": 2321,
+"skills": [
+23211
+],
+"triggers": [
+"Attack"
+]
+},
+"23411": {
+"data_sid": 2341,
+"name": "钱龙",
+"shape": 2341,
+"skills": [
+4163,
+4166,
+4307,
+20011,
+23414
+],
+"triggers": [
+"Attack"
+]
+},
+"23412": {
+"data_sid": 2344,
+"name": "钱尤",
+"shape": 2344,
+"skills": [
+4163,
+4300,
+20011
+],
+"triggers": [
+"Attack"
+]
+},
+"23421": {
+"data_sid": 2342,
+"name": "钱龙",
+"shape": 2342,
+"skills": [
+4163,
+4166,
+4307,
+20011,
+23414
+],
+"triggers": [
+"Attack"
+]
+},
+"23422": {
+"data_sid": 2345,
+"name": "钱尤",
+"shape": 2345,
+"skills": [
+4163,
+4300,
+20011
+],
+"triggers": [
+"Attack"
+]
+},
+"23431": {
+"data_sid": 2343,
+"name": "钱龙",
+"shape": 2343,
+"skills": [
+4163,
+4166,
+4307,
+20011,
+23414
+],
+"triggers": [
+"Attack"
+]
+},
+"23432": {
+"data_sid": 2346,
+"name": "钱尤",
+"shape": 2346,
+"skills": [
+4163,
+4300,
+20011
+],
+"triggers": [
+"Attack"
+]
+},
+"23611": {
+"data_sid": 2361,
+"name": "雪地原住",
+"shape": 2361,
+"skills": [
+23611,
+23612,
+38028,
+38029,
+38039,
+38040
+],
+"triggers": [
+"Attack",
+"Back",
+"DodgeLeft",
+"DodgeRight",
+"Show"
+]
+},
+"23612": {
+"data_sid": 2361,
+"name": "雪地原住",
+"shape": 2361,
+"skills": [
+23611,
+23612,
+38028,
+38029,
+38039,
+38040
+],
+"triggers": [
+"Attack",
+"Back",
+"DodgeLeft",
+"DodgeRight",
+"Show"
+]
+},
+"23613": {
+"data_sid": 2361,
+"name": "雪地原住",
+"shape": 2361,
+"skills": [
+23611,
+23612,
+38028,
+38029,
+38039,
+38040
+],
+"triggers": [
+"Attack",
+"Back",
+"DodgeLeft",
+"DodgeRight",
+"Show"
+]
+},
+"23614": {
+"data_sid": 2361,
+"name": "雪地原住",
+"shape": 2361,
+"skills": [
+23611,
+23612,
+38028,
+38029,
+38039,
+38040
+],
+"triggers": [
+"Attack",
+"Back",
+"DodgeLeft",
+"DodgeRight",
+"Show"
+]
+},
+"23811": {
+"data_sid": 2381,
+"name": "魈骑兵",
+"shape": 2381,
+"skills": [
+4111,
+4222,
+23811,
+23812,
+23813,
+23814,
+23815,
+23816,
+23817,
+23818,
+23819,
+23820
+],
+"triggers": [
+"Attack",
+"Attack02",
+"Fire01",
+"KnightDie",
+"KnightFire",
+"MountDie",
+"PartDie",
+"Reload",
+"Rush",
+"zadi"
+]
+},
+"23812": {
+"data_sid": 2382,
+"name": "黄眉枪手",
+"shape": 2381,
+"skills": [
+0
+],
+"triggers": [
+"Attack",
+"Attack02",
+"Fire01",
+"KnightDie",
+"KnightFire",
+"MountDie",
+"PartDie",
+"Reload",
+"Rush",
+"zadi"
+]
+},
+"23813": {
+"data_sid": 2382,
+"name": "雪地山魈",
+"shape": 2381,
+"skills": [
+0
+],
+"triggers": [
+"Attack",
+"Attack02",
+"Fire01",
+"KnightDie",
+"KnightFire",
+"MountDie",
+"PartDie",
+"Reload",
+"Rush",
+"zadi"
+]
+},
+"23831": {
+"data_sid": 2383,
+"name": "雪地山魈",
+"shape": 2383,
+"skills": [
+4111,
+4222,
+23811,
+23812,
+23813,
+23814,
+23815,
+23816,
+23817,
+23818,
+23819,
+23820
+],
+"triggers": [
+"Attack",
+"Attack02",
+"Fire01",
+"KnightDie",
+"KnightFire",
+"MountDie",
+"PartDie",
+"Reload",
+"Rush",
+"zadi"
+]
+},
+"23832": {
+"data_sid": 2384,
+"name": "#NT#【测试】黄眉枪手",
+"shape": 2383,
+"skills": [
+0
+],
+"triggers": [
+"Attack",
+"Attack02",
+"Fire01",
+"KnightDie",
+"KnightFire",
+"MountDie",
+"PartDie",
+"Reload",
+"Rush",
+"zadi"
+]
+},
+"23833": {
+"data_sid": 2384,
+"name": "#NT#【测试】雪地山魈",
+"shape": 2383,
+"skills": [
+0
+],
+"triggers": [
+"Attack",
+"Attack02",
+"Fire01",
+"KnightDie",
+"KnightFire",
+"MountDie",
+"PartDie",
+"Reload",
+"Rush",
+"zadi"
+]
+},
+"23851": {
+"data_sid": 2385,
+"name": "黄眉枪手",
+"shape": 2385,
+"skills": [
+23813,
+23820
+],
+"triggers": [
+"KnightFire",
+"Reload"
+]
+},
+"23861": {
+"data_sid": 2386,
+"name": "飞鸟骑士",
+"shape": 2386,
+"skills": [
+4111,
+5383,
+23816,
+23817,
+23861,
+23862,
+23863,
+23872,
+23881,
+23882,
+23883,
+38038
+],
+"triggers": [
+"Attack",
+"Attack02",
+"Dive",
+"DodgeBack",
+"Fire01",
+"Fire03",
+"KnightDie",
+"MountDie",
+"PartDie",
+"zadi"
+]
+},
+"23862": {
+"data_sid": 2387,
+"name": "黄眉炮手",
+"shape": 2386,
+"skills": [
+0
+],
+"triggers": [
+"Attack",
+"Attack02",
+"Dive",
+"DodgeBack",
+"Fire01",
+"Fire03",
+"KnightDie",
+"MountDie",
+"PartDie",
+"zadi"
+]
+},
+"23863": {
+"data_sid": 2387,
+"name": "雪地飞鸟",
+"shape": 2386,
+"skills": [
+0
+],
+"triggers": [
+"Attack",
+"Attack02",
+"Dive",
+"DodgeBack",
+"Fire01",
+"Fire03",
+"KnightDie",
+"MountDie",
+"PartDie",
+"zadi"
+]
+},
+"23871": {
+"data_sid": 2389,
+"name": "黄眉炮手",
+"shape": 2387,
+"skills": [
+23820,
+23871,
+23872
+],
+"triggers": [
+"Fire03",
+"Reload"
+]
+},
+"23881": {
+"data_sid": 2390,
+"name": "雪地飞鸟",
+"shape": 2388,
+"skills": [
+4111,
+23881,
+23882,
+23883,
+38038
+],
+"triggers": [
+"Attack02",
+"DodgeBack",
+"Fire01",
+"zadi"
+]
+},
+"24011": {
+"data_sid": 2401,
+"name": "贯月仓",
+"shape": 2401,
+"skills": [
+4111,
+4237,
+4259,
+24011,
+24013
+],
+"triggers": [
+"Fire1",
+"Fire2",
+"Fire3"
+]
+},
+"24031": {
+"data_sid": 2403,
+"name": "蚀日仓",
+"shape": 2403,
+"skills": [
+4111,
+4237,
+5384,
+24031,
+24033,
+24034
+],
+"triggers": [
+"Fire1",
+"Fire2",
+"Fire3"
+]
+},
+"24211": {
+"data_sid": 2421,
+"name": "剧毒幼蛛",
+"shape": 2421,
+"skills": [
+4382,
+24211,
+24212,
+24213
+],
+"triggers": [
+"Attack"
+]
+},
+"24221": {
+"data_sid": 2422,
+"name": "蜘蛛猎手",
+"shape": 2422,
+"skills": [
+4111,
+24221,
+24222,
+24223,
+24224
+],
+"triggers": [
+"Attack",
+"Rush",
+"RushOver",
+"RushStart",
+"Shot"
+]
+},
+"24231": {
+"data_sid": 2423,
+"name": "剧毒幼蛛",
+"shape": 2423,
+"skills": [
+4391,
+24211,
+24231,
+24232,
+24233
+],
+"triggers": [
+"Attack"
+]
+},
+"24241": {
+"data_sid": 2424,
+"name": "【第五幕】蜘蛛猎手",
+"shape": 2424,
+"skills": [
+4111,
+24241,
+24242,
+24245
+],
+"triggers": []
+},
+"24251": {
+"data_sid": 2425,
+"name": "【第五幕】剧毒幼蛛",
+"shape": 2425,
+"skills": [
+5453,
+24251,
+24252,
+24253
+],
+"triggers": []
+},
+"29011": {
+"data_sid": 2901,
+"name": "#NT#S9挑战事件怪物",
+"shape": 7062,
+"skills": [
+0,
+4001,
+29011
+],
+"triggers": []
+},
+"30011": {
+"data_sid": 3001,
+"name": "精英独角金龟",
+"shape": 3001,
+"skills": [
+4111,
+30011,
+30012,
+30013
+],
+"triggers": [
+"Attack",
+"Rush",
+"RushOver",
+"RushStart"
+]
+},
+"30012": {
+"data_sid": 3001,
+"name": "精英独角金龟",
+"shape": 3001,
+"skills": [
+4111,
+30011,
+30012,
+30013
+],
+"triggers": [
+"Attack",
+"Rush",
+"RushOver",
+"RushStart"
+]
+},
+"30041": {
+"data_sid": 3004,
+"name": "炎爆灯笼鬼",
+"shape": 3004,
+"skills": [
+4074,
+4111,
+4134,
+20041,
+30041,
+30042,
+30043
+],
+"triggers": [
+"Attack"
+]
+},
+"30211": {
+"data_sid": 3021,
+"name": "精英土狼",
+"shape": 3021,
+"skills": [
+4074,
+4111,
+30211,
+30212,
+30213,
+30214,
+30216,
+38028,
+38029
+],
+"triggers": [
+"Attack",
+"AttackSpray",
+"ChargeAttack",
+"DodgeLeft",
+"DodgeRight",
+"FlyAttack",
+"FlyOver",
+"SmashOver"
+]
+},
+"30212": {
+"data_sid": 3021,
+"name": "精英土狼",
+"shape": 3021,
+"skills": [
+4074,
+4111,
+30211,
+30212,
+30213,
+30214,
+30216,
+38028,
+38029
+],
+"triggers": [
+"Attack",
+"AttackSpray",
+"ChargeAttack",
+"DodgeLeft",
+"DodgeRight",
+"FlyAttack",
+"FlyOver",
+"SmashOver"
+]
+},
+"30831": {
+"data_sid": 3083,
+"name": "精英右矛兵",
+"shape": 3083,
+"skills": [
+4074,
+4111,
+30831,
+30832,
+30833,
+30834,
+30835,
+38021,
+38022
+],
+"triggers": [
+"Attack",
+"Attack02",
+"DodgeLeft",
+"DodgeRight",
+"JumpAttack",
+"Rush",
+"RushOver",
+"Throw"
+]
+},
+"30832": {
+"data_sid": 3083,
+"name": "精英右矛兵",
+"shape": 3083,
+"skills": [
+4074,
+4111,
+30831,
+30832,
+30833,
+30834,
+30835,
+38021,
+38022
+],
+"triggers": [
+"Attack",
+"Attack02",
+"DodgeLeft",
+"DodgeRight",
+"JumpAttack",
+"Rush",
+"RushOver",
+"Throw"
+]
+},
+"30841": {
+"data_sid": 3084,
+"name": "精英右矛兵",
+"shape": 3083,
+"skills": [
+4074,
+4111,
+30831,
+30832,
+30833,
+30834,
+30835,
+38021,
+38022
+],
+"triggers": [
+"Attack",
+"Attack02",
+"DodgeLeft",
+"DodgeRight",
+"JumpAttack",
+"Rush",
+"RushOver",
+"Throw"
+]
+},
+"30871": {
+"data_sid": 3087,
+"name": "精英鲶人武士",
+"shape": 3087,
+"skills": [
+4111,
+30871,
+30872,
+30873,
+30874,
+30875,
+30876,
+30877,
+38031,
+38032,
+38035
+],
+"triggers": [
+"Attack",
+"Attack2",
+"DodgeBack",
+"DodgeLeft",
+"DodgeRight",
+"Rush",
+"Throw"
+]
+},
+"30872": {
+"data_sid": 3087,
+"name": "精英鲶人武士",
+"shape": 3087,
+"skills": [
+4111,
+30871,
+30872,
+30873,
+30874,
+30875,
+30876,
+30877,
+38031,
+38032,
+38035
+],
+"triggers": [
+"Attack",
+"Attack2",
+"DodgeBack",
+"DodgeLeft",
+"DodgeRight",
+"Rush",
+"Throw"
+]
+},
+"30873": {
+"data_sid": 3087,
+"name": "精英鲶人武士",
+"shape": 3087,
+"skills": [
+4111,
+30871,
+30872,
+30873,
+30874,
+30875,
+30876,
+30877,
+38031,
+38032,
+38035
+],
+"triggers": [
+"Attack",
+"Attack2",
+"DodgeBack",
+"DodgeLeft",
+"DodgeRight",
+"Rush",
+"Throw"
+]
+},
+"30891": {
+"data_sid": 3089,
+"name": "精英鲶人武士",
+"shape": 3089,
+"skills": [
+4111,
+30871,
+30872,
+30873,
+30874,
+30875,
+30876,
+30877,
+38031,
+38032,
+38035
+],
+"triggers": [
+"Attack",
+"Attack2",
+"DodgeBack",
+"DodgeLeft",
+"DodgeRight",
+"Rush",
+"Throw"
+]
+},
+"31231": {
+"data_sid": 3123,
+"name": "精英马头锐士",
+"shape": 3123,
+"skills": [
+4045,
+4111,
+4125,
+31231,
+31232,
+31233
+],
+"triggers": [
+"Attack",
+"HitGround",
+"ShieldAttack"
+]
+},
+"31232": {
+"data_sid": 3123,
+"name": "精英马头锐士",
+"shape": 3123,
+"skills": [
+4045,
+4111,
+4125,
+31231,
+31232,
+31233
+],
+"triggers": [
+"Attack",
+"HitGround",
+"ShieldAttack"
+]
+},
+"31251": {
+"data_sid": 3125,
+"name": "精英流寇帮凶",
+"shape": 3125,
+"skills": [
+4045,
+4111,
+4125,
+31251,
+31252,
+31255,
+31256
+],
+"triggers": [
+"Attack",
+"EliteFire",
+"HitGround",
+"ShieldAttack"
+]
+},
+"31252": {
+"data_sid": 3125,
+"name": "精英流寇帮凶",
+"shape": 3125,
+"skills": [
+4045,
+4111,
+4125,
+31251,
+31252,
+31255,
+31256
+],
+"triggers": [
+"Attack",
+"EliteFire",
+"HitGround",
+"ShieldAttack"
+]
+},
+"31261": {
+"data_sid": 3126,
+"name": "精英巡海夜叉",
+"shape": 3126,
+"skills": [
+4074,
+4111,
+31261,
+31262,
+31263,
+31264,
+38033,
+38034
+],
+"triggers": [
+"Attack",
+"DodgeLeft",
+"DodgeRight",
+"EliteFire",
+"RushAttack",
+"ShieldAttack"
+]
+},
+"31262": {
+"data_sid": 3126,
+"name": "精英巡海夜叉",
+"shape": 3126,
+"skills": [
+4074,
+4111,
+31261,
+31262,
+31263,
+31264,
+38033,
+38034
+],
+"triggers": [
+"Attack",
+"DodgeLeft",
+"DodgeRight",
+"EliteFire",
+"RushAttack",
+"ShieldAttack"
+]
+},
+"31281": {
+"data_sid": 3128,
+"name": "精英雪山守卫",
+"shape": 3128,
+"skills": [
+4111,
+4311,
+21281,
+21282,
+38039,
+38040
+],
+"triggers": [
+"DodgeLeft",
+"DodgeRight",
+"EliteFire",
+"ShieldAttack"
+]
+},
+"31341": {
+"data_sid": 3134,
+"name": "精英幽焰剑卫",
+"shape": 3134,
+"skills": [
+4074,
+4111,
+5347,
+5357,
+5370,
+31341,
+31342,
+31343
+],
+"triggers": [
+"Attack",
+"HitWall",
+"Rush",
+"RushOver",
+"Shoot",
+"heal"
+]
+},
+"31342": {
+"data_sid": 3134,
+"name": "精英幽焰剑卫",
+"shape": 3134,
+"skills": [
+4074,
+4111,
+5347,
+5357,
+5370,
+31341,
+31342,
+31343
+],
+"triggers": [
+"Attack",
+"HitWall",
+"Rush",
+"RushOver",
+"Shoot",
+"heal"
+]
+},
+"31421": {
+"data_sid": 3142,
+"name": "精英马贼隐士",
+"shape": 3142,
+"skills": [
+4074,
+4111,
+31421,
+31422,
+31423,
+31424,
+31425,
+31426,
+38018,
+38028,
+38029
+],
+"triggers": [
+"Attack",
+"DodgeLeft",
+"DodgeRight",
+"Fire",
+"FirstSkill",
+"Reload",
+"SecondSkill"
+]
+},
+"31422": {
+"data_sid": 3142,
+"name": "精英马贼隐士",
+"shape": 3142,
+"skills": [
+4074,
+4111,
+31421,
+31422,
+31423,
+31424,
+31425,
+31426,
+38018,
+38028,
+38029
+],
+"triggers": [
+"Attack",
+"DodgeLeft",
+"DodgeRight",
+"Fire",
+"FirstSkill",
+"Reload",
+"SecondSkill"
+]
+},
+"31641": {
+"data_sid": 3164,
+"name": "精英雷鸣猎手",
+"shape": 3164,
+"skills": [
+4074,
+4111,
+4252,
+31641,
+31642,
+31643,
+31644
+],
+"triggers": [
+"Attack",
+"Fire",
+"IllusionEnd",
+"PreDodge",
+"SquatFire"
+]
+},
+"31642": {
+"data_sid": 3164,
+"name": "精英雷鸣猎手",
+"shape": 3164,
+"skills": [
+4074,
+4111,
+4252,
+31641,
+31642,
+31643,
+31644
+],
+"triggers": [
+"Attack",
+"Fire",
+"IllusionEnd",
+"PreDodge",
+"SquatFire"
+]
+},
+"31651": {
+"data_sid": 3165,
+"name": "精英雷鸣猎手",
+"shape": 3165,
+"skills": [
+4074,
+4111,
+4253,
+31643,
+31651,
+31652
+],
+"triggers": [
+"Attack",
+"SquatFire"
+]
+},
+"31652": {
+"data_sid": 3165,
+"name": "精英雷鸣猎手",
+"shape": 3165,
+"skills": [
+4074,
+4111,
+4253,
+31643,
+31651,
+31652
+],
+"triggers": [
+"Attack",
+"SquatFire"
+]
+},
+"31831": {
+"data_sid": 3183,
+"name": "精英蟹先锋",
+"shape": 3183,
+"skills": [
+31831,
+31832,
+31833,
+31834,
+31835,
+31836,
+31837,
+31838,
+31839,
+31840
+],
+"triggers": [
+"Assault",
+"Assault_Newstage",
+"Attack",
+"Attack_Newstage",
+"Dash",
+"Dash_NewStage",
+"Halt_0",
+"Halt_1",
+"Quake_NewStage",
+"Quake_Start",
+"StageChange",
+"StageChange_End"
+]
+},
+"31832": {
+"data_sid": 3183,
+"name": "精英蟹先锋",
+"shape": 3183,
+"skills": [
+31831,
+31832,
+31833,
+31834,
+31835,
+31836,
+31837,
+31838,
+31839,
+31840
+],
+"triggers": [
+"Assault",
+"Assault_Newstage",
+"Attack",
+"Attack_Newstage",
+"Dash",
+"Dash_NewStage",
+"Halt_0",
+"Halt_1",
+"Quake_NewStage",
+"Quake_Start",
+"StageChange",
+"StageChange_End"
+]
+},
+"32011": {
+"data_sid": 3201,
+"name": "精英流寇纵毒者",
+"shape": 3201,
+"skills": [
+4068,
+4074,
+4111,
+32011,
+32012,
+32013,
+38013
+],
+"triggers": [
+"Attack",
+"Fire",
+"Reload"
+]
+},
+"32012": {
+"data_sid": 3201,
+"name": "精英流寇纵毒者",
+"shape": 3201,
+"skills": [
+4068,
+4074,
+4111,
+32011,
+32012,
+32013,
+38013
+],
+"triggers": [
+"Attack",
+"Fire",
+"Reload"
+]
+},
+"32031": {
+"data_sid": 3203,
+"name": "精英敖龙",
+"shape": 3203,
+"skills": [
+4074,
+4111,
+4168,
+32031,
+32032,
+32033,
+32034,
+32035,
+32036,
+32037
+],
+"triggers": [
+"Fire",
+"FireLeft",
+"FireMid",
+"FireRight",
+"Reload",
+"RepelBack",
+"ShieldAttack"
+]
+},
+"32032": {
+"data_sid": 3203,
+"name": "精英敖龙",
+"shape": 3203,
+"skills": [
+4074,
+4111,
+4168,
+32031,
+32032,
+32033,
+32034,
+32035,
+32036,
+32037
+],
+"triggers": [
+"Fire",
+"FireLeft",
+"FireMid",
+"FireRight",
+"Reload",
+"RepelBack",
+"ShieldAttack"
+]
+},
+"32091": {
+"data_sid": 3209,
+"name": "精英飞行火球",
+"shape": 3203,
+"skills": [
+4074,
+4111,
+4168,
+32031,
+32032,
+32033,
+32035,
+32091
+],
+"triggers": [
+"Fire",
+"FireLeft",
+"FireMid",
+"FireRight",
+"Reload",
+"RepelBack",
+"ShieldAttack"
+]
+},
+"32421": {
+"data_sid": 3242,
+"name": "精英沙蜥",
+"shape": 3242,
+"skills": [
+4111,
+32421,
+32422,
+32423,
+32424,
+38028,
+38029,
+38030
+],
+"triggers": [
+"DodgeBack",
+"DodgeLeft",
+"DodgeRight",
+"DoubleFire",
+"HeavyAttack",
+"HugeFire",
+"Throw"
+]
+},
+"32422": {
+"data_sid": 3242,
+"name": "精英沙蜥",
+"shape": 3242,
+"skills": [
+4111,
+32421,
+32422,
+32423,
+32424,
+38028,
+38029,
+38030
+],
+"triggers": [
+"DodgeBack",
+"DodgeLeft",
+"DodgeRight",
+"DoubleFire",
+"HeavyAttack",
+"HugeFire",
+"Throw"
+]
+},
+"32811": {
+"data_sid": 3281,
+"name": "精英河童",
+"shape": 3281,
+"skills": [
+4074,
+4111,
+32811,
+32812,
+32813,
+32814,
+32815
+],
+"triggers": [
+"ChangeShader",
+"ChangeShaderOver",
+"Dodge",
+"DodgeLeft",
+"HugeFire",
+"ThrowHeavy"
+]
+},
+"32812": {
+"data_sid": 3281,
+"name": "精英河童",
+"shape": 3281,
+"skills": [
+4074,
+4111,
+32811,
+32812,
+32813,
+32814,
+32815
+],
+"triggers": [
+"ChangeShader",
+"ChangeShaderOver",
+"Dodge",
+"DodgeLeft",
+"HugeFire",
+"ThrowHeavy"
+]
+},
+"32821": {
+"data_sid": 3282,
+"name": "精英虚妄僧",
+"shape": 3282,
+"skills": [
+4074,
+4111,
+4274,
+32821,
+32822,
+32823,
+32825
+],
+"triggers": [
+"Attack",
+"DoubleFire",
+"HugeFire"
+]
+},
+"32822": {
+"data_sid": 3299,
+"name": "虚妄僧残影",
+"shape": 3299,
+"skills": [
+4074,
+4111,
+4133,
+4147,
+32821,
+32822,
+32823
+],
+"triggers": [
+"Attack",
+"DoubleFire",
+"HugeFire"
+]
+},
+"32823": {
+"data_sid": 3282,
+"name": "精英虚妄僧",
+"shape": 3282,
+"skills": [
+4074,
+4111,
+4274,
+32821,
+32822,
+32823,
+32825
+],
+"triggers": [
+"Attack",
+"DoubleFire",
+"HugeFire"
+]
+},
+"32824": {
+"data_sid": 3299,
+"name": "虚妄僧残影",
+"shape": 3299,
+"skills": [
+4074,
+4111,
+4133,
+4147,
+32821,
+32822,
+32823
+],
+"triggers": [
+"Attack",
+"DoubleFire",
+"HugeFire"
+]
+},
+"32831": {
+"data_sid": 3283,
+"name": "精英虚无僧",
+"shape": 3283,
+"skills": [
+4088,
+4111,
+32831,
+32832,
+32833,
+32834,
+32835,
+32836,
+32837,
+32838
+],
+"triggers": [
+"DodgeLeft",
+"DodgeRight",
+"Prepare",
+"ThrowHeavy"
+]
+},
+"32832": {
+"data_sid": 3283,
+"name": "精英虚无僧",
+"shape": 3283,
+"skills": [
+4088,
+4111,
+32831,
+32832,
+32833,
+32834,
+32835,
+32836,
+32837,
+32838
+],
+"triggers": [
+"DodgeLeft",
+"DodgeRight",
+"Prepare",
+"ThrowHeavy"
+]
+},
+"33811": {
+"data_sid": 3381,
+"name": "精英魈骑兵",
+"shape": 3381,
+"skills": [
+4074,
+4111,
+4238,
+23820,
+33811,
+33812,
+33813,
+33814,
+33815,
+33816,
+33817,
+33818
+],
+"triggers": [
+"Attack",
+"Fire01",
+"Fire02",
+"MountDie",
+"Reload",
+"Rush",
+"RushEnd",
+"RushOver",
+"RushReady",
+"SummonMount",
+"SummonShield"
+]
+},
+"33812": {
+"data_sid": 3382,
+"name": "精英黄眉枪手",
+"shape": 3381,
+"skills": [
+0
+],
+"triggers": [
+"Attack",
+"Fire01",
+"Fire02",
+"MountDie",
+"Reload",
+"Rush",
+"RushEnd",
+"RushOver",
+"RushReady",
+"SummonMount",
+"SummonShield"
+]
+},
+"33813": {
+"data_sid": 3384,
+"name": "精英魈骑兵",
+"shape": 3381,
+"skills": [
+4074,
+4111,
+4238,
+23820,
+33811,
+33812,
+33813,
+33814,
+33815,
+33816,
+33817,
+33818
+],
+"triggers": [
+"Attack",
+"Fire01",
+"Fire02",
+"MountDie",
+"Reload",
+"Rush",
+"RushEnd",
+"RushOver",
+"RushReady",
+"SummonMount",
+"SummonShield"
+]
+},
+"33814": {
+"data_sid": 3382,
+"name": "精英黄眉枪手",
+"shape": 3381,
+"skills": [
+0
+],
+"triggers": [
+"Attack",
+"Fire01",
+"Fire02",
+"MountDie",
+"Reload",
+"Rush",
+"RushEnd",
+"RushOver",
+"RushReady",
+"SummonMount",
+"SummonShield"
+]
+},
+"33815": {
+"data_sid": 3383,
+"name": "精英黄眉枪手",
+"shape": 3382,
+"skills": [
+4074,
+4111,
+4238,
+23820,
+33811,
+33812,
+33813,
+33814,
+33815,
+33816,
+33817,
+33818
+],
+"triggers": [
+"Attack",
+"Fire01",
+"Fire02",
+"MountDie",
+"Reload",
+"Rush",
+"RushEnd",
+"RushOver",
+"RushReady",
+"SummonMount",
+"SummonShield"
+]
+},
+"33851": {
+"data_sid": 3385,
+"name": "精英雪地山魈",
+"shape": 3385,
+"skills": [
+4074,
+4111,
+14306,
+23811,
+23812,
+23813,
+23814,
+23815,
+23819,
+33819
+],
+"triggers": [
+"Attack",
+"Attack02",
+"Fire01",
+"KnightFire",
+"Rush",
+"zadi"
+]
+},
+"33861": {
+"data_sid": 3386,
+"name": "精英飞鸟骑士",
+"shape": 3386,
+"skills": [
+4074,
+4111,
+5381,
+23816,
+23817,
+33861,
+33862,
+33863,
+33864,
+33865,
+33866,
+33871,
+33872,
+33873
+],
+"triggers": [
+"Attack",
+"Attack02",
+"Dive",
+"DiveToLand",
+"Fire01",
+"KnightDie",
+"LandAttack",
+"MountDie",
+"PartDie",
+"SkyDive",
+"ToSky"
+]
+},
+"33862": {
+"data_sid": 3387,
+"name": "精英雪地飞鸟",
+"shape": 3386,
+"skills": [
+0
+],
+"triggers": [
+"Attack",
+"Attack02",
+"Dive",
+"DiveToLand",
+"Fire01",
+"KnightDie",
+"LandAttack",
+"MountDie",
+"PartDie",
+"SkyDive",
+"ToSky"
+]
+},
+"33863": {
+"data_sid": 3386,
+"name": "精英飞鸟骑士",
+"shape": 3386,
+"skills": [
+4074,
+4111,
+5381,
+23816,
+23817,
+33861,
+33862,
+33863,
+33864,
+33865,
+33866,
+33871,
+33872,
+33873
+],
+"triggers": [
+"Attack",
+"Attack02",
+"Dive",
+"DiveToLand",
+"Fire01",
+"KnightDie",
+"LandAttack",
+"MountDie",
+"PartDie",
+"SkyDive",
+"ToSky"
+]
+},
+"33864": {
+"data_sid": 3387,
+"name": "精英雪地飞鸟",
+"shape": 3386,
+"skills": [
+0
+],
+"triggers": [
+"Attack",
+"Attack02",
+"Dive",
+"DiveToLand",
+"Fire01",
+"KnightDie",
+"LandAttack",
+"MountDie",
+"PartDie",
+"SkyDive",
+"ToSky"
+]
+},
+"34011": {
+"data_sid": 3401,
+"name": "精英贯月仓",
+"shape": 3401,
+"skills": [
+4111,
+4237,
+4259,
+24011,
+24013
+],
+"triggers": [
+"Fire1",
+"Fire2",
+"Fire3"
+]
+},
+"34211": {
+"data_sid": 3421,
+"name": "精英蜘蛛猎手",
+"shape": 3421,
+"skills": [
+4111,
+4387,
+34211,
+34212,
+34213,
+34214
+],
+"triggers": [
+"Attack",
+"JumpStart",
+"Recall",
+"Shot",
+"Summon"
+]
+},
+"34212": {
+"data_sid": 3422,
+"name": "精英蜘蛛猎手",
+"shape": 3421,
+"skills": [
+4111,
+4387,
+34211,
+34212,
+34213,
+34214
+],
+"triggers": [
+"Attack",
+"JumpStart",
+"Recall",
+"Shot",
+"Summon"
+]
+},
+"39011": {
+"data_sid": 3901,
+"name": "陆吾",
+"shape": 3901,
+"skills": [
+4111,
+4150,
+39011,
+39012,
+39013,
+39014,
+39015,
+39016
+],
+"triggers": [
+"Attack",
+"AttackBarrel",
+"AttackSingle",
+"GroundPound",
+"JumpPound",
+"Summon"
+]
+},
+"39021": {
+"data_sid": 3902,
+"name": "吞天",
+"shape": 3902,
+"skills": [
+4074,
+4111,
+4308,
+4315,
+4316,
+4320,
+4380,
+39021,
+39022,
+39023,
+39024,
+39025,
+39026,
+39027,
+39028,
+39029,
+39044,
+39121,
+39122,
+39123
+],
+"triggers": [
+"1to2",
+"2to3",
+"BreakHand",
+"HandPUsh",
+"HeavyPound_over",
+"HeavyPound_start",
+"MissileSummon_start",
+"MissionSummon_over",
+"RuneSummon",
+"RuneSummon_over",
+"SinglePound",
+"Sweep_L",
+"Sweep_R"
+]
+},
+"39022": {
+"data_sid": 3910,
+"name": "#NT#罗睺-常驻弱点",
+"shape": 1020,
+"skills": [
+0,
+4316,
+4366
+],
+"triggers": []
+},
+"39023": {
+"data_sid": 3911,
+"name": "#NT#罗睺-阶段一弱点",
+"shape": 1020,
+"skills": [
+0,
+4314,
+4316
+],
+"triggers": []
+},
+"39024": {
+"data_sid": 3904,
+"name": "吞天",
+"shape": 3902,
+"skills": [
+4074,
+4111,
+4308,
+4315,
+4316,
+4367,
+4372,
+4379,
+4380,
+39021,
+39022,
+39023,
+39024,
+39025,
+39026,
+39028,
+39029,
+39030,
+39043,
+39044,
+39121,
+39122,
+39123
+],
+"triggers": [
+"1to2",
+"2to3",
+"BreakHand",
+"HandPUsh",
+"HeavyPound_over",
+"HeavyPound_start",
+"MissileSummon_start",
+"MissionSummon_over",
+"RuneSummon",
+"RuneSummon_over",
+"SinglePound",
+"Sweep_L",
+"Sweep_R"
+]
+},
+"39031": {
+"data_sid": 3913,
+"name": "鱼龙后裔",
+"shape": 3911,
+"skills": [
+4055,
+4151,
+39131,
+39132,
+39133,
+39134,
+39135,
+39136,
+39137,
+39138,
+39139,
+39140,
+39141,
+39142
+],
+"triggers": [
+"Heavypound",
+"Pushback",
+"Shoot",
+"Sprayleft",
+"Sprayright"
+]
+},
+"39051": {
+"data_sid": 3905,
+"name": "夜姬丸",
+"shape": 3915,
+"skills": [
+0,
+4087,
+4266,
+4273,
+39051,
+39054,
+39055,
+39056,
+39057,
+39060,
+39065,
+39066,
+39068
+],
+"triggers": [
+"Attack",
+"Fire"
+]
+},
+"39052": {
+"data_sid": 3906,
+"name": "夜姬丸",
+"shape": 3916,
+"skills": [
+0,
+4001,
+4098,
+4272,
+5412,
+39061,
+39062
+],
+"triggers": [
+"Fire"
+]
+},
+"39091": {
+"data_sid": 3909,
+"name": "连城",
+"shape": 3913,
+"skills": [
+4152,
+4393,
+39091,
+39092,
+39093,
+39094,
+39095,
+39096,
+39097
+],
+"triggers": [
+"ArmFireEnd",
+"ArmFireL",
+"ArmFireR",
+"ArmFireStart",
+"FireEnd",
+"FireStart",
+"HitGround",
+"LaserEnd",
+"LaserStart",
+"Summon",
+"crack"
+]
+},
+"39131": {
+"data_sid": 3913,
+"name": "鱼龙后裔",
+"shape": 3911,
+"skills": [
+4055,
+4151,
+39131,
+39132,
+39133,
+39134,
+39135,
+39136,
+39137,
+39138,
+39139,
+39140,
+39141,
+39142
+],
+"triggers": [
+"Heavypound",
+"Pushback",
+"Shoot",
+"Sprayleft",
+"Sprayright"
+]
+},
+"39141": {
+"data_sid": 3914,
+"name": "鱼龙后裔",
+"shape": 3912,
+"skills": [
+4055,
+39131,
+39132,
+39133,
+39134,
+39135,
+39136,
+39137,
+39138,
+39139,
+39140,
+39141,
+39142
+],
+"triggers": [
+"Heavypound",
+"Pushback",
+"Shoot",
+"Sprayleft",
+"Sprayright"
+]
+},
+"39151": {
+"data_sid": 3915,
+"name": "风神",
+"shape": 3917,
+"skills": [
+4111,
+4268,
+39151,
+39152,
+39153,
+39154,
+39155,
+39156,
+39157,
+39160,
+39161
+],
+"triggers": [
+"Attack",
+"Dive",
+"Dodge",
+"HaltDodging",
+"SingleShot",
+"SpinStart",
+"Summon",
+"TripleShot"
+]
+},
+"39201": {
+"data_sid": 3920,
+"name": "虬蛇",
+"shape": 3920,
+"skills": [
+0,
+4111,
+4205,
+4267,
+39201,
+39202,
+39203,
+39205,
+39206,
+39207,
+39208,
+39209,
+39210
+],
+"triggers": []
+},
+"39211": {
+"data_sid": 3921,
+"name": "虬蛇",
+"shape": 3921,
+"skills": [
+0,
+4001,
+4111,
+4211,
+5412,
+39211,
+39212,
+39213,
+39216,
+39217,
+39219
+],
+"triggers": [
+"3Far",
+"8Rush",
+"Far",
+"Rush",
+"Sweep",
+"SweepR"
+]
+},
+"39241": {
+"data_sid": 3924,
+"name": "极地妖王",
+"shape": 3924,
+"skills": [
+4111,
+4223,
+4243,
+4250,
+4269,
+4395,
+39241,
+39242,
+39243,
+39244,
+39245,
+39246,
+39247,
+39248,
+39249,
+39250,
+39251,
+39252,
+39253,
+39254,
+39255
+],
+"triggers": [
+"Attack01",
+"Attack02",
+"Blink",
+"BlinkOver",
+"Charge",
+"ChargeEnd",
+"End",
+"FakeWalk",
+"Fire01",
+"Fire02",
+"Fire03",
+"Flash",
+"Halt",
+"Phase6",
+"Reach",
+"Rush"
+]
+},
+"39251": {
+"data_sid": 3925,
+"name": "极地妖王",
+"shape": 3924,
+"skills": [
+4111,
+4243,
+4269,
+4302,
+4303,
+4304,
+4395,
+39241,
+39242,
+39243,
+39244,
+39245,
+39246,
+39247,
+39248,
+39249,
+39250,
+39251,
+39252,
+39253,
+39254,
+39255
+],
+"triggers": [
+"Attack01",
+"Attack02",
+"Blink",
+"BlinkOver",
+"Charge",
+"ChargeEnd",
+"End",
+"FakeWalk",
+"Fire01",
+"Fire02",
+"Fire03",
+"Flash",
+"Halt",
+"Phase6",
+"Reach",
+"Rush"
+]
+},
+"39261": {
+"data_sid": 3926,
+"name": "极地妖王",
+"shape": 3926,
+"skills": [
+4111,
+4243,
+4305,
+4395,
+39241,
+39242,
+39243,
+39244,
+39245,
+39247,
+39249,
+39250,
+39251,
+39252,
+39253,
+39254,
+39255
+],
+"triggers": [
+"Attack01",
+"Attack02",
+"Blink",
+"BlinkOver",
+"Charge",
+"ChargeEnd",
+"Fire01",
+"Fire02",
+"Fire03",
+"Halt",
+"Reach",
+"Rush"
+]
+},
+"39311": {
+"data_sid": 3931,
+"name": "烛龙",
+"shape": 3931,
+"skills": [
+4111,
+5398,
+5414,
+5415,
+39314,
+39315,
+39316,
+39317,
+39318,
+39319,
+39322,
+39323,
+39324,
+39325,
+39326,
+39327
+],
+"triggers": [
+"Attack01",
+"ChargeEnd",
+"Fire01",
+"Halt",
+"Heavypound"
+]
+},
+"39321": {
+"data_sid": 3932,
+"name": "烛龙召唤BOSS-陆吾",
+"shape": 3932,
+"skills": [
+4111,
+4150,
+39011,
+39012,
+39013,
+39015,
+39016
+],
+"triggers": [
+"Attack",
+"AttackBarrel",
+"AttackSingle",
+"GroundPound",
+"JumpPound"
+]
+},
+"39331": {
+"data_sid": 3933,
+"name": "烛龙召唤BOSS-风神",
+"shape": 3933,
+"skills": [
+4111,
+4268,
+39151,
+39152,
+39154,
+39155,
+39156,
+39157,
+39160
+],
+"triggers": [
+"Attack",
+"Dive",
+"Dodge",
+"HaltDodging",
+"SingleShot",
+"Summon",
+"TripleShot"
+]
+},
+"39341": {
+"data_sid": 3934,
+"name": "烛龙召唤BOSS-极地妖王",
+"shape": 3934,
+"skills": [
+4111,
+4243,
+4269,
+4395,
+39241,
+39242,
+39243,
+39244,
+39245,
+39247,
+39249,
+39250
+],
+"triggers": [
+"Attack01",
+"Attack02",
+"Blink",
+"BlinkOver",
+"Fire01",
+"Fire02",
+"Fire03",
+"Halt",
+"Reach"
+]
+},
+"39991": {
+"data_sid": 3999,
+"name": "#NT#测试怪物-蜘蛛",
+"shape": 5535,
+"skills": [
+23211
+],
+"triggers": [
+"Attack"
+]
+},
+"39992": {
+"data_sid": 4000,
+"name": "钱龙【挑战事件】",
+"shape": 2348,
+"skills": [
+4394,
+20011
+],
+"triggers": [
+"Attack"
+]
+}
+},
+"skill_triggers": {
+"12004": {
+"Skillend": [
+"None"
+]
+},
+"12007": {
+"Skill": [
+"None"
+],
+"Skillhalt": [
+"None"
+]
+},
+"12012": {
+"Skillend": [
+"None"
+]
+},
+"12013": {
+"Skillend": [
+"None"
+]
+},
+"12018": {
+"Skill": [
+"None"
+],
+"Skillhalt": [
+"None"
+]
+},
+"12029": {
+"Fire": [
+"None"
+]
+},
+"12031": {
+"Throw": [
+"None"
+],
+"Throwpause": [
+"None"
+]
+},
+"12032": {
+"SKill": [
+"None"
+],
+"Skillpause": [
+"None"
+]
+},
+"12053": {
+"Fireavatar": [
+"None"
+]
+},
+"12500": {
+"default": [
+"0"
+]
+},
+"20011": {
+"Attack": [
+"0"
+]
+},
+"20012": {
+"Attack": [
+"0"
+]
+},
+"20021": {
+"Attack": [
+"0"
+]
+},
+"20031": {
+"Attack": [
+"0"
+]
+},
+"20041": {
+"attack": [
+"0"
+]
+},
+"20061": {
+"JumpAttack": [
+"0"
+],
+"JumpStart": [
+"0"
+]
+},
+"20062": {
+"Attack": [
+"0"
+]
+},
+"20211": {
+"AttackSpray": [
+"0"
+]
+},
+"20212": {
+"ChargeAttack": [
+"0"
+],
+"SmashOver": [
+"0"
+]
+},
+"20213": {
+"Attack": [
+"0"
+]
+},
+"20221": {
+"AttackSpray": [
+"0"
+]
+},
+"20222": {
+"ChargeAttack": [
+"0"
+],
+"SmashOver": [
+"0"
+]
+},
+"20223": {
+"Attack": [
+"0"
+]
+},
+"20231": {
+"AttackSpray": [
+"0"
+]
+},
+"20232": {
+"ChargeAttack": [
+"0"
+],
+"SmashOver": [
+"0"
+]
+},
+"20233": {
+"Attack": [
+"0"
+]
+},
+"20411": {
+"StartFiring": [
+"0"
+]
+},
+"20412": {
+"StartFiring": [
+"0"
+]
+},
+"20431": {
+"StartFiring": [
+"0"
+]
+},
+"20432": {
+"StartFiring": [
+"0"
+]
+},
+"20611": {
+"ThrowHeavy": [
+"0"
+]
+},
+"20621": {
+"ThrowHeavy": [
+"0"
+]
+},
+"20631": {
+"ThrowHeavy": [
+"0"
+]
+},
+"20641": {
+"ThrowHeavy": [
+"0"
+]
+},
+"20651": {
+"ThrowHeavy": [
+"0"
+]
+},
+"20811": {
+"Attack": [
+"0"
+]
+},
+"20812": {
+"Attack2": [
+"0"
+]
+},
+"20813": {
+"Throw": [
+"0"
+]
+},
+"20821": {
+"Attack": [
+"0"
+]
+},
+"20822": {
+"Attack2": [
+"0"
+]
+},
+"20831": {
+"JumpAttack": [
+"0"
+]
+},
+"20832": {
+"Attack": [
+"0"
+]
+},
+"20834": {
+"Throw": [
+"0"
+]
+},
+"20841": {
+"Attack": [
+"0"
+]
+},
+"20842": {
+"Attack2": [
+"0"
+]
+},
+"20851": {
+"Attack": [
+"0"
+]
+},
+"20852": {
+"Attack2": [
+"0"
+]
+},
+"20861": {
+"Attack": [
+"0"
+]
+},
+"20862": {
+"Attack2": [
+"0"
+]
+},
+"20871": {
+"Attack": [
+"0"
+]
+},
+"20872": {
+"Attack2": [
+"0"
+]
+},
+"20891": {
+"Attack": [
+"0"
+]
+},
+"20892": {
+"Attack2": [
+"0"
+]
+},
+"20893": {
+"DodgeForward": [
+"0"
+]
+},
+"20894": {
+"Attack": [
+"0"
+],
+"DodgeForward": [
+"0"
+]
+},
+"20895": {
+"AttackTest1": [
+"0"
+]
+},
+"20896": {
+"AttackTest2": [
+"0"
+]
+},
+"20897": {
+"Round": [
+"0"
+]
+},
+"20898": {
+"Fly": [
+"0"
+]
+},
+"20899": {
+"Round": [
+"0"
+]
+},
+"20911": {
+"Attack": [
+"0"
+]
+},
+"20912": {
+"Dash": [
+"0"
+]
+},
+"21011": {
+"FastFire": [
+"0"
+]
+},
+"21012": {
+"FastFire": [
+"0"
+]
+},
+"21021": {
+"ShieldFire": [
+"0"
+]
+},
+"21022": {
+"ShieldFire": [
+"0"
+]
+},
+"21023": {
+"ShieldFire": [
+"0"
+]
+},
+"21024": {
+"ShieldFire": [
+"0"
+]
+},
+"21031": {
+"FastFire": [
+"0"
+]
+},
+"21051": {
+"FastFire": [
+"0"
+]
+},
+"21061": {
+"FastFire": [
+"0"
+]
+},
+"21062": {
+"ShieldFire": [
+"0"
+]
+},
+"21081": {
+"FastFire": [
+"0"
+]
+},
+"21091": {
+"FastFire": [
+"0"
+]
+},
+"21092": {
+"ShieldFire": [
+"0"
+]
+},
+"21101": {
+"FastFire": [
+"0"
+]
+},
+"21111": {
+"FastFire": [
+"0"
+]
+},
+"21121": {
+"FastFire": [
+"0"
+]
+},
+"21123": {
+"reset": [
+"0"
+]
+},
+"21124": {
+"JellyfishAttack": [
+"0"
+],
+"reset": [
+"0"
+]
+},
+"21211": {
+"Attack": [
+"0"
+]
+},
+"21212": {
+"Throw": [
+"0"
+]
+},
+"21221": {
+"Rush": [
+"0"
+],
+"RushOver": [
+"0"
+]
+},
+"21222": {
+"Attack": [
+"0"
+]
+},
+"21223": {
+"Shoot": [
+"0"
+]
+},
+"21224": {
+"Rush": [
+"0"
+],
+"RushOver": [
+"0"
+]
+},
+"21231": {
+"Attack": [
+"0"
+]
+},
+"21232": {
+"ShieldAttack": [
+"0"
+]
+},
+"21233": {
+"Attack": [
+"0"
+]
+},
+"21241": {
+"Attack": [
+"0"
+]
+},
+"21251": {
+"Attack": [
+"0"
+]
+},
+"21252": {
+"ShieldAttack": [
+"0"
+]
+},
+"21253": {
+"HitGround": [
+"0"
+]
+},
+"21254": {
+"EliteFire": [
+"0"
+]
+},
+"21261": {
+"ShieldAttack": [
+"0"
+]
+},
+"21262": {
+"EliteFire": [
+"0"
+]
+},
+"21281": {
+"ShieldAttack": [
+"0"
+]
+},
+"21282": {
+"EliteFire": [
+"0"
+]
+},
+"21311": {
+"Reload": [
+"0"
+],
+"StartFiring": [
+"0"
+]
+},
+"21312": {
+"ShieldAttack": [
+"0"
+]
+},
+"21331": {
+"TripleAtt": [
+"0"
+],
+"TripleAtt1": [
+"0"
+],
+"TripleAtt2": [
+"0"
+],
+"TripleAtt3": [
+"0"
+],
+"TripleAtt4": [
+"0"
+]
+},
+"21332": {
+"DoubleAtt": [
+"0"
+]
+},
+"21333": {
+"AttackL": [
+"0"
+],
+"AttackR": [
+"0"
+]
+},
+"21334": {
+"AttackT": [
+"0"
+]
+},
+"21335": {
+"Firing": [
+"0"
+]
+},
+"21336": {
+"Dive": [
+"0"
+]
+},
+"21337": {
+"Leap": [
+"0"
+]
+},
+"21338": {
+"DiveOver": [
+"0"
+]
+},
+"21341": {
+"Attack": [
+"0"
+]
+},
+"21342": {
+"HitWall": [
+"0"
+],
+"Rush": [
+"0"
+],
+"RushOver": [
+"0"
+]
+},
+"21351": {
+"Attack": [
+"0"
+]
+},
+"21352": {
+"Attack2": [
+"0"
+]
+},
+"21353": {
+"DodgeForward": [
+"0"
+]
+},
+"21354": {
+"HookSlam": [
+"0"
+]
+},
+"21355": {
+"Fly": [
+"0"
+]
+},
+"21356": {
+"DodgeLeft": [
+"0"
+]
+},
+"21357": {
+"DodgeRight": [
+"0"
+]
+},
+"21411": {
+"FastFire": [
+"0"
+]
+},
+"21412": {
+"MeleeAttack": [
+"0"
+]
+},
+"21421": {
+"Fire": [
+"0"
+]
+},
+"21422": {
+"Attack": [
+"0"
+]
+},
+"21424": {
+"Attack": [
+"0"
+]
+},
+"21431": {
+"FastFire": [
+"0"
+]
+},
+"21432": {
+"MeleeAttack": [
+"0"
+]
+},
+"21433": {
+"DodgeLeft": [
+"0"
+]
+},
+"21434": {
+"DodgeRight": [
+"0"
+]
+},
+"21435": {
+"TribleFire": [
+"0"
+]
+},
+"21436": {
+"ThrowFire": [
+"0"
+]
+},
+"21451": {
+"FastFire": [
+"0"
+]
+},
+"21452": {
+"MeleeAttack": [
+"0"
+]
+},
+"21453": {
+"TribleFire": [
+"0"
+]
+},
+"21454": {
+"ThrowFire": [
+"0"
+]
+},
+"21455": {
+"ThrowFire": [
+"0"
+]
+},
+"21611": {
+"Fire": [
+"0"
+]
+},
+"21612": {
+"Attack": [
+"0"
+]
+},
+"21621": {
+"SquatFire": [
+"0"
+]
+},
+"21622": {
+"SquatFire": [
+"0"
+]
+},
+"21631": {
+"Fire": [
+"0"
+]
+},
+"21632": {
+"Attack": [
+"0"
+]
+},
+"21641": {
+"SquatFire": [
+"0"
+]
+},
+"21642": {
+"Attack": [
+"0"
+]
+},
+"21643": {
+"PostDodge": [
+"0"
+],
+"PreDodge": [
+"0"
+]
+},
+"21651": {
+"Fire": [
+"0"
+],
+"SquatFire": [
+"0"
+]
+},
+"21652": {
+"Attack": [
+"0"
+]
+},
+"21653": {
+"PostDodge": [
+"0"
+],
+"PreDodge": [
+"0"
+]
+},
+"21811": {
+"Back": [
+"0"
+],
+"HugeFire": [
+"0"
+],
+"Pull": [
+"0"
+]
+},
+"21812": {
+"Back": [
+"0"
+]
+},
+"21813": {
+"Attack": [
+"0"
+]
+},
+"21821": {
+"HugeFire": [
+"0"
+]
+},
+"21822": {
+"Attack": [
+"0"
+]
+},
+"21831": {
+"Dash": [
+"0"
+]
+},
+"21832": {
+"Quake_Start": [
+"0"
+]
+},
+"21833": {
+"Attack": [
+"0"
+]
+},
+"22011": {
+"Fire": [
+"0"
+]
+},
+"22012": {
+"FireAround": [
+"0"
+]
+},
+"22013": {
+"Attack": [
+"0"
+]
+},
+"22015": {
+"FireAround": [
+"0"
+]
+},
+"22022": {
+"ShieldAttack": [
+"0"
+]
+},
+"22023": {
+"Reload": [
+"0"
+]
+},
+"22031": {
+"FireLeft": [
+"0"
+],
+"FireRight": [
+"0"
+]
+},
+"22032": {
+"ShieldAttack": [
+"0"
+]
+},
+"22033": {
+"Reload": [
+"0"
+]
+},
+"22051": {
+"Fire": [
+"0"
+]
+},
+"22052": {
+"Boom": [
+"0"
+]
+},
+"22053": {
+"Attack": [
+"0"
+]
+},
+"22055": {
+"Fire": [
+"0"
+]
+},
+"22061": {
+"sweeping_fire": [
+"0"
+]
+},
+"22062": {
+"StartFire": [
+"0"
+]
+},
+"22063": {
+"JumpAttack": [
+"0"
+]
+},
+"22221": {
+"attack": [
+"0"
+]
+},
+"22231": {
+"attack": [
+"0"
+]
+},
+"22241": {
+"attack": [
+"0"
+]
+},
+"22251": {
+"Attack": [
+"0"
+]
+},
+"22253": {
+"Charge": [
+"0"
+]
+},
+"22411": {
+"Throw": [
+"0"
+]
+},
+"22412": {
+"ThrowHeavy": [
+"0"
+]
+},
+"22413": {
+"Attack": [
+"0"
+]
+},
+"22421": {
+"Throw": [
+"0"
+]
+},
+"22422": {
+"ThrowHeavy": [
+"0"
+]
+},
+"22423": {
+"Attack": [
+"0"
+]
+},
+"22424": {
+"Throw": [
+"0"
+]
+},
+"22431": {
+"Throw": [
+"0"
+]
+},
+"22432": {
+"ThrowHeavy": [
+"0"
+]
+},
+"22441": {
+"Throw": [
+"0"
+]
+},
+"22442": {
+"ThrowHeavy": [
+"0"
+]
+},
+"22811": {
+"Attack": [
+"0"
+]
+},
+"22813": {
+"ThrowHeavy": [
+"0"
+]
+},
+"22821": {
+"HugeFire": [
+"0"
+]
+},
+"22831": {
+"ThrowHeavy": [
+"0"
+]
+},
+"22832": {
+"Prepare": [
+"0"
+]
+},
+"22833": {
+"DodgeLeft": [
+"0"
+]
+},
+"22834": {
+"DodgeRight": [
+"0"
+]
+},
+"22836": {
+"DodgeLeft": [
+"0"
+]
+},
+"22837": {
+"DodgeLeft": [
+"0"
+]
+},
+"22851": {
+"Summon": [
+"0"
+]
+},
+"22852": {
+"ThrowHeavy": [
+"0"
+]
+},
+"22853": {
+"DodgeLeft": [
+"0"
+],
+"Summon": [
+"0"
+]
+},
+"23011": {
+"Attack": [
+"0"
+]
+},
+"23012": {
+"DodgeLeft": [
+"0"
+]
+},
+"23013": {
+"DodgeRight": [
+"0"
+]
+},
+"23211": {
+"Attack": [
+"0"
+]
+},
+"23411": {
+"Escape": [
+"0"
+]
+},
+"23412": {
+"Escape": [
+"0"
+]
+},
+"23415": {
+"Hide": [
+"0"
+],
+"Show": [
+"0"
+]
+},
+"23611": {
+"Attack": [
+"0"
+]
+},
+"23612": {
+"Back": [
+"0"
+],
+"Show": [
+"0"
+]
+},
+"23811": {
+"Fire01": [
+"0"
+]
+},
+"23812": {
+"Attack": [
+"0"
+]
+},
+"23813": {
+"KnightFire": [
+"0"
+]
+},
+"23814": {
+"Attack02": [
+"0"
+]
+},
+"23815": {
+"Rush": [
+"0"
+]
+},
+"23816": {
+"KnightDie": [
+"0"
+],
+"PartDie": [
+"0"
+]
+},
+"23817": {
+"MountDie": [
+"0"
+],
+"PartDie": [
+"0"
+]
+},
+"23818": {
+"Rush": [
+"0"
+]
+},
+"23819": {
+"zadi": [
+"0"
+]
+},
+"23820": {
+"Reload": [
+"0"
+]
+},
+"23831": {
+"Fire01": [
+"0"
+]
+},
+"23832": {
+"Attack": [
+"0"
+]
+},
+"23833": {
+"Fire02": [
+"0"
+]
+},
+"23834": {
+"Attack02": [
+"0"
+]
+},
+"23835": {
+"Rush": [
+"0"
+]
+},
+"23837": {
+"MountDie": [
+"0"
+]
+},
+"23861": {
+"Fire01": [
+"0"
+]
+},
+"23862": {
+"Attack": [
+"0"
+]
+},
+"23863": {
+"Dive": [
+"None"
+]
+},
+"23872": {
+"Fire03": [
+"0"
+]
+},
+"23881": {
+"zadi": [
+"0"
+]
+},
+"23882": {
+"Attack02": [
+"0"
+]
+},
+"23883": {
+"Fire01": [
+"0"
+]
+},
+"24011": {
+"Fire1": [
+"0"
+],
+"Fire2": [
+"0"
+],
+"Fire3": [
+"0"
+]
+},
+"24031": {
+"Fire1": [
+"0"
+],
+"Fire2": [
+"0"
+],
+"Fire3": [
+"0"
+]
+},
+"24211": {
+"Attack": [
+"0"
+]
+},
+"24221": {
+"Attack": [
+"0"
+]
+},
+"24222": {
+"Rush": [
+"0"
+],
+"RushOver": [
+"0"
+],
+"RushStart": [
+"0"
+]
+},
+"24223": {
+"Shot": [
+"0"
+]
+},
+"24231": {
+"attack": [
+"0"
+]
+},
+"30011": {
+"Rush": [
+"0"
+],
+"RushOver": [
+"0"
+],
+"RushStart": [
+"0"
+]
+},
+"30012": {
+"Attack": [
+"0"
+]
+},
+"30013": {
+"Rush": [
+"0"
+],
+"RushOver": [
+"0"
+],
+"RushStart": [
+"0"
+]
+},
+"30041": {
+"attack": [
+"0"
+]
+},
+"30211": {
+"AttackSpray": [
+"0"
+]
+},
+"30212": {
+"ChargeAttack": [
+"0"
+],
+"SmashOver": [
+"0"
+]
+},
+"30213": {
+"Attack": [
+"0"
+]
+},
+"30214": {
+"Attack": [
+"0"
+]
+},
+"30216": {
+"FlyAttack": [
+"0"
+],
+"FlyOver": [
+"0"
+]
+},
+"30831": {
+"JumpAttack": [
+"0"
+]
+},
+"30832": {
+"Attack": [
+"0"
+]
+},
+"30833": {
+"Throw": [
+"0"
+]
+},
+"30834": {
+"Attack02": [
+"0"
+]
+},
+"30835": {
+"Rush": [
+"0"
+],
+"RushOver": [
+"0"
+]
+},
+"30871": {
+"Attack": [
+"0"
+]
+},
+"30872": {
+"Attack2": [
+"0"
+]
+},
+"30873": {
+"Throw": [
+"0"
+]
+},
+"30874": {
+"Rush": [
+"0"
+]
+},
+"30875": {
+"Throw": [
+"0"
+]
+},
+"30876": {
+"Attack": [
+"0"
+]
+},
+"31231": {
+"Attack": [
+"0"
+]
+},
+"31232": {
+"ShieldAttack": [
+"0"
+]
+},
+"31233": {
+"HitGround": [
+"0"
+]
+},
+"31251": {
+"Attack": [
+"0"
+]
+},
+"31252": {
+"ShieldAttack": [
+"0"
+]
+},
+"31253": {
+"HitGround": [
+"0"
+]
+},
+"31254": {
+"EliteFire": [
+"0"
+]
+},
+"31255": {
+"HitGround": [
+"0"
+]
+},
+"31256": {
+"EliteFire": [
+"0"
+]
+},
+"31261": {
+"Attack": [
+"0"
+]
+},
+"31262": {
+"EliteFire": [
+"0"
+]
+},
+"31263": {
+"RushAttack": [
+"0"
+]
+},
+"31264": {
+"ShieldAttack": [
+"0"
+]
+},
+"31282": {
+"EliteFire": [
+"0"
+]
+},
+"31283": {
+"EliteFire": [
+"0"
+]
+},
+"31284": {
+"summon": [
+"0"
+]
+},
+"31285": {
+"Fire": [
+"0"
+]
+},
+"31286": {
+"Fire": [
+"0"
+]
+},
+"31312": {
+"SquatFire": [
+"0"
+]
+},
+"31313": {
+"Attack": [
+"0"
+]
+},
+"31341": {
+"Attack": [
+"0"
+]
+},
+"31342": {
+"HitWall": [
+"0"
+],
+"Rush": [
+"0"
+],
+"RushOver": [
+"0"
+],
+"heal": [
+"0"
+]
+},
+"31343": {
+"Shoot": [
+"0"
+]
+},
+"31421": {
+"Fire": [
+"0"
+]
+},
+"31422": {
+"Attack": [
+"0"
+]
+},
+"31424": {
+"FirstSkill": [
+"0"
+]
+},
+"31425": {
+"SecondSkill": [
+"0"
+]
+},
+"31641": {
+"IllusionEnd": [
+"0"
+],
+"PreDodge": [
+"0"
+]
+},
+"31642": {
+"Fire": [
+"0"
+]
+},
+"31643": {
+"Attack": [
+"0"
+]
+},
+"31644": {
+"Fire": [
+"0"
+],
+"SquatFire": [
+"0"
+]
+},
+"31651": {
+"SquatFire": [
+"0"
+]
+},
+"31652": {
+"SquatFire": [
+"0"
+]
+},
+"31831": {
+"Attack": [
+"0"
+]
+},
+"31832": {
+"Assault": [
+"0"
+]
+},
+"31833": {
+"Dash": [
+"0"
+]
+},
+"31834": {
+"Halt_0": [
+"0"
+],
+"Quake_Start": [
+"0"
+]
+},
+"31835": {
+"StageChange": [
+"0"
+]
+},
+"31836": {
+"Attack_Newstage": [
+"0"
+]
+},
+"31837": {
+"Assault_Newstage": [
+"0"
+]
+},
+"31838": {
+"Dash_NewStage": [
+"0"
+]
+},
+"31839": {
+"Halt_1": [
+"0"
+],
+"Quake_NewStage": [
+"0"
+]
+},
+"31840": {
+"StageChange_End": [
+"0"
+]
+},
+"32011": {
+"Fire": [
+"0"
+]
+},
+"32012": {
+"Fire": [
+"0"
+]
+},
+"32013": {
+"Attack": [
+"0"
+]
+},
+"32015": {
+"Fire": [
+"0"
+]
+},
+"32031": {
+"FireLeft": [
+"0"
+],
+"FireMid": [
+"0"
+],
+"FireRight": [
+"0"
+],
+"RepelBack": [
+"0"
+]
+},
+"32032": {
+"ShieldAttack": [
+"0"
+]
+},
+"32033": {
+"Reload": [
+"0"
+]
+},
+"32035": {
+"Fire": [
+"0"
+]
+},
+"32421": {
+"Throw": [
+"0"
+]
+},
+"32422": {
+"DoubleFire": [
+"0"
+]
+},
+"32423": {
+"HeavyAttack": [
+"0"
+]
+},
+"32424": {
+"HugeFire": [
+"0"
+]
+},
+"32425": {
+"SlowlyThrow": [
+"0"
+]
+},
+"32811": {
+"HugeFire": [
+"0"
+]
+},
+"32812": {
+"ChangeShader": [
+"0"
+],
+"ChangeShaderOver": [
+"0"
+],
+"ThrowHeavy": [
+"0"
+]
+},
+"32813": {
+"DodgeLeft": [
+"0"
+]
+},
+"32814": {
+"Dodge": [
+"0"
+]
+},
+"32815": {
+"Dodge": [
+"0"
+]
+},
+"32821": {
+"HugeFire": [
+"0"
+]
+},
+"32822": {
+"DoubleFire": [
+"0"
+]
+},
+"32823": {
+"Attack": [
+"0"
+]
+},
+"32825": {
+"Attack": [
+"0"
+]
+},
+"32831": {
+"ThrowHeavy": [
+"0"
+]
+},
+"32832": {
+"Prepare": [
+"0"
+]
+},
+"32833": {
+"DodgeLeft": [
+"0"
+]
+},
+"32834": {
+"DodgeRight": [
+"0"
+]
+},
+"32835": {
+"Prepare": [
+"0"
+]
+},
+"32836": {
+"DodgeLeft": [
+"0"
+]
+},
+"32837": {
+"DodgeLeft": [
+"0"
+]
+},
+"32838": {
+"DodgeLeft": [
+"0"
+]
+},
+"33811": {
+"Fire02": [
+"0"
+]
+},
+"33812": {
+"Rush": [
+"0"
+],
+"RushEnd": [
+"0"
+],
+"RushOver": [
+"0"
+],
+"RushReady": [
+"0"
+]
+},
+"33814": {
+"Fire01": [
+"0"
+]
+},
+"33815": {
+"Attack": [
+"0"
+]
+},
+"33816": {
+"SummonMount": [
+"0"
+]
+},
+"33817": {
+"SummonShield": [
+"0"
+]
+},
+"33818": {
+"MountDie": [
+"0"
+]
+},
+"33819": {
+"Fire01": [
+"0"
+]
+},
+"33820": {
+"Fire02": [
+"0"
+]
+},
+"33861": {
+"Fire01": [
+"0"
+]
+},
+"33862": {
+"Attack": [
+"0"
+]
+},
+"33863": {
+"Dive": [
+"None"
+]
+},
+"33864": {
+"ToSky": [
+"0"
+]
+},
+"33865": {
+"DiveToLand": [
+"None"
+]
+},
+"33866": {
+"SkyDive": [
+"None"
+]
+},
+"33871": {
+"LandAttack": [
+"0"
+]
+},
+"33872": {
+"Attack02": [
+"0"
+]
+},
+"33873": {
+"Attack02": [
+"0"
+]
+},
+"34211": {
+"Attack": [
+"0"
+]
+},
+"34212": {
+"Shot": [
+"0"
+]
+},
+"34213": {
+"JumpStart": [
+"0"
+]
+},
+"34214": {
+"Recall": [
+"0"
+],
+"Summon": [
+"0"
+]
+},
+"38011": {
+"Reload": [
+"0"
+]
+},
+"38012": {
+"Reload": [
+"0"
+]
+},
+"38013": {
+"Reload": [
+"0"
+]
+},
+"38014": {
+"Reload": [
+"0"
+]
+},
+"38015": {
+"Reload": [
+"0"
+]
+},
+"38016": {
+"Reload": [
+"0"
+]
+},
+"38017": {
+"Reload": [
+"0"
+]
+},
+"38018": {
+"Reload": [
+"0"
+]
+},
+"38019": {
+"Reload": [
+"0"
+]
+},
+"38020": {
+"Reload": [
+"0"
+]
+},
+"38021": {
+"DodgeLeft": [
+"0"
+]
+},
+"38022": {
+"DodgeRight": [
+"0"
+]
+},
+"38023": {
+"DodgeLeft": [
+"0"
+]
+},
+"38024": {
+"DodgeRight": [
+"0"
+]
+},
+"38025": {
+"DodgeLeft": [
+"0"
+]
+},
+"38026": {
+"DodgeRight": [
+"0"
+]
+},
+"38027": {
+"DodgeBack": [
+"0"
+]
+},
+"38028": {
+"DodgeLeft": [
+"0"
+]
+},
+"38029": {
+"DodgeRight": [
+"0"
+]
+},
+"38030": {
+"DodgeBack": [
+"0"
+]
+},
+"38031": {
+"DodgeLeft": [
+"0"
+]
+},
+"38032": {
+"DodgeRight": [
+"0"
+]
+},
+"38033": {
+"DodgeLeft": [
+"0"
+]
+},
+"38034": {
+"DodgeRight": [
+"0"
+]
+},
+"38035": {
+"DodgeBack": [
+"0"
+]
+},
+"38036": {
+"DodgeLeft": [
+"0"
+]
+},
+"38037": {
+"DodgeRight": [
+"0"
+]
+},
+"38038": {
+"DodgeBack": [
+"0"
+]
+},
+"38039": {
+"DodgeLeft": [
+"0"
+]
+},
+"38040": {
+"DodgeRight": [
+"0"
+]
+},
+"38061": {
+"Reload": [
+"0"
+]
+},
+"39011": {
+"attack": [
+"0"
+]
+},
+"39012": {
+"AttackBarrel": [
+"0"
+]
+},
+"39013": {
+"GroundPound": [
+"0"
+]
+},
+"39014": {
+"Summon": [
+"0"
+]
+},
+"39015": {
+"JumpPound": [
+"0"
+]
+},
+"39016": {
+"AttackSingle": [
+"0"
+]
+},
+"39017": {
+"Summon": [
+"0"
+]
+},
+"39021": {
+"Sweep_L": [
+"0"
+]
+},
+"39022": {
+"Sweep_R": [
+"0"
+]
+},
+"39023": {
+"HandPUsh": [
+"0"
+]
+},
+"39024": {
+"HeavyPound_over": [
+"0"
+],
+"HeavyPound_start": [
+"0"
+]
+},
+"39025": {
+"SinglePound": [
+"0"
+]
+},
+"39026": {
+"RuneSummon": [
+"0"
+],
+"RuneSummon_over": [
+"0"
+]
+},
+"39027": {
+"MissileSummon_start": [
+"0"
+],
+"MissionSummon_over": [
+"0"
+]
+},
+"39030": {
+"MissileSummon_start": [
+"0"
+],
+"MissionSummon_over": [
+"0"
+]
+},
+"39033": {
+"Pushback": [
+"0"
+]
+},
+"39034": {
+"Sprayleft": [
+"0"
+]
+},
+"39035": {
+"Sprayright": [
+"0"
+]
+},
+"39036": {
+"Shoot": [
+"0"
+]
+},
+"39038": {
+"Heavypound": [
+"0"
+]
+},
+"39041": {
+"TailDive": [
+"0"
+]
+},
+"39043": {
+"HeavyPound_over": [
+"0"
+],
+"HeavyPound_start": [
+"0"
+]
+},
+"39044": {
+"RuneSummon": [
+"0"
+],
+"RuneSummon_over": [
+"0"
+]
+},
+"39051": {
+"attack": [
+"0"
+]
+},
+"39054": {
+"Fire": [
+"0"
+]
+},
+"39061": {
+"Fire": [
+"0"
+]
+},
+"39068": {
+"Fire": [
+"0"
+]
+},
+"39071": {
+"HandPush": [
+"0"
+]
+},
+"39072": {
+"HeavyPound": [
+"0"
+]
+},
+"39073": {
+"FirstHeavyPound": [
+"0"
+],
+"PoundRelease": [
+"0"
+]
+},
+"39074": {
+"SweepLeft": [
+"0"
+]
+},
+"39075": {
+"SweepRight": [
+"0"
+]
+},
+"39076": {
+"MissileSummon": [
+"0"
+]
+},
+"39077": {
+"SinglePoundRight": [
+"0"
+]
+},
+"39078": {
+"SinglePoundRight": [
+"0"
+]
+},
+"39091": {
+"FireEnd": [
+"0"
+],
+"FireStart": [
+"0"
+]
+},
+"39092": {
+"ArmFireEnd": [
+"0"
+],
+"ArmFireL": [
+"0"
+],
+"ArmFireR": [
+"0"
+],
+"ArmFireStart": [
+"0"
+]
+},
+"39093": {
+"LaserEnd": [
+"0"
+],
+"LaserStart": [
+"0"
+]
+},
+"39095": {
+"HitGround": [
+"0"
+],
+"Summon": [
+"0"
+],
+"crack": [
+"None"
+]
+},
+"39096": {
+"FireEnd": [
+"0"
+],
+"FireStart": [
+"0"
+]
+},
+"39097": {
+"LaserEnd": [
+"0"
+],
+"LaserStart": [
+"0"
+]
+},
+"39098": {
+"FireEnd": [
+"0"
+]
+},
+"39121": {
+"1to2": [
+"0"
+]
+},
+"39122": {
+"2to3": [
+"0"
+]
+},
+"39123": {
+"BreakHand": [
+"0"
+]
+},
+"39133": {
+"Pushback": [
+"0"
+]
+},
+"39134": {
+"Sprayright": [
+"0"
+]
+},
+"39135": {
+"Sprayleft": [
+"0"
+]
+},
+"39136": {
+"Shoot": [
+"0"
+]
+},
+"39137": {
+"Shoot": [
+"0"
+]
+},
+"39138": {
+"Heavypound": [
+"0"
+]
+},
+"39152": {
+"Summon": [
+"None"
+]
+},
+"39153": {
+"SpinStart": [
+"None"
+]
+},
+"39154": {
+"SingleShot": [
+"None"
+]
+},
+"39155": {
+"TripleShot": [
+"None"
+]
+},
+"39156": {
+"Dive": [
+"None"
+]
+},
+"39157": {
+"Attack": [
+"None"
+]
+},
+"39158": {
+"Dodge": [
+"6",
+"None"
+],
+"HaltDodging": [
+"None"
+],
+"SpinStart": [
+"None"
+]
+},
+"39160": {
+"Dodge": [
+"None"
+],
+"HaltDodging": [
+"6",
+"None"
+]
+},
+"39161": {
+"Dodge": [
+"None"
+],
+"HaltDodging": [
+"6",
+"None"
+]
+},
+"39192": {
+"Attack": [
+"0"
+]
+},
+"39211": {
+"Rush": [
+"0"
+]
+},
+"39212": {
+"Far": [
+"0"
+]
+},
+"39213": {
+"Sweep": [
+"0"
+],
+"SweepR": [
+"0"
+]
+},
+"39214": {
+"Sweep": [
+"None"
+]
+},
+"39216": {
+"3Far": [
+"0"
+]
+},
+"39217": {
+"8Rush": [
+"0"
+]
+},
+"39218": {
+"Far": [
+"0"
+]
+},
+"39219": {
+"Rush": [
+"0"
+]
+},
+"39220": {
+"8RushTest": [
+"0"
+]
+},
+"39241": {
+"Attack02": [
+"0"
+],
+"Halt": [
+"0"
+],
+"Reach": [
+"0"
+]
+},
+"39242": {
+"Attack01": [
+"0"
+],
+"Halt": [
+"0"
+]
+},
+"39243": {
+"Fire01": [
+"0"
+],
+"Halt": [
+"0"
+]
+},
+"39244": {
+"Fire02": [
+"0"
+],
+"Halt": [
+"0"
+]
+},
+"39245": {
+"Blink": [
+"0"
+],
+"BlinkOver": [
+"0"
+]
+},
+"39246": {
+"Charge": [
+"0"
+],
+"ChargeEnd": [
+"0"
+],
+"Flash": [
+"0"
+],
+"Halt": [
+"0"
+]
+},
+"39247": {
+"Fire03": [
+"0"
+],
+"Halt": [
+"0"
+]
+},
+"39248": {
+"Blink": [
+"0"
+],
+"BlinkOver": [
+"0"
+],
+"End": [
+"0"
+],
+"FakeWalk": [
+"0"
+],
+"Halt": [
+"0"
+],
+"Phase6": [
+"0"
+]
+},
+"39251": {
+"BlinkOver": [
+"0"
+],
+"Rush": [
+"0"
+]
+},
+"39252": {
+"Charge": [
+"0"
+],
+"ChargeEnd": [
+"0"
+],
+"Halt": [
+"0"
+],
+"Rush": [
+"0"
+]
+},
+"39253": {
+"Halt": [
+"0"
+]
+},
+"39311": {
+"Attack02": [
+"0"
+],
+"Halt": [
+"0"
+],
+"Reach": [
+"0"
+]
+},
+"39315": {
+"Heavypound": [
+"0"
+]
+},
+"39316": {
+"ChargeEnd": [
+"0"
+],
+"Halt": [
+"0"
+]
+},
+"39317": {
+"Attack01": [
+"0"
+]
+},
+"39318": {
+"Attack01": [
+"0"
+]
+},
+"39319": {
+"Fire01": [
+"0"
+]
+},
+"7101": {
+"Attack": [
+"0"
+]
+},
+"7102": {
+"FastFire": [
+"0"
+]
+},
+"7104": {
+"JumpAttack": [
+"0"
+]
+},
+"7105": {
+"Attack": [
+"0"
+]
+},
+"7106": {
+"attack": [
+"0"
+]
+},
+"7107": {
+"attack": [
+"0"
+]
+},
+"7109": {
+"DodgeLeft": [
+"0"
+]
+},
+"7110": {
+"DodgeRight": [
+"0"
+]
+},
+"7112": {
+"GroundPound": [
+"0"
+]
+},
+"7115": {
+"ThrowRock": [
+"0"
+]
+},
+"7116": {
+"Summon": [
+"0"
+]
+},
+"7117": {
+"Attack": [
+"0"
+]
+},
+"7119": {
+"ThrowFire": [
+"0"
+]
+},
+"7120": {
+"ThrowFire": [
+"0"
+]
+},
+"7121": {
+"ThrowFire": [
+"0"
+]
+},
+"7122": {
+"Attack": [
+"0"
+]
+},
+"7123": {
+"FastFire": [
+"0"
+]
+},
+"7124": {
+"Attack": [
+"0"
+]
+},
+"7125": {
+"Attack": [
+"0"
+]
+},
+"7126": {
+"JumpPound": [
+"0"
+]
+},
+"7127": {
+"Attack": [
+"0"
+]
+},
+"7128": {
+"ChargeAttack": [
+"0"
+]
+},
+"7129": {
+"Attack": [
+"0"
+]
+},
+"7130": {
+"RemoteAttack": [
+"0"
+]
+},
+"7131": {
+"RepulseAttack": [
+"0"
+]
+},
+"7132": {
+"Attack": [
+"0"
+]
+},
+"7133": {
+"Attack": [
+"0"
+]
+},
+"7134": {
+"Attack": [
+"0"
+]
+},
+"7135": {
+"ThrowFire": [
+"0"
+]
+},
+"7136": {
+"Reload": [
+"0"
+]
+},
+"7137": {
+"attack": [
+"0"
+]
+},
+"7138": {
+"AttackBarrel": [
+"0"
+]
+},
+"7139": {
+"Summon": [
+"0"
+]
+},
+"7140": {
+"Summon": [
+"0"
+]
+},
+"7141": {
+"Attack1_1": [
+"0"
+],
+"Attack1_2": [
+"0"
+]
+},
+"7142": {
+"Rush": [
+"0"
+],
+"RushOver": [
+"0"
+]
+},
+"7143": {
+"Shoot": [
+"0"
+]
+},
+"7144": {
+"TurretShoot": [
+"0"
+]
+},
+"7146": {
+"DodgeLeft": [
+"0"
+]
+},
+"7147": {
+"Attack": [
+"0"
+]
+},
+"7148": {
+"Attack2": [
+"0"
+]
+},
+"7150": {
+"ShockWave": [
+"0"
+]
+},
+"7151": {
+"Shoot7151": [
+"0"
+],
+"Shoot7151Over": [
+"0"
+]
+},
+"7152": {
+"SelfExplosion": [
+"0"
+]
+},
+"7153": {
+"Rush7153": [
+"0"
+],
+"Rush7153Over": [
+"0"
+]
+},
+"7154": {
+"DodgeLeft": [
+"0"
+]
+},
+"7155": {
+"MissileSummon": [
+"0"
+],
+"ReleaseOver": [
+"0"
+]
+},
+"7156": {
+"SweepLeft": [
+"0"
+]
+},
+"7157": {
+"HeavyPound": [
+"0"
+]
+},
+"7158": {
+"HandPush": [
+"0"
+]
+},
+"7159": {
+"Attack": [
+"0"
+]
+},
+"7160": {
+"Attack": [
+"0"
+]
+},
+"7161": {
+"HeavyPound": [
+"0"
+]
+},
+"7162": {
+"HandPush": [
+"0"
+]
+},
+"7164": {
+"SweepRight": [
+"0"
+]
+},
+"7165": {
+"FirstHeavyPound": [
+"0"
+],
+"PoundRelease": [
+"0"
+]
+},
+"7166": {
+"SinglePoundRight": [
+"0"
+]
+},
+"7167": {
+"AttackSpray": [
+"0"
+]
+},
+"7169": {
+"extraattack": [
+"0"
+]
+},
+"7171": {
+"attack3": [
+"0"
+]
+},
+"7172": {
+"extraattack": [
+"0"
+]
+},
+"7174": {
+"attack3": [
+"0"
+],
+"extraattack": [
+"0"
+]
+},
+"7175": {
+"SelfExplosion": [
+"0"
+]
+},
+"7176": {
+"Shoot": [
+"0"
+]
+},
+"7201": {
+"Throw": [
+"None"
+]
+},
+"7202": {
+"Throw": [
+"None"
+]
+},
+"7205": {
+"rocketFire": [
+"0"
+]
+},
+"7301": {
+"Attack": [
+"0"
+]
+},
+"7302": {
+"Rush": [
+"0"
+],
+"RushOver": [
+"0"
+]
+},
+"7303": {
+"Fire": [
+"0"
+]
+},
+"7304": {
+"attack": [
+"0"
+]
+},
+"7305": {
+"ThrowHeavy": [
+"0"
+]
+},
+"7307": {
+"DodgeLeft": [
+"0"
+],
+"Prepare": [
+"0"
+]
+},
+"7308": {
+"ShieldAttack": [
+"0"
+]
+},
+"7309": {
+"ShieldAttack": [
+"0"
+]
+},
+"7310": {
+"Attack": [
+"0"
+]
+},
+"7311": {
+"Attack": [
+"0"
+]
+},
+"7312": {
+"Attack": [
+"0"
+]
+},
+"7313": {
+"ShieldAttack": [
+"0"
+]
+},
+"7314": {
+"Fire": [
+"0"
+]
+},
+"7315": {
+"FastFire": [
+"0"
+]
+},
+"7316": {
+"SquatFire": [
+"0"
+]
+},
+"7317": {
+"SquatFire": [
+"0"
+]
+},
+"7318": {
+"FireLeft": [
+"0"
+],
+"FireRight": [
+"0"
+]
+},
+"7319": {
+"attack": [
+"0"
+]
+},
+"7320": {
+"Attack": [
+"0"
+]
+},
+"7321": {
+"Attack": [
+"0"
+]
+},
+"7322": {
+"Fire": [
+"0"
+]
+},
+"7325": {
+"PreDodge": [
+"0"
+],
+"SquatFire": [
+"0"
+]
+},
+"7329": {
+"HugeFire": [
+"0"
+]
+},
+"7330": {
+"Rush": [
+"0"
+],
+"RushOver": [
+"0"
+],
+"RushStart": [
+"0"
+]
+},
+"7331": {
+"Reload": [
+"0"
+],
+"StartFiring": [
+"0"
+]
+},
+"7332": {
+"Attack": [
+"0"
+]
+},
+"7333": {
+"Attack": [
+"0"
+]
+},
+"7334": {
+"ShieldAttack": [
+"0"
+]
+},
+"7335": {
+"Attack": [
+"0"
+]
+},
+"7337": {
+"ThrowHeavy": [
+"0"
+]
+},
+"7341": {
+"Attack": [
+"0"
+]
+},
+"7342": {
+"ShieldAttack": [
+"0"
+]
+},
+"7344": {
+"Back": [
+"0"
+],
+"HugeFire": [
+"0"
+],
+"Pull": [
+"0"
+]
+},
+"7347": {
+"Attack": [
+"0"
+]
+},
+"7348": {
+"Attack": [
+"0"
+]
+},
+"7349": {
+"Attack": [
+"0"
+]
+},
+"7350": {
+"Throw": [
+"0"
+]
+},
+"7351": {
+"Attack": [
+"0"
+]
+},
+"7352": {
+"ThrowHeavy": [
+"0"
+]
+},
+"7355": {
+"attack": [
+"0"
+]
+},
+"7356": {
+"Attack": [
+"0"
+]
+},
+"7357": {
+"Rush": [
+"0"
+]
+},
+"7358": {
+"Rush": [
+"0"
+]
+},
+"7359": {
+"HugeFire": [
+"0"
+]
+},
+"7360": {
+"attack": [
+"0"
+]
+},
+"7361": {
+"attack": [
+"0"
+]
+},
+"7362": {
+"attack": [
+"0"
+]
+},
+"7363": {
+"Attack": [
+"0"
+]
+},
+"7364": {
+"Attack": [
+"0"
+]
+},
+"9001": {
+"Fire": [
+"None"
+]
+},
+"9002": {
+"Fire": [
+"None"
+]
+},
+"9003": {
+"Fire": [
+"None"
+]
+},
+"9004": {
+"Fire": [
+"None"
+]
+},
+"9006": {
+"Fire": [
+"None"
+]
+},
+"9007": {
+"Fire": [
+"None"
+]
+},
+"9008": {
+"Fire": [
+"None"
+]
+},
+"9009": {
+"Fire": [
+"None"
+]
+},
+"9010": {
+"Fire": [
+"None"
+]
+},
+"9011": {
+"Fire": [
+"None"
+]
+},
+"9012": {
+"Fire": [
+"None"
+]
+},
+"9015": {
+"Fire": [
+"None"
+]
+},
+"9016": {
+"Fire": [
+"None"
+]
+},
+"9017": {
+"Fire": [
+"None"
+]
+},
+"9018": {
+"Fire": [
+"None"
+]
+},
+"9019": {
+"Fire": [
+"None"
+]
+},
+"9020": {
+"EnhanceFire": [
+"None"
+],
+"Fire": [
+"None"
+]
+},
+"9021": {
+"EnhanceFire": [
+"None"
+]
+},
+"9092": {
+"Fire2": [
+"None"
+],
+"ForceShot": [
+"None"
+]
+},
+"9094": {
+"Fire": [
+"None"
+],
+"SkillBegin": [
+"None"
+],
+"SkillEnd": [
+"None"
+],
+"changeroom": [
+"None"
+]
+},
+"9096": {
+"Fire2": [
+"None"
+]
+},
+"9097": {
+"Fire": [
+"None"
+],
+"Fire2": [
+"None"
+]
+},
+"9099": {
+"Fire2": [
+"None"
+],
+"ForceShot": [
+"None"
+]
+},
+"9100": {
+"Fire": [
+"None"
+],
+"Fire2": [
+"None"
+]
+},
+"9101": {
+"Fire": [
+"None"
+]
+},
+"9102": {
+"Fire": [
+"None"
+]
+},
+"9104": {
+"Fire": [
+"None"
+]
+},
+"9105": {
+"Fire": [
+"None"
+]
+},
+"9107": {
+"Fire": [
+"None"
+]
+},
+"9108": {
+"Fire": [
+"None"
+]
+},
+"9109": {
+"Fire": [
+"None"
+]
+},
+"9110": {
+"Fire": [
+"None"
+]
+},
+"9190": {
+"Throw": [
+"None"
+]
+},
+"9195": {
+"FireSkill": [
+"None"
+]
+},
+"9196": {
+"Fire": [
+"None"
+]
+},
+"9198": {
+"Throw": [
+"None"
+]
+},
+"9199": {
+"Fire": [
+"None"
+]
+},
+"9200": {
+"Throw": [
+"None"
+]
+},
+"9201": {
+"Fire": [
+"None"
+]
+},
+"9202": {
+"Fire": [
+"None"
+]
+},
+"9203": {
+"Fire": [
+"None"
+]
+},
+"9204": {
+"Throw": [
+"None"
+]
+},
+"9205": {
+"Fire": [
+"None"
+]
+},
+"9206": {
+"Fire": [
+"None"
+]
+},
+"9207": {
+"Fire": [
+"None"
+]
+},
+"9208": {
+"Fire": [
+"None"
+]
+},
+"9209": {
+"Fire": [
+"None"
+]
+},
+"9211": {
+"Fire2": [
+"None"
+],
+"ForceShot": [
+"None"
+]
+},
+"9212": {
+"Fire": [
+"None"
+]
+},
+"9213": {
+"Fire": [
+"None"
+],
+"Fire01": [
+"None"
+],
+"Fire02": [
+"None"
+],
+"Fire03": [
+"None"
+]
+},
+"9215": {
+"Fire": [
+"None"
+]
+},
+"9217": {
+"Fire": [
+"None"
+]
+},
+"9218": {
+"Fire": [
+"None"
+]
+},
+"9290": {
+"Call": [
+"2",
+"None"
+],
+"End": [
+"None"
+],
+"Fire": [
+"None"
+],
+"Firel": [
+"0"
+],
+"Firing": [
+"None"
+],
+"ToHover": [
+"None"
+]
+},
+"9292": {
+"End": [
+"None"
+],
+"Fire": [
+"2"
+],
+"Firing": [
+"None"
+],
+"ToHover": [
+"None"
+]
+},
+"9295": {
+"Fire02": [
+"None"
+],
+"Halt": [
+"None"
+]
+},
+"9298": {
+"Fire2": [
+"None"
+],
+"ForceShot": [
+"None"
+]
+},
+"9299": {
+"Fire": [
+"None"
+]
+},
+"9301": {
+"Fire": [
+"None"
+]
+},
+"9302": {
+"Fire": [
+"None"
+]
+},
+"9303": {
+"Fire": [
+"None"
+]
+},
+"9304": {
+"Fire": [
+"None"
+]
+},
+"9305": {
+"Fire": [
+"2",
+"None"
+],
+"Saving": [
+"None"
+]
+},
+"9306": {
+"Fire": [
+"None"
+]
+},
+"9307": {
+"Fire": [
+"None"
+]
+},
+"9308": {
+"Fire": [
+"None"
+]
+},
+"9309": {
+"Fire": [
+"None"
+]
+},
+"9310": {
+"Fire": [
+"None"
+]
+},
+"9312": {
+"Charge": [
+"None"
+],
+"fire": [
+"None"
+]
+},
+"9314": {
+"Fire": [
+"None"
+]
+},
+"9315": {
+"Fire": [
+"None"
+]
+},
+"9316": {
+"Fire": [
+"None"
+]
+},
+"9390": {
+"1310Skill": [
+"None"
+],
+"Fire": [
+"2"
+]
+},
+"9396": {
+"Charge": [
+"None"
+],
+"fire": [
+"None"
+]
+},
+"9399": {
+"Fire": [
+"None"
+]
+},
+"9400": {
+"1310Skill": [
+"None"
+],
+"End": [
+"2"
+],
+"Fire": [
+"2"
+]
+},
+"9401": {
+"Fire": [
+"None"
+]
+},
+"9402": {
+"Fire": [
+"None"
+]
+},
+"9404": {
+"Fire": [
+"None"
+]
+},
+"9406": {
+"Fire2": [
+"None"
+],
+"ForceShot": [
+"None"
+]
+},
+"9407": {
+"Fire2": [
+"None"
+],
+"ForceShot": [
+"None"
+]
+},
+"9408": {
+"Fire": [
+"None"
+]
+},
+"9409": {
+"Fire": [
+"None"
+]
+},
+"9410": {
+"Fire": [
+"None"
+]
+},
+"9414": {
+"Fire": [
+"None"
+]
+},
+"9416": {
+"Fire2": [
+"None"
+]
+},
+"9417": {
+"Fire": [
+"None"
+]
+},
+"9418": {
+"Fire": [
+"None"
+]
+},
+"9419": {
+"Fire2": [
+"None"
+],
+"ForceShot": [
+"None"
+]
+},
+"9420": {
+"Fire2": [
+"None"
+],
+"ForceShot": [
+"None"
+]
+},
+"9421": {
+"Fire2": [
+"None"
+]
+},
+"9422": {
+"Fire2": [
+"None"
+]
+},
+"9423": {
+"Fire": [
+"None"
+],
+"Fire2": [
+"None"
+]
+},
+"9424": {
+"Fire2": [
+"None"
+],
+"SkillFire": [
+"None"
+]
+},
+"9480": {
+"Fire": [
+"None"
+],
+"Fire2": [
+"None"
+]
+},
+"9491": {
+"Skill": [
+"None"
+]
+},
+"9494": {
+"Fire": [
+"None"
+]
+},
+"9495": {
+"Fire": [
+"None"
+],
+"Fire2": [
+"None"
+]
+},
+"9497": {
+"Fire": [
+"None"
+]
+},
+"9499": {
+"EndLoopShot": [
+"2",
+"None"
+],
+"Fire2": [
+"None"
+],
+"ForceShot": [
+"None"
+],
+"StartLoopShot": [
+"None"
+]
+},
+"9501": {
+"Fire": [
+"None"
+]
+},
+"9502": {
+"Fire": [
+"None"
+]
+},
+"9503": {
+"Charge": [
+"None"
+],
+"Fire": [
+"None"
+]
+},
+"9504": {
+"Fire": [
+"None"
+]
+},
+"9505": {
+"Fire": [
+"None"
+],
+"Saving": [
+"7",
+"None"
+]
+},
+"9507": {
+"Cancel": [
+"None"
+],
+"Fire": [
+"None"
+],
+"fire2": [
+"None"
+]
+},
+"9508": {
+"Fire": [
+"None"
+]
+},
+"9510": {
+"Fire": [
+"None"
+],
+"Saving": [
+"None"
+]
+},
+"9513": {
+"Fire": [
+"None"
+]
+},
+"9516": {
+"Fire": [
+"None"
+]
+},
+"9517": {
+"Charge": [
+"None"
+],
+"Fire": [
+"None"
+]
+},
+"9521": {
+"Fire": [
+"None"
+]
+},
+"9522": {
+"Fireenhance": [
+"None"
+]
+},
+"9591": {
+"skill": [
+"None"
+]
+},
+"9592": {
+"boot1": [
+"None"
+],
+"defeat": [
+"None"
+],
+"muzzle_mod": [
+"None"
+]
+},
+"9594": {
+"skill": [
+"None"
+]
+},
+"9595": {
+"Charge": [
+"None"
+],
+"SkillFire": [
+"None"
+]
+},
+"9596": {
+"boot1": [
+"None"
+],
+"defeat": [
+"None"
+],
+"muzzle_mod": [
+"None"
+]
+},
+"9597": {
+"Fire02": [
+"None"
+]
+},
+"9598": {
+"Fire03": [
+"None"
+]
+},
+"9600": {
+"Fire2": [
+"None"
+],
+"ForceShot": [
+"None"
+]
+},
+"9601": {
+"Fire1": [
+"None"
+]
+},
+"9602": {
+"Fire1": [
+"None"
+]
+},
+"9603": {
+"Fire1_": [
+"None"
+]
+},
+"9605": {
+"Fire1": [
+"None"
+]
+},
+"9606": {
+"Fire": [
+"None"
+],
+"FireLight": [
+"None"
+]
+},
+"9607": {
+"Fire1": [
+"None"
+]
+},
+"9690": {
+"ForceShot": [
+"None"
+]
+},
+"9691": {
+"Fire3": [
+"None"
+],
+"ForceShot": [
+"None"
+]
+},
+"9692": {
+"Fire2": [
+"None"
+]
+},
+"9693": {
+"Fire2_": [
+"None"
+]
+},
+"9694": {
+"Fire3_": [
+"None"
+]
+},
+"9695": {
+"Fire2": [
+"None"
+]
+},
+"9696": {
+"Throw": [
+"None"
+]
+},
+"9697": {
+"ForceShot": [
+"None"
+]
+},
+"9698": {
+"Fire3": [
+"None"
+],
+"ForceShot": [
+"None"
+]
+},
+"9699": {
+"Hurricane": [
+"None"
+]
+},
+"9700": {
+"Fire2": [
+"None"
+]
+},
+"9701": {
+"Fire1": [
+"None"
+]
+},
+"9703": {
+"Fire": [
+"None"
+]
+},
+"9704": {
+"Fire": [
+"None"
+]
+},
+"9705": {
+"Fire": [
+"None"
+]
+},
+"9706": {
+"Fire": [
+"None"
+]
+},
+"9707": {
+"Fire": [
+"None"
+]
+},
+"9708": {
+"Fire1": [
+"None"
+]
+},
+"9710": {
+"Fire1": [
+"None"
+]
+},
+"9711": {
+"Fire1": [
+"None"
+]
+},
+"9712": {
+"Fire2": [
+"None"
+]
+},
+"9714": {
+"Fire3": [
+"None"
+]
+},
+"9715": {
+"Fire4": [
+"None"
+]
+},
+"9790": {
+"SkillStart": [
+"None"
+]
+},
+"9791": {
+"Hurricane": [
+"None"
+]
+},
+"9792": {
+"Fire2": [
+"None"
+]
+},
+"9793": {
+"halt": [
+"None"
+],
+"overload_close": [
+"None"
+],
+"overload_open": [
+"None"
+]
+},
+"9794": {
+"ForceShot": [
+"None"
+]
+},
+"9795": {
+"Fire2": [
+"None"
+],
+"Halt": [
+"None"
+]
+},
+"9796": {
+"Hurricane": [
+"None"
+]
+},
+"9799": {
+"SkillStart2": [
+"None"
+]
+},
+"9801": {
+"Fire": [
+"None"
+]
+},
+"9802": {
+"Fire": [
+"None"
+]
+},
+"9804": {
+"Saving": [
+"None"
+]
+},
+"9805": {
+"Fire": [
+"None"
+]
+},
+"9809": {
+"Fire": [
+"None"
+]
+},
+"9810": {
+"Fire": [
+"None"
+]
+},
+"9811": {
+"Fire": [
+"None"
+]
+},
+"9812": {
+"Cancel": [
+"None"
+],
+"Fire": [
+"None"
+],
+"fire2": [
+"None"
+]
+},
+"9892": {
+"Fire2": [
+"None"
+],
+"ForceShot": [
+"None"
+]
+},
+"9893": {
+"Fire": [
+"None"
+],
+"Fire2": [
+"None"
+]
+},
+"9894": {
+"StartSkill": [
+"None"
+]
+},
+"9895": {
+"Composite": [
+"None"
+],
+"Compositeclose": [
+"None"
+]
+}
+},
+"source": "decompiled_data1_full/clientlogic + GameAssembly.dll（IDA）"
+}
