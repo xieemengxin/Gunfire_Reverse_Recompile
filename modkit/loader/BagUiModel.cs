@@ -88,7 +88,7 @@ enum Element { Normal, Fire, Corrosion, Thunder }
 sealed class AmmoEntry
 {
     public int Sid, Amount, Max;
-    public string IconPath = "";
+    public string IconPath = "", Name = "";
 }
 
 /// <summary>备用（秘藏）武器槽一格：装备位 11100 + 槽号。</summary>
@@ -161,11 +161,11 @@ static class BagPage
 
     public static (float R, float G, float B) KindColor(InsKind k) => k switch
     {
-        InsKind.Rare => (0.40f, 0.70f, 1f),
+        InsKind.Rare => (0.45f, 0.75f, 1f),
         InsKind.Exclusive => (1f, 0.65f, 0.20f),
         InsKind.Gemini => (0.80f, 0.55f, 1f),
         InsKind.Etch => (0.95f, 0.45f, 0.55f),
-        _ => (0.92f, 0.92f, 0.92f),
+        _ => (1f, 0.62f, 0.18f),                          // 原版铭刻行是橙色
     };
 
     /// <summary>原版卡（PCWeaponBaseTitle.CalculateNum）的换算：伤害 = Trajectory*Att/100（弹丸数 > 1 时写成 "Att x 弹丸数"），暴击倍率 = CrazyEff/10000 取一位小数，
@@ -211,7 +211,7 @@ sealed class CardRects
 /// <summary>自绘武器页的版式：按页面实际尺寸（1280x720 到 3840x2160）排布，字号与间距随高度缩放（参考高度 1080）。</summary>
 sealed class PageLayout
 {
-    public const float TopReserve = 0.21f;           // 顶部留给背包标题与页签（原版武器卡上缘在中心上方 315/1080）
+    public const float TopReserve = 0.20f;           // 顶部留给背包标题与页签（原版武器卡上缘在中心上方 315/1080）
     public const float SideMargin = 0.03f;           // 左右留白（占宽）
     public const float Gap = 0.012f;                 // 卡间距（占宽）
     public const float FooterRatio = 0.11f;          // 底栏占高，必须 <= 1/8
@@ -255,9 +255,9 @@ sealed class PageLayout
             l.Cards.Add(c);
         }
 
-        var half = l.Footer.W * 0.58f;
-        l.Ammo = new R(l.Footer.Left + half / 2f, l.Footer.Y, half, footerH);
-        l.Spare = new R(l.Footer.Right - (l.Footer.W - half - gap) / 2f, l.Footer.Y, l.Footer.W - half - gap, footerH);
+        var side = l.Footer.W * 0.37f;                    // 左右各一块，中间留 26% 给原版的"灵气连接"按钮
+        l.Ammo = new R(l.Footer.Left + side / 2f, l.Footer.Y, side, footerH);
+        l.Spare = new R(l.Footer.Right - side / 2f, l.Footer.Y, side, footerH);
         return l;
     }
 
@@ -285,7 +285,7 @@ sealed class PageLayout
             if (c.Card.Overlaps(Footer)) return false;
         }
 
-        return page.Contains(Footer) && Footer.Contains(Ammo) && Footer.Contains(Spare) && !Ammo.Overlaps(Spare) && Footer.H <= H / 8f + 1e-3f;
+        return page.Contains(Footer) && Footer.Contains(Ammo) && Footer.Contains(Spare) && !Ammo.Overlaps(Spare) && Spare.Left - Ammo.Right >= W * 0.2f && Footer.H <= H / 8f + 1e-3f;
     }
 
     public string Describe() => $"页面 {W:0}x{H:0} 缩放 {Scale:0.00}；卡宽 {Cards[0].Card.W:0} 高 {Cards[0].Card.H:0}；铭刻区高 {Cards[0].Inscriptions.H:0}；底栏高 {Footer.H:0}（占 {Footer.H / H:0.000}）";

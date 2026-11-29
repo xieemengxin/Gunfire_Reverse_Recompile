@@ -33,7 +33,7 @@ public class Plugin : BasePlugin
         if (ShotService.Init(StateDir)) AddComponent<ShotUpdater>();
         BarMode = LevelBarPolicy.ParseMode(Config.Bind("LevelBar", "Mode", "auto",
             "加载界面的关卡进度条：auto = 仅当本局有插入关序或自定义幕时用自绘的（屏蔽原版）；always = 总是用自绘的（与原版对照）；off = 总是用原版。").Value);
-        BagMode = BagUiPolicy.ParseMode(Config.Bind("BagUi", "Mode", "always",
+        BagMode = BagUiPolicy.ParseMode(Config.Bind("BagUi", "WeaponPage", "always",   // 键名换过：旧的 BagUi.Mode 在用户配置文件里可能还存着 auto，会盖过新缺省
             "背包界面（Tab）的武器页：always（缺省）= 屏蔽原版武器区 / 弹药区 / 备用武器槽，自绘一张页（一号位 / 二号位 / 初始武器三张卡 + 底栏弹药与备用武器）；auto = 仅当初始武器位是 mod 声明了可带铭刻的基础武器时才用；off = 完全不碰原版。").Value);
         SmithMode = BagUiPolicy.ParseMode(Config.Bind("SmithUi", "Mode", "auto",
             "工匠界面：auto = 仅当初始武器位是 mod 声明了可带铭刻的基础武器时，在面板右缘多画一张初始武器的卡（升级 / 蚀刻 / 洗练）；always = 只要服务端给了第 3 位武器的选项就画；off = 不画。").Value);

@@ -54,7 +54,7 @@ static class SmithThirdView
         if (mode == BagUiMode.Off) return;
         var root = panel.transform;
         var existing = root.Find(CardName);
-        var item = BagData.FindItem(3);
+        var item = BagData.FindItem(BagData.WeaponPos(3));
         var sids = InscribableSids();
         var use = item != null && BagUiPolicy.ShouldUse(mode, item.SID, sids);
         var unit = use ? UnitOf(item.ItemID) : null;

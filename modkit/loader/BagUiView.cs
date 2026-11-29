@@ -20,6 +20,8 @@ namespace GFMod.Loader;
 static class BagData
 {
     static readonly int[] BulletSids = { 4502, 4503, 4504 };
+    /// <summary>客户端装备位：位 n（1/2/3）对应 10400 + n（PackageDefine.POS_WEAPON_MAIN_A/B/BAODI = 10401/10402/10403）；服务端 / 脚本节点名里的 1/2/3 是 CODE_POS，不是客户端位。</summary>
+    public static int WeaponPos(int n) => 10400 + n;
     public const int SparePosBase = 11100;           // 备用（秘藏）武器槽：装备位 = 11100 + 槽号（PC_Package_MythWeapon_Logic.InitTransform）
 
     static List<int> HeroKeys()
@@ -70,6 +72,12 @@ static class BagData
         catch { return ""; }
     }
 
+    static string NameOfSid(int sid)
+    {
+        try { return Singleton<DataHelper.ItemData>.Instance?.GetItemData(sid)?.Name ?? ""; }
+        catch { return ""; }
+    }
+
     static string KindName(int itemType)
     {
         try
@@ -89,7 +97,7 @@ static class BagData
         heroKey = 0;
         try
         {
-            var item = FindItem(pos, out heroKey);
+            var item = FindItem(WeaponPos(pos), out heroKey);
             if (item == null) return card;
             card.ItemId = item.ItemID;
             card.Sid = item.SID;
@@ -151,7 +159,7 @@ static class BagData
             try
             {
                 Item.ItemManager.GetBulletAmount(sid, out var amount, out var max, 0);
-                if (amount > 0 || max > 0) page.Ammo.Add(new AmmoEntry { Sid = sid, Amount = amount, Max = max, IconPath = IconPathOfSid(sid) });
+                if (amount > 0 || max > 0) page.Ammo.Add(new AmmoEntry { Sid = sid, Amount = amount, Max = max, IconPath = IconPathOfSid(sid), Name = NameOfSid(sid) });
             }
             catch { /* 局外没有 */ }
         }
@@ -163,7 +171,7 @@ static class BagData
             page.Spare.Add(new SpareSlot { Slot = slot, Pos = pos, Sid = it?.SID ?? 0, IconPath = it != null ? IconPathOf(it, it.SID) : "" });
         }
 
-        try { page.CurrentPos = HeroEquipWeapon.CurPos; } catch { /* 局外 */ }
+        try { var cp = HeroEquipWeapon.CurPos; page.CurrentPos = cp > 10400 ? cp - 10400 : cp; } catch { /* 局外 */ }
         return page;
     }
 }
@@ -174,8 +182,10 @@ static class BagUiView
     const string ListPath = "lay_package/lay_weapon/list_equip";
     const string AmmoPath = "lay_package/lay_weapon/bullet_section";
     static readonly Color CardBack = new(0.07f, 0.09f, 0.11f, 0.93f);
-    static readonly Color Teal = new(0.29f, 0.62f, 0.57f, 1f);
-    static readonly Color Dim = new(0.55f, 0.58f, 0.60f, 1f);
+    static readonly Color Teal = new(0.85f, 0.72f, 0.45f, 1f);            // 原版选中态的金色边框
+    static readonly Color RowBack = new(0.13f, 0.14f, 0.15f, 1f);
+    static readonly Color HeadBand = new(0.16f, 0.15f, 0.13f, 1f);
+    static readonly Color Dim = new(0.68f, 0.66f, 0.60f, 1f);
     static readonly Color Bright = new(0.93f, 0.95f, 0.95f, 1f);
 
     static UIScript.PC_Package_logic current;
@@ -210,7 +220,6 @@ static class BagUiView
         failed = false;
         lastSig = "";
         Refresh(panel, "opened");
-        ShotService.Request(0.5f, "bag");
     }
 
     /// <summary>原版脚本的刷新回调之后调用：只打标记，下一次 Tick 重画（此时原版的数据已更新）。</summary>
@@ -229,7 +238,6 @@ static class BagUiView
                 var found = UnityEngine.Object.FindObjectOfType<UIScript.PC_Package_logic>();
                 if (found == null) return;
                 current = found; failed = false; lastSig = "";
-                ShotService.Request(0.5f, "bag");
             }
 
             Refresh(current, dirty ? "event" : "poll");
@@ -237,7 +245,7 @@ static class BagUiView
         }
         catch (Exception e)
         {
-            Plugin.L.LogError($"背包[武器页] 定时刷新失败: {e.Message}");
+            Plugin.L.LogError($"背包[武器页] 定时刷新失败: {e}");
         }
     }
 
@@ -254,12 +262,27 @@ static class BagUiView
         return null;
     }
 
+    static readonly HashSet<string> skipLogged = new();
+
+    /// <summary>所有提前返回都走这里：同一原因只记一次。</summary>
+    static void Skip(string reason)
+    {
+        if (skipLogged.Add(reason)) Plugin.L.LogMessage($"GFDIAG bag-page skip reason={reason}");
+    }
+
+    static string PathOf(Transform t)
+    {
+        var p = t.name;
+        for (var x = t.parent; x != null; x = x.parent) p = x.name + "/" + p;
+        return p;
+    }
+
     static void Refresh(UIScript.PC_Package_logic panel, string why)
     {
-        if (failed) return;
+        if (failed) { Skip("failed-earlier-this-open"); return; }
         var root = panel.transform;
         var list = root.Find(ListPath);
-        if (list == null) { Plugin.L.LogWarning($"背包[武器页] 找不到 {ListPath}，保持原版"); failed = true; return; }
+        if (list == null) { Skip($"node-missing {ListPath} panel={PathOf(root)} children={string.Join(",", Enumerable.Range(0, root.childCount).Select(i => root.GetChild(i).name))}"); Plugin.L.LogWarning($"背包[武器页] 找不到 {ListPath}，保持原版"); failed = true; return; }
         var zh = Zh();
         var data = BagData.ReadPage(zh);
         var sig = data.Signature();
@@ -274,6 +297,7 @@ static class BagUiView
         var existing = list.parent.Find(PageName);
         if (!use)
         {
+            Skip($"policy mode={Plugin.BagMode} slot3={data.Cards.First(c => c.Pos == 3).Sid} (auto needs an inscribable base weapon)");
             if (existing != null) Teardown(list.parent);
             return;
         }
@@ -284,7 +308,11 @@ static class BagUiView
             Hide(list, root);
             Draw(list.parent, data, zh);
             lastSig = sig;
+            var built = list.parent.Find(PageName);
+            var br = built != null ? built.GetComponent<RectTransform>().rect.size : Vector2.zero;
+            Plugin.L.LogMessage($"GFDIAG bag-page built cards=3 parent={PathOf(list.parent)} size={br.x:0}x{br.y:0} why={why}");
             if (why != "poll") Plugin.L.LogInfo($"背包[武器页] 重画（{why}）：{BagCards.Describe(data.Cards)}");
+            ShotService.Request(0.5f, "bag");
         }
         catch (Exception e)
         {
@@ -375,6 +403,7 @@ static class BagUiView
         UiKit.NewImage(card, "edge", null, held ? Teal : new Color(0.2f, 0.24f, 0.26f, 1f), new Vector2(cr.Card.W + 4f, cr.Card.H + 4f), Vector2.zero);
         UiKit.NewImage(card, "back", null, CardBack, new Vector2(cr.Card.W, cr.Card.H), Vector2.zero);
         var rel = new Func<R, R>(r => new R(r.X - cr.Card.X, r.Y - cr.Card.Y, r.W, r.H));
+        UiKit.NewImage(card, "band", null, HeadBand, new Vector2(cr.Card.W, cr.Head.H + 14f * s), new Vector2(0, cr.Card.Top - cr.Card.Y - (cr.Head.H + 14f * s) / 2f));
         Text(card, "head", $"{c.Pos}  {BagPage.SlotName(c.Pos, zh)}" + (held ? (zh ? "   [手持]" : "   [held]") : ""), 22f * s, held ? Teal : Dim, rel(cr.Head), TextAlignmentOptions.Left);
         if (!c.Present)
         {
@@ -394,8 +423,9 @@ static class BagUiView
         for (var i = 0; i < c.Stats.Count && i < 5; i++)
         {
             var y = st.Top - rowH * (i + 0.5f);
-            Text(card, "sl" + i, c.Stats[i].Label, 20f * s, Dim, new R(st.Left + st.W * 0.25f, y, st.W * 0.5f, rowH), TextAlignmentOptions.Left);
-            Text(card, "sv" + i, c.Stats[i].Value, 20f * s, Bright, new R(st.Right - st.W * 0.25f, y, st.W * 0.5f, rowH), TextAlignmentOptions.Right);
+            UiKit.NewImage(card, "srow" + i, null, RowBack, new Vector2(st.W, rowH - 4f * s), new Vector2(st.X, y));
+            Text(card, "sl" + i, c.Stats[i].Label, 20f * s, Dim, new R(st.Left + st.W * 0.27f, y, st.W * 0.5f, rowH), TextAlignmentOptions.Left);
+            Text(card, "sv" + i, c.Stats[i].Value, 20f * s, Bright, new R(st.Right - st.W * 0.27f, y, st.W * 0.5f, rowH), TextAlignmentOptions.Right);
         }
 
         var area = rel(cr.Inscriptions);
@@ -411,11 +441,11 @@ static class BagUiView
             var l = c.Lines[i];
             var y = area.Top - rowHeight * (i + 0.5f);
             var col = C(BagPage.KindColor(l.Kind));
-            UiKit.NewImage(card, "bar" + i, null, col, new Vector2(4f * s, rowHeight - 6f * s), new Vector2(area.Left + 2f * s, y));
+            UiKit.NewImage(card, "bar" + i, null, col, new Vector2(8f * s, 8f * s), new Vector2(area.Left + 6f * s, area.Top - rowHeight * i - 14f * s), 45f);
             var name = l.Name.Length > 0 ? l.Name : $"#{l.Sid}";
             var tag = l.Kind == InsKind.Gemini ? (zh ? " [双子]" : " [Twin]") : l.Kind == InsKind.Etch ? (zh ? " [蚀刻]" : " [Etched]") : "";
             var desc = l.Desc.Length > 0 ? $"\n<color=#{Hex(Dim)}>{l.Desc}</color>" : "";
-            Text(card, "ins" + i, $"<color=#{Hex(col)}>{name}{tag}</color>{desc}", fontMax, Bright, new R(area.X + 8f * s, y, area.W - 16f * s, rowHeight - 4f * s), TextAlignmentOptions.TopLeft, true, 8f * s);
+            Text(card, "ins" + i, $"<color=#{Hex(col)}>{name}{tag}</color>{desc}", fontMax, Bright, new R(area.X + 12f * s, y, area.W - 24f * s, rowHeight - 4f * s), TextAlignmentOptions.TopLeft, true, 8f * s);
         }
 
         if (shown < c.Lines.Count)
@@ -449,33 +479,40 @@ static class BagUiView
         catch (Exception e) { Plugin.L.LogError($"背包[武器页] 透传 {nodeName} 失败: {e.Message}"); }
     }
 
+    static Color AmmoColor(int sid) => sid == 4502 ? new Color(0.45f, 1f, 0.45f) : sid == 4503 ? new Color(0.3f, 0.85f, 1f) : new Color(0.95f, 0.8f, 0.25f);
+
     static void DrawFooter(Transform page, PageLayout lay, BagPageData data, bool zh, float s, List<string> missing)
     {
-        var f = lay.Footer;
-        var bar = UiKit.NewRect(page, "footer", new Vector2(f.W, f.H), Pos(f));
-        UiKit.NewImage(bar, "back", null, CardBack, new Vector2(f.W, f.H), Vector2.zero);
-        var cell = Math.Min(f.H - 12f * s, 56f * s);
-        var ammo = new R(lay.Ammo.X - f.X, lay.Ammo.Y - f.Y, lay.Ammo.W, lay.Ammo.H);
-        var x = ammo.Left + 10f * s;
-        Text(bar, "ammo_t", zh ? "弹药" : "Ammo", 20f * s, Dim, new R(x + 26f * s, ammo.Y, 52f * s, ammo.H), TextAlignmentOptions.Left);
-        x += 62f * s;
-        foreach (var a in data.Ammo)
+        var cell = Math.Min(lay.Footer.H - 14f * s, 56f * s);
+        // 左：弹药（紧凑一行）；中间留空给原版的"灵气连接"按钮；右：备用武器槽
+        var a = lay.Ammo;
+        var ammoBar = UiKit.NewRect(page, "ammo", new Vector2(a.W, a.H), Pos(a));
+        UiKit.NewImage(ammoBar, "back", null, CardBack, new Vector2(a.W, a.H), Vector2.zero);
+        var x = -a.W / 2f + 10f * s;
+        Text(ammoBar, "ammo_t", zh ? "弹药" : "Ammo", 20f * s, Dim, new R(x + 24f * s, 0, 48f * s, a.H), TextAlignmentOptions.Left);
+        x += 54f * s;
+        var perW = (a.W - (x + a.W / 2f) - 6f * s) / Math.Max(1, data.Ammo.Count);
+        foreach (var am in data.Ammo)
         {
-            if (x + cell + 100f * s > ammo.Right) break;
-            SetIcon(bar, "ammo_i" + a.Sid, a.IconPath, new R(x + cell / 2f, ammo.Y, cell * 0.8f, cell * 0.8f), missing);
-            Text(bar, "ammo_n" + a.Sid, $"{a.Amount}/{a.Max}", 20f * s, Bright, new R(x + cell + 50f * s, ammo.Y, 100f * s, ammo.H), TextAlignmentOptions.Left);
-            x += cell + 120f * s;
+            var col = AmmoColor(am.Sid);
+            SetIcon(ammoBar, "ammo_i" + am.Sid, am.IconPath, new R(x + cell / 2f, 0, cell * 0.8f, cell * 0.8f), missing);
+            Text(ammoBar, "ammo_name" + am.Sid, am.Name.Length > 0 ? am.Name : $"#{am.Sid}", 15f * s, col, new R(x + cell + (perW - cell) / 2f, a.H * 0.2f, perW - cell, a.H * 0.4f), TextAlignmentOptions.Left, true, 8f * s);
+            Text(ammoBar, "ammo_n" + am.Sid, $"{am.Amount}/{am.Max}", 20f * s, Bright, new R(x + cell + (perW - cell) / 2f, -a.H * 0.2f, perW - cell, a.H * 0.4f), TextAlignmentOptions.Left, true, 8f * s);
+            x += perW;
         }
 
-        var spare = new R(lay.Spare.X - f.X, lay.Spare.Y - f.Y, lay.Spare.W, lay.Spare.H);
-        Text(bar, "spare_t", zh ? "备用武器" : "Spare", 20f * s, Dim, new R(spare.Left + 40f * s, spare.Y, 80f * s, spare.H), TextAlignmentOptions.Left);
-        var sx = spare.Left + 100f * s;
+        var sp = lay.Spare;
+        var spBar = UiKit.NewRect(page, "spare", new Vector2(sp.W, sp.H), Pos(sp));
+        UiKit.NewImage(spBar, "back", null, CardBack, new Vector2(sp.W, sp.H), Vector2.zero);
+        Text(spBar, "spare_t", zh ? "备用武器" : "Spare", 20f * s, Dim, new R(-sp.W / 2f + 60f * s, 0, 110f * s, sp.H), TextAlignmentOptions.Left);
+        var sx = -sp.W / 2f + 130f * s;
         foreach (var sl in data.Spare)
         {
-            var r = new R(sx + cell / 2f, spare.Y, cell, cell);
-            UiKit.NewImage(bar, "spare_bg" + sl.Slot, null, new Color(0.15f, 0.18f, 0.2f, 1f), Size(r), Pos(r));
-            if (sl.Present) SetIcon(bar, "spare_i" + sl.Slot, sl.IconPath, new R(r.X, r.Y, cell * 0.9f, cell * 0.9f), missing);
-            var btnImg = UiKit.NewImage(bar, "spare_b" + sl.Slot, null, new Color(1, 1, 1, 0.001f), Size(r), Pos(r));
+            var r = new R(sx + cell / 2f, 0, cell, cell);
+            UiKit.NewImage(spBar, "spare_edge" + sl.Slot, null, Teal, new Vector2(cell + 3f * s, cell + 3f * s), Pos(r));
+            UiKit.NewImage(spBar, "spare_bg" + sl.Slot, null, new Color(0.08f, 0.09f, 0.1f, 1f), Size(r), Pos(r));
+            if (sl.Present) SetIcon(spBar, "spare_i" + sl.Slot, sl.IconPath, new R(r.X, r.Y, cell * 0.9f, cell * 0.9f), missing);
+            var btnImg = UiKit.NewImage(spBar, "spare_b" + sl.Slot, null, new Color(1, 1, 1, 0.001f), Size(r), Pos(r));
             if (sl.Present)
             {
                 btnImg.raycastTarget = true;
@@ -483,7 +520,7 @@ static class BagUiView
                 btnImg.gameObject.AddComponent<Button>().onClick.AddListener((UnityEngine.Events.UnityAction)(() => ClickSpare(slot)));
             }
 
-            sx += cell + 10f * s;
+            sx += cell + 12f * s;
         }
     }
 

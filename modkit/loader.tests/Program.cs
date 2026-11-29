@@ -515,7 +515,7 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
     }
 
     var pg = PageLayout.Compute(1920f, 1080f);
-    Check("底栏：左弹药右备用武器槽，不重叠", pg.Ammo.Right <= pg.Spare.Left && pg.Ammo.X < pg.Spare.X);
+    Check("底栏：左弹药右备用武器槽，中间留出 >= 20% 宽给原版的灵气连接按钮", pg.Ammo.Right <= pg.Spare.Left && pg.Ammo.X < pg.Spare.X && pg.Spare.Left - pg.Ammo.Right >= pg.W * 0.2f && pg.Ammo.X < 0 && pg.Spare.X > 0);
     Check("三张卡从左到右依次排列、左右对称", pg.Cards[0].Card.X < pg.Cards[1].Card.X && pg.Cards[1].Card.X < pg.Cards[2].Card.X && Math.Abs(pg.Cards[0].Card.X + pg.Cards[2].Card.X) < 1e-3f);
     var (rh0, f0, s0) = pg.InscriptionRows(0, 300f);
     var (rh3, f3, s3) = pg.InscriptionRows(3, 300f);
