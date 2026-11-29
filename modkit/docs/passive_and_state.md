@@ -166,6 +166,7 @@ class Bloodlust:
 - **离场 / 队友 AI 接管**：`AllPerformDisable` / `DisableAllState(1)` 停用（状态离开回调 why=disabled），接管结束 `AllPerformEnable` / `EnableStates` 重开（cl_warmgr/teammateaielement.py:621-690）。
 - **怪物被移除**（尸体清理）：`CStateContainer.Release → PFAndStateDisable`，属性 / 监听照样清，但**不调离开回调**。
 - **读档**：被动随英雄数据重建（`@hero(passives=)` 会重新加；`grant` 加的不会——读档恢复时英雄是新建的）；状态只有 `save=True` 的永久状态恢复（只有层数）。
+  `save=True` 的状态号会写进局内中途存档（`_savefilter` 不过滤局内存档）：**卸载 mod 后读这种档**，游戏的 `statecon.Load → NewState` 取不到类（后果未实测，归入第 5 期"卸载后读档"回归）；没有特别理由不要开 `save`。
 - **每局重建**：每局开始（`_hooks._on_create` → `_registry.apply`）重新登记模块与表项（同值写入是空操作）；一轮出错整轮回滚（`_tables` 日志 + `_round` 快照，含 `_passive.g_Specs`、`_state.g_Specs`、`_perform.g_Claims`）。
   模块对象跨轮复用（声明上的 `built` 缓存），已建的被动 / 状态实例引用的类不变。
 
