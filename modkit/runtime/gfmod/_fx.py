@@ -764,4 +764,7 @@ def weapon_damage(skill, pct=100, explosion=False):
     走 WeaponDamage 的命中会触发武器向的铭刻、暴击（CrazyEff）、幸运一击；英雄技能的伤害请用 cl_action.PerformDamage。"""
     if isinstance(pct, bool) or not isinstance(pct, (int, float)) or pct < 0:
         raise ValueError('fx.weapon_damage: pct must be a non-negative number, got %r' % (pct,))
+    D = _game('cl_commondefines')
+    skill.m_Update.setdefault('CurHitArea', getattr(D, 'MONSTER_PART_UNTAGGED', 1))      # WeaponDamage 直接下标取这两个（cl_formula.py:158、ac_pfative.py:113）：
+    skill.m_Cache.setdefault('CrazyEff', 20000)                                          # 英雄技能里没有命中部位 / 当前武器时兜底（同 node.deal）
     _game('cl_action').WeaponDamage(skill, {'Att': int(round(pct))}, {}, sendPFMsg=bool(explosion))

@@ -105,9 +105,21 @@ Timer 另有 `progress`（屏幕中下方倒计时条）、`view`（`normal` / `
 `DirectPos` 另有：`shape`（`sphere` / `sector` / `arc` / `cone`，扇形两层的参数都是 `[半径, 高度, 全角]`，方向是准星水平方向；`arc` = 环扇（宽口 U）：按外半径的扇形检测，逻辑层把离中心比 `inner` 近的受击者筛掉，日志 `logic Hit-skip … reason=inside-inner`；`cone` = 从中心向前铺开的扇形（长度 `radius`、全角 `angle`）加中心 `near` 米的近身圈（脚下、身后、两侧这么近的都算）：两层按球（半径 = 长度）检测，逻辑层按 `_skillspec.cone_contains` 筛，日志 `reason=outside-cone`）、`inner`（0）、`near`（1.5）、`angle`\*（90 度）、`height`（2 米）；
 `center` 多一个 `prev_end`：上一个节点的终点（客户端 `CArgBase.GetEndPositionInCrt(skill, 上一个节点的 m_SID)`：射线是命中点、没打中是最远处；冲刺是终点），逻辑层按客户端报的 `Start` 走，不用自己算。
 
+**命中按什么结算**（`WinkPos` / `DirectPos` / `RayCast` / `Projectile` / `Beam` 的 `damage`，缺省 `skill`）：节点回调里写 `cls.deal(skill, 伤害)`（游戏内部数，与 `PerformDamage` 的 `Att` 同单位），平台按节点声明结算——
+- `damage="skill"`：`cl_action.PerformDamage`——技能伤害（`ReceivePerform`，`DAM_TYPE_PERFORM`，发 `MSG_WAR_PERFORM`：吃"技能伤害"类秘卷）。
+- `damage="weapon"`：`cl_action.WeaponDamage`——武器伤害（`ReceiveAttack`，`DAM_TYPE_WEAPON`，先发 `MSG_WAR_MAIN_ATTACK` / `MSG_WAR_ATTACK` / `MSG_WAR_ATTACKED`：武器向的铭刻 / 秘卷 / 天赋、幸运一击都认它）。
+  做法同原版霰弹 `attack/p9516.py` 与"爆破子弹" `commonative/p1668.py`：这一击的 Att 换进 `m_Cache['Att']` 后 `WeaponDamage(skill, {'Att': 100})`（PF 增益照原版加在这 100% 上），完了换回；
+  霰弹同一轮里第一发之后带 `SubTrajectory=1`（`MSG_WAR_MAIN_ATTACK` 每轮一次）；技能类加 `m_UseCurWeapon = 1`（技能缓存合并当前武器的 CrazyEff / LuckyHit / 元素与事件，Att 仍是技能自己的）；
+  `m_Update['CurHitArea']` / `m_Cache['CrazyEff']` 没有时兜底（WeaponDamage 直接下标取：未标记部位、20000）。
+  **秘境门**（隐藏门，`buildconfig/c1010.py` 等，HP 1）：门的被动 `passive/p4035.py` 在受击前把这一击的伤害系数置 -10000，除非这次施放的 `m_Collect['CanBreakHideBuild'] > 0`；
+  这个标记由英雄的被动 6507（觉醒"寻踪探秘" `sublime/s6555.py`）在 `MSG_WAR_ATTACK`（子消息 BUILD）时写上（`rewardpf/p6507.py:18-30`）——只有走 `ReceiveAttack` 的武器伤害能触发，技能伤害（`ReceivePerform`）不发这条消息。
+  所以手炮 `damage="weapon"` 后与原版武器一样：**有"寻踪探秘"时一发打碎，没有时打不碎**（原版的提示"似乎需要特殊的天赋"）。
+
 **霰弹**（`RayCast` 的 `pellets` > 1）：`pellets`（1，弹丸数）、`spread`（4.5，散布半角，度）、`falloff`（1，伤害随距离线性衰减到射程处的这个倍数）。
 - 游戏的 `RayCast` 只有一条射线、没有原生的多弹丸参数（`lib_cartoon` 里的 `DiffuseRay` 是另一个原语，没接）；也不在一帧里建多个射线节点（节点号与包量都会翻倍）。做法是两层各自按同一个散布公式（Vogel 螺旋：第 0 发在准星，最后一发在散布边缘；`_skillspec.pellet_dirs` / `SkillMath.PelletDir`，两边测试断言同一组数）展开：
-- 逻辑层（权威）：游戏自己那条中心射线的命中不算（`reason=pellet-mode`）；节点结束时逐发 `Scene_RaycastSingle(场景, 起点, 终点, PXMASK_SKILLBLK | PXMASK_LIVEOBJ, {'Normal': 1, 'PassID': 施放者})`，打中的敌人各调一次作者的 `Hit`，`cls.pellet_scale(skill)` 是这一发的距离衰减倍数。返回 `(受击者 ID, 命中点, 法线)`：-1 没打中，≤ 0 先打到场景被挡，其余是对象 ID（再按 `m_FightType` 只要怪），同 `crt_lightningchain` / `crt_branch` 的用法。
+- 逻辑层（权威）：游戏自己那条中心射线的命中不算（`reason=pellet-mode`）；节点结束时逐发 `Scene_RaycastSingle(场景, 起点, 终点, PXMASK_SKILLBLK | PXMASK_LIVEOBJ, {'Normal': 1, 'PassID': 施放者})`，打中的敌人各调一次作者的 `Hit`，`cls.pellet_scale(skill)` 是这一发的距离衰减倍数。返回 `(受击者 ID, 命中点, 法线)`：-1 没打中，≤ 0 先打到场景被挡，其余是对象 ID，再按**游戏自己的受击者规则**筛：节点类的 `CheckVictimState(skill, {'TargetType': target}, 受击者)`
+  （`CL/cl_perform/cartoon/mobject.py:223`：死亡 / `IsNeglectAttack` / `cl_math.CheckTargetType`；`OBJ_ENEMY` 含可破坏物 `WARRIOR_BUILD`，所以箱子、油桶、隐藏门与原版节点一样会被打到；
+  不可命中（`fx.untargetable`）的判 BLOCK），同 `crt_lightningchain` / `crt_branch` 的用法。（实机第一轮之前按 `m_FightType` 只要怪——手炮打不到秘境门。）
   起点 / 准星终点取 InitSuccess 时客户端节点数据的 `Start / End`（游戏 `RayCast.InitTraceClient` 读的就是这两个键）并记下——实机节点结束时节点数据已经不在了（第一版在 End 里现取，日志全是 `pellets-skip reason=no-client-start`，一发都没结算）；都没有时退到施放者身体中心 + 0.2 米、朝 `GetFacing()`。日志 `logic pellets sid=… pellets=12 from=client-init|client-end|attacker-facing start=… hits=… victims=[…]`。
 - 客户端（表现）：逐发 `Physics.Raycast` 得到每发终点（`tracer` 每发一条）与打中活物的点（`at="hits"` 的 `effect` / `sound` 在这些点上各放一次，音效最多 3 个）。日志 `skill pellets … monster-hits=…`。
 

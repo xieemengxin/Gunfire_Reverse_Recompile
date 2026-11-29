@@ -72,7 +72,8 @@ def test_custom_career_shape_weapon_and_career_skills(game):
     data = game.cl_hero.GetHeroData(540)
     p = game.hero_pc
     assert (data.m_Career, data.m_Shape, data.m_InitWeapon, data.m_DefendTrend) == (777, 12345, 1950, 2)
-    assert p.g_HeroCareer2Hero[777] == [540] and list(p.g_Hero2HeroCareer[540]) == [9081] and list(p.g_Hero2SpecialCareer[540]) == [9081]
+    # 职业技能集合 = Career 槽 + career_skills（原版同样：g_Hero2HeroCareer[205] = [1302] 就是它的 E）
+    assert p.g_HeroCareer2Hero[777] == [540] and list(p.g_Hero2HeroCareer[540]) == [9090, 9081] and list(p.g_Hero2SpecialCareer[540]) == [9090, 9081]
     assert 12345 in game.cl_modeldefine.g_ModelDefine
 
 
@@ -200,4 +201,4 @@ def test_null_guards_installed_where_the_module_exists(game):
     install(game)
     ev = importlib.import_module('cl_evcon')
     if hasattr(ev, 'CheckFromCareerPerform'):
-        assert getattr(ev.CheckFromCareerPerform, '_gfmod_fn', None) is H()._guard_career_check
+        assert importlib.import_module('gfmod._hooks')._has_layer(ev.CheckFromCareerPerform, H()._guard_career_check)    # 外面还有 _category 的一层

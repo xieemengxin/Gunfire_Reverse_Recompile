@@ -10,3 +10,11 @@ def EventChangeDamFactor(oListener, oEventCB, iType, iAdd, iMul, iMask, sSuffix=
 
 def PassiveFillBullet(oWarrior, oEventCB, iFillValue, iClientBehavior):
     g_Calls.append(('PassiveFillBullet', oWarrior.m_ID, iFillValue))
+
+
+def EventCBSubCareerPerformColdTime(oListener, oEventCB, iAdd, iMul):
+    # 真代码 cl_evact/__init__.py:1490：只认 GetCareerPerform()
+    pfobj = oListener.GetCareerPerform()
+    if not pfobj:
+        return None
+    oListener.m_Perform.ModifyColdTime(pfobj.m_SID, -iAdd)

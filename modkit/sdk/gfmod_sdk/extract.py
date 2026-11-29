@@ -27,7 +27,7 @@ _MODE_PARAMS = ("id", "enter", "keys", "exit_key", "forbid", "show")   # 与运�
 _LEVEL_PARAMS = ("id", "map", "rooms", "layer", "slot", "weight", "exclusive", "like", "info", "topology", "name", "insert_before")
 _GAME_MAP_PARAMS = ("id", "dir")
 _SKILL_PARAMS = ("sid", "key", "name", "cooldown", "desc", "icon", "hold", "charge_time", "charges", "interval", "cost", "aim", "blocking", "cancel_by",
-                 "hold_move_scale", "kind")
+                 "hold_move_scale", "kind", "category")
 _RESOURCE_PARAMS = ("id", "max", "gain", "only_in_mode", "decay", "decay_delay", "reset_on_death", "name")   # 与运行时 gfmod.resource 的参数次序相同   # 与运行时 gfmod.skill 的参数次序相同
 _EXTRA_KEY_RESERVED = ("W", "A", "S", "D", "E", "Q", "R", "F")      # 与运行时 _hero.EXTRA_KEY_RESERVED / 加载器同值
 _EXTRA_KEY_RE = re.compile(r"^([A-Z]|F([1-9]|1[0-2])|Mouse[3-6]|Keypad[0-9]|Alpha[5-9])$")
@@ -608,6 +608,7 @@ def _skill(call, cls, path, lineno):
     if not _is_int(sid):
         raise DeclarationError(path, lineno, "skill 的 sid 必须是整数")
     kind = _spec_call(path, lineno, S.check_kind, "skill %d" % sid, args.get("kind", "active"))
+    category = _spec_call(path, lineno, S.check_category, "skill %d" % sid, args.get("category", "skill"), kind)
     weapon_kind = kind in S.WEAPON_KINDS
     if weapon_kind:
         _spec_call(path, lineno, S.check_weapon_meta, "skill %d" % sid, kind, args)     # 先查不许写的参数；节点规则在下面
@@ -722,6 +723,7 @@ def _skill(call, cls, path, lineno):
         "show": show,
         "nodes": nodes,
         "skill_kind": kind,
+        "category": category,
         "per_trajectory": bool(per_trajectory),
         "bullet_use": bullet_use,
         "callbacks": sorted(callbacks),

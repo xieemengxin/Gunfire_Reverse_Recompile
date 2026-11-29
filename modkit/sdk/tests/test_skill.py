@@ -66,7 +66,7 @@ def test_extract_skill(tmp_path):
     n0, n1 = d["nodes"]
     assert (n0["index"], n0["name"], n0["kind"], n1["index"], n1["kind"]) == (0, "Dash", "WinkPos", 1, "Timer")
     assert n0["charge"] == {"distance": [4.0, 12.0], "speed": [22.0, 32.0]}
-    assert n0["params"] == {"radius": 1.4, "shape": "sphere", "target": "enemy", "stop_on_hit": False, "up_speed": 0.0,
+    assert n0["params"] == {"radius": 1.4, "shape": "sphere", "target": "enemy", "damage": "skill", "stop_on_hit": False, "up_speed": 0.0,
                             "acceleration": 1.0, "decrease": 2.0, "when": "after", "pitch": False,
                             "air_speed_scale": 1.0, "air_distance_scale": 1.0, "carry_ground": 0.0, "carry_air": 0.0}
     assert n0["callbacks"] == ["Hit"]
@@ -487,3 +487,28 @@ class Fist:
     assert c2["skills"][0]["hold_move_scale"] == 1.0
     assert "hold_move_scale" in err(tmp_path, src.replace("hold_move_scale=0.45", "hold_move_scale=0"))
     assert "move_scale" in err(tmp_path, src.replace("hold_move_scale=0.45", 'aim={"move_scale": 3}'))
+
+
+# ---- 实机第一轮：技能归类 category 与节点 damage ----
+
+CAT_SRC = '''
+from gfmod import node, skill
+
+@skill(sid=9081, name="a", cooldown=1.0, category=%s)
+class A:
+    class Shot(node.RayCast):
+        damage = %s
+'''
+
+
+def test_category_and_damage_declared(tmp_path):
+    d = [x for x in read_declarations(w(tmp_path, CAT_SRC % ('"career"', '"weapon"'))) if x["kind"] == "skill"][0]
+    assert d["category"] == "career" and d["nodes"][0]["params"]["damage"] == "weapon"
+    d = [x for x in read_declarations(w(tmp_path, CAT_SRC.replace(", category=%s", "") % ('"skill"',), "b.py")) if x["kind"] == "skill"][0]
+    assert d["category"] == "skill" and d["nodes"][0]["params"]["damage"] == "skill"
+
+
+@pytest.mark.parametrize("cat,dmg,msg", [('"throw"', '"skill"', "category"), ('"career"', '"gun"', "damage")])
+def test_category_and_damage_rejected(tmp_path, cat, dmg, msg):
+    with pytest.raises(DeclarationError, match=msg):
+        read_declarations(w(tmp_path, CAT_SRC % (cat, dmg)))

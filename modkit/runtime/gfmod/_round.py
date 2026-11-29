@@ -26,6 +26,7 @@ STATE = (
     ('_passive', ('g_Specs',)),
     ('_state', ('g_Specs',)),
     ('_perform', ('g_Claims',)),
+    ('_category', ('g_CareerSet', 'g_ModCareer')),
 )
 STATUS_FILE = 'round_status.json'
 

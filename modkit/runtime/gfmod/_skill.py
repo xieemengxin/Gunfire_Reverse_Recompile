@@ -185,6 +185,10 @@ def collect(decl):
     except S.SpecError as e:
         raise ValueError(str(e))
     bWeapon = sKind in S.WEAPON_KINDS
+    try:
+        S.check_category('skill %d' % iSID, dMeta.get('category', 'skill'), sKind)
+    except S.SpecError as e:
+        raise ValueError(str(e))
     if dMeta.get('key') is not None:
         check_key('skill %d' % iSID, dMeta.get('key'))
     fCool = dMeta.get('cooldown')
@@ -441,6 +445,64 @@ def pellet_scale(oSkill):
     return _cache(oSkill).get('pellet_scale', 1.0)
 
 
+WEAPON_CRAZY_EFF = 20000     # damage="weapon" 且没有当前武器时的弱点倍率兜底（原版霰弹 1202 的值；WeaponDamage 直接下标取 m_Cache['CrazyEff']）
+
+
+def deal(cls, oSkill, att):
+    """按本节点声明的 damage 结算这一击（受击者 = m_Update['CurVID']），att 是游戏内部的伤害数（与 PerformDamage 的 Att 同单位）。
+    damage="skill"（缺省）：cl_action.PerformDamage —— 技能伤害（ReceivePerform，DAM_TYPE_PERFORM）。
+    damage="weapon"：cl_action.WeaponDamage —— 武器伤害（ReceiveAttack，DAM_TYPE_WEAPON；先发 MSG_WAR_ATTACK / MSG_WAR_ATTACKED，
+      武器向的铭刻 / 秘卷 / 天赋、幸运一击、隐藏门（秘境门）的破门判定（rewardpf/p6507 监听 MSG_WAR_ATTACK 写 CanBreakHideBuild）都认它）。
+      做法同原版 p9516 / p1668：这一击的 Att 换进 m_Cache['Att'] 后 WeaponDamage(skill, {'Att': 100})（PF 增益照原版加在这 100% 上），完了换回；
+      霰弹的同一轮里第一发之后带 SubTrajectory=1（MSG_WAR_MAIN_ATTACK 每轮一次，与原版霰弹相同）。返回 True 表示交给了游戏。"""
+    iAtt = int(round(att))
+    if iAtt <= 0:
+        return False
+    A = _game('cl_action')
+    dVals = _cache(oSkill)['nodes'].get(cls.m_SID) or cls._gf_fixed
+    if dVals.get('damage', 'skill') != 'weapon':
+        A.PerformDamage(oSkill, {'Att': iAtt})
+        return True
+    D = _game('cl_commondefines')
+    oSkill.m_Update.setdefault('CurHitArea', getattr(D, 'MONSTER_PART_UNTAGGED', 1))      # 逻辑层自己打的射线没有命中部位：不算弱点
+    dCache = oSkill.m_Cache
+    dCache.setdefault('CrazyEff', WEAPON_CRAZY_EFF)
+    dArgs = {}
+    dState = _cache(oSkill)
+    if dState.get('pellet_on'):
+        if dState.get('volley_main'):
+            dArgs['SubTrajectory'] = 1
+        dState['volley_main'] = True
+    oOld = dCache.get('Att', None)
+    dCache['Att'] = iAtt
+    try:
+        A.WeaponDamage(oSkill, {'Att': 100}, dArgs, sendPFMsg=False)
+    finally:
+        if oOld is None:
+            dCache.pop('Att', None)
+        else:
+            dCache['Att'] = oOld
+    return True
+
+
+def uses_weapon_damage(dSpec):
+    return any((n.get('fixed') or {}).get('damage') == 'weapon' for n in dSpec.get('nodes') or [])
+
+
+def _pellet_target_ok(cls, oSkill, oVictim, iVid, sTarget):
+    """霰弹逐发的受击者筛选：用游戏自己的 CheckVictimState（cl_perform/cartoon/mobject.py:223：死亡 / IsNeglectAttack / CheckTargetType）——
+    与原版节点同一规则：怪、可破坏物（箱子、油桶、隐藏门）都按 target 的阵营规则进来；没有这个方法时（假游戏）退回"只要怪"。"""
+    D = _game('cl_commondefines')
+    fn = getattr(cls, 'CheckVictimState', None)
+    if fn is not None:
+        try:
+            iType = D.OBJ_ENEMY if sTarget == 'enemy' else D.OBJ_ALL
+            return fn(oSkill, {'TargetType': iType}, iVid) == getattr(D, 'VICTIM_STATE_VALID', 0)
+        except Exception:
+            diag('pellet-check-error', 'logic pellets victim-check-error\n%s' % traceback.format_exc(), 3)
+    return bool(getattr(oVictim, 'm_FightType', 0) & D.WARRIOR_MONSTER) and not oVictim.IsDead()
+
+
 def _fire_pellets(cls, oSkill, iSID):
     """霰弹：按客户端报的起点 / 准星方向，逻辑层逐发打射线（场景挡 + 活物），命中的敌人各调一次作者的 Hit。"""
     import math
@@ -457,6 +519,7 @@ def _fire_pellets(cls, oSkill, iSID):
     D = _game('cl_commondefines')
     iAttack = _hero_id(oSkill)
     dState = _cache(oSkill)
+    dState['volley_main'] = False
     lVictims = []
     for vDir in S.pellet_dirs((vEnd[0] - vStart[0], vEnd[1] - vStart[1], vEnd[2] - vStart[2]), iN, dVals.get('spread', 4.5)):
         vTo = (vStart[0] + vDir[0] * fDist, vStart[1] + vDir[1] * fDist, vStart[2] + vDir[2] * fDist)
@@ -466,11 +529,11 @@ def _fire_pellets(cls, oSkill, iSID):
             _log.write('GFDIAG skill logic pellets-error sid=%d\n%s' % (iSID, traceback.format_exc()))
             return
         # 返回 (受击者 ID, 命中点, 法线)（带 'Normal': 1 时，同 crt_lightningchain / crt_branch）：-1 = 没打中；<= 0 = 先打到场景（PXMASK_SKILLBLK）被挡住；
-        # 否则是活物的对象 ID（PXMASK_LIVEOBJ：玩家 / 怪 / 箱子…，PassID 排除施放者自己），再按 m_FightType 只要怪
+        # 否则是活物的对象 ID（PXMASK_LIVEOBJ：玩家 / 怪 / 箱子 / 隐藏门（PXLAYER_BOX）…，PassID 排除施放者自己），再按游戏的受击者规则筛
         if not r or r[0] is None or r[0] <= 0:
             continue
         oVictim = oGame.GetObject(r[0])
-        if oVictim is None or not getattr(oVictim, 'm_FightType', 0) & D.WARRIOR_MONSTER or oVictim.IsDead():
+        if oVictim is None or not _pellet_target_ok(cls, oSkill, oVictim, r[0], dVals.get('target', 'enemy')):
             continue
         vHit = r[1]
         fD = math.sqrt(sum((vHit[k] - vStart[k]) ** 2 for k in range(3)))
@@ -826,6 +889,7 @@ def _make_node_class(iSID, iIndex, dNode, sModName):
         'direction': classmethod(direction),
         'hits': classmethod(hits),
         'pellet_scale': classmethod(lambda cls, oSkill: pellet_scale(oSkill)),   # 霰弹：当前这发的距离衰减倍数
+        'deal': classmethod(deal),                                               # 按节点的 damage（skill / weapon）结算这一击
         'chain': classmethod(lambda cls, oSkill: _cur_loop(oSkill)),             # per_trajectory：当前是第几条链（第几发弹丸）
         '_gf_weapon': False,
         '_gf_spawn': None,
@@ -880,6 +944,8 @@ def build(decl):
         oNode._gf_weapon = bWeapon
         oNode._gf_spawn = spawn
 
+    bCareer = decl['meta'].get('category', 'skill') == 'career'
+
     def Action(oSkill):
         diag('action-%d' % iSID, 'logic Action sid=%d' % iSID)
         if bWeapon:
@@ -900,6 +966,11 @@ def build(decl):
                 _resource.pay(oSkill.GetAttack(), dSpec['cost'])      # 花费资源（CanUse 已查过够不够）
             except Exception:
                 _log.write('GFDIAG res pay-error sid=%d\n%s' % (iSID, traceback.format_exc()))
+        if bCareer:
+            try:
+                _game('cl_action').SendUseCareerPFMsg(oSkill)      # 原版职业技能的 Action 同样发（p1301）："使用主要技能时"的秘卷 / 祝福听它
+            except Exception:
+                _log.write('GFDIAG skill use-career-msg-error sid=%d\n%s' % (iSID, traceback.format_exc()))
         _call_author(iSID, '-', 'Start', dCb.get('Start'), oAuthor, oSkill)
         _interrupt_others(oSkill, iSID)
         _register_active(oSkill, iSID)
@@ -969,6 +1040,13 @@ def build(decl):
                 return getattr(D, 'SKILLRET_FAIL', 0)
             return oPerformBase.CanUse(self, oWarrior, dInfo, *args, **kwargs)
         dBody['CanUse'] = CanUse
+    if bCareer:
+        # 职业技能：PERFORM_START 的子消息（原版 careerpf.CPerform 的 m_SubMsg）；m_PFType 不改（客户端按 32769 建原版职业技能输入对象，见 _category）
+        dBody['m_SubMsg'] = getattr(D, 'PF_SUBMSG_CAREERPF', 2)
+    if uses_weapon_damage(dSpec):
+        # 有 damage="weapon" 的节点：技能缓存带上当前武器（原版"爆破子弹" commonative/p1668 同一写法：GetMyItem 退回当前武器，
+        # m_Cache 合并武器的 CrazyEff / LuckyHit / ElementType，m_Event 合并武器的事件——武器向的铭刻在这些命中上生效）。Att 仍是技能自己的
+        dBody['m_UseCurWeapon'] = 1
     dBody.update(dAttrs)
     oMod.CPerform = type('CPerform', (oPerformBase,), dBody)
     setattr(oMod, OURS, True)
@@ -1029,6 +1107,8 @@ def check_free(iSID):
 
 def prepare(decls):
     # 全部 @skill 先校验并建好模块（不写表）；与 @attack 共用技能号：两边不能重号
+    from . import _category
+    _category.begin_round(d['sid'] for d in decls if d['kind'] == 'skill' and d['meta'].get('category') == 'career')
     lAttack = set(d['sid'] for d in decls if d['kind'] == 'attack')
     for dDecl in decls:
         if dDecl['kind'] != 'skill':

@@ -503,6 +503,11 @@ def _apply_scratch_tables(P, decl, oCls):
     # bulletchange BulletChangeThrowInfiniteFire），写空列表或自己的"职业技能"；碰撞胶囊 / 寻路按模型号取（cl_modeldefine）
     sid = decl['sid']
     lCareer = list(decl.get('career_skills') or [])
+    from . import _category
+    # @skill(category="career")：Career 槽 + 技能列表里的职业技能 + career_skills 一起算这个英雄的"职业技能"（原版按这两张表认，见 _category）
+    lSet = _category.register_hero(sid, (oCls.m_HeroPerform or {}).get('Career'), getattr(oCls, 'm_PerformList', ()), lCareer)
+    if sid in _category.g_CareerSet:
+        lCareer = lSet
     _tables.set_item(P, 'g_Hero2HeroCareer', sid, lCareer)
     _tables.set_item(P, 'g_Hero2HeroThrow', sid, [])
     if lCareer:

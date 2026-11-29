@@ -101,8 +101,41 @@ def StateReceiveDam(oTarget, oLifeCycle, iDamVal, iElementType, iShowTips, iIgno
     oTarget.ReceiveState(oState.m_StateInfo['AID'], {'MainDam': [[iDamVal, oState.Reason()]], 'SourceState': oState.m_SID, 'Element': iElementType})
 
 
+g_WeaponHits = []      # [(受击者, 调用时 m_Cache['Att'], dArgs, CurHitArea, CrazyEff)]
+
+
 def WeaponDamage(oSkill, dWeaponArgs, dArgs, sendPFMsg=False):
     g_Calls.append(('WeaponDamage', oSkill.m_Update.get('CurVID'), dict(dWeaponArgs), sendPFMsg))
+    # 真代码 ac_pfative.py:84 / cl_formula.py:145：直接下标取 m_Cache['CrazyEff'] 与 m_Update['CurHitArea']
+    g_WeaponHits.append((oSkill.m_Update.get('CurVID'), oSkill.m_Cache.get('Att'), dict(dArgs), oSkill.m_Update['CurHitArea'], oSkill.m_Cache['CrazyEff']))
+
+
+# ---- 职业技能（真代码 cl_action/__init__.py:974-998、2291；ac_pfative.py:8002） ----
+def ChangePerformAttr(oTarget, oLifeCycle, sAttr, iMul, iAdd, iPerform):
+    oPf = oTarget.GetPerform(iPerform)
+    if not oPf:
+        return None
+    oPf.AttrChange(sAttr, oLifeCycle.Key(), iMul, iAdd)
+
+
+def CommonChangeCareerPerformAttr(oTarget, oLifeCycle, sAttr, iMul, iAdd, iAllCareer=0):
+    if iAllCareer:
+        import cl_hero.pc            # 真代码 cl_hero.load.GetHero2HeroCareer() -> cl_hero.pc.g_Hero2HeroCareer
+        for iCareer in cl_hero.pc.g_Hero2HeroCareer[oTarget.m_SID]:
+            ChangePerformAttr(oTarget, oLifeCycle, sAttr, iMul, iAdd, iCareer)
+    else:
+        ChangePerformAttr(oTarget, oLifeCycle, sAttr, iMul, iAdd, oTarget.GetCareerPerformID())
+
+
+def CommonSubCareerPerformColdTime(oTarget, oLifeCycle, iTime, iPercent):
+    pfobj = oTarget.GetCareerPerform()
+    if not pfobj:
+        return None
+    oTarget.m_Perform.ModifyColdTime(pfobj.m_SID, -iTime)
+
+
+def SendUseCareerPFMsg(oSkill):
+    g_Calls.append(('SendUseCareerPFMsg', getattr(oSkill, 'm_SID', None)))
 
 
 def GetTrajectory(oSkill):

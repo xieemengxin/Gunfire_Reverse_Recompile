@@ -129,6 +129,7 @@ PRIMITIVES = {
         'radius': ('float', 1.2, True, (0.1, 6.0)),         # 路径命中半径（米，shape=sphere 时有效）
         'shape': ('enum', 'sphere', False, ('sphere', 'line')),
         'target': ('enum', 'enemy', False, ('enemy', 'all')),
+        'damage': ('enum', 'skill', False, ('skill', 'weapon')),   # 这个节点的命中按什么结算：skill 技能伤害（PerformDamage）/ weapon 武器伤害（WeaponDamage）；见 node.deal
         'stop_on_hit': ('bool', False, False, None),
         'pitch': ('bool', False, False, None),                # 人在空中时沿准星方向（含俯仰）冲刺；在地面上仍是水平         # True：撞到第一个敌人就停在它面前（冲刺命中即停）
         'up_speed': ('float', 0.0, False, (0.0, 30.0)),
@@ -150,6 +151,7 @@ PRIMITIVES = {
         'facing': ('enum', 'aim', False, ('aim', 'dash')),    # 扇形 / 方向：aim = 准星水平方向；dash = 本次施放最近一次 JumpAttack 的水平方向
         'offset': ('float', 0.0, True, (0.0, 20.0)),          # center=front 时，中心在准星水平方向前方多远
         'target': ('enum', 'enemy', False, ('enemy', 'all')),
+        'damage': ('enum', 'skill', False, ('skill', 'weapon')),   # 这个节点的命中按什么结算：skill 技能伤害（PerformDamage）/ weapon 武器伤害（WeaponDamage）；见 node.deal
         'pierce_static': ('bool', False, False, None),
         'explosion': ('bool', False, False, None),            # 算"爆炸"：两层都按爆炸处理（逻辑层 explosion=True 发爆炸消息；武器技能伤害用 fx.weapon_damage(explosion=True)）
         'multiple_explode': ('bool', False, False, None),     # 吃武器的"多重爆炸"属性（MultipleExplodeCnt，铭刻会加）：两层同一个开关，原版爆炸弹都开
@@ -162,6 +164,7 @@ PRIMITIVES = {
         'spread': ('float', 4.5, False, (0.0, 30.0)),         # 散布半角（度）
         'falloff': ('float', 1.0, False, (0.0, 1.0)),         # 伤害随距离线性衰减到射程处的这个倍数（1 = 不衰减；作者在 Hit 里用 cls.pellet_scale(skill)）
         'target': ('enum', 'enemy', False, ('enemy', 'all')),
+        'damage': ('enum', 'skill', False, ('skill', 'weapon')),   # 这个节点的命中按什么结算：skill 技能伤害（PerformDamage）/ weapon 武器伤害（WeaponDamage）；见 node.deal
         'speed': ('float', RAY_HITSCAN, True, (1.0, RAY_HITSCAN)),   # 飞行速度（米/秒）；500 = 命中扫描（一帧打完），更小 = 有飞行时间的直线弹（两层同一个速度）
         'visual': ('visual', '', False, None),               # 弹体：'' 无 / 'Res/…' 原版预制体 / 'gfmod:orb' 程序生成的光球 / 'mod:<包>.bundle#<资源名>'
         'trail': ('visual', '', False, None),                # 拖尾（同上的写法；gfmod:orb 自带拖尾）
@@ -180,6 +183,7 @@ PRIMITIVES = {
         'pierce': ('int', 0, False, (0, 10)),                 # hit_over 时最多穿过几个敌人才结束（0 = 碰到第一个就结束）
         'inner_radius': ('float', 0.0, False, (0.0, 3.0)),    # 内层碰撞球半径（0 = 没有）
         'target': ('enum', 'enemy', False, ('enemy', 'all')),
+        'damage': ('enum', 'skill', False, ('skill', 'weapon')),   # 这个节点的命中按什么结算：skill 技能伤害（PerformDamage）/ weapon 武器伤害（WeaponDamage）；见 node.deal
         'carrier': ('visual', PROJECTILE_CARRIER, False, None),   # 承载物理的原版预制体（要带 Rigidbody / SphereCollider / GrenadeTrigger），必须是 Res/ 路径
         'visual': ('visual', '', False, None),               # 弹体外观：'' = 承载预制体自己的样子；其它写法同 RayCast.visual（这时承载预制体的渲染器关掉）
         'trail': ('visual', '', False, None),                # 拖尾预制体（ThrowByPower 的 grenadeEffect）
@@ -200,6 +204,7 @@ PRIMITIVES = {
         'radius': ('float', 0.0, False, (0.0, 3.0)),          # 0 = 细射线；> 0 = 球形扫掠
         'cost_bullet': ('bool', True, False, None),           # 持续期间按射速扣子弹（原版持续武器都扣）
         'target': ('enum', 'enemy', False, ('enemy', 'all')),
+        'damage': ('enum', 'skill', False, ('skill', 'weapon')),   # 这个节点的命中按什么结算：skill 技能伤害（PerformDamage）/ weapon 武器伤害（WeaponDamage）；见 node.deal
         'visual': ('visual', 'gfmod:beam', False, None),     # 'gfmod:beam' = 平台画的光束；'Res/…' = 原版光束预制体（交给节点）
         'color': ('color', '#7fe8ff', False, None),
         'size': ('float', 0.06, False, (0.005, 1.0)),         # gfmod:beam 的宽度（米）
@@ -795,6 +800,17 @@ def resolve_w(values, read_attr):
                 raw = None
             out[k] = w_value(b, raw)
     return out
+
+
+SKILL_CATEGORIES = ('skill', 'career')      # @skill(category=)：career = 算作英雄的主要技能（职业技能、E）；见 runtime/gfmod/_category.py、docs/skill_category.md
+
+
+def check_category(where, category, kind='active'):
+    if category not in SKILL_CATEGORIES:
+        raise SpecError('%s 的 category 必须是 %s 之一，写的是 %r' % (where, ' / '.join(SKILL_CATEGORIES), category))
+    if kind in WEAPON_KINDS and category != 'skill':
+        raise SpecError('%s：category=%r 只用于 kind="active"（武器技能由武器驱动）' % (where, category))
+    return category
 
 
 def check_kind(where, kind):
