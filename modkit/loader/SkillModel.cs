@@ -13,8 +13,8 @@ public static class SkillMath
     public const int MaxNodes = 16;
     public const int ChargeKey = 0x47460001;     // 节点数据 Dict 里的蓄力键（_skillspec.CHARGE_KEY）
     public const int ChargeScale = 1000;
-    public static readonly string[] Kinds = { "WinkPos", "DirectPos", "Timer", "RayCast", "JumpCrash", "JumpAttack", "Projectile", "Charge", "Beam" };
-    public static readonly string[] Steps = { "weapon_down", "weapon_up", "camera_shake", "fov", "jump", "hitstop", "effect", "sound", "tracer", "hand_anim", "weapon_anim" };
+    public static readonly string[] Kinds = { "WinkPos", "DirectPos", "Timer", "RayCast", "JumpCrash", "JumpAttack", "Projectile", "Charge", "Beam", "MonsterDash" };   // MonsterDash 只用于怪物技能
+    public static readonly string[] Steps = { "weapon_down", "weapon_up", "camera_shake", "fov", "jump", "hitstop", "effect", "sound", "tracer", "hand_anim", "weapon_anim", "monster_anim", "telegraph" };   // 后两个只用于怪物技能
     public static readonly string[] HoldSteps = { "hand_anim", "fov" };     // 技能的 hold 时间线（按住蓄力 / 瞄准开始时，没有技能对象）能用的步骤（_skillspec.HOLD_STEPS）
 
     /// <summary>节点要求上一个节点命中过才建（when = after_hit）。</summary>
@@ -176,7 +176,10 @@ public static class SkillMath
     /// <summary>client.json 里的技能行是否能用；返回 null 表示没问题。SDK 已校验过，这里防产物被改坏或版本不匹配。</summary>
     public static string Check(SkillRow row)
     {
-        if (row.Sid < SidMin || row.Sid > SidMax) return $"SID 不在 {SidMin}-{SidMax} 内";
+        if (Array.IndexOf(MonsterSkillMath.Hosts, row.Host) < 0) return $"host '{row.Host}' 不认识（加载器版本太旧？）";
+        var hostBad = row.IsMonster ? MonsterSkillMath.CheckRow(row) : MonsterSkillMath.CheckHeroRow(row);
+        if (hostBad != null) return hostBad;
+        if (!row.IsMonster && (row.Sid < SidMin || row.Sid > SidMax)) return $"SID 不在 {SidMin}-{SidMax} 内";     // 怪物技能不受这个区间限制（不进英雄技能表）
         if (row.Key != null && !ModScanner.ExtraKeyOk(row.Key)) return $"按键 '{row.Key}' 不可用";     // 只经形态 / 按键覆盖绑定的技能可以没有键
         if (row.Nodes.Count == 0 || row.Nodes.Count > MaxNodes) return $"节点数 {row.Nodes.Count} 不在 1-{MaxNodes} 内";
         for (var i = 0; i < row.Nodes.Count; i++)
@@ -752,11 +755,13 @@ public static class ModeLogic
     {
         if (string.IsNullOrEmpty(row.Id)) return "缺少 id";
         if (!skills.ContainsKey(row.Enter)) return $"enter 技能 {row.Enter} 不是 @skill 技能";
+        if (skills[row.Enter].IsMonster) return $"enter 技能 {row.Enter} 是怪物技能（host=\"monster\"）";
         if (row.ExitKey != null && !BindKeyOk(row.ExitKey)) return $"退出键 '{row.ExitKey}' 不可用";
         foreach (var kv in row.Keys)
         {
             if (!BindKeyOk(kv.Key)) return $"键 '{kv.Key}' 不可用";
             if (kv.Value.Skill is not int sid || !skills.ContainsKey(sid)) return $"键 {kv.Key} 绑的不是 @skill 技能";
+            if (skills[sid].IsMonster) return $"键 {kv.Key} 绑的 {sid} 是怪物技能（host=\"monster\"，不能绑键）";
             if (kv.Value.Fallback != "swallow" && kv.Value.Fallback != "vanilla") return $"键 {kv.Key} 的 fallback '{kv.Value.Fallback}' 不认识";
         }
 

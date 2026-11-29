@@ -43,6 +43,7 @@ static class ModIcons
         foreach (var mod in Plugin.Scan.Mods)
         foreach (var s in mod.Skills)
         {
+            if (!MonsterSkillMath.Plan(s).Icon) continue;      // 怪物技能不进技能栏 / 背包，没有图标
             var e = new Entry { What = "skill " + s.Sid };
             var f = Abs(s.ModDir, s.Icon);
             for (var i = 0; i < 4; i++) e.Files[i] = f;

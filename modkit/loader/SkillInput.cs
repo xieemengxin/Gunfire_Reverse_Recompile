@@ -55,6 +55,7 @@ public class SkillTicker : MonoBehaviour
             SoundWatch.Tick();
             HoldSlow.Tick(SkillInput.StillHolding);
             TimerBar.Tick();
+            Telegraphs.Tick();
             LaunchFx.LateTick();
             DizzyFx.LateTick();
             SkillBar.Tick();

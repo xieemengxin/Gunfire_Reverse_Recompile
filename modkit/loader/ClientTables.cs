@@ -299,7 +299,8 @@ static class ClientTables
 
     /// <summary>
     ///     新怪物的 monsterdata 行（五个模式各一张表，行类型相同）：克隆 base 行（DataSID 沿用 base 的），改名字和模型号。
-    ///     这个模式的表里没有 base 的话不补（该模式里这只怪不会出现）。
+    ///     骨架写法（skeleton=原版怪物号）克隆骨架的行；skills -> SkillLst、move_speed -> Prop[*].MoveSpeed、elite -> FightType 的档位位（ApplyMonsterFields）。
+    ///     这个模式的表里没有要克隆的行的话不补（该模式里这只怪不会出现）。
     /// </summary>
     public static void InjectMonsterData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.monsterdataclass> table, string source)
     {
@@ -311,11 +312,13 @@ static class ClientTables
             foreach (var mod in Plugin.Scan.Mods)
             foreach (var m in mod.Monsters)
             {
-                if (table.ContainsKey(m.Sid) || !table.ContainsKey(m.Base)) continue;
-                var row = table[m.Base].MemberwiseClone().Cast<DataHelper.monsterdataclass>();
+                var src = m.Source;
+                if (table.ContainsKey(m.Sid) || src <= 0 || !table.ContainsKey(src)) continue;
+                var row = table[src].MemberwiseClone().Cast<DataHelper.monsterdataclass>();
                 var name = Pick(m.Name, lang);
                 if (name != null) row.Name = name;
                 if (m.Shape > 0) row.ModelID = m.Shape;
+                ApplyMonsterFields(row, m, source);
                 table[m.Sid] = row;
                 added++;
             }
@@ -326,6 +329,42 @@ static class ClientTables
         {
             Plugin.L.LogError($"写怪物表失败（{source}）: {e}");
         }
+    }
+
+    /// <summary>
+    ///     骨架写法与新增字段。克隆来的行与原版行共享 Prop / SkillLst：要改的都换成副本（Prop 的键是 0 起的小整数，按范围探测，不遍历游戏的字典）。
+    ///     move_speed 与逻辑层 BaseAttr.MoveSpeed 同一单位（原版 monsterdata_3001 的 255 只怪 Prop[0].MoveSpeed 与逻辑层逐个相等）。
+    ///     scale：monsterdata 行没有体型字段，只记日志（模型缩放由逻辑层 / 模型处理）。
+    /// </summary>
+    static void ApplyMonsterFields(DataHelper.monsterdataclass row, MonsterRow m, string source)
+    {
+        if (m.CopyProp && row.Prop != null)
+        {
+            var prop = new Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.OneMonsterPropInfo>();
+            for (var k = 0; k < 8; k++)
+            {
+                if (!row.Prop.ContainsKey(k)) continue;
+                var p = row.Prop[k];
+                var copy = new DataHelper.OneMonsterPropInfo();
+                copy.HitActCD = p != null ? p.HitActCD : 0;
+                copy.MoveSpeed = m.MoveSpeed ?? (p != null ? p.MoveSpeed : 0);
+                prop[k] = copy;
+            }
+
+            row.Prop = prop;
+        }
+
+        if (m.Skills != null)
+        {
+            var lst = new Il2CppSystem.Collections.Generic.List<int>();
+            foreach (var s in m.Skills) lst.Add(s);
+            row.SkillLst = lst;
+        }
+
+        row.FightType = MonsterFlags.ApplyElite(row.FightType, m.Elite);
+        if (m.Skeleton != null || m.Skills != null || m.MoveSpeed != null || m.Elite != null || m.Scale != null)
+            SkillDiag.Log($"monster-row-{m.Sid}-{source}", $"monster row sid={m.Sid} {source}: from={m.Source}{(m.Skeleton != null ? " (skeleton)" : "")} skills=[{(m.Skills != null ? string.Join(",", m.Skills) : "inherited")}] " +
+                                                          $"move_speed={(m.MoveSpeed?.ToString() ?? "-")} elite={(m.Elite?.ToString() ?? "-")} fight=0x{row.FightType:X} scale={(m.Scale?.ToString("0.###") ?? "-")} (scale: not a client table field, recorded only)", 2);
     }
 
     /// <summary>

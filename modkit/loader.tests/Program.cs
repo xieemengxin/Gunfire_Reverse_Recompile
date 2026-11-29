@@ -1221,6 +1221,7 @@ failures += MarketTests.Run(NewRoot);
 failures += StateTests.Run(NewRoot);
 failures += InitSafetyTests.Run();
 failures += FireTests.Run(NewRoot);
+failures += MonsterSkillTests.Run(NewRoot);
 
 Console.WriteLine(failures == 0 ? "ALL PASSED" : $"{failures} FAILED");
 return failures == 0 ? 0 : 1;

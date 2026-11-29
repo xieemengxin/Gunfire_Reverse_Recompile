@@ -4,6 +4,8 @@
 //   委托   —— CSkillLoad.m_SkillAction / m_SkillEnd / m_SkillHalt[sid] 指向通用解释器：按 client.json 的节点图建同号节点
 //            （节点 i：m_SID = i，序号 0，节点号 i << 8，与逻辑层生成的节点类一一对应），本机施放调 EnableCtrl（并把蓄力比例写进节点数据），
 //            别人施放的调 EnableShow；表现时间线只在本机施放时执行；结束 / 打断时恢复武器、镜头。
+//   怪物技能（host="monster"，MonsterSkill.cs / MonsterSkillRun.cs）：只登记委托与 SkillManager.SkillCanShowNum，不补表行；
+//            怪物 AI 在逻辑层施放，每个客户端都按服务器节点数据 EnableShow，表现时间线在每个客户端执行（for 缺省 all）。
 // 每个回调都 try/catch 并记日志（关键字 GFDIAG skill）。
 using System;
 using System.Collections.Generic;
@@ -118,6 +120,7 @@ static class ModSkills
             foreach (var row in Rows.Values)
             {
                 if (only != null && !only(row.Sid)) continue;
+                if (!MonsterSkillMath.Plan(row).TableRows) continue;          // 怪物技能不补表行（GetAllSkillData 取不到时游戏给缺省行）
                 if (row.IsWeapon != weaponTable) continue;
                 if (table.ContainsKey(row.Sid))
                 {
@@ -153,7 +156,7 @@ static class ModSkills
             var lang = ClientTables.CurrentLanguageCode();
             foreach (var row in Rows.Values)
             {
-                if (table.ContainsKey(row.Sid)) continue;
+                if (table.ContainsKey(row.Sid) || !MonsterSkillMath.Plan(row).SkillInfo) continue;
                 var info = new DataHelper.skillinfoclass();
                 info.ID = row.Sid;
                 info.Name = Text(row.Name, lang) ?? row.Sid.ToString();
@@ -240,7 +243,9 @@ static class ModSkills
     /// <summary>幂等。CSkillLoad.Init 之后（或第一次 DoAction 之前）把每个 @skill 的三个委托指向解释器。</summary>
     public static void Register(string when)
     {
-        if (registered || !Plugin.Active || Rows.Count == 0) return;
+        if (!Plugin.Active || Rows.Count == 0) return;
+        EnsureShowNum(when);
+        if (registered) return;
         try
         {
             var act = CSkillLoad.m_SkillAction;
@@ -249,6 +254,16 @@ static class ModSkills
             if (act == null || end == null || halt == null) return;    // 游戏还没初始化到这一步
             foreach (var row in Rows.Values)
             {
+                var plan = MonsterSkillMath.Plan(row);
+                if (!plan.Delegates) continue;
+                if (plan.KeepVanilla && act.ContainsKey(row.Sid))
+                {
+                    // Init 之后字典里已有的都是游戏自己的委托：怪物技能的号被原版占了，覆盖会把原版怪物的这个技能改坏
+                    SkillDiag.Log($"skill-register-taken-{row.Sid}", $"skill register sid={row.Sid} host={row.Host}: SID already has a game delegate, not registered (pick a free SID)", 1);
+                    Plugin.L.LogError($"mod 怪物技能 {row.Sid} 的号在客户端已有原版技能委托：没有登记（请换空号）");
+                    continue;
+                }
+
                 act[row.Sid] = (CSkillLoad.SkillAction)(Action<CSkillBase>)OnAction;
                 end[row.Sid] = (CSkillLoad.SkillAction)(Action<CSkillBase>)OnEnd;
                 halt[row.Sid] = (CSkillLoad.SkillAction)(Action<CSkillBase>)OnHalt;
@@ -278,7 +293,7 @@ static class ModSkills
             var sids = new List<int>();
             foreach (var row in Rows.Values)
             {
-                if (!row.IsWeapon || !row.PerTrajectory) continue;
+                if (!MonsterSkillMath.Plan(row).CacheIndex) continue;        // per_trajectory 的武器技能
                 cache[row.Sid] = (CSkillLoad.SkillCacheAction)(Func<CSkillBase, Il2CppSystem.Collections.Generic.List<ServerDefine.SkillCacheIndex>>)ExtraTrajectoryIndex;
                 sids.Add(row.Sid);
             }
@@ -288,6 +303,47 @@ static class ModSkills
         catch (Exception e)
         {
             SkillDiag.Error("register cache index", e);
+        }
+    }
+
+    static bool showNumDone;
+
+    /// <summary>
+    ///     怪物技能的同时显示上限（SkillManager.SkillCanShowNum[sid]，静态构造里建、之后不重建）：IgnoreS2CSkill 在同一只怪已有这么多个实例在跑时
+    ///     丢掉新的施放包（缺省 5）。幂等；字典还没建（SkillManager 未初始化）时下次再试（Register / 每帧 Tick）。
+    /// </summary>
+    static void EnsureShowNum(string when)
+    {
+        if (showNumDone) return;
+        var any = false;
+        foreach (var row in Rows.Values) any |= MonsterSkillMath.Plan(row).ShowNum != null;
+        if (!any)
+        {
+            showNumDone = true;       // 没有怪物技能：不碰 SkillManager（英雄技能的行为不变）
+            return;
+        }
+
+        try
+        {
+            var d = SkillManager.SkillCanShowNum;
+            if (d == null) return;
+            var set = new List<string>();
+            foreach (var row in Rows.Values)
+            {
+                if (MonsterSkillMath.Plan(row).ShowNum is not int want) continue;
+                int? cur = d.ContainsKey(row.Sid) ? d[row.Sid] : null;
+                if (MonsterSkillMath.ShowNumToWrite(cur, want) is not int w) continue;
+                d[row.Sid] = w;
+                set.Add($"{row.Sid}={w}");
+            }
+
+            showNumDone = true;
+            if (set.Count > 0) SkillDiag.Log("skill-shownum", $"skill show-num when={when} {string.Join(",", set)}", 3);
+        }
+        catch (Exception e)
+        {
+            showNumDone = true;
+            SkillDiag.Error("show-num " + when, e);
         }
     }
 
@@ -305,11 +361,17 @@ static class ModSkills
             var row = Find(skill.SkillID);
             if (row == null) return;
             var ctrl = skill.IsCtrl;
+            if (row.IsMonster && ctrl)
+            {
+                // 怪物技能只由逻辑层施放，客户端不该是本机控制；按表现处理（EnableShow）
+                SkillDiag.Log("skill-monster-ctrl-" + row.Sid, $"skill monster sid={row.Sid} att={skill.AttID}: unexpected IsCtrl=true, showing only", 3);
+                ctrl = false;
+            }
             var charge = ctrl ? SkillInput.TakePendingCharge(row.Sid) : 0;
             var run = new SkillRun(row, skill, ctrl, charge);
             if (ctrl) run.MarkPoint = SkillInput.TakePendingAim(row.Sid);      // 技能的 aim 指示器松开时定下的落点
             runs[skill.Pointer] = run;
-            SkillDiag.Log("skill-action-" + row.Sid, $"skill action sid={row.Sid} ctrl={ctrl} act={skill.ActNum} att={skill.AttID} charge={charge:0.000}", 10);
+            SkillDiag.Log("skill-action-" + row.Sid, $"skill action sid={row.Sid} ctrl={ctrl} act={skill.ActNum} att={skill.AttID} charge={charge:0.000}{(row.IsMonster ? " host=monster" : "")}", 10);
             if (row.IsWeapon) SkillDiag.Log($"fire-action-{row.Sid}-{ctrl}", $"fire action sid={row.Sid} kind={row.Kind} ctrl={ctrl} act={skill.ActNum} att={skill.AttID} per_trajectory={row.PerTrajectory}", 30);
             run.Start();
         }
@@ -340,6 +402,7 @@ static class ModSkills
     /// <summary>每帧：推进延时步骤；超时（结束委托没来）的技能也收尾。</summary>
     public static void Tick(float now)
     {
+        if (!showNumDone && Plugin.Active && Rows.Count > 0) EnsureShowNum("tick");
         if (runs.Count == 0) return;
         List<IntPtr> stale = null;
         foreach (var kv in runs)
@@ -362,6 +425,7 @@ static class ModSkills
     {
         foreach (var run in new List<SkillRun>(runs.Values)) run.Finish(why);
         runs.Clear();
+        Telegraphs.Clear(why);
     }
 }
 
@@ -534,6 +598,13 @@ sealed partial class SkillRun
                 c = NewFireNode(i, chain, key, n);
                 if (c == null) return;
                 break;
+            case "MonsterDash":
+            {
+                var md = new MonsterDashCartoon();
+                md.m_InitSuccessAct = (Il2CppSystem.Action<int>)(Action<int>)(_ => Guard("InitSuccess", key, () => EnableMonsterDash(key, n, md)));
+                c = md;
+                break;
+            }
             case "Timer":
             {
                 var t = new TimerCartoon();
@@ -548,6 +619,7 @@ sealed partial class SkillRun
         }
 
         c.m_SID = i;
+        if (Row.IsMonster) nodeCartoons[key] = c;      // 怪物技能：表现步骤 at="node" / 预警圈读它的服务器节点数据（起点 / 终点）
         c.m_HitAct = (Il2CppSystem.Action)(Action)(() => Guard("Hit", key, () => OnHit(key, n)));
         c.m_EndAct = (Il2CppSystem.Action)(Action)(() => Guard("End", key, () => OnNodeEnd(key, n, c)));
         c.Init(Skill, c, SkillMath.NodeCasting(Row.Kind, i), chain);
@@ -700,9 +772,9 @@ sealed partial class SkillRun
         var pierce = (int)Math.Round(V(n, "pierce", 1));
         var dist = V(n, "distance", 60);
         var radius = V(n, "radius", 0);
-        if (Row.IsWeapon)
+        if (Row.IsWeapon || Row.IsMonster)
         {
-            EnableWeaponRay(i, n, r, pierce, dist, radius);
+            EnableWeaponRay(i, n, r, pierce, dist, radius);      // 怪物的弹：按声明的速度飞（< 500 是有飞行时间的直线弹）、带弹体表现
             return;
         }
 
@@ -959,7 +1031,7 @@ sealed partial class SkillRun
 
     void OnNodeEnd(int i, SkillNodeRow n, CCartoonBase cartoon = null)
     {
-        if (Row.IsWeapon) FireNodeEnd(i, n, cartoon);
+        if (FireLike) FireNodeEnd(i, n, cartoon);
         if (Ctrl)
         {
             if (n.Kind is "JumpAttack" or "JumpCrash" or "WinkPos" or "Timer") NodeEnds[i] = CArgBase.CrtArgSelfPos(Skill);   // 位移类节点的终点 = 结束时自己的位置
@@ -1006,8 +1078,13 @@ sealed partial class SkillRun
         foreach (var st in list)
         {
             // 缺省只在施放者自己的客户端；effect / sound / weapon_anim 按 for（武器技能缺省 all：队友也看得到枪口火光、爆炸、听得到声音）
-            var runs = Array.IndexOf(ForSteps, st.Do) >= 0 ? SkillMath.StepRuns(st, Row.Kind, Ctrl) : Ctrl;
-            if (!runs) continue;
+            // 怪物技能：每个客户端都执行（for 缺省 all），本机英雄的镜头 / 武器 / 技能手步骤跳过（MonsterSkillMath.StepRuns）
+            var runs = Row.IsMonster ? MonsterSkillMath.StepRuns(st, Ctrl) : Array.IndexOf(ForSteps, st.Do) >= 0 ? SkillMath.StepRuns(st, Row.Kind, Ctrl) : Ctrl;
+            if (!runs)
+            {
+                if (Row.IsMonster) SkillDiag.Log($"skill-step-skip-{Row.Sid}-{st.Do}", $"skill step-skip sid={Row.Sid} do={st.Do} at={where} (not for monster skills / for=self)", 3);
+                continue;
+            }
             if (st.Delay > 0) later.Add((Time.time + (float)st.Delay, st, where));
             else Do(st, where);
         }
@@ -1017,7 +1094,7 @@ sealed partial class SkillRun
 
     public void Tick(float now)
     {
-        if (Row.IsWeapon && !Finished) FireTick(now);
+        if (FireLike && !Finished) FireTick(now);
         if (hovering && Ctrl && !Finished)
         {
             // 保活：绕极小的圈（半径按 HeroMoveNet.minMoveDis 取，一周回到原处），客户端每半圈就够一次"位移超过 minMoveDis"，持续发移动包；看上去不动
@@ -1130,11 +1207,17 @@ sealed partial class SkillRun
                     SkillDiag.Log($"skill-sound-{Row.Sid}-{spath}", $"skill sound sid={Row.Sid} at={where} path={spath} object={made} count={posList.Count}", 10);
                     break;
                 }
+                case "monster_anim":
+                    MonsterAnim(st, where);
+                    break;
+                case "telegraph":
+                    Telegraph(st, where);
+                    break;
                 case "tracer":
                 {
                     var to = StepPos(st, where);
                     var col = st.Vec is { Length: 3 } ? new Color((float)st.Vec[0], (float)st.Vec[1], (float)st.Vec[2], 1f) : new Color(1f, 0.8f, 0.35f, 1f);
-                    var muzzle = Tracer.Muzzle();
+                    var muzzle = Row.IsMonster ? MonsterMuzzlePos() : Tracer.Muzzle();
                     if (where.StartsWith("node", StringComparison.Ordinal) && int.TryParse(where.Substring(4), out var ti) && NodeRays.TryGetValue(ti, out var rays))
                         foreach (var rp in rays) Tracer.Fire(muzzle, rp, (float)N(st, "time", 0.08), (float)N(st, "width", 0.08), col);     // 霰弹：每发一条
                     else Tracer.Fire(muzzle, to, (float)N(st, "time", 0.08), (float)N(st, "width", 0.08), col);
@@ -1181,6 +1264,7 @@ sealed partial class SkillRun
     Vector3 StepPos(SkillStep st, string where)
     {
         var at = st.Str.TryGetValue("at", out var a) ? a : "end";
+        if (at == "node") return NodePos(where);                                  // 节点的位置：服务器节点数据的起点（怪物技能）
         if ((at == "end" || at == "hits") && where.StartsWith("node", StringComparison.Ordinal) && int.TryParse(where.Substring(4), out var idx) && NodeEnds.TryGetValue(idx, out var p))
             return p;
         return CArgBase.CrtArgSelfPos(Skill);
@@ -1202,6 +1286,11 @@ sealed partial class SkillRun
             for (var k = later.Count - 1; k >= 0; k--) Do(later[k].Step, later[k].Where);     // 还没到点的步骤也执行（多为收招）
             later.Clear();
         }
+        else if (Row.IsMonster)
+        {
+            Steps(Row.Show, "end", "skill");      // 每个客户端都执行技能的 end 时间线；还没到点的延时步骤丢掉（怪物被打断 / 死亡时不补放）
+            later.Clear();
+        }
 
         Finished = true;
         try
@@ -1218,7 +1307,12 @@ sealed partial class SkillRun
             SkillConfirm.Disarm(this);
             TimerBar.Hide(this);
             CameraRig.End(this, "skill-" + why);
-            if (Row.IsWeapon) FireFinish(why);
+            if (FireLike) FireFinish(why);
+            if (Row.IsMonster)
+            {
+                Telegraphs.EndFor(this, "skill-" + why);
+                nodeCartoons.Clear();
+            }
         }
         catch (Exception e)
         {

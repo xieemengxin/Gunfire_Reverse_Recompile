@@ -340,7 +340,8 @@ sealed partial class SkillRun
         var (chain, index) = SkillMath.SplitKey(key);
         var self = CArgBase.CrtArgSelfPos(Skill);
         var slowRay = n.Kind == "RayCast" && V(n, "speed", SkillMath.RayHitscan) < SkillMath.RayHitscan - 1e-3;
-        if (c != null && (n.Kind == "Projectile" || slowRay || n.Kind == "Beam" || !Ctrl)) NodeEnds[key] = SafeFinal(c, NodeEnds.TryGetValue(key, out var e0) ? e0 : self);
+        if (c != null && (n.Kind == "Projectile" || slowRay || n.Kind == "Beam" || !Ctrl))
+            NodeEnds[key] = Row.IsMonster ? MonsterNodeEnd(key, n, c, self) : SafeFinal(c, NodeEnds.TryGetValue(key, out var e0) ? e0 : self);
         if (n.Kind == "Projectile")
         {
             var lp = projectiles.Find(x => x.Key == key);

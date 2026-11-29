@@ -110,14 +110,28 @@ public sealed class HeroRow
     public SortedDictionary<string, KeyBind> Keys = new(StringComparer.Ordinal);  // 形态外的按键覆盖（可占用原版键；Skill 为 null 表示只吃掉）
 }
 
-/// <summary>新增怪物（客户端一侧）：按 SID 的 monsterdata 行。怪物沿用 base 的 DataSID，所以按 DataSID 的表不需要补行。</summary>
+/// <summary>
+///     新增怪物（客户端一侧）：按 SID 的 monsterdata 行。怪物沿用 base（或 skeleton）的 DataSID，所以按 DataSID 的表不需要补行。
+///     骨架写法（@monster(skeleton=原版怪物号)）：克隆骨架怪物的行（不是 base 的），再按 skills / move_speed / elite 改；Prop 深拷贝，原版行不受影响。
+/// </summary>
 public sealed class MonsterRow
 {
     public int Sid;
-    public int Base;
+    public int Base;                       // 0 表示没写（骨架写法可以只写 skeleton）
     public Dictionary<string, string> Name = new();
     public int Shape;                      // 模型号；0 表示沿用 base 行的。声明了 Model 的怪物是 SID + 10000（自己的）
     public ModelSpec Model;                // 自带的模型；null 表示用现有模型（Shape 指向的或 base 的）
+    public int? Skeleton;                  // 骨架：克隆哪个原版怪物的 monsterdata 行；null 表示克隆 base 的
+    public List<int> Skills;               // monsterdata.SkillLst；null 表示沿用克隆来的
+    public int? MoveSpeed;                 // Prop[*].MoveSpeed（与逻辑层 BaseAttr.MoveSpeed 同一单位：原版 255 只怪两边逐个相等）；null 不改
+    public bool? Elite;                    // FightType 的档位：true 精英 / false 普通（MonsterFlags）；null 不改
+    public double? Scale;                  // 体型缩放：monsterdata 行没有这一项，客户端只记下（日志），不改表
+
+    /// <summary>克隆哪一行：skeleton 优先，否则 base；都没有为 0。</summary>
+    public int Source => Skeleton is int sk && sk > 0 ? sk : Base;
+
+    /// <summary>要不要深拷贝 Prop（要改它，或骨架写法——克隆来的行与原版共享 Prop 字典）。</summary>
+    public bool CopyProp => Skeleton != null || MoveSpeed != null;
 }
 
 /// <summary>新增关卡（客户端一侧）：levelconfigdata 行，克隆自 Like（0 表示按幕号与游戏类型挑一个原版关）。</summary>
@@ -170,7 +184,9 @@ public sealed class SkillRow
     public bool PerTrajectory;                   // 按武器弹丸数建多条节点链
     public int BulletUse = 1;                    // 每发扣的子弹（attackdata.EatBullet，逻辑层 m_BulletUse 同值）
     public string PfType;                        // attackdata.PerformType（PF_TYPE_SHOOT / CHARGE / CONSHOOT）
+    public string Host = MonsterSkillMath.HostHero;   // hero（英雄 / 武器技能，原有行为）/ monster（怪物 AI 施放，客户端只表现，见 MonsterSkill.cs）
     public bool IsWeapon => Kind != "active";
+    public bool IsMonster => Host == MonsterSkillMath.HostMonster;
 }
 
 /// <summary>节点参数绑定武器属性（W("属性")）：值 = 属性 × Scale + Add（取不到用 Default），夹到 [Min, Max]，整数参数取整（_skillspec.w_value）。</summary>
@@ -227,6 +243,7 @@ public sealed class SkillNodeRow
     public Dictionary<string, (double Lo, double Hi)> Charge = new(StringComparer.Ordinal);
     public Dictionary<string, List<SkillStep>> Show = new(StringComparer.Ordinal);   // start / hit / end
     public Dictionary<string, WBinding> W = new(StringComparer.Ordinal);            // 绑定武器属性的参数
+    public Dictionary<string, double[]> Vec = new(StringComparer.Ordinal);          // 数组参数（怪物技能节点的 offset 等）
 }
 
 public sealed class SkillStep
@@ -435,14 +452,28 @@ public static class ModScanner
 
             if (client.TryGetProperty("monsters", out var monsters))
                 foreach (var m in monsters.EnumerateArray())
-                    mod.Monsters.Add(new MonsterRow
+                {
+                    var row = new MonsterRow
                     {
                         Sid = m.GetProperty("sid").GetInt32(),
-                        Base = m.GetProperty("base").GetInt32(),
+                        Base = OptInt(m, "base") ?? 0,
                         Name = StrMap(m, "name"),
                         Shape = m.TryGetProperty("shape", out var shape) && shape.ValueKind == JsonValueKind.Number ? shape.GetInt32() : 0,
-                        Model = m.TryGetProperty("model", out var mm) && mm.ValueKind == JsonValueKind.Object ? ReadModel(mm) : null
-                    });
+                        Model = m.TryGetProperty("model", out var mm) && mm.ValueKind == JsonValueKind.Object ? ReadModel(mm) : null,
+                        Skeleton = OptInt(m, "skeleton"),
+                        MoveSpeed = OptInt(m, "move_speed"),
+                        Elite = m.TryGetProperty("elite", out var el) && el.ValueKind is JsonValueKind.True or JsonValueKind.False ? el.ValueKind == JsonValueKind.True : null,
+                        Scale = m.TryGetProperty("scale", out var sc) && sc.ValueKind == JsonValueKind.Number ? sc.GetDouble() : null
+                    };
+                    if (m.TryGetProperty("skills", out var ms) && ms.ValueKind == JsonValueKind.Array)
+                    {
+                        row.Skills = new List<int>();
+                        foreach (var x in ms.EnumerateArray())
+                            if (x.ValueKind == JsonValueKind.Number) row.Skills.Add(x.GetInt32());
+                    }
+
+                    mod.Monsters.Add(row);
+                }
 
             if (client.TryGetProperty("maps", out var maps))
                 foreach (var m in maps.EnumerateArray())
@@ -545,7 +576,8 @@ public static class ModScanner
             Kind = Str(k, "kind") ?? "active",
             PerTrajectory = k.TryGetProperty("per_trajectory", out var pt) && pt.ValueKind == JsonValueKind.True,
             BulletUse = k.TryGetProperty("bullet_use", out var bu) && bu.ValueKind == JsonValueKind.Number ? bu.GetInt32() : 1,
-            PfType = Str(k, "pf_type")
+            PfType = Str(k, "pf_type"),
+            Host = Str(k, "host") ?? MonsterSkillMath.HostHero
         };
         ReadShow(k, row.Show);
         if (k.TryGetProperty("aim", out var aim) && aim.ValueKind == JsonValueKind.Object)
@@ -578,6 +610,14 @@ public static class ModScanner
                             case JsonValueKind.String: node.Str[p.Name] = p.Value.GetString(); break;
                             case JsonValueKind.True: node.Flag[p.Name] = true; break;
                             case JsonValueKind.False: node.Flag[p.Name] = false; break;
+                            case JsonValueKind.Array:
+                            {
+                                var vals = new List<double>();
+                                foreach (var x in p.Value.EnumerateArray())
+                                    if (x.ValueKind == JsonValueKind.Number) vals.Add(x.GetDouble());
+                                node.Vec[p.Name] = vals.ToArray();
+                                break;
+                            }
                             case JsonValueKind.Object when p.Value.TryGetProperty("w", out var wa):
                             {
                                 var pv = p.Value;
@@ -743,9 +783,15 @@ public static class ModScanner
         foreach (var slot in HeroSlotNames)
             if (!row.Slots.ContainsKey(slot)) return $"缺少技能位 '{slot}'（herodata.Skill 必须有 Career / Throw / \"\" 三个键）";
         foreach (var slot in new[] { "Career", "Throw" })
-            if (!skillRows.ContainsKey(row.Slots[slot])) return $"技能位 {slot} 的 {row.Slots[slot]} 不是 @skill 技能";
+        {
+            if (!skillRows.TryGetValue(row.Slots[slot], out var ss)) return $"技能位 {slot} 的 {row.Slots[slot]} 不是 @skill 技能";
+            if (ss.IsMonster) return $"技能位 {slot} 的 {row.Slots[slot]} 是怪物技能（host=\"monster\"）";
+        }
         foreach (var k in row.CareerSkills)
-            if (!skillRows.ContainsKey(k)) return $"career_skills 里的 {k} 不是 @skill 技能";
+        {
+            if (!skillRows.TryGetValue(k, out var cs)) return $"career_skills 里的 {k} 不是 @skill 技能";
+            if (cs.IsMonster) return $"career_skills 里的 {k} 是怪物技能（host=\"monster\"）";
+        }
         if (!row.BaseAttr.TryGetValue("MoveSpeed", out var ms) || ms <= 0) return "base_attr.MoveSpeed 必须大于 0";
         // 没有模型就没有技能手（手部节点 hero_fpp_<Career>_A_L/R 找不到，换武器时 ChangeHandSkin 空引用）与队友模型
         if (row.Model == null) return "没有 model（无 base 的英雄要自带模型目录：技能手、第三人称身体）";
@@ -840,6 +886,7 @@ public static class ModScanner
             {
                 if (!ModeLogic.BindKeyOk(kv.Key)) return $"mod '{mod.Id}' 英雄 {row.Sid} 的键 '{kv.Key}' 不可用";
                 if (kv.Value.Skill is int ks && !skillRows.ContainsKey(ks)) return $"mod '{mod.Id}' 英雄 {row.Sid} 的键 {kv.Key} 绑的 {ks} 不是 @skill 技能";
+                if (kv.Value.Skill is int km && skillRows[km].IsMonster) return $"mod '{mod.Id}' 英雄 {row.Sid} 的键 {kv.Key} 绑的 {km} 是怪物技能（host=\"monster\"，不能绑键）";
             }
 
             // 额外技能只能是 @skill；没写键的取那个 @skill 的 key（SDK 只能补本 mod 的，别的 mod 的在这里补）
@@ -848,6 +895,7 @@ public static class ModScanner
                 var (key, sid) = row.ExtraSkills[i];
                 if (!skillRows.TryGetValue(sid, out var sk))
                     return $"mod '{mod.Id}' 英雄 {row.Sid} 的额外技能 {sid} 不是任何已安装 mod 用 @skill 声明的技能";
+                if (sk.IsMonster) return $"mod '{mod.Id}' 英雄 {row.Sid} 的额外技能 {sid} 是怪物技能（host=\"monster\"，不能绑键）";
                 if (key == null)
                 {
                     if (sk.Key == null) return $"mod '{mod.Id}' 英雄 {row.Sid} 的额外技能 {sid} 没有按键";
@@ -896,6 +944,13 @@ public static class ModScanner
             if (monsterOwner.TryGetValue(row.Sid, out var owner))
                 return $"怪物 SID {row.Sid} 冲突: '{owner}' 与 '{mod.Id}'";
             monsterOwner[row.Sid] = mod.Id;
+            if (row.Source <= 0) return $"mod '{mod.Id}' 怪物 {row.Sid} 既没有 base 也没有 skeleton（不知道克隆哪一行）";
+            if (row.MoveSpeed is int mv && mv <= 0) return $"mod '{mod.Id}' 怪物 {row.Sid} 的 move_speed 必须大于 0";
+            if (row.Scale is double scl && (scl <= 0 || double.IsNaN(scl))) return $"mod '{mod.Id}' 怪物 {row.Sid} 的 scale 必须大于 0";
+            if (row.Skills != null)
+                foreach (var ms in row.Skills)
+                    if (skillRows.TryGetValue(ms, out var msr) && !msr.IsMonster)
+                        return $"mod '{mod.Id}' 怪物 {row.Sid} 的技能 {ms} 是英雄技能（@skill 没写 host=\"monster\"）";
             // 自带模型的怪物的模型号是 SID 推出来的（跨 mod 不会撞）；client.json 里的不是这个值说明产物被改过或版本不匹配
             if (row.Model != null && row.Shape != row.Sid + MonsterModelOffset)
                 return $"mod '{mod.Id}' 怪物 {row.Sid} 的模型号应为 {row.Sid + MonsterModelOffset}，client.json 里是 {row.Shape}";
@@ -992,6 +1047,9 @@ public static class ModScanner
 
         return Convert.ToHexString(sha.ComputeHash(Encoding.UTF8.GetBytes(sb.ToString()))).ToLowerInvariant();
     }
+
+    static int? OptInt(JsonElement e, string name) =>
+        e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var i) ? i : null;
 
     static string Str(JsonElement e, string name) =>
         e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
