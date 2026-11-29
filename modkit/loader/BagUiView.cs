@@ -336,6 +336,7 @@ static class BagUiView
 
             Suppress(oldBase, true);
             SetTitle(clone.transform, oldBase);
+            HideAmmoLabel(clone.transform);
             var layoutText = Arrange(root, list, card1, card2, clone.transform, why, made);
             if (!navDone) { LinkNavigation(card1, card2, clone.transform); navDone = true; }
             if (layoutText != lastLayout)
@@ -343,6 +344,7 @@ static class BagUiView
                 lastLayout = layoutText;
                 Plugin.L.LogMessage($"GFDIAG bag-page built cards=3 parent={PathOf(list)} why={why} {layoutText}");
                 ShotService.Request(0.5f, "bag");
+                ShotService.Request(1.5f, "bag");           // 页签有淡入动画，0.5 秒时可能还没显示完
             }
         }
         catch (Exception e)
@@ -430,6 +432,14 @@ static class BagUiView
 
     // ---- 补齐原脚本对位 3 跳过的刷新 ----
 
+    /// <summary>初始武器备弹无限，原版短卡不显示弹种：隐藏克隆卡图标下方的弹种标签（Layer_iteminfo/Layer_bullettype，含弹种小图标与名称）。</summary>
+    static void HideAmmoLabel(Transform card)
+    {
+        var l = card.Find("BackGround/base_info/Layer_iteminfo/Layer_bullettype");
+        if (l == null) l = FindDeep(card, "Layer_bullettype");
+        if (l != null && l.gameObject.activeSelf) l.gameObject.SetActive(false);
+    }
+
     static bool filling;
     static string lastThird = "";
 
@@ -453,6 +463,7 @@ static class BagUiView
             var t = inst.transform;
             var bullet = t.Find("BackGround/title_info/bullet_type/txt_bulletnum")?.GetComponent<TextMeshProUGUI>();
             if (bullet != null && prop != null) bullet.text = $"{prop.CurBullet}-{prop.MaxBullet}";
+            HideAmmoLabel(t);
             var badge = t.Find("BackGround/lay_packageinfo/bg_weaponnum/txt_weaponnum")?.GetComponent<TextMeshProUGUI>();
             if (badge != null && badge.text != "3") badge.text = "3";
             var name = inst.m_WeaponName != null ? inst.m_WeaponName.text : "<null>";
@@ -526,8 +537,35 @@ static class BagUiView
         SetPos(list.Find("tips_2"), lay.CardX[1], lay.CardTop - 707f * cs, cs);
         SetPos(ammo, lay.Ammo.X, lay.Ammo.Y, lay.Ammo.Scale);
         SetPos(spare, lay.Spare.X, lay.Spare.Y, lay.Spare.Scale);
-        if (popup != null) { var pr = popup.GetComponent<RectTransform>(); var pp = new Vector2(lay.Popup.X, lay.Popup.Y); if ((pr.anchoredPosition - pp).sqrMagnitude > 0.25f) pr.anchoredPosition = pp; }
+        if (popup != null) PlacePopup(popup, lay);
         return lay.Describe();
+    }
+
+    static string lastMyth = "";
+
+    /// <summary>
+    /// 备用武器悬浮详情 extra_weapon_show 的显隐是原脚本用位置控制的（IDA 反编译：InitMythWeapon / OnExitMythWeapon 把它的 localPosition 设为 (10000, 10000, 0)，
+    /// OnEnterMythWeapon 悬停时才移到槽旁；节点本身一直是激活的）。所以只有它被原脚本移进屏幕（|位置| < 5000）时才调整位置使其落在槽上方；
+    /// 在屏幕外（隐藏）时一律不碰——上一版每 0.25 秒把它拉到槽上方，等于把隐藏的占位详情显示了出来。
+    /// </summary>
+    static void PlacePopup(Transform popup, BagArrange lay)
+    {
+        var pr = popup.GetComponent<RectTransform>();
+        var cur = pr.anchoredPosition;
+        var shown = Math.Abs(cur.x) < 5000f && Math.Abs(cur.y) < 5000f;
+        var by = "orig";
+        if (shown)
+        {
+            var pp = new Vector2(lay.Popup.X, lay.Popup.Y);
+            if ((cur - pp).sqrMagnitude > 0.25f) { pr.anchoredPosition = pp; by = "gfmod-moved"; cur = pp; }
+        }
+
+        var state = $"{popup.gameObject.activeSelf}/{(shown ? "shown" : "hidden")}/{by}";
+        if (state != lastMyth)
+        {
+            lastMyth = state;
+            Plugin.L.LogMessage($"GFDIAG bag-page mythshow active={popup.gameObject.activeSelf} pos=({cur.x:0},{cur.y:0}) by={by}");
+        }
     }
 
     static void Restore(Transform root, Transform list)
@@ -559,8 +597,7 @@ static class BagUiView
         SetPos(list.Find("tips_2"), 14f, -392f, 1f);
         SetPos(root.Find(AmmoPath), 337f, -351f, 1f);
         SetPos(FindDeep(root, "extra_weapon_section"), 591f, -352f, 1f);
-        var popup = FindDeep(root, "extra_weapon_show");
-        if (popup != null) popup.GetComponent<RectTransform>().anchoredPosition = new Vector2(588f, -331f);
+        // 悬浮详情不动：它在原版里平时在 (10000, 10000)（屏幕外），悬停时由原脚本移进来
         lastLayout = "";
         Plugin.L.LogInfo("背包[武器页] 已恢复原版面");
     }
@@ -603,17 +640,6 @@ static class BagUiMythEventPatch { static void Postfix() => BagUiView.MarkDirty(
 
 [HarmonyPatch(typeof(UIScript.PCPackageWeaponHead_Logic), "RefreshInscription")]
 static class BagUiThirdFill { static void Postfix(UIScript.PCPackageWeaponHead_Logic __instance) { if (BagUiView.IsThirdClone(__instance)) BagUiView.FillThird(__instance); } }
-
-// 备用武器槽为空时悬停也会弹出详情（原版对空槽显示预制体占位文字"武器名称_t +999"）：槽空就不弹。槽节点名 = 槽号 + 11100 = 装备位。
-[HarmonyPatch(typeof(UIScript.PC_Package_MythWeapon_Logic), "OnEnterMythWeapon")]
-static class BagUiNoEmptyMythHover
-{
-    static bool Prefix(Transform tran)
-    {
-        try { return !(int.TryParse(tran.name, out var pos) && BagData.FindItem(pos) == null); }
-        catch { return true; }
-    }
-}
 
 // 克隆的第 3 张卡（初始武器）不能丢弃：原版卡悬停时注册"长按丢弃"（OnEnterInfo -> SetRemoveState / DeleteItem），按下发 C2GSItemContainerOp。
 // 初始武器不可丢（逻辑层 CFundamentalWeapon.ValidDrop 为 0），客户端这里直接不注册、不发包，也就不会出现丢弃提示。一、二号位卡不受影响。
