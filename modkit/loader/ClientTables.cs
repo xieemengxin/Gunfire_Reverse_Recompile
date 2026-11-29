@@ -337,6 +337,7 @@ static class ClientTables
                 if (desc != null) row.Desc = desc;
                 ApplySkills(row, w.Sid, w.Skills);
                 ApplyTemplate(row, w);
+                if (w.Fundamental) row.CanDoubleHold = 0;      // 与逻辑层 m_CanDoubleHold = 0（照 1202，cl_platformdata/pc/weapon/i1202.py:90）同值
                 Looks.Register(mod, w, row);
                 table[w.Sid] = row;
                 added++;

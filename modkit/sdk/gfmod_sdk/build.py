@@ -187,7 +187,10 @@ def _validate(decls):
                         raise DeclarationError(d["path"], d["lineno"], "topology 里的区域 %r 不在 rooms 里" % (a,))
     by_sid = {d["sid"]: d for d in decls if d["kind"] == "weapon"}
     for d in decls:
-        if d["kind"] == "weapon" and d.get("inscribable"):
+        if d["kind"] == "weapon" and d.get("template") == BASE_WEAPON_SID and not d.get("fundamental"):
+            raise DeclarationError(d["path"], d["lineno"], "weapon %d 的模板 %d 是基础武器（初始武器位）：要做基础武器写 fundamental=True，"
+                                   "否则换一把主武器当模板" % (d["sid"], BASE_WEAPON_SID))
+        if d["kind"] == "weapon" and d.get("inscribable") and d.get("template") is None:
             # 基础武器（初始武器位）带铭刻：base 链必须通到 1202（原版唯一的基础武器），中途的 mod 武器也要是基础武器
             cur, hops = d, 0
             while cur is not None and cur["base"] in by_sid and hops < 64:
@@ -195,6 +198,7 @@ def _validate(decls):
             if cur is None or cur["base"] != BASE_WEAPON_SID:
                 raise DeclarationError(d["path"], d["lineno"],
                                        "weapon %d 声明了 inscribable，但它的 base 链没有通到 %d（只有基础武器能这样用）" % (d["sid"], BASE_WEAPON_SID))
+    _check_start_weapons(decls)
     _check_monster_skills(decls)
     _check_extra_skills(decls)
     _check_weapon_skills(decls)
@@ -209,6 +213,18 @@ def _validate(decls):
             raise DeclarationError(d["path"], d["lineno"],
                                    "sid %d 是本 mod 新增的武器（另一处在 %s），新增的武器直接在它自己的声明里写，不用 patch_weapon"
                                    % (d["sid"], seen["weapon"][d["sid"]]))
+
+
+def _check_start_weapons(decls):
+    """英雄的 start_weapon 是本 mod 的 template 武器时，它必须是基础武器（fundamental=True）；别的号（原版 1202、别的 mod 的武器）运行时再查类型。"""
+    weapons = {d["sid"]: d for d in decls if d["kind"] == "weapon"}
+    for d in decls:
+        if d["kind"] != "hero" or d.get("start_weapon") not in weapons:
+            continue
+        w = weapons[d["start_weapon"]]
+        if w.get("template") is not None and not w.get("fundamental"):
+            raise DeclarationError(d["path"], d["lineno"], "hero %d 的 start_weapon %d 不是基础武器（初始武器位）：在它的 @weapon 上写 fundamental=True（%s:%s）"
+                                   % (d["sid"], w["sid"], w["path"], w["lineno"]))
 
 
 def _check_monster_skills(decls):
@@ -333,7 +349,7 @@ def _weapon_client(d):
     row = {"sid": d["sid"], "base": d["base"], "name": d["name"], "desc": d["desc"],
            "skills": {str(k): d["skills"][k] for k in sorted(d["skills"])},
            "effects": d["effects"], "model": d.get("model_data"),
-           **({"inscribable": True} if d.get("inscribable") else {})}
+           **({"inscribable": True} if d.get("inscribable") else {}), **({"fundamental": True} if d.get("fundamental") else {})}
     if d.get("template") is not None:
         row["template"] = d["template"]
         row["fire"] = {str(k): dict(v, cont_cd=S.burst_cd(v["burst_interval"])[0]) for k, v in sorted(d["fire"].items())}

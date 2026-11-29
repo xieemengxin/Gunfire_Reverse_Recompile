@@ -207,12 +207,22 @@ def _extra_entry(sid, oOne):
 
 
 def _weapon_type(iSID):
-    # 开局武器的类型：mod 武器按声明建出来的类，游戏武器按它自己的
+    # 开局武器的类型：mod 武器按声明，游戏武器按它自己的类
     # 注意不能在这里把 mod 武器的类建出来：校验阶段它引用的 mod 技能还没登记，建类会因"技能不存在"失败。
-    # 类型只取决于声明的类体里有没有写 m_Type，没写就沿 base 往上找。
+    # template 武器：fundamental=True 是基础武器，否则是模板的类型（类体里不能写 m_Type）；base 武器看类体里有没有写 m_Type，没写就沿 base 往上找。
     for _ in range(64):
         for dDecl in _registry.declarations('weapon'):
             if dDecl['sid'] == iSID:
+                dMeta = dDecl['meta'] or {}
+                if dMeta.get('fundamental') is True:
+                    return _a()._game('cl_commondefines').EQUIP_TYPE_FUNDAMENTALWEAPON
+                if dMeta.get('template') is not None:
+                    from . import _skillspec
+                    try:
+                        iSID = _skillspec.check_template('weapon %d' % iSID, dMeta['template'])
+                    except _skillspec.SpecError:
+                        return None
+                    break
                 if 'm_Type' in dDecl['cls'].__dict__:
                     return dDecl['cls'].__dict__['m_Type']
                 iSID = dDecl['base']
@@ -231,8 +241,8 @@ def _check_start_weapon(sid, iWeapon):
         raise ValueError('hero %d: start_weapon %r not found' % (sid, iWeapon))
     iFund = _a()._game('cl_commondefines').EQUIP_TYPE_FUNDAMENTALWEAPON
     if iType & iFund != iFund:
-        raise ValueError('hero %d: start_weapon %r is not a fundamental weapon (declare it with base=1202, or another fundamental weapon)'
-                         % (sid, iWeapon))
+        raise ValueError('hero %d: start_weapon %r is not a fundamental weapon (declare it with @weapon(template=..., fundamental=True), '
+                         'or use the game\'s 1202)' % (sid, iWeapon))
 
 
 def build(decl):

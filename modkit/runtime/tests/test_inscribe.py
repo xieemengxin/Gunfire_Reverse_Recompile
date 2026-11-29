@@ -1,10 +1,12 @@
-# 初始武器位（第 3 位）的 mod 基础武器带铭刻：声明校验、放开与不放开的对比、等级规则、存档、工匠列表、双子铭刻、强化排除表。
+# 初始武器位（第 3 位）的 mod 基础武器（@weapon(template=…, fundamental=True)）：照 1202 的类型 / 组件 / 类别字段生成；
+# 带铭刻（inscribable=True）的声明校验、放开与不放开的对比、等级规则、存档、工匠列表、双子铭刻、强化排除表。
 import importlib
 
 import pytest
 
 from test_hero import declare_hero
 from test_registry import declare_weapon
+from test_weapon_fire import declare_fire, declare_template_weapon
 
 GEMINI = 3
 
@@ -51,12 +53,16 @@ def give(hero, item, pos):
     return item
 
 
-def declare_base(game, sid=1950, mod='alpha', **meta):
-    cls = declare_weapon(game, sid=sid, mod=mod, base=1202, attrs={'m_ItemAttr': {'Att': 20000}})
-    for d in game.gfmod._registry.declarations('weapon'):
-        if d['sid'] == sid:
-            d['meta'].update(meta)
-    return cls
+FIRE = 9701       # 基础武器的开火技能（@skill(kind="shoot")）
+
+
+def declare_base(game, sid=1950, mod='alpha', template=1002, attrs=None, **meta):
+    # 从零的基础武器：模板只给外形 / 动作；类型、组件结构、类别字段照 1202（fundamental=True）
+    if not any(d['sid'] == FIRE for d in game.gfmod._registry.declarations('skill')):
+        declare_fire(game, sid=FIRE)
+    meta.setdefault('fundamental', True)
+    return declare_template_weapon(game, sid=sid, template=template, mod=mod, attrs=attrs,
+                                   fire={0: {'skill': FIRE, 'trigger': 'TRIGGER_SINGLE'}}, stats={'Att': 20000, 'AttSpeed': 300}, **meta)
 
 
 def apply(game):
@@ -113,11 +119,78 @@ def test_inscribable_needs_fundamental_base(game):
     assert 'fundamental' in str(e.value)
 
 
+@pytest.mark.parametrize('meta,msg', [
+    ({'fundamental': 'yes'}, 'fundamental must be'),
+    ({'fundamental': None, 'inscribable': True}, 'fundamental=True'),       # 带铭刻只对基础武器
+    ({'fundamental': False, 'start_inscriptions': 1, 'inscribable': True}, 'fundamental=True'),
+])
+def test_bad_fundamental_meta_rejected(game, meta, msg):
+    declare_base(game, **meta)
+    with pytest.raises(ValueError) as e:
+        apply(game)
+    assert msg in str(e.value)
+    assert 1950 not in game.pc.g_ItemPath
+
+
+def test_fundamental_template_needs_the_flag(game):
+    # 模板本身是基础武器（1202）而没写 fundamental=True：做出来的是哪种武器不能悄悄取决于模板
+    declare_base(game, template=1202, fundamental=None)
+    with pytest.raises(ValueError) as e:
+        apply(game)
+    assert 'fundamental=True' in str(e.value) and '1202' in str(e.value)
+
+
+def test_template_class_body_cannot_set_type(game):
+    declare_base(game, attrs={'m_Type': 4})
+    with pytest.raises(ValueError) as e:
+        apply(game)
+    assert 'm_Type' in str(e.value) and 'fundamental=True' in str(e.value)
+
+
 def test_public_api_signature(game):
     import inspect
     sig = inspect.signature(game.gfmod.weapon)
-    for k in ('inscribable', 'start_inscriptions', 'tags'):
+    for k in ('inscribable', 'start_inscriptions', 'tags', 'fundamental'):
         assert sig.parameters[k].default is None
+
+
+# ---- 基础武器（不带铭刻）：照 1202 ----
+
+@pytest.mark.parametrize('template', [1002, 1202])
+def test_fundamental_weapon_follows_1202(game, template):
+    declare_base(game, template=template)
+    apply(game)
+    cls = game.cl_item.GetItemCls(1950)
+    tpl = game.cl_item.GetItemCls(template)
+    f1202 = game.cl_item.GetItemCls(1202)
+    assert tpl not in cls.__mro__ and f1202 not in cls.__mro__                    # 不继承模板 / 1202 的类
+    assert cls.m_Type == f1202.m_Type == 4 and cls.m_bCanSell == 0 and cls.m_CanDoubleHold == 0
+    assert list(cls.m_ComponentAttr) == ['Enhance', 'Bullet', 'Perform', 'Hold', 'Snipe']        # 1202 的组件（没有 Inscription）
+    assert cls.m_ComponentAttr['Perform']['AttPerform'] == {0: (FIRE, 1, 0, 0)}
+    assert cls.m_ComponentAttr['Hold'] == tpl.m_ComponentAttr['Hold']                           # 手持移速等结构取模板
+    assert cls.m_SID == 1950 and cls.m_GfTemplate == template and not hasattr(cls, 'm_GfInscribable')
+    assert game.pc.g_WeaponTypeBySID[1950] == 4 and 1950 in game.pc.g_WeaponSIDByType[4]
+    assert 1950 not in game.pc.g_WeaponPut                                         # template 武器缺省不进掉落池
+    assert game.gfmod._apply.inspect_weapon(1950)['fundamental'] is True
+    assert 'Inscription' not in f1202.m_ComponentAttr and f1202.m_bCanSell == 0      # 原版 1202 一点没变
+
+
+def test_main_template_weapon_is_not_fundamental(game):
+    declare_base(game, fundamental=None)
+    apply(game)
+    cls = game.cl_item.GetItemCls(1950)
+    assert cls.m_Type == game.cl_item.GetItemCls(1002).m_Type and 'Inscription' in cls.m_ComponentAttr
+    assert game.gfmod._apply.inspect_weapon(1950)['fundamental'] is False
+
+
+def test_hero_start_weapon_must_be_fundamental(game):
+    declare_base(game, 1950)
+    declare_base(game, 1951, fundamental=None)
+    declare_hero(game, start_weapon=1951)
+    with pytest.raises(ValueError) as e:
+        apply(game)
+    assert 'not a fundamental weapon' in str(e.value) and 'fundamental=True' in str(e.value)
+    assert game.cl_hero.GetHeroData(540) is None
 
 
 # ---- 类的形状 ----
@@ -126,27 +199,26 @@ def test_class_gets_components_flag_and_tags(game):
     declare_base(game, inscribable=True, tags=[5, 26, 30])
     apply(game)
     cls = game.cl_item.GetItemCls(1950)
-    base = game.cl_item.GetItemCls(1202)
+    f1202 = game.cl_item.GetItemCls(1202)
     assert cls.m_GfInscribable is True
-    assert 'Inscription' in cls.m_ComponentAttr and 'Enhance' in cls.m_ComponentAttr
-    assert cls.m_ComponentAttr['Bullet'] == base.m_ComponentAttr['Bullet']          # 其余沿用 base
+    assert list(cls.m_ComponentAttr) == ['Enhance', 'Bullet', 'Perform', 'Hold', 'Snipe', 'Inscription']     # Hold 先于 Inscription
+    assert cls.m_ComponentAttr['Bullet'] == game.cl_item.GetItemCls(1002).m_ComponentAttr['Bullet']          # 没写 ammo：弹匣沿用模板
     assert cls.m_ClassifyTag == (5, 26, 30)
-    assert cls.m_Type == base.m_Type == game.pc.g_WeaponTypeBySID[1950] == 4         # 仍是基础武器类型
+    assert cls.m_Type == f1202.m_Type == game.pc.g_WeaponTypeBySID[1950] == 4         # 仍是基础武器类型
     assert 1950 in game.pc.g_WeaponClassifyTag[30] and 1950 in game.pc.g_WeaponClassifyTag[5]
     # 原版 1202 一点没变
-    assert 'Inscription' not in base.m_ComponentAttr and not hasattr(base, 'm_GfInscribable')
-    assert base.m_ClassifyTag == [5]
+    assert 'Inscription' not in f1202.m_ComponentAttr and not hasattr(f1202, 'm_GfInscribable')
+    assert f1202.m_ClassifyTag == [5]
 
 
-def test_default_tags_follow_base(game):
+def test_default_tags_follow_template(game):
     declare_base(game, inscribable=True)
     apply(game)
-    assert game.cl_item.GetItemCls(1950).m_ClassifyTag == game.cl_item.GetItemCls(1202).m_ClassifyTag
+    assert game.cl_item.GetItemCls(1950).m_ClassifyTag == game.cl_item.GetItemCls(1002).m_ClassifyTag
 
 
 def test_class_body_overrides_still_work(game):
-    declare_weapon(game, sid=1950, base=1202, attrs={'m_ClassifyTag': (5, 9), 'm_ComponentAttr': {'Inscription': {'X': 1}}})
-    game.gfmod._registry.declarations('weapon')[0]['meta']['inscribable'] = True
+    declare_base(game, inscribable=True, attrs={'m_ClassifyTag': (5, 9), 'm_ComponentAttr': {'Inscription': {'X': 1}}})
     apply(game)
     cls = game.cl_item.GetItemCls(1950)
     assert cls.m_ClassifyTag == (5, 9) and cls.m_ComponentAttr['Inscription'] == {'X': 1}

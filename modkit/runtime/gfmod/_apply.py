@@ -106,6 +106,11 @@ COMPONENT_ORDER = ('Enhance', 'Bullet', 'Perform', 'Hold', 'Spoolup', 'Snipe', '
 COMPONENT_DEPENDS = {'Inscription': ('Hold',)}       # 组件 -> 构造时要已经存在的组件
 TEMPLATE_REQUIRED = ('Enhance', 'Bullet', 'Perform', 'Hold', 'Snipe', 'Inscription')     # template 武器六件全有（原版主武器的标准件）
 TEMPLATE_KEEP = ('Enhance', 'Hold', 'Snipe')         # 取模板的结构（强化 / 手持移速 / 开镜）；Bullet / Perform 从零生成，Inscription 是空的标准件；Spoolup（预热）属于模板的特殊机制，不带
+# fundamental=True（基础武器，初始武器位）：照原版唯一的基础武器 1202"熔炉"（cl_platformdata/pc/weapon/i1202.py）——
+# m_Type = EQUIP_TYPE_FUNDAMENTALWEAPON（:18），组件只有 Enhance / Bullet / Perform / Hold / Snipe、没有 Inscription（:44-82），
+# 不可出售、不可双持（m_bCanSell = 0、m_CanDoubleHold = 0，:87 / :90）。带铭刻（inscribable=True）由 _inscribe 再补 Inscription 与自己的 Create。
+FUNDAMENTAL_REQUIRED = ('Enhance', 'Bullet', 'Perform', 'Hold', 'Snipe')
+FUNDAMENTAL_FIELDS = {'m_bCanSell': 0, 'm_CanDoubleHold': 0}
 DEFAULT_COMPONENTS = {                               # 模板缺这一件时的缺省（原版 1002 的值）
     'Enhance': {},
     'Hold': {'WarriorAttr': {'MoveSpeed': (0, 0)}, 'HoldAction': None},
@@ -143,8 +148,14 @@ def _template_weapon(decl):
         raise ValueError('%s: base and template cannot be used together (base = modify a copy of a weapon, template = build from scratch)' % sWhere)
     if dMeta.get('skills'):
         raise ValueError('%s: a template weapon declares its slots with fire=, not skills=' % sWhere)
-    if dMeta.get('inscribable'):
-        raise ValueError('%s: inscribable is not supported on template weapons yet (use base=1202)' % sWhere)
+    bFund = dMeta.get('fundamental')
+    if bFund is not None and not isinstance(bFund, bool):
+        raise ValueError('%s: fundamental must be True or False, got %r' % (sWhere, bFund))
+    if dMeta.get('inscribable') and not bFund:
+        raise ValueError('%s: inscribable only applies to a fundamental (initial-slot) weapon: add fundamental=True' % sWhere)
+    if 'm_Type' in decl['cls'].__dict__:
+        raise ValueError('%s: m_Type cannot be set in the class body of a template weapon (it comes from the template; '
+                         'fundamental=True makes a fundamental weapon)' % sWhere)
     if _pick_name(dMeta.get('name')) is None:
         raise ValueError('%s: name is required' % sWhere)
     try:
@@ -157,6 +168,11 @@ def _template_weapon(decl):
     oTpl = _game('cl_item').GetItemCls(iTemplate)
     if oTpl is None or getattr(_game('cl_item').g_ItemModule.get(iTemplate), OURS, False):
         raise ValueError('%s: template %r is not a weapon of the game' % (sWhere, iTemplate))
+    iFund = _game('cl_commondefines').EQUIP_TYPE_FUNDAMENTALWEAPON
+    if getattr(oTpl, 'm_Type', 0) & iFund == iFund and not bFund:
+        raise ValueError('%s: template %r is a fundamental (initial-slot) weapon; add fundamental=True to make a fundamental weapon, '
+                         'or use a main weapon as the template' % (sWhere, iTemplate))
+    lRequired = FUNDAMENTAL_REQUIRED if bFund else TEMPLATE_REQUIRED
     oPerform = _game('cl_perform')
     dAtt = {}
     for iSlot, d in sorted(dFire.items()):
@@ -173,7 +189,7 @@ def _template_weapon(decl):
                    'Fill': S.RELOAD_SKILL, 'Chamber': 0, 'DualFill': S.DUAL_RELOAD_SKILL, 'BulletVerticalAcc': 0, 'DelayAutoFillFrame': 0,
                    'FillBulletCnt': 1}
     dMade = {'Bullet': dBullet, 'Perform': {'AttPerform': dAtt}}
-    for sComp in TEMPLATE_REQUIRED:
+    for sComp in lRequired:
         if sComp in dMade:
             continue
         dMade[sComp] = copy.deepcopy(dTplComp[sComp]) if sComp in TEMPLATE_KEEP and sComp in dTplComp else copy.deepcopy(DEFAULT_COMPONENTS[sComp])
@@ -192,6 +208,9 @@ def _template_weapon(decl):
     dBody.update({'m_SID': iSID, 'm_Name': _pick_name(dMeta.get('name')), 'm_ItemAttr': dStats, 'm_ExtItemAttr': {}, 'm_ComponentAttr': dComp,
                   'm_ElementType': getattr(_game('cl_commondefines'), 'DAM_TYPE_NORMAL', 0), 'm_CBFuncAction': {},
                   'm_GfTemplate': iTemplate})
+    if bFund:
+        dBody['m_Type'] = iFund
+        dBody.update(FUNDAMENTAL_FIELDS)
     if dMeta.get('model') is not None:
         dBody['m_Shape'] = iSID
     oAuthor = decl['cls']
@@ -204,14 +223,15 @@ def _template_weapon(decl):
             dBody[k] = v
     _inscribe.prepare_body(iSID, dMeta, dBody, oTpl)
     _check_bullet(dBody['m_ComponentAttr'], iSID)
-    check_components(iSID, dBody['m_ComponentAttr'], TEMPLATE_REQUIRED)
+    check_components(iSID, dBody['m_ComponentAttr'], lRequired)
     oCls = type(oAuthor.__name__, (oData,), dBody)
     sModName = 'cl_platformdata.%s.weapon.i%d' % (_platform_name(), iSID)
     oMod = types.ModuleType(sModName)
     oMod.CItem = oCls
     setattr(oMod, OURS, True)
-    _log.write('GFDIAG fire logic template-weapon sid=%d template=%d slots=%s ammo=%s' % (
-        iSID, iTemplate, ','.join('%d:%d' % (k, v[0]) for k, v in sorted(dAtt.items())), dBullet.get('BulletType')))
+    _log.write('GFDIAG fire logic template-weapon sid=%d template=%d slots=%s ammo=%s fundamental=%d inscribable=%d' % (
+        iSID, iTemplate, ','.join('%d:%d' % (k, v[0]) for k, v in sorted(dAtt.items())), dBullet.get('BulletType'), bool(bFund),
+        bool(dMeta.get('inscribable'))))
     return oCls, oMod
 
 
@@ -328,6 +348,8 @@ def inspect_weapon(sid):
     if getattr(oCls, 'm_GfTemplate', None) is not None:
         dInfo['template'] = oCls.m_GfTemplate
         dInfo['att_perform_full'] = {str(k): list(v) for k, v in dAtt.items()}
+    iFund = _game('cl_commondefines').EQUIP_TYPE_FUNDAMENTALWEAPON
+    dInfo['fundamental'] = getattr(oCls, 'm_Type', 0) & iFund == iFund
     if getattr(oCls, _inscribe.FLAG, False):
         dInfo['inscribable'] = {'component': 'Inscription' in oCls.m_ComponentAttr, 'tags': list(getattr(oCls, 'm_ClassifyTag', ())),
                                 'start_inscriptions': getattr(oCls, 'm_GfStartInscriptions', None)}

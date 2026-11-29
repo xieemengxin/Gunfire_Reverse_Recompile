@@ -68,3 +68,78 @@ def test_build_chain_through_mod_base_weapon(tmp_path):
 def test_build_rejects_non_base_weapon(tmp_path):
     with pytest.raises(DeclarationError, match="inscribable"):
         build_text(tmp_path, SRC % (1960, 1002, ", inscribable=True"))
+
+
+# ---- template 武器做基础武器：fundamental=True、inscribable / start_inscriptions ----
+
+SHOT = '''from gfmod import node, skill, weapon
+
+@skill(sid=9861, kind="shoot", name="射")
+class Shot:
+    class Ray(node.RayCast):
+        pass
+'''
+TPL = '''
+@weapon(sid=%d, template=%s, name="n", fire={0: {"skill": 9861, "trigger": "TRIGGER_SINGLE"}}, stats={"Att": 20000, "AttSpeed": 300}%s)
+class W%d:
+    pass
+'''
+
+
+def tpl(sid=1960, template="1002", extra=""):
+    return TPL % (sid, template, extra, sid)
+
+
+def weapons_of(tmp_path, text):
+    return [d for d in read_declarations(w(tmp_path, SHOT + text)) if d["kind"] == "weapon"]
+
+
+def test_template_fundamental_extract(tmp_path):
+    d = weapons_of(tmp_path, tpl(extra=", fundamental=True, inscribable=True, start_inscriptions=2"))[0]
+    assert (d["fundamental"], d["inscribable"], d["start_inscriptions"], d["template"]) == (True, True, 2, 1002)
+    assert weapons_of(tmp_path, tpl())[0]["fundamental"] is False
+
+
+@pytest.mark.parametrize("extra,msg", [
+    (", fundamental=1", "fundamental 必须是 True 或 False"),
+    (", inscribable=True", "fundamental=True"),                       # 带铭刻只对基础武器
+    (", fundamental=False, inscribable=True, start_inscriptions=1", "fundamental=True"),
+])
+def test_template_fundamental_extract_rejects(tmp_path, extra, msg):
+    with pytest.raises(DeclarationError, match=msg):
+        weapons_of(tmp_path, tpl(extra=extra))
+
+
+def test_template_fundamental_client_json(tmp_path):
+    text = SHOT + tpl(1960, "1002", ", fundamental=True, inscribable=True") + tpl(1961, "1202", ", fundamental=True") + tpl(1962, '"rifle"')
+    c = {x["sid"]: x for x in build_text(tmp_path, text)["weapons"]}
+    assert c[1960]["fundamental"] is True and c[1960]["inscribable"] is True and c[1960]["template"] == 1002
+    assert c[1961]["fundamental"] is True and "inscribable" not in c[1961]
+    assert "fundamental" not in c[1962] and "inscribable" not in c[1962]              # 主武器的行与以前一样
+
+
+def test_template_1202_needs_fundamental(tmp_path):
+    with pytest.raises(DeclarationError, match="fundamental=True"):
+        build_text(tmp_path, SHOT + tpl(1960, "1202"))
+
+
+def test_hero_start_weapon_must_be_fundamental():
+    from gfmod_sdk import build as B
+    decls = [{"kind": "weapon", "sid": 1960, "template": 1002, "fundamental": False, "path": "a.py", "lineno": 3},
+             {"kind": "weapon", "sid": 1961, "template": 1002, "fundamental": True, "path": "a.py", "lineno": 9},
+             {"kind": "hero", "sid": 540, "start_weapon": 1960, "path": "b.py", "lineno": 2}]
+    with pytest.raises(DeclarationError, match="fundamental=True"):
+        B._check_start_weapons(decls)
+    decls[2]["start_weapon"] = 1961
+    B._check_start_weapons(decls)
+    decls[2]["start_weapon"] = 1202                     # 原版 1202 照旧
+    B._check_start_weapons(decls)
+
+
+def test_weapon_params_match_runtime_signature():
+    import ast
+    from gfmod_sdk.extract import _WEAPON_PARAMS
+    modkit = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    init = ast.parse(open(os.path.join(modkit, "runtime", "gfmod", "__init__.py"), encoding="utf-8").read())
+    fn = next(n for n in init.body if isinstance(n, ast.FunctionDef) and n.name == "weapon")
+    assert tuple(a.arg for a in fn.args.args) == _WEAPON_PARAMS

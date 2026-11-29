@@ -257,15 +257,17 @@ class Pugilist:
 - 示例 `modkit/examples/example_ember`（三个被动用 `gfmod.grant` 授予所有英雄）；事件词表、两层登记点与依据、单位、生命周期、实机日志判据见 `modkit/docs/passive_and_state.md`。
   自检：`modkit/skills/gfmod-effects/scripts/` 的 `check_effects.py`、`grant_passive.py`、`add_state.py`。
 
-## 初始武器带铭刻（基础武器 `inscribable=True`）
+## 初始武器（基础武器 `fundamental=True`）与带铭刻（`inscribable=True`）
 
 ```python
-@weapon(sid=1960, base=1202, name={"SimpleCN": "铭刻手炮"}, inscribable=True, start_inscriptions=2)   # tags=[5, 26] 可另指铭刻 / 强化适用的标签
+@weapon(sid=1960, template="hand_cannon", name={"SimpleCN": "铭刻手炮"}, fundamental=True, inscribable=True, start_inscriptions=2,
+        fire={0: {"skill": 9861, "trigger": "TRIGGER_SINGLE"}}, stats={"Att": 18000, "AttSpeed": 120})   # tags=[5, 26] 可另指铭刻 / 强化适用的标签
 class EtchedCannon:
-    m_ItemAttr = {'Att': 18000}
+    pass
 ```
 
-- 原版熔炉（初始武器位，装备位 3）不能带铭刻、不能升级。以 1202 为 base 并声明 `inscribable=True` 的 mod 基础武器会：带铭刻组件（开局 `start_inscriptions` 条，缺省按游戏对"此刻新造的武器"的规则）、
+- `fundamental=True`：template 武器做成基础武器（初始武器位，可当 `@hero(start_weapon=)`）——类型、组件结构（没有铭刻组件）、不可出售 / 不可双持照原版熔炉 1202，外形 / 动作仍取模板。
+- 原版熔炉（初始武器位，装备位 3）不能带铭刻、不能升级。再声明 `inscribable=True` 的 mod 基础武器会：带铭刻组件（开局 `start_inscriptions` 条，缺省按游戏对"此刻新造的武器"的规则）、
   出现在工匠 NPC 的列表里（可升级、可蚀刻（英雄要有蚀刻能力）、可洗练）、可被强化；双子铭刻不参与第 3 位。**等级 = 两把主武器里较低的等级 + 在工匠处累计升的级数**，存档照常保存。
   不声明的基础武器与熔炉完全一样。逻辑层依据与取舍见 `modkit/docs/weapon_tables.md`「基础武器带铭刻」。
 - 客户端界面（`modkit/docs/weapon_ui.md`）：背包（Tab）的武器页用原版控件重新排版——一号位 / 二号位 / 初始武器三张原版武器卡并排（第三张克隆自二号位卡、标题"初始武器"），弹药块与备用武器块原样缩小放到底部左右两角；

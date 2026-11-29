@@ -65,8 +65,8 @@ def prepare_body(sid, dMeta, dBody, oBase):
     iFund = _game('cl_commondefines').EQUIP_TYPE_FUNDAMENTALWEAPON
     iType = dBody.get('m_Type', getattr(oBase, 'm_Type', 0))
     if iType != iFund:
-        raise ValueError('weapon %d: inscribable only applies to a fundamental (initial-slot) weapon; base %r is not one '
-                         '(use base=1202 or another mod base weapon)' % (sid, getattr(oBase, 'm_SID', None)))
+        raise ValueError('weapon %d: inscribable only applies to a fundamental (initial-slot) weapon: declare it with '
+                         '@weapon(template=..., fundamental=True)' % sid)
     dComp = copy.deepcopy(dBody.get('m_ComponentAttr', getattr(oBase, 'm_ComponentAttr', None)) or {})
     dComp.setdefault('Inscription', {})
     dComp.setdefault('Enhance', {})

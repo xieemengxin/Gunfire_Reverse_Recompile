@@ -25,6 +25,7 @@ public sealed class WeaponRow
     public int EffectsFrom;   // 命中特效沿用哪把武器的；0 表示沿用 Base
     public ModelSpec Model;                              // null 表示沿用 base 的外形号与外观
     public bool Inscribable;  // 基础武器（初始武器位）声明了可带铭刻：背包界面据此启用三卡版式
+    public bool Fundamental;  // template 武器做成基础武器（fundamental=True）：逻辑层类型 / 组件照 1202，客户端行的 CanDoubleHold 跟着置 0
     public int Template;      // @weapon(template=...)：从零生成的武器（Base 同为模板号）；0 = base 武器
     public SortedDictionary<int, FireSlot> Fire = new();   // template 武器的开火槽（ItemSkillInfo 整个重写）
     public AmmoSpec Ammo;                                  // template 武器的弹匣与换弹；null = 沿用模板的
@@ -508,7 +509,8 @@ public static class ModScanner
                         Name = StrMap(w, "name"),
                         Desc = StrMap(w, "desc"),
                         EffectsFrom = w.TryGetProperty("effects", out var fx) && fx.ValueKind == JsonValueKind.Number ? fx.GetInt32() : 0,
-                        Inscribable = w.TryGetProperty("inscribable", out var insc) && insc.ValueKind == JsonValueKind.True
+                        Inscribable = w.TryGetProperty("inscribable", out var insc) && insc.ValueKind == JsonValueKind.True,
+                        Fundamental = w.TryGetProperty("fundamental", out var fund) && fund.ValueKind == JsonValueKind.True
                     };
                     if (w.TryGetProperty("model", out var look) && look.ValueKind == JsonValueKind.Object)
                     {
@@ -835,6 +837,8 @@ public static class ModScanner
             if (weaponOwner.TryGetValue(row.Sid, out var owner))
                 return $"武器 SID {row.Sid} 冲突: '{owner}' 与 '{mod.Id}'";
             weaponOwner[row.Sid] = mod.Id;
+            if (row.Template != 0 && row.Inscribable && !row.Fundamental)
+                return $"mod '{mod.Id}' 武器 {row.Sid}: inscribable 只用于基础武器（初始武器位），这把 template 武器没有 fundamental";
         }
 
         var skillOwner = new Dictionary<int, string>();

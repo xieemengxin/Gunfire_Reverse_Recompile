@@ -66,6 +66,7 @@ Career 号与英雄 SID、模型号 Shape 是三套编号。mod 英雄是自己�
 - `apply_weapon` 按 `m_Type` 写 `g_WeaponTypeBySID` / `g_WeaponSIDByType[基础武器]`。
 - 例外：武器强化类 perform 用**SID 元组**排除熔炉（`cl_perform/weaponenhance/p13801…13808.py` 的 `m_ExcludeList`，含 1202）；不带铭刻的 mod 基础武器照 1202 办（见 `weapon_tables.md`「基础武器带铭刻」）。
 - `@hero(start_weapon=...)` 校验：武器存在且类型含 `EQUIP_TYPE_FUNDAMENTALWEAPON`（SDK 另校验在 1001–1999，客户端 `IsWeapon`）。客户端 `herodata.StartGun` 同步改。
+  mod 自己的开局武器用 `@weapon(template=…, fundamental=True)`（类型 / 组件照 1202，见 `weapon_tables.md`「基础武器」）；SDK 对本 mod 的 template 武器静态查 `fundamental=True`。
 
 ## 客户端
 

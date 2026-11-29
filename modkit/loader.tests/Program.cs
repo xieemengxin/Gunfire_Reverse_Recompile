@@ -785,6 +785,17 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
     Mod(root, "a", "a", "", W(20001).Replace("\"desc\":{}", "\"desc\":{},\"inscribable\":true") + "," + W(20002));
     var scan = ModScanner.Scan(root);
     Check("读取武器的 inscribable 标记（缺省为假）", scan.Ok && scan.Mods[0].Weapons[0].Inscribable && !scan.Mods[0].Weapons[1].Inscribable, scan.Error);
+
+    string T(int sid, string extra) => $"{{\"sid\":{sid},\"base\":1002,\"template\":1002,\"name\":{{}},\"desc\":{{}},\"fire\":{{\"0\":{{\"skill\":9861,\"trigger\":\"TRIGGER_SINGLE\"}}}}{extra}}}";
+    root = NewRoot();
+    Mod(root, "a", "a", "", T(1960, ",\"fundamental\":true,\"inscribable\":true") + "," + T(1961, ""));
+    scan = ModScanner.Scan(root);
+    Check("读取 template 武器的 fundamental 标记（缺省为假）", scan.Ok && scan.Mods[0].Weapons[0].Fundamental && scan.Mods[0].Weapons[0].Inscribable &&
+          !scan.Mods[0].Weapons[1].Fundamental, scan.Error);
+    root = NewRoot();
+    Mod(root, "a", "a", "", T(1960, ",\"inscribable\":true"));
+    scan = ModScanner.Scan(root);
+    Check("template 武器带铭刻却不是基础武器 -> 不启用", !scan.Ok && scan.Error.Contains("1960") && scan.Error.Contains("fundamental"), scan.Error);
 }
 
 // ---- 工匠界面第 3 个枪位（SmithThirdModel）----

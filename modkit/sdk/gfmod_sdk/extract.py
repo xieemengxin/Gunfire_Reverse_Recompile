@@ -15,7 +15,7 @@ class DeclarationError(Exception):
 
 
 _WEAPON_PARAMS = ("sid", "base", "name", "desc", "skills", "effects", "model", "inscribable", "start_inscriptions", "tags",
-                  "template", "fire", "stats", "ammo", "drop")      # 与运行时 gfmod.weapon 的参数次序相同
+                  "template", "fire", "stats", "ammo", "drop", "fundamental")      # 与运行时 gfmod.weapon 的参数次序相同
 ATTACK_REMOVED = ("@attack（以原版技能为底、换号克隆的派生技能）已删除：技能用 @skill 从零写——英雄技能 kind=\"active\"（缺省）、"
                   "武器开火技能 kind=\"shoot\" / \"charge\" / \"continuous\"、怪物技能 host=\"monster\"，"
                   "见 modkit/docs/skill_from_scratch.md 与 modkit/docs/weapon_fire.md")
@@ -191,8 +191,11 @@ def _template_fields(args, path, lineno):
         raise DeclarationError(path, lineno, "weapon 的 base 与 template 只能写一个（base = 改一把原版武器的副本，template = 从零生成）")
     if "skills" in args:
         raise DeclarationError(path, lineno, "template 武器的开火槽写在 fire= 里，不用 skills=")
-    if args.get("inscribable"):
-        raise DeclarationError(path, lineno, "template 武器暂不支持 inscribable（基础武器请用 base=1202）")
+    fund = args.get("fundamental")
+    if fund is not None and not isinstance(fund, bool):
+        raise DeclarationError(path, lineno, "weapon 的 fundamental 必须是 True 或 False（做成基础武器：初始武器位，类型 / 组件照原版 1202）")
+    if args.get("inscribable") and not fund:
+        raise DeclarationError(path, lineno, "weapon 的 inscribable 只用于基础武器（初始武器位）：要写 fundamental=True")
     for req in ("fire", "stats"):
         if req not in args:
             raise DeclarationError(path, lineno, "template 武器必须写 %s=" % req)
@@ -200,7 +203,7 @@ def _template_fields(args, path, lineno):
     stats = _spec_call(path, lineno, S.check_stats, where, args["stats"])
     fire = _spec_call(path, lineno, S.check_fire, where, args["fire"], lambda sid: None)
     ammo = _spec_call(path, lineno, S.check_ammo, where, args["ammo"]) if args.get("ammo") is not None else None
-    return {"base": template, "template": template, "fire": fire, "stats": stats, "ammo": ammo}
+    return {"base": template, "template": template, "fire": fire, "stats": stats, "ammo": ammo, "fundamental": bool(fund)}
 
 
 def _weapon(call, cls, path, lineno):
@@ -211,7 +214,7 @@ def _weapon(call, cls, path, lineno):
     elif "base" not in args:
         raise DeclarationError(path, lineno, "weapon 缺少参数 base（改一把原版武器的副本）或 template（从零生成，原版武器只当外形模板）")
     else:
-        for k in ("fire", "stats", "ammo"):
+        for k in ("fire", "stats", "ammo", "fundamental"):
             if k in args:
                 raise DeclarationError(path, lineno, "weapon 的 %s= 只用于 template 武器（base 武器在类体里改 m_ItemAttr / m_ComponentAttr，槽用 skills=）" % k)
     drop = args.get("drop")

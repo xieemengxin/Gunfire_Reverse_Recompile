@@ -145,7 +145,7 @@ Spoolup 属于模板的特殊机制，不带）。所有 mod 武器（base 与 t
 （武器箱、商店、按类型掉落都从它取，图鉴 Illus 的武器集合也与它取交集）。不进池的武器仍登记物品路径、类型与解锁，能用 `drop_weapon.py` 拿到。
 
 类型名：`rifle 1002 / shotgun 1201 / hand_cannon 1205 / grenade_launcher 1404 / beam 1402 / bow 1505 / charge_cannon 1406`，也可直接写原版武器号。
-`ammo={"type": "standard|large|special", "clip": 弹匣, "reload_time": 秒}`（换弹技能用原版通用的 1003 / 1004）。template 武器暂不支持 `inscribable`、`aim`（开镜沿用模板）、`ShowInfo`（武器详情页的数值文字沿用模板的）。
+`ammo={"type": "standard|large|special", "clip": 弹匣, "reload_time": 秒}`（换弹技能用原版通用的 1003 / 1004）。做成基础武器（初始武器位）写 `fundamental=True`，带铭刻再写 `inscribable=True` / `start_inscriptions=`（见 `weapon_tables.md`「基础武器」）。template 武器暂不支持 `aim`（开镜沿用模板）、`ShowInfo`（武器详情页的数值文字沿用模板的）。
 
 ## 诊断（日志关键字 `GFDIAG fire`，另有原来的 `GFDIAG skill`）
 

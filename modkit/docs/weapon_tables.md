@@ -56,7 +56,23 @@ set → frozenset。所以任何一张表都可能是只读的，统一用"复�
 存档：`cl_container/itemcon.py` 的 `CheckWeapon` 会丢弃不在放出集合里的存档武器，所以卸载 mod 后
 中途存档里的 mod 武器会被游戏自己丢掉。
 
-## 基础武器带铭刻（初始武器位，`@weapon(..., base=1202, inscribable=True)`）
+## 基础武器（初始武器位，`@weapon(template=…, fundamental=True)`）
+
+`fundamental=True` 把 template 武器做成基础武器（装备位 3，可当 `@hero(start_weapon=)`）。模板仍只给外形 / 动作 / 准星 / 开镜（可以是任何原版武器，也可以是 1202 本身），
+类型、组件结构与类别字段照原版唯一的基础武器 1202"熔炉"（`CL/cl_platformdata/pc/weapon/i1202.py`）：
+
+| 项 | 值 | 依据 |
+|---|---|---|
+| `m_Type` | `EQUIP_TYPE_FUNDAMENTALWEAPON` | `i1202.py:18`；`weapondata.Create` 按它选 `CFundamentalWeapon`（`weapondata.py:60-65`），无限备弹、不可丢弃、可被替换、等级公式、装备位 3 都随类型（`hero_tables.md`「开局武器」） |
+| 组件 | `Enhance, Bullet, Perform, Hold, Snipe`（没有 `Inscription`；`Hold` / `Snipe` 取模板的结构） | `i1202.py:44-82` |
+| `m_bCanSell` / `m_CanDoubleHold` | `0` / `0`（客户端行的 `CanDoubleHold` 同步置 0） | `i1202.py:87` / `:90` |
+| 强化排除表 | 不带铭刻的照 1202 办，SID 加进 `m_ExcludeList[2]`（下表最后一行） | `weaponenhance/p1380x` |
+
+- `m_ClassifyTag` 取模板的（或 `tags=`），掉落池照 template 武器的规则（缺省不进；关卡的武器奖励本来也按类型滤掉基础武器，`CL/cl_warmgr/levelline/mainlevelnode.py:303`）。
+- 模板本身是基础武器（1202）却没写 `fundamental=True` 报错（做出来的是哪种武器不能悄悄取决于模板）；template 武器的类体里不能写 `m_Type`。
+- 开局武器的校验（运行时 `_hero._check_start_weapon`，SDK `_check_start_weapons`）：本 mod 的 template 武器必须写了 `fundamental=True`，原版 1202 照旧可用。
+
+## 基础武器带铭刻（`@weapon(template=…, fundamental=True, inscribable=True)`）
 
 依据：`CL/cl_item/weapon.py`、`cl_item/component/cominscription.py`、`cl_item/baseitem.py`、`cl_container/itemcon.py`、`cl_npc/smithnpc.py`、
 `cl_perform/weaponenhance`、`cl_perform/inscription/__init__.py`、`cl_netattr.py`、`cs_propdata.py`；实现 `runtime/gfmod/_inscribe.py`。
