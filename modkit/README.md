@@ -8,7 +8,7 @@
 | `loader/` | BepInEx 插件：发现 mod、算指纹、往客户端表加行、把引导代码送进逻辑层 |
 | `runtime/` | 游戏解释器里运行的 Python 包 `gfmod`：模块查找器、注册表、写表、每局钩子、联机握手 |
 | `sdk/` | 打包工具 `gfmod new / build / install / export` |
-| `examples/` | 示例 mod（`example_gun` 武器、`example_patch` 改原版武器、`example_stage` 怪物与关卡、`example_hero` 英雄（克隆形态）、`example_brawler` 从零的英雄与 `@skill`、`example_cannon` 可带铭刻的开局武器） |
+| `examples/` | 示例 mod（`example_gun` 武器、`example_patch` 改原版武器、`example_stage` 怪物与关卡、`example_hero` 英雄（克隆形态）、`example_brawler` 从零的英雄与 `@skill`、`example_cannon` 可带铭刻的开局武器、`example_ricochet` 从零的武器技能与武器） |
 | `probe/` | 一次性探针插件（确认游戏侧事实用） |
 | `dev/` | 远程部署/启动脚本 `win.sh`、demo 打包、BepInEx 补丁 |
 | `docs/` | 武器表清单、demo 测试说明 |
@@ -176,6 +176,43 @@ class CollapsingFist:
 - 节点原语：`WinkPos`（冲刺）、`DirectPos`（球 / 扇形 / 环扇 / `cone` 前铺扇形 + 近身圈检测）、`RayCast`（命中扫描；`pellets` / `spread` / `falloff` 霰弹）、`JumpCrash`（起跳下砸）、`JumpAttack`（三维冲刺）、`Timer`（计时；可悬停、落点圈、确认键）；`@skill(charges=, interval=)` 充能。
 - 突进类节点可声明空中倍率与结束后的动量保留（`air_speed_scale` / `air_distance_scale` / `carry_ground` / `carry_air`）；所有受控位移出发前沿路径检测场景与空气墙，夹到可达距离（逻辑层的拉回条件见文档）。
 - 挂到英雄上用 `@hero(extra_skills=[9081, ...])`（独立按键）或形态 / 按键覆盖。示例 `modkit/examples/example_brawler`（从零的英雄拳师：手炮 / 崩拳 / 砸地 / 冲天拳 / 毁天灭地）；原语参数、表现步骤、链路、击飞的做法与限制、实机日志判据见 `modkit/docs/skill_from_scratch.md`。
+
+## 从零的武器技能与武器（`@skill(kind="shoot")` / `@weapon(template=...)`）
+
+```python
+from gfmod import W, fx, node, skill, weapon
+
+@skill(sid=9861, kind="shoot", name={"SimpleCN": "回弹弹"})       # kind: shoot / charge / continuous
+class RicochetShell:
+    show = {"start": [{"do": "weapon_anim"}, {"do": "effect", "path": "Res/Effects/Prefabs/weapon/9512/9512_MuzzleFlash", "at": "muzzle"}]}
+
+    class Shell(node.Projectile):       # 抛射弹：撞景物反弹 2 次，碰敌 / 第三次落地 / 寿命到时结束
+        speed = W("BulletSpeed")        # 绑定武器属性（铭刻改了它，这里跟着变）
+        bounces = 2
+        visual = "gfmod:orb"
+
+    class Blast(node.DirectPos):        # 弹体结束时在落点爆炸
+        center = "prev_end"
+        radius = W("Radius", default=3.0)
+        explosion = True
+
+        @classmethod
+        def Hit(cls, skill):
+            fx.weapon_damage(skill, pct=100, explosion=True)       # = cl_action.WeaponDamage
+
+@weapon(sid=1951, template="hand_cannon", name={"SimpleCN": "回弹炮"},     # 原版武器只当外形 / 动作模板，数值全部在这里
+        fire={0: {"skill": 9861, "trigger": "TRIGGER_SINGLE"}},
+        stats={"Att": 22000, "AttSpeed": 110, "BulletSpeed": 32, "Radius": 3},
+        ammo={"type": "special", "clip": 6, "reload_time": 2.2})
+class RicochetCannon:
+    pass
+```
+
+- 按键、射速（`AttSpeed`）、弹匣、换弹、开镜交给原版射击方式类（`trigger` 白名单，与 kind 相配）；技能只管"一枪"：节点图与表现。武器技能不能写 key / cooldown / hold 等。
+- `per_trajectory = True` 按武器弹丸数（`Trajectory`，300 = 三发）建多条节点链；新原语 `Projectile`（抛射 / 反弹 / 引信）、`Charge`（kind="charge"）、`Beam`（kind="continuous"），
+  RayCast 加 `speed`（< 500 有飞行时间）与 `visual` / `trail`，DirectPos 加 `explosion`；表现步骤 `weapon_anim`、`at="muzzle"`、`for="all"`（队友也看得到，武器技能缺省）。
+- 示例 `modkit/examples/example_ricochet`（回弹炮、三连发射线枪）；`template` 与 `base` 的区别、两层的做法、日志判据见 `modkit/docs/weapon_fire.md`；
+  自检 `gfmod run examples/dev_scripts/check_weapon_fire.py`，测试时 `drop_weapon.py` 在脚下掉一把。
 
 ## 被动与状态（`@passive` / `@state`）
 

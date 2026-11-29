@@ -19,10 +19,12 @@ from . import _mode
 from . import _resource
 from . import _fx as fx
 from ._hooks import on_game_end, on_game_start, wrap
+from ._skill import W
 from ._effect import A, every, on
 
 __all__ = ['weapon', 'patch_weapon', 'attack', 'skill', 'mode', 'hero', 'awaken', 'grade', 'awaken_level', 'resource_value', 'resource_add', 'node', 'fx', 'charge', 'monster', 'level', 'act', 'game_map', 'on_game_start', 'on_game_end', 'wrap',
            'passive', 'state', 'on', 'every', 'A', 'grant', 'revoke']
+__all__ += ['W']        # 武器技能的节点参数绑定到武器属性（gfmod.W，docs/weapon_fire.md）
 
 
 def _mod_id_of(cls):
@@ -33,16 +35,21 @@ def _mod_id_of(cls):
     return lParts[1]
 
 
-def weapon(sid, base, name, desc=None, skills=None, effects=None, model=None, inscribable=None, start_inscriptions=None, tags=None):
+def weapon(sid, base=None, name=None, desc=None, skills=None, effects=None, model=None, inscribable=None, start_inscriptions=None, tags=None,
+           template=None, fire=None, stats=None, ammo=None):
     # effects：命中特效沿用哪把武器的，只有客户端用，逻辑层忽略
     # model：模型目录（外观），声明了就使用自己的外形号（= sid）；目录内容只有客户端用
     # inscribable：以 1202 为 base 的基础武器（初始武器位）可带铭刻、被工匠升级 / 蚀刻（缺省不放开，与熔炉一样）
     # start_inscriptions：开局铭刻条数（0-6）；缺省沿用游戏对"此刻新造的武器"的规则。只在 inscribable=True 时有意义
     # tags：铭刻 / 强化适用的分类标签（缺省沿用 base 的 m_ClassifyTag；也可直接在类体里写 m_ClassifyTag）
+    # template（与 base 二选一）：从零生成的武器，原版武器（号或类型名 rifle / hand_cannon / …）只当外形、动作、准星、开镜的模板；
+    #   fire={槽: {"skill", "trigger", "burst", "burst_interval", "name"}}（必填）、stats={m_ItemAttr}（必填 Att / AttSpeed，其余取平台缺省、不取模板）、
+    #   ammo={"type", "clip", "reload_time"}（缺省沿用模板的弹匣与换弹）。见 docs/weapon_fire.md
     def deco(cls):
         _registry.declare('weapon', _mod_id_of(cls), sid, base, cls,
                           {'name': name, 'desc': desc, 'skills': skills, 'model': model,
-                           'inscribable': inscribable, 'start_inscriptions': start_inscriptions, 'tags': tags})
+                           'inscribable': inscribable, 'start_inscriptions': start_inscriptions, 'tags': tags,
+                           'template': template, 'fire': fire, 'stats': stats, 'ammo': ammo})
         return cls
     return deco
 
@@ -103,7 +110,7 @@ node = _skill.NodeApi()
 
 
 def skill(sid, key=None, name=None, cooldown=None, desc=None, icon=None, hold=False, charge_time=1.0, charges=1, interval=0.0, cost=None, aim=None,
-          blocking=True, cancel_by=None, hold_move_scale=1.0):
+          blocking=True, cancel_by=None, hold_move_scale=1.0, kind='active'):
     # 从零实现的主动技能（不克隆原版技能）。sid 取 9001–9999 的空号（与 @attack 共用号段）；key：作为额外技能时的按键（Unity KeyCode 名，不能用 W/A/S/D/E/Q/R/F；
     # 只经 @mode / @hero(keys=...) 绑定的技能可以不写）；name、cooldown 必填；
     # cooldown：冷却秒数（换算成 m_BaseAttrData['ColdTime']，类体可覆盖）；hold=True：按住蓄力、松开释放，charge_time 秒蓄满；
@@ -115,11 +122,13 @@ def skill(sid, key=None, name=None, cooldown=None, desc=None, icon=None, hold=Fa
     # cost：花费的资源 {"rage": "full" | 数量}（@resource；不够时放不出，放出时扣除，full = 要求满、扣到 0）。
     # icon：技能栏图标（mod 目录里的 PNG，只有客户端用）；desc 只有客户端用。
     # 类体：m_* 是 CPerform 属性（m_BaseAttrData 与缺省值合并）；内部类是节点（按声明顺序编号、依次运行）；show 是表现时间线（只有客户端用）。
+    # kind：active（英雄技能，缺省）/ shoot / charge / continuous（武器技能：给 @weapon 的槽用，原版射击方式类按 HitSkillType 驱动，
+    #   不能写 key / cooldown / hold / aim 等；类体可写 per_trajectory = True 按武器弹丸数建多条节点链；节点参数可写 W("属性")）。见 docs/weapon_fire.md
     def deco(cls):
         _registry.declare('skill', _mod_id_of(cls), sid, None, cls,
                           {'key': key, 'name': name, 'desc': desc, 'icon': icon, 'cooldown': cooldown, 'hold': hold, 'charge_time': charge_time,
                            'charges': charges, 'interval': interval, 'cost': cost, 'aim': aim, 'blocking': blocking, 'cancel_by': cancel_by,
-                           'hold_move_scale': hold_move_scale})
+                           'hold_move_scale': hold_move_scale, 'kind': kind})
         return cls
     return deco
 

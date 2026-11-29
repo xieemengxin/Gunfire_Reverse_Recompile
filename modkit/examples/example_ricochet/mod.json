@@ -1,0 +1,15 @@
+{
+  "id": "example_ricochet",
+  "name": {
+    "SimpleCN": "示例：回弹炮与三连发射线枪",
+    "English": "Example: ricochet cannon & triple ray gun"
+  },
+  "version": "0.1.0",
+  "author": "GFMod",
+  "description": {
+    "SimpleCN": "演示从零的武器技能（@skill(kind=\"shoot\")、抛射弹、反弹、爆炸、per_trajectory、W() 绑定武器属性）与从零的武器（@weapon(template=...)）。",
+    "English": "Shows weapon skills built from scratch (@skill(kind=\"shoot\"), projectiles, bounces, explosions, per_trajectory, W() bindings) and template weapons."
+  },
+  "homepage": "",
+  "requires": []
+}

@@ -578,3 +578,12 @@ def _target_of(who):
     if hasattr(who, 'm_Update') and hasattr(who, 'GetAttack'):
         return who.GetAttack()
     return who
+
+
+def weapon_damage(skill, pct=100, explosion=False):
+    """武器伤害：cl_action.WeaponDamage(skill, {'Att': pct}, {}, sendPFMsg=explosion)——原版武器技能的结算（p9002 / p9205）。
+    pct：武器伤害的百分比（100 = 一发的满额）；explosion=True 按"爆炸"结算（发 MSG_WAR_ATTACKPF，爆炸类铭刻 / 秘卷对它生效）。
+    走 WeaponDamage 的命中会触发武器向的铭刻、暴击（CrazyEff）、幸运一击；英雄技能的伤害请用 cl_action.PerformDamage。"""
+    if isinstance(pct, bool) or not isinstance(pct, (int, float)) or pct < 0:
+        raise ValueError('fx.weapon_damage: pct must be a non-negative number, got %r' % (pct,))
+    _game('cl_action').WeaponDamage(skill, {'Att': int(round(pct))}, {}, sendPFMsg=bool(explosion))

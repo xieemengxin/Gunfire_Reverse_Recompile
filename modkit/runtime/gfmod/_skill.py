@@ -3,6 +3,8 @@
 # 客户端不会为它建任何原版输入对象），节点类基于引擎的通用节点原语（WinkPosCartoon / DirectPosCartoon / TimerCartoon），
 # 节点号与创建次序由声明顺序决定（见 _skillspec.node_id）；登记进 g_PerformModule / g_PerformPath / sys.modules。
 # 客户端（加载器）按 client.json 里同一份节点图建同号节点、做表现、负责按键与技能栏。
+# 武器技能（kind = shoot / charge / continuous，docs/weapon_fire.md）：CPerform 改用 cl_perform.attack 的 CPerform / CChargePerform / CContinuousPerform，
+# 由原版射击方式类按武器槽的 HitSkillType 驱动（不绑键、不参与 @skill 之间的阻塞）；节点参数可绑定武器属性（W）、可按弹丸数分链（per_trajectory）。
 import sys
 import traceback
 import types
@@ -15,13 +17,15 @@ from . import _tables
 SKILL_PKG = 'gfmods_gen.skill'
 OURS = '_gfmod'
 LOGIC_BASE = {'WinkPos': 'WinkPosCartoon', 'DirectPos': 'DirectPosCartoon', 'Timer': 'TimerCartoon', 'RayCast': 'RayCastCartoon',
-              'JumpCrash': 'JumpCrashCartoon', 'JumpAttack': 'JumpAttackCartoon'}
+              'JumpCrash': 'JumpCrashCartoon', 'JumpAttack': 'JumpAttackCartoon', 'Projectile': 'ThrowByPowerCartoon',
+              'Charge': 'ChargeCartoon', 'Beam': 'CastingRayCartoon'}
 # 不许在技能类里覆盖的 CPerform 属性：类型、动作表由生成器决定
 FIXED_ATTRS = ('m_SID', 'm_PFType', 'm_ActionInfo', 'm_HaltActionInfo', 'm_EndActionInfo', 'm_ExtPerform', 'm_Name')
 SKIP_ATTRS = ('__dict__', '__weakref__', '__qualname__', '__module__', '__doc__')
 CACHE_KEY = '_gfmod'
 JUMPATTACK_FINAL = 1.0      # JumpAttack 的 finalSpeed：两层取同一个值；逻辑层把它当 UpSpeed（非零 -> 冲刺检查不限时长）
-RAY_SPEED = 500.0            # 射线速度（客户端用命中扫描 CRT_EXTCHECK_ONE_DISTANCE，一帧打完；两层取同一个值）
+RAY_SPEED = S.RAY_HITSCAN     # 射线缺省速度（客户端用命中扫描 CRT_EXTCHECK_ONE_DISTANCE，一帧打完；两层取同一个值）
+PROJECTILE_G = 20.0          # Projectile 的 gravity 换成逻辑层 vAccelerate 时用的场景重力（逻辑层客户端校验时不模拟弹道，只记下；客户端按本机 Physics.gravity 换算）
 DIAG_MAX = 20
 
 g_DiagCount = {}
@@ -70,6 +74,18 @@ class JumpAttack(Primitive):
     _gf_kind = 'JumpAttack'
 
 
+class Projectile(Primitive):
+    _gf_kind = 'Projectile'
+
+
+class Charge(Primitive):
+    _gf_kind = 'Charge'
+
+
+class Beam(Primitive):
+    _gf_kind = 'Beam'
+
+
 class PowerJump(Primitive):      # 预留
     _gf_kind = 'PowerJump'
 
@@ -86,12 +102,28 @@ class NodeApi(object):
     RayCast = RayCast
     JumpCrash = JumpCrash
     JumpAttack = JumpAttack
+    Projectile = Projectile
+    Charge = Charge
+    Beam = Beam
     PowerJump = PowerJump
     EventTrigger = EventTrigger
 
     def __call__(self, cls, number):
         from . import _apply
         return _apply.find_node(cls, number)
+
+
+class W(object):
+    """gfmod.W("属性", scale=1, add=0, default=None)：武器技能的节点参数绑定到武器属性（逻辑层 skill.m_Cache，客户端 GetSkillItemAttr）。
+    取值 = 属性 × scale + add，夹到参数范围；铭刻 / 秘卷改了武器属性，这个参数跟着变。觉醒修正在它之后再乘（同一条"基础值 -> 修正"）。"""
+
+    def __init__(self, attr, scale=1.0, add=0.0, default=None):
+        self._gf_w = {'w': attr, 'scale': scale, 'add': add}
+        if default is not None:
+            self._gf_w['default'] = default
+
+    def __repr__(self):
+        return 'W(%r)' % (self._gf_w,)
 
 
 # ---- 声明的收集与校验（不写任何表）----
@@ -148,10 +180,17 @@ def collect(decl):
         raise ValueError('skill sid %r out of range %d-%d' % (iSID, S.SKILL_SID_MIN, S.SKILL_SID_MAX))
     if dMeta.get('name') is None:
         raise ValueError('skill %d: name is required' % iSID)
+    try:
+        sKind = S.check_kind('skill %d' % iSID, dMeta.get('kind', 'active'))
+    except S.SpecError as e:
+        raise ValueError(str(e))
+    bWeapon = sKind in S.WEAPON_KINDS
     if dMeta.get('key') is not None:
         check_key('skill %d' % iSID, dMeta.get('key'))
     fCool = dMeta.get('cooldown')
-    if isinstance(fCool, bool) or not isinstance(fCool, (int, float)) or not 0 < fCool <= 600:
+    if bWeapon and fCool is None:
+        fCool = 0.01          # 武器技能没有自己的冷却（射速由武器 AttSpeed 与原版射击方式类决定）；下面的校验不适用
+    elif isinstance(fCool, bool) or not isinstance(fCool, (int, float)) or not 0 < fCool <= 600:
         raise ValueError('skill %d: cooldown must be seconds in (0, 600], got %r' % (iSID, fCool))
     bHold = dMeta.get('hold', False)
     if not isinstance(bHold, bool):
@@ -168,9 +207,12 @@ def collect(decl):
     if isinstance(fChargeTime, bool) or not isinstance(fChargeTime, (int, float)) or not 0.1 <= fChargeTime <= 10:
         raise ValueError('skill %d: charge_time must be seconds in [0.1, 10], got %r' % (iSID, fChargeTime))
     oCls = decl['cls']
-    lNodes, dAttrs, dCallbacks, oShow = [], {}, {}, None
+    lNodes, dAttrs, dCallbacks, oShow, bPerTraj = [], {}, {}, None, False
     for k, v in oCls.__dict__.items():
         if k in SKIP_ATTRS or (k.startswith('__') and k.endswith('__')):
+            continue
+        if k == 'per_trajectory':
+            bPerTraj = v
             continue
         if isinstance(v, type):
             if not issubclass(v, Primitive):
@@ -205,7 +247,20 @@ def collect(decl):
         if dNode['kind'] == 'JumpAttack' and dNode['fixed'].get('toward') == 'mark' and dAim is None and \
                 not any(d['kind'] == 'Timer' and d['fixed'].get('mark', 0) > 0 for d in lNodes[:i]):
             raise ValueError('skill %d: node %s uses toward="mark" but the skill has no aim= and no earlier Timer node has mark > 0' % (iSID, dNode['name']))
-    if not bHold:
+    lPlain = [(d['name'], d['kind'], d['fixed'], d['charge']) for d in lNodes]
+    try:
+        if bWeapon:
+            dMetaW = dict(dMeta)
+            if dMetaW.get('cooldown') is None:
+                dMetaW.pop('cooldown', None)
+            S.check_weapon_skill('skill %d' % iSID, sKind, dMetaW, lPlain, bPerTraj)
+        else:
+            S.check_active_nodes('skill %d' % iSID, lPlain)
+            if bPerTraj is not False:
+                raise S.SpecError('skill %d: per_trajectory 只用于武器技能（kind="shoot" / "charge"）' % iSID)
+    except S.SpecError as e:
+        raise ValueError(str(e))
+    if not bHold and not bWeapon:
         for dNode in lNodes:
             if dNode['charge']:
                 raise ValueError('skill %d node %s: charge needs hold=True on @skill' % (iSID, dNode['name']))
@@ -220,7 +275,8 @@ def collect(decl):
     decl['spec'] = {'nodes': lNodes, 'attrs': dAttrs, 'callbacks': dCallbacks, 'show': dShow,
                     'cooldown': float(fCool), 'hold': bHold, 'charge_time': float(fChargeTime),
                     'charges': iCharges, 'interval': float(fInterval), 'cost': dCost, 'aim': dAim,
-                    'blocking': fBlock, 'cancel_by': lCancelBy, 'hold_move_scale': fMoveScale}
+                    'blocking': fBlock, 'cancel_by': lCancelBy, 'hold_move_scale': fMoveScale,
+                    'kind': sKind, 'per_trajectory': bool(bPerTraj)}
     return decl['spec']
 
 
@@ -247,7 +303,7 @@ def _cache(oSkill):
             oSkill.m_Cache = dCache
         except Exception:
             pass
-    return dCache.setdefault(CACHE_KEY, {'charge': None, 'nodes': {}, 'hits': {}, 'geo': {}, 'dir': None})
+    return dCache.setdefault(CACHE_KEY, {'charge': None, 'nodes': {}, 'hits': {}, 'geo': {}, 'dir': None, 'chain_hits': {}})
 
 
 def charge_of(oSkill):
@@ -258,6 +314,8 @@ def charge_of(oSkill):
 
 def _read_charge(oSkill, dCartoon):
     dState = _cache(oSkill)
+    if dState.get('charge_from') == 'node':
+        return charge_of(oSkill)        # kind="charge"：Charge 节点结束时逻辑层自己按蓄力等级定下的比例（客户端报的是同一个量化值）
     try:
         dClient = getattr(oSkill, 'm_NetReceive', {}).get(dCartoon.get('ID'), {})
         dDict = dClient.get('Dict') or {}
@@ -269,7 +327,8 @@ def _read_charge(oSkill, dCartoon):
 
 
 # 游戏各节点的 InitTraceClient 直接下标取的客户端节点数据键（cl_perform/cartoon/crt_*.py）；缺了会 KeyError
-CLIENT_KEYS = {'WinkPos': ('End',), 'DirectPos': ('Start', 'End'), 'RayCast': ('Start', 'End'), 'JumpAttack': ('Direction',)}
+CLIENT_KEYS = {'WinkPos': ('End',), 'DirectPos': ('Start', 'End'), 'RayCast': ('Start', 'End'), 'JumpAttack': ('Direction',),
+               'Projectile': ('Start', 'SpeedVector'), 'Beam': ('Start',)}
 
 
 def missing_client_keys(oSkill, sKind, iNodeID):
@@ -529,9 +588,17 @@ def direction_of(oSkill):
     return _cache(oSkill).get('dir')
 
 
+def _weapon_attr(oSkill, sAttr):
+    """W("属性") 的取值：skill.m_Cache 里施放时的武器属性（原版 cl_action.GetWeaponAttDis / m_Cache['Pierce'] 的同一来源）。"""
+    dCache = getattr(oSkill, 'm_Cache', None)
+    if not isinstance(dCache, dict) or sAttr not in dCache:
+        return None
+    return dCache[sAttr]
+
+
 def node_values_of(cls, oSkill, fCharge):
-    """节点在这次施放下的全部参数：声明值按蓄力插值，再乘上施放者觉醒的修正（客户端 SkillMath.Value + AwakenMath 同一公式）。"""
-    dVals = S.node_values(cls._gf_fixed, cls._gf_charge, fCharge)
+    """节点在这次施放下的全部参数：声明值按蓄力插值、W(...) 换成武器属性，再乘上施放者觉醒的修正（客户端 SkillMath.Value + AwakenMath 同一公式）。"""
+    dVals = S.resolve_w(S.node_values(cls._gf_fixed, cls._gf_charge, fCharge), lambda a: _weapon_attr(oSkill, a))
     try:
         from . import _awaken
         oHero = oSkill.GetAttack() if hasattr(oSkill, 'GetAttack') else None
@@ -555,11 +622,27 @@ def _logic_args(sKind, dVals):
             lArgs, iShape = [dVals['radius'], dVals['height'], dVals['angle']], D.ATT_SHAPE_SECTOR      # 两层都是 [半径, 高度, 全角]
         else:
             lArgs, iShape = [dVals['radius']], D.ATT_SHAPE_SPHERE
-        return (lArgs,), {'attshape': iShape, 'targettype': iTarget, 'pierceStatic': dVals['pierce_static'],
-                          'explosion': False, 'multipleExplode': False}
+        dKw = {'attshape': iShape, 'targettype': iTarget, 'pierceStatic': dVals['pierce_static'],
+               'explosion': bool(dVals.get('explosion', False)), 'multipleExplode': bool(dVals.get('multiple_explode', False))}
+        if dKw['multipleExplode']:
+            dKw['explosionDelay'] = 10        # 原版爆炸弹（p9205 / p9512）同值；客户端 EnableCtrl 同一个数
+        return (lArgs,), dKw
     if sKind == 'RayCast':
-        return (dVals['pierce'], dVals['distance'], RAY_SPEED), {'targettype': iTarget, 'effect': 0, 'radius': dVals['radius'],
-                                                                'flyover': 0.0, 'passid': 0}
+        return (dVals['pierce'], dVals['distance'], dVals.get('speed', RAY_SPEED)), {'targettype': iTarget, 'effect': 0, 'radius': dVals['radius'],
+                                                                                      'flyover': 0.0, 'passid': 0}
+    if sKind == 'Projectile':
+        # (碰撞半径, 加速度, (水平, 竖直)反弹, 引信 1/100 秒, 碰敌即止, 碰景物即止)；客户端校验时逻辑层不模拟弹道（原版 ThrowByPowerCartoon.Trace 直接返回），
+        # 只按客户端报的 Start / SpeedVector / Ray / Over 结算
+        fB = dVals['bounce']
+        return (dVals['radius'], (0.0, PROJECTILE_G - dVals['gravity'], 0.0), (fB, fB), int(round(dVals['fuse'] * 100)),
+                bool(dVals['hit_over']), dVals['bounces'] == 0), {'innerRadius': dVals['inner_radius'], 'pierce': dVals['pierce'],
+                                                                  'ignoreMonster': False, 'hitUnitBounciness': (0, 0), 'targettype': iTarget}
+    if sKind == 'Charge':
+        return (int(round(dVals['interval'] * 100)), dVals['max_level'], dVals['per_bullet_cost'], bool(dVals['auto_end']),
+                bool(dVals['advance_end'])), {}
+    if sKind == 'Beam':
+        return (dVals['pierce'], dVals['distance']), {'targettype': iTarget, 'isCostBullet': bool(dVals['cost_bullet']),
+                                                     'CanWheel': False, 'UseLineRender': True, 'issecondaryskill': False}
     if sKind == 'JumpAttack':
         # (加速, 减速, 总时长, 最短时长, 最大速度, finalSpeed)，时间单位 1/100 秒；不停在命中上时最短时长 = 总时长
         iTotal = int(round(dVals['time'] * 100))
@@ -580,6 +663,23 @@ def _call_author(iSID, sNode, sWhat, oEntry, oCls, oSkill):
     except Exception:
         _log.write('GFDIAG skill logic-error sid=%d node=%s callback=%s\n%s' % (iSID, sNode, sWhat, traceback.format_exc()))
         return None
+
+
+def _cur_loop(oSkill):
+    """当前节点（游戏在 Update / DelayInit 里设好的）的 LoopID = 链号（per_trajectory 的第几条，其余为 0）。"""
+    try:
+        dCur = oSkill.GetCurCartoon()
+        return int(dCur.get('LoopID', 0) or 0) if isinstance(dCur, dict) else 0
+    except Exception:
+        return 0
+
+
+def fire_diag(key, text, limit=DIAG_MAX):
+    n = g_DiagCount.get('fire-' + key, 0)
+    if n >= limit:
+        return
+    g_DiagCount['fire-' + key] = n + 1
+    _log.write('GFDIAG fire %s' % text)
 
 
 def _make_node_class(iSID, iIndex, dNode, sModName):
@@ -632,6 +732,9 @@ def _make_node_class(iSID, iIndex, dNode, sModName):
             return
         dHits = _cache(oSkill)['hits']
         dHits[cls.m_SID] = dHits.get(cls.m_SID, 0) + 1
+        dChain = _cache(oSkill)['chain_hits']
+        tKey = (cls.m_SID, _cur_loop(oSkill))
+        dChain[tKey] = dChain.get(tKey, 0) + 1
         diag('hit-%d-%d' % (iSID, cls.m_SID), 'logic Hit sid=%d node=%d victim=%s' % (iSID, cls.m_SID, iVid))
         _call_author(iSID, sNode, 'Hit', dCb.get('Hit'), cls, oSkill)
 
@@ -646,17 +749,22 @@ def _make_node_class(iSID, iIndex, dNode, sModName):
         dNow = _cache(oSkill)['nodes'].get(cls.m_SID) or cls._gf_fixed
         if cls._gf_kind == 'RayCast' and dNow.get('pellets', 1) > 1:
             _fire_pellets(cls, oSkill, iSID)
-        iHits = _cache(oSkill)['hits'].get(cls.m_SID, 0)
-        _log.write('GFDIAG skill logic node-end sid=%d node=%d kind=%s hits=%d' % (iSID, cls.m_SID, cls._gf_kind, iHits))
+        iChain = _cur_loop(oSkill)
+        iHits = _cache(oSkill)['chain_hits'].get((cls.m_SID, iChain), 0) if cls._gf_weapon else _cache(oSkill)['hits'].get(cls.m_SID, 0)
+        _log.write('GFDIAG skill logic node-end sid=%d node=%d kind=%s chain=%d hits=%d' % (iSID, cls.m_SID, cls._gf_kind, iChain, iHits))
         _call_author(iSID, sNode, 'End', dCb.get('End'), cls, oSkill)
         oNext = cls._gf_next
         if oNext is None or getattr(oSkill, 'm_HaltRS', None):
             return
         if oNext._gf_fixed.get('when') == 'after_hit' and iHits == 0:
             # 客户端同一条规则：上一个节点没命中就不建，技能到此结束
-            _log.write('GFDIAG skill logic chain-stop sid=%d after node=%d (no hit)' % (iSID, cls.m_SID))
+            _log.write('GFDIAG skill logic chain-stop sid=%d after node=%d chain=%d (no hit)' % (iSID, cls.m_SID, iChain))
             return
-        oNext.Init(oSkill, {}, 1, 0)       # 下一个节点在上一个结束时建（客户端同样在 m_EndAct 里建）
+        if cls._gf_kind == 'Charge' and _cache(oSkill).get('charge_level', 0) <= 0:
+            # 原版 ChargeCartoon.OnArrive：蓄力等级为 0（按下立刻松开）不触发，箭不射出；客户端同一条规则
+            fire_diag('charge-zero-%d' % iSID, 'logic charge-zero sid=%d: released at level 0, nothing fired' % iSID)
+            return
+        cls._gf_spawn(oSkill, oNext.m_SID, iChain)     # 下一个节点在上一个结束时建（客户端同样在 m_EndAct 里建）
 
     def param(cls, oSkill, sName):
         dVals = _cache(oSkill)['nodes'].get(cls.m_SID)
@@ -680,6 +788,23 @@ def _make_node_class(iSID, iIndex, dNode, sModName):
     def hits(cls, oSkill):
         return _cache(oSkill)['hits'].get(cls.m_SID, 0)
 
+    def OnArrive(cls, oSkill, dCartoon):
+        # 只给 Charge 节点：原版 ChargeCartoon.OnArrive（扣弹、TrueUsePerform、WeaponFire、等级 > 0 时 Trigger）之后记下蓄力比例，
+        # 后面节点的 charge 插值用它（客户端同一个量化值：SkillMath.FromWire(ToWire(等级 / 最大等级))）
+        oSuper = getattr(oBase, 'OnArrive', None)
+        if oSuper is not None:
+            oSuper.__func__(cls, oSkill, dCartoon)
+        try:
+            iLevel = int(dCartoon.get('ChargeLevel', 0) or 0)
+            iMax = int(dCartoon.get('MaxChargeLevel', 0) or 0) or max(1, cls._gf_fixed.get('max_level', 1))
+            dState = _cache(oSkill)
+            dState['charge_level'] = iLevel
+            dState['charge'] = S.charge_from_wire(S.charge_to_wire(float(iLevel) / iMax))
+            dState['charge_from'] = 'node'
+            fire_diag('charge-%d' % iSID, 'logic charge sid=%d level=%d/%d ratio=%.3f' % (iSID, iLevel, iMax, dState['charge']))
+        except Exception:
+            _log.write('GFDIAG fire logic charge-error sid=%d\n%s' % (iSID, traceback.format_exc()))
+
     dBody = dict(dNode['helpers'])
     dBody.update({
         '__module__': sModName,
@@ -701,7 +826,12 @@ def _make_node_class(iSID, iIndex, dNode, sModName):
         'direction': classmethod(direction),
         'hits': classmethod(hits),
         'pellet_scale': classmethod(lambda cls, oSkill: pellet_scale(oSkill)),   # 霰弹：当前这发的距离衰减倍数
+        'chain': classmethod(lambda cls, oSkill: _cur_loop(oSkill)),             # per_trajectory：当前是第几条链（第几发弹丸）
+        '_gf_weapon': False,
+        '_gf_spawn': None,
     })
+    if dNode['kind'] == 'Charge':
+        dBody['OnArrive'] = classmethod(OnArrive)
     return type('CCartoon%d' % iIndex, (oBase,), dBody)
 
 
@@ -723,9 +853,41 @@ def build(decl):
     oAuthor = decl['cls']
     dCb = dSpec['callbacks']
     oRoot = lClasses[0]
+    sKind = dSpec.get('kind', 'active')
+    bWeapon = sKind in S.WEAPON_KINDS
+    bPerTraj = dSpec.get('per_trajectory', False)
+    iFan = S.fan_index(sKind)
+
+    def spawn(oSkill, iIndex, iChain):
+        """建第 iIndex 个节点：per_trajectory 的分叉节点按游戏的弹丸数（cl_action.GetTrajectory，与客户端 CArgBase.GetTrajectory 同源）建多条链，
+        链号 = Init 的 index（= LoopID）；其余节点沿用上一个节点的链号。casting 按 _skillspec.node_casting（两层同值）。"""
+        oNode = lClasses[iIndex]
+        iCasting = S.node_casting(sKind, iIndex)
+        if bPerTraj and iIndex == iFan:
+            try:
+                iRaw = _game('cl_action').GetTrajectory(oSkill)
+            except Exception:
+                iRaw = 1
+                _log.write('GFDIAG fire logic trajectory-error sid=%d\n%s' % (iSID, traceback.format_exc()))
+            iN = S.trajectory_count(iRaw)
+            fire_diag('fan-%d' % iSID, 'logic fan sid=%d node=%d trajectory=%s chains=%d' % (iSID, iIndex, iRaw, iN))
+            for k in range(iN):
+                oNode.Init(oSkill, {}, iCasting, k)
+            return
+        oNode.Init(oSkill, {}, iCasting, iChain)
+
+    for oNode in lClasses:
+        oNode._gf_weapon = bWeapon
+        oNode._gf_spawn = spawn
 
     def Action(oSkill):
         diag('action-%d' % iSID, 'logic Action sid=%d' % iSID)
+        if bWeapon:
+            # 武器技能：原版射击方式类每发调一次 InitSkill；不参与 @skill 之间的阻塞 / 打断，也没有形态 / 资源（冷却、弹药由 attack.CPerform 管）
+            fire_diag('action-%d' % iSID, 'logic action sid=%d kind=%s per_trajectory=%s' % (iSID, sKind, bPerTraj), 10)
+            _call_author(iSID, '-', 'Start', dCb.get('Start'), oAuthor, oSkill)
+            spawn(oSkill, 0, 0)
+            return
         if iSID in g_ModeHooks['enter']:
             from . import _mode
             try:
@@ -741,7 +903,7 @@ def build(decl):
         _call_author(iSID, '-', 'Start', dCb.get('Start'), oAuthor, oSkill)
         _interrupt_others(oSkill, iSID)
         _register_active(oSkill, iSID)
-        oRoot.Init(oSkill, {}, 1, 0)
+        spawn(oSkill, 0, 0)
 
     def End(oSkill):
         diag('skill-end-%d' % iSID, 'logic skill-end sid=%d' % iSID)
@@ -753,11 +915,19 @@ def build(decl):
         _unregister_active(oSkill)
         _call_author(iSID, '-', 'Halt', dCb.get('Halt'), oAuthor, oSkill)
 
+    lCacheIndex = [getattr(_game('cl_commondefines'), 'SKILLCACHE_EXTRATRAJECTORY', 14)] if bPerTraj else []
+
     def GetSkillCacheIndex():
-        return []
+        # per_trajectory：同原版 p9002，客户端在技能缓存里报"额外弹丸"（Trajectory 的小数部分掷出来的那一发），两层 GetTrajectory 因此同数
+        return list(lCacheIndex)
 
     oMod.Action, oMod.End, oMod.Halt, oMod.GetSkillCacheIndex = Action, End, Halt, GetSkillCacheIndex
     D = _game('cl_commondefines')
+    if bWeapon:
+        oMod.CPerform = _weapon_perform(decl, dSpec, sModName, Action, Halt, End)
+        setattr(oMod, OURS, True)
+        decl['built'] = oMod
+        return oMod
     oPerformBase = _game('cl_perform.commonative').CPerform
     dAttrs = dict(dSpec['attrs'])
     # 充能：MaxCover 格，每格冷却 ColdTime（一格冷却完接着下一格），两次使用最少间隔 UseInterval（都是 1/100 秒）
@@ -804,6 +974,44 @@ def build(decl):
     setattr(oMod, OURS, True)
     decl['built'] = oMod
     return oMod
+
+
+def _weapon_perform(decl, dSpec, sModName, Action, Halt, End):
+    """武器技能的 CPerform：基类按 kind 取 cl_perform.attack 的 CPerform / CChargePerform / CContinuousPerform（m_PFType 随之是
+    PF_TYPE_SHOOT / CHARGE / CONSHOOT，与客户端 attackdata.PerformType 一致）；字段照原版 p9002 / p9505 / p9402。"""
+    from . import _apply
+    iSID = decl['sid']
+    sKind = dSpec['kind']
+    oBase = getattr(_game('cl_perform.attack'), S.KIND_BASE[sKind])
+    dAttrs = dict(dSpec['attrs'])
+    dBaseAttr = {'ColdTime': 0, 'AttDistance': 0, 'ChargeTime': 0}
+    dBaseAttr.update(dAttrs.pop('m_BaseAttrData', {}))
+    dBody = {
+        '__module__': sModName,
+        'm_SID': iSID,
+        'm_Name': _apply._pick_name(decl['meta'].get('name')) or ('skill%d' % iSID),
+        'm_ExtPerform': (),
+        'm_HaltInfo': {},
+        'm_IgnoreHalt': {},
+        'm_ActionInfo': {1: Action},
+        'm_HaltActionInfo': {1: Halt},
+        'm_EndActionInfo': {1: End},
+        'm_BaseAttrData': dBaseAttr,
+        'm_BulletUse': 1,
+        'm_ForbidRule': S.WEAPON_FORBID_RULE,
+        'm_CheckForbid': getattr(_game('cl_commondefines'), 'FORBID_ATTACK', S.WEAPON_CHECK_FORBID),
+        'm_PassRule': {},
+    }
+    dBody.update(dAttrs)
+    return type('CPerform', (oBase,), dBody)
+
+
+def kind_of(iSID):
+    """平台 @skill 的 kind（不是 @skill 返回 None）。"""
+    dDecl = find_decl(iSID)
+    if dDecl is None:
+        return None
+    return (dDecl['meta'].get('kind') or 'active')
 
 
 def check_free(iSID):
@@ -866,4 +1074,13 @@ def inspect_skill(sid):
     dInfo['charges'] = oCls.m_BaseAttrData.get('MaxCover')
     dInfo['interval'] = oCls.m_BaseAttrData.get('UseInterval')
     dInfo['nodes'] = [{'sid': c.m_SID, 'id': S.node_id(c.m_SID), 'kind': c._gf_kind, 'name': c._gf_name} for c in node_classes(oMod)]
+    dInfo['kind'] = 'active'
+    for dDecl in _registry.declarations('skill'):
+        if dDecl['sid'] == sid and 'spec' in dDecl:
+            dInfo['kind'] = dDecl['spec'].get('kind', 'active')
+            dInfo['per_trajectory'] = dDecl['spec'].get('per_trajectory', False)
+    if dInfo['kind'] in S.WEAPON_KINDS:
+        dInfo['bullet_use'] = getattr(oCls, 'm_BulletUse', None)
+        dInfo['check_forbid'] = getattr(oCls, 'm_CheckForbid', None)
+        dInfo['cache_index'] = oMod.GetSkillCacheIndex()
     return dInfo

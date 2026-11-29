@@ -190,6 +190,7 @@ def _validate(decls):
                 raise DeclarationError(d["path"], d["lineno"],
                                        "weapon %d 声明了 inscribable，但它的 base 链没有通到 %d（只有基础武器能这样用）" % (d["sid"], BASE_WEAPON_SID))
     _check_extra_skills(decls)
+    _check_weapon_skills(decls)
     _check_scratch_heroes(decls)
     _check_modes(decls)
     _check_resources(decls)
@@ -225,6 +226,110 @@ def _check_extra_skills(decls):
                 if key in keys:
                     raise DeclarationError(d["path"], d["lineno"], "extra_skills 的键 %r 重复（技能 %d 与 %d）" % (key, keys[key], sid))
                 keys[key] = sid
+
+
+def _check_weapon_skills(decls):
+    """武器技能（@skill(kind=shoot / charge / continuous)）与武器槽的配合：
+    * 武器槽（skills= / fire=）里放本 mod 的 @skill 时它必须是武器技能，trigger 要与它的 kind 相配（base 武器没写 trigger 时沿用 base 槽的，无法静态核对）；
+    * 英雄的按键 / 额外技能 / 展示位、形态的按键与 enter 不能引用武器技能（它没有按键与冷却，由武器的射击方式类驱动）。"""
+    kinds = {d["sid"]: d.get("skill_kind", "active") for d in decls if d["kind"] == "skill"}
+
+    def kind_of(sid):
+        return kinds.get(sid)
+
+    for d in decls:
+        if d["kind"] == "weapon" and d.get("template") is not None:
+            d["fire"] = _spec_call_decl(d, S.check_fire, "weapon %d" % d["sid"], d["fire"], kind_of)
+        elif d["kind"] in ("weapon", "patch_weapon"):
+            for slot, entry in sorted(d["skills"].items()):
+                k = kind_of(entry["skill"])
+                if k == "active":
+                    raise DeclarationError(d["path"], d["lineno"], "weapon %d 槽 %d 的技能 %d 是英雄技能（kind=\"active\"），武器槽要用 kind=\"shoot\" / \"charge\" / \"continuous\" 的 @skill"
+                                           % (d["sid"], slot, entry["skill"]))
+                if k is not None and entry["trigger"] is None:
+                    raise DeclarationError(d["path"], d["lineno"], "weapon %d 槽 %d 放的是武器技能 %d：要写 trigger（与它的 kind=\"%s\" 相配）" % (d["sid"], slot, entry["skill"], k))
+                if k is not None:
+                    _spec_call_decl(d, S.check_trigger, "weapon %d 槽 %d" % (d["sid"], slot), entry["trigger"], k)
+    refs = []
+    for d in decls:
+        if d["kind"] == "hero":
+            refs += [(d, "extra_skills", one["skill"]) for one in d.get("extra_skills") or []]
+            refs += [(d, "keys", b["skill"]) for b in (d.get("keys") or {}).values() if b.get("skill") is not None]
+            refs += [(d, "slots", v) for v in (d.get("slots") or {}).values()]
+            refs += [(d, "career_skills", v) for v in d.get("career_skills") or []]
+        elif d["kind"] == "mode":
+            refs.append((d, "enter", d["enter"]))
+            refs += [(d, "keys", b["skill"]) for b in (d.get("keys") or {}).values() if isinstance(b, dict) and b.get("skill") is not None]
+    for d, where, sid in refs:
+        if kind_of(sid) in S.WEAPON_KINDS:
+            raise DeclarationError(d["path"], d["lineno"], "%s %s 的 %s 引用了武器技能 %d（kind=\"%s\"）：武器技能只能放进 @weapon 的槽" % (d["kind"], d["sid"], where, sid, kind_of(sid)))
+
+
+def _collect_skill_bundles(src_dir, decls):
+    """@skill 节点的 visual / trail 与 effect 步骤里的 mod:<相对路径>.bundle#<资源名>：资源包文件必须在 mod 目录里，原样带进产物。"""
+    out = set()
+
+    def refs_of(show):
+        for steps in (show or {}).values():
+            for st in steps:
+                if st.get("do") == "effect":
+                    yield st.get("path")
+
+    for d in decls:
+        if d["kind"] != "skill":
+            continue
+        values = list(refs_of(d["show"]))
+        for n in d["nodes"]:
+            values += [n["params"].get(k) for k in ("visual", "trail")]
+            values += list(refs_of(n["show"]))
+        for v in values:
+            ref = S.mod_bundle_of(v)
+            if ref is None:
+                continue
+            try:
+                norm = _inside(src_dir, ref[0], "资源包", "mod 目录")
+            except _ModelError as e:
+                raise DeclarationError(d["path"], d["lineno"], str(e))
+            if not os.path.isfile(os.path.join(src_dir, norm)):
+                raise DeclarationError(d["path"], d["lineno"], "skill %d 引用的资源包不存在: %s" % (d["sid"], ref[0]))
+            out.add(norm)
+    return sorted(out)
+
+
+def _weapon_client(d):
+    """client.json 的武器行。template 武器多三项：fire（ItemSkillInfo 每槽的 HitSkill / HitSkillType / ContMaxCnt / ContCD / TriggerName）、
+    ammo（BulletInfo 的弹种 / 弹匣 / 换弹时长）与 fly（BulletFlyInfo 的 BulletSpeed / AttDis）；base 填模板号（加载器按它克隆行、沿用命中特效）。"""
+    row = {"sid": d["sid"], "base": d["base"], "name": d["name"], "desc": d["desc"],
+           "skills": {str(k): d["skills"][k] for k in sorted(d["skills"])},
+           "effects": d["effects"], "model": d.get("model_data"),
+           **({"inscribable": True} if d.get("inscribable") else {})}
+    if d.get("template") is not None:
+        row["template"] = d["template"]
+        row["fire"] = {str(k): dict(v, cont_cd=S.burst_cd(v["burst_interval"])[0]) for k, v in sorted(d["fire"].items())}
+        if d.get("ammo") is not None:
+            a = d["ammo"]
+            row["ammo"] = {"type": a["type"], "clip": a["clip"], "fill_time": int(round(a["reload_time"] * 100)),
+                           "reload_skill": S.RELOAD_SKILL, "dual_reload_skill": S.DUAL_RELOAD_SKILL}
+        row["fly"] = {"bullet_speed": d["stats"]["BulletSpeed"], "att_dis": d["stats"]["AttDis"]}
+    return row
+
+
+def _skill_client(d):
+    """client.json 的技能行（节点图、按键、冷却、图标）。武器技能多 kind / per_trajectory / bullet_use；英雄技能的行与以前相同。"""
+    row = {"sid": d["sid"], "key": d["key"], "name": d["name"], "desc": d["desc"], "icon": d["icon"], "cooldown": d["cooldown"],
+           "hold": d["hold"], "charge_time": d["charge_time"], "charges": d["charges"], "interval": d["interval"],
+           **({"cost": {k: (-1 if v == "full" else v) for k, v in d["cost"].items()}} if d["cost"] else {}),
+           **({"aim": d["aim"]} if d["aim"] else {}),
+           "blocking": d["blocking"], "cancel_by": d["cancel_by"], "hold_move_scale": d["hold_move_scale"],
+           "forbid_rule": d["forbid_rule"], "show": d["show"],
+           "nodes": [{"index": n["index"], "name": n["name"], "kind": n["kind"], "params": n["params"], "charge": n["charge"], "show": n["show"]}
+                     for n in d["nodes"]]}
+    if d.get("skill_kind", "active") != "active":
+        row["kind"] = d["skill_kind"]
+        row["per_trajectory"] = d["per_trajectory"]
+        row["bullet_use"] = d["bullet_use"]
+        row["pf_type"] = S.KIND_PF_TYPE[d["skill_kind"]]
+    return row
 
 
 def hero_career(d):
@@ -1070,7 +1175,7 @@ def build(src_dir, out_dir, compile_file=None, hero_check=_default_hero_check):
 
     modules = sorted(m for m in (_module_name(rel) for _, rel in sources) if m)
     assets, generated = _collect_models(src_dir, decls)
-    assets = sorted(set(assets) | set(_collect_levels(src_dir, decls)) | set(_collect_skill_icons(src_dir, decls)) | set(effects.collect_icons(src_dir, decls))
+    assets = sorted(set(assets) | set(_collect_levels(src_dir, decls)) | set(_collect_skill_icons(src_dir, decls)) | set(effects.collect_icons(src_dir, decls)) | set(_collect_skill_bundles(src_dir, decls))
                     | _collect_hero_models(src_dir, decls, hero_check))
     assets = sorted(set(assets) | set(modmeta.validate(meta, src_dir)))   # 预览图随构建带上
     _check_hand_states(decls)
@@ -1089,13 +1194,7 @@ def build(src_dir, out_dir, compile_file=None, hero_check=_default_hero_check):
             for d in sorted((d for d in decls if d["kind"] == "patch_weapon"),
                             key=lambda d: (d["sid"], d["rel"], d["lineno"]))
         ],
-        "weapons": [
-            {"sid": d["sid"], "base": d["base"], "name": d["name"], "desc": d["desc"],
-             "skills": {str(k): d["skills"][k] for k in sorted(d["skills"])},
-             "effects": d["effects"], "model": d.get("model_data"),
-             **({"inscribable": True} if d.get("inscribable") else {})}
-            for d in sorted((d for d in decls if d["kind"] == "weapon"), key=lambda d: d["sid"])
-        ],
+        "weapons": [_weapon_client(d) for d in sorted((d for d in decls if d["kind"] == "weapon"), key=lambda d: d["sid"])],
         "monsters": [
             # shape：模型号。声明了 model 的怪物是 sid + 10000（自己的），否则取 Config.m_Shape（可为 null，沿用 base 的）
             {"sid": d["sid"], "base": d["base"], "name": d["name"],
@@ -1115,18 +1214,8 @@ def build(src_dir, out_dir, compile_file=None, hero_check=_default_hero_check):
         if h["kind"] == "hero":
             h["grade_decls"] = [g for g in decls if g["kind"] == "grade" and g["hero"] == h["sid"]]
     heroes = [_hero_client(d) for d in sorted((d for d in decls if d["kind"] == "hero"), key=lambda d: d["sid"])]
-    skills = [
-        # 客户端那一半：节点图（种类、固定参数、蓄力区间、表现）、按键、冷却、图标。逻辑层回调（Hit 等）不进 client.json
-        {"sid": d["sid"], "key": d["key"], "name": d["name"], "desc": d["desc"], "icon": d["icon"], "cooldown": d["cooldown"],
-         "hold": d["hold"], "charge_time": d["charge_time"], "charges": d["charges"], "interval": d["interval"],
-         **({"cost": {k: (-1 if v == "full" else v) for k, v in d["cost"].items()}} if d["cost"] else {}),
-         **({"aim": d["aim"]} if d["aim"] else {}),
-         "blocking": d["blocking"], "cancel_by": d["cancel_by"], "hold_move_scale": d["hold_move_scale"],
-         "forbid_rule": d["forbid_rule"], "show": d["show"],
-         "nodes": [{"index": n["index"], "name": n["name"], "kind": n["kind"], "params": n["params"], "charge": n["charge"], "show": n["show"]}
-                   for n in d["nodes"]]}
-        for d in sorted((d for d in decls if d["kind"] == "skill"), key=lambda d: d["sid"])
-    ]
+    # 客户端那一半：节点图（种类、固定参数、蓄力区间、表现）、按键、冷却、图标。逻辑层回调（Hit 等）不进 client.json
+    skills = [_skill_client(d) for d in sorted((d for d in decls if d["kind"] == "skill"), key=lambda d: d["sid"])]
     if skills:                             # 没有 @skill 的 mod 的 client.json 保持不变
         client["skills"] = skills
     modes = [{"id": d["sid"], "enter": d["enter"], "exit_key": d["exit_key"], "keys": d["keys"], "forbid": d["forbid"], "show": d["show"]}

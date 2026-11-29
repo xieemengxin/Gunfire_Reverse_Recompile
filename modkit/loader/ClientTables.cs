@@ -37,6 +37,66 @@ static class ClientTables
         row.ItemSkillInfo = copy;
     }
 
+    /// <summary>
+    ///     @weapon(template=...) 的行：克隆模板行（外形号、准星、动作、音效沿用）后，开火槽 ItemSkillInfo 整个按 fire 重写（只留声明的槽，每槽从模板的第一个槽克隆，
+    ///     HitSkill / HitSkillType / ContMaxCnt / ContCD / TriggerName 按声明，副槽 / 铭刻技能 / 按下技能清零），BulletInfo[0]、BulletFlyInfo[0] 换成声明的值。
+    ///     改的都是副本，模板行本身不动。不用 foreach 遍历游戏的字典（槽号是 0 起的小整数，按范围探测）。
+    /// </summary>
+    static void ApplyTemplate(DataHelper.itemdataclass row, WeaponRow w)
+    {
+        if (w.Template == 0) return;
+        DataHelper.SItemSkillInfoSub proto = null;
+        for (var k = 0; k < 8 && proto == null && row.ItemSkillInfo != null; k++)
+            if (row.ItemSkillInfo.ContainsKey(k)) proto = row.ItemSkillInfo[k];
+        var info = new Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.SItemSkillInfoSub>();
+        foreach (var (slot, f) in w.Fire)
+        {
+            var sub = proto != null ? proto.MemberwiseClone().Cast<DataHelper.SItemSkillInfoSub>() : new DataHelper.SItemSkillInfoSub();
+            sub.HitSkill = f.Skill;
+            sub.HitSkillType = f.Trigger;
+            sub.ContMaxCnt = f.Burst;
+            sub.ContCD = f.ContCD;
+            sub.TriggerName = f.Name ?? "";
+            sub.SecondaryHitSkill = 0;
+            sub.SecondaryHitSkillType = "";
+            sub.InscriptionSkill = 0;
+            sub.OnDownSkill = 0;
+            sub.ShootNumResetTime = 0;
+            info[slot] = sub;
+        }
+
+        row.ItemSkillInfo = info;
+        if (w.Ammo != null && row.BulletInfo != null && row.BulletInfo.ContainsKey(0))
+        {
+            var b = row.BulletInfo[0].MemberwiseClone().Cast<DataHelper.SBulletInfoSub>();
+            b.BulletType = w.Ammo.Type;
+            b.MagazineCapacity = w.Ammo.Clip;
+            b.FillTime = w.Ammo.FillTime;
+            b.ReloadSkill = w.Ammo.ReloadSkill;
+            b.DualReloadSkill = w.Ammo.DualReloadSkill;
+            var bi = new Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.SBulletInfoSub>();
+            bi[0] = b;
+            row.BulletInfo = bi;
+        }
+
+        if (w.FlySpeed > 0 && row.BulletFlyInfo != null && row.BulletFlyInfo.ContainsKey(0))
+        {
+            var fl = row.BulletFlyInfo[0].MemberwiseClone().Cast<DataHelper.SBulletFlyInfoSub>();
+            fl.BulletSpeed = (int)Math.Round(w.FlySpeed);
+            fl.AttDis = (int)Math.Round(w.FlyDis);
+            var fi = new Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.SBulletFlyInfoSub>();
+            fi[0] = fl;
+            row.BulletFlyInfo = fi;
+        }
+
+        SkillDiag.Log("fire-template-" + w.Sid, $"fire template-row weapon={w.Sid} template={w.Template} slots={string.Join(",", Slots(w))} ammo={(w.Ammo != null ? w.Ammo.Type + "x" + w.Ammo.Clip : "template")} fly={w.FlySpeed:0}/{w.FlyDis:0}", 3);
+    }
+
+    static IEnumerable<string> Slots(WeaponRow w)
+    {
+        foreach (var (slot, f) in w.Fire) yield return $"{slot}:{f.Skill}/{f.Trigger}";
+    }
+
     /// <summary>技能的两张参数表：从 base 行克隆。</summary>
     public static void InjectAttackData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.attackdataclass> table, string source)
     {
@@ -393,6 +453,7 @@ static class ClientTables
                 if (name != null) row.Name = name;
                 if (desc != null) row.Desc = desc;
                 ApplySkills(row, w.Sid, w.Skills);
+                ApplyTemplate(row, w);
                 Looks.Register(mod, w, row);
                 table[w.Sid] = row;
                 added++;
@@ -522,18 +583,27 @@ static class AttackTablePatch
 {
     [HarmonyPostfix]
     [HarmonyPatch(nameof(TableData.attackdata.GetData))]
-    static void GetData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.attackdataclass> __result) =>
+    static void GetData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.attackdataclass> __result)
+    {
         ClientTables.InjectAttackData(__result, "GetData");
+        ModSkills.InjectAttackRows(__result, "attackdata.GetData", null, true);      // 武器技能（@skill(kind=...)）的行：与原版武器技能同表
+    }
 
     [HarmonyPostfix]
     [HarmonyPatch(nameof(TableData.attackdata.GetNormalData))]
-    static void GetNormalData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.attackdataclass> __result) =>
+    static void GetNormalData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.attackdataclass> __result)
+    {
         ClientTables.InjectAttackData(__result, "GetNormalData");
+        ModSkills.InjectAttackRows(__result, "attackdata.GetNormalData", null, true);      // 武器技能（@skill(kind=...)）的行：与原版武器技能同表
+    }
 
     [HarmonyPostfix]
     [HarmonyPatch(nameof(TableData.attackdata.GetPressData))]
-    static void GetPressData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.attackdataclass> __result) =>
+    static void GetPressData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.attackdataclass> __result)
+    {
         ClientTables.InjectAttackData(__result, "GetPressData");
+        ModSkills.InjectAttackRows(__result, "attackdata.GetPressData", null, true);      // 武器技能（@skill(kind=...)）的行：与原版武器技能同表
+    }
 }
 
 [HarmonyPatch(typeof(TableData.skillinfo))]

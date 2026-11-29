@@ -25,6 +25,23 @@ public sealed class WeaponRow
     public int EffectsFrom;   // 命中特效沿用哪把武器的；0 表示沿用 Base
     public ModelSpec Model;                              // null 表示沿用 base 的外形号与外观
     public bool Inscribable;  // 基础武器（初始武器位）声明了可带铭刻：背包界面据此启用三卡版式
+    public int Template;      // @weapon(template=...)：从零生成的武器（Base 同为模板号）；0 = base 武器
+    public SortedDictionary<int, FireSlot> Fire = new();   // template 武器的开火槽（ItemSkillInfo 整个重写）
+    public AmmoSpec Ammo;                                  // template 武器的弹匣与换弹；null = 沿用模板的
+    public double FlySpeed, FlyDis;                        // template 武器的 BulletFlyInfo（BulletSpeed / AttDis，与逻辑层 stats 同值）
+}
+
+/// <summary>template 武器的一个开火槽：ItemSkillInfo[槽] 的 HitSkill / HitSkillType / ContMaxCnt / ContCD / TriggerName。</summary>
+public sealed class FireSlot
+{
+    public int Skill, Burst = 1, ContCD;
+    public string Trigger, Name = "";
+}
+
+/// <summary>template 武器的 BulletInfo[0]。</summary>
+public sealed class AmmoSpec
+{
+    public int Type, Clip, FillTime, ReloadSkill = 1003, DualReloadSkill = 1004;
 }
 
 /// <summary>对一把游戏原有武器的修改（客户端一侧：名称、描述、攻击槽、命中特效）。</summary>
@@ -149,6 +166,19 @@ public sealed class SkillRow
     public Dictionary<string, List<SkillStep>> Show = new(StringComparer.Ordinal);   // start / end
     public List<SkillNodeRow> Nodes = new();
     public string ModDir;
+    public string Kind = "active";               // active（英雄技能）/ shoot / charge / continuous（武器技能：原版射击方式类驱动，不绑键）
+    public bool PerTrajectory;                   // 按武器弹丸数建多条节点链
+    public int BulletUse = 1;                    // 每发扣的子弹（attackdata.EatBullet，逻辑层 m_BulletUse 同值）
+    public string PfType;                        // attackdata.PerformType（PF_TYPE_SHOOT / CHARGE / CONSHOOT）
+    public bool IsWeapon => Kind != "active";
+}
+
+/// <summary>节点参数绑定武器属性（W("属性")）：值 = 属性 × Scale + Add（取不到用 Default），夹到 [Min, Max]，整数参数取整（_skillspec.w_value）。</summary>
+public sealed class WBinding
+{
+    public string Attr;
+    public double Scale = 1, Add, Default, Min, Max;
+    public bool IsInt;
 }
 
 /// <summary>按键绑定：技能 SID（null 表示只吃掉这个原版键、不放技能）与技能不可用时的处理（swallow / vanilla）。</summary>
@@ -196,6 +226,7 @@ public sealed class SkillNodeRow
     public Dictionary<string, bool> Flag = new(StringComparer.Ordinal);
     public Dictionary<string, (double Lo, double Hi)> Charge = new(StringComparer.Ordinal);
     public Dictionary<string, List<SkillStep>> Show = new(StringComparer.Ordinal);   // start / hit / end
+    public Dictionary<string, WBinding> W = new(StringComparer.Ordinal);            // 绑定武器属性的参数
 }
 
 public sealed class SkillStep
@@ -458,11 +489,41 @@ public static class ModScanner
                     }
 
                     ReadSkills(w, row.Skills);
+                    ReadTemplate(w, row);
                     mod.Weapons.Add(row);
                 }
         }
 
         return mod;
+    }
+
+    /// <summary>template 武器的 fire / ammo / fly（SDK _weapon_client）。</summary>
+    static void ReadTemplate(JsonElement w, WeaponRow row)
+    {
+        if (!w.TryGetProperty("template", out var t) || t.ValueKind != JsonValueKind.Number) return;
+        row.Template = t.GetInt32();
+        if (w.TryGetProperty("fire", out var fire) && fire.ValueKind == JsonValueKind.Object)
+            foreach (var slot in fire.EnumerateObject())
+                row.Fire[int.Parse(slot.Name)] = new FireSlot
+                {
+                    Skill = slot.Value.GetProperty("skill").GetInt32(),
+                    Trigger = Str(slot.Value, "trigger"),
+                    Burst = slot.Value.TryGetProperty("burst", out var b) && b.ValueKind == JsonValueKind.Number ? b.GetInt32() : 1,
+                    ContCD = slot.Value.TryGetProperty("cont_cd", out var cd) && cd.ValueKind == JsonValueKind.Number ? cd.GetInt32() : 0,
+                    Name = Str(slot.Value, "name") ?? ""
+                };
+        if (w.TryGetProperty("ammo", out var a) && a.ValueKind == JsonValueKind.Object)
+            row.Ammo = new AmmoSpec
+            {
+                Type = a.GetProperty("type").GetInt32(), Clip = a.GetProperty("clip").GetInt32(), FillTime = a.GetProperty("fill_time").GetInt32(),
+                ReloadSkill = a.TryGetProperty("reload_skill", out var rs) ? rs.GetInt32() : 1003,
+                DualReloadSkill = a.TryGetProperty("dual_reload_skill", out var ds) ? ds.GetInt32() : 1004
+            };
+        if (w.TryGetProperty("fly", out var fl) && fl.ValueKind == JsonValueKind.Object)
+        {
+            row.FlySpeed = fl.GetProperty("bullet_speed").GetDouble();
+            row.FlyDis = fl.GetProperty("att_dis").GetDouble();
+        }
     }
 
     static SkillRow ReadSkillRow(JsonElement k, string dir)
@@ -480,7 +541,11 @@ public static class ModScanner
             Charges = k.TryGetProperty("charges", out var cg) && cg.ValueKind == JsonValueKind.Number ? cg.GetInt32() : 1,
             Interval = k.TryGetProperty("interval", out var iv) && iv.ValueKind == JsonValueKind.Number ? iv.GetDouble() : 0,
             ForbidRule = k.TryGetProperty("forbid_rule", out var fr) && fr.ValueKind == JsonValueKind.Number ? fr.GetInt32() : 0,
-            ModDir = dir
+            ModDir = dir,
+            Kind = Str(k, "kind") ?? "active",
+            PerTrajectory = k.TryGetProperty("per_trajectory", out var pt) && pt.ValueKind == JsonValueKind.True,
+            BulletUse = k.TryGetProperty("bullet_use", out var bu) && bu.ValueKind == JsonValueKind.Number ? bu.GetInt32() : 1,
+            PfType = Str(k, "pf_type")
         };
         ReadShow(k, row.Show);
         if (k.TryGetProperty("aim", out var aim) && aim.ValueKind == JsonValueKind.Object)
@@ -513,6 +578,17 @@ public static class ModScanner
                             case JsonValueKind.String: node.Str[p.Name] = p.Value.GetString(); break;
                             case JsonValueKind.True: node.Flag[p.Name] = true; break;
                             case JsonValueKind.False: node.Flag[p.Name] = false; break;
+                            case JsonValueKind.Object when p.Value.TryGetProperty("w", out var wa):
+                            {
+                                var pv = p.Value;
+                                double WD(string key, double def) => pv.TryGetProperty(key, out var x) && x.ValueKind == JsonValueKind.Number ? x.GetDouble() : def;
+                                node.W[p.Name] = new WBinding
+                                {
+                                    Attr = wa.GetString(), Scale = WD("scale", 1), Add = WD("add", 0), Default = WD("default", 0), Min = WD("min", double.MinValue),
+                                    Max = WD("max", double.MaxValue), IsInt = pv.TryGetProperty("int", out var wi) && wi.ValueKind == JsonValueKind.True
+                                };
+                                break;
+                            }
                         }
                 if (n.TryGetProperty("charge", out var ch) && ch.ValueKind == JsonValueKind.Object)
                     foreach (var p in ch.EnumerateObject())

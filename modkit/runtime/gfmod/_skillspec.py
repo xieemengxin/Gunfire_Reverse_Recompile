@@ -118,6 +118,9 @@ def check_mode_forbid(where, names):
     return out
 
 
+RAY_HITSCAN = 500.0          # RayCast 速度等于它 = 命中扫描（客户端 CRT_EXTCHECK_ONE_DISTANCE，一帧打完）；两层同值
+PROJECTILE_CARRIER = 'Res/Effects/Prefabs/weapon/9512/9512_trail'    # 原版"萤火"会反弹的爆炸箭（ThrowByPower，hitStaticOver=False）的弹体预制体
+GFMOD_VISUALS = ('gfmod:orb', 'gfmod:beam')        # 加载器程序生成的表现（不需要资源）
 # 节点原语：参数名 -> (类型, 缺省值（None 表示必填）, 能否按蓄力插值, 取值范围或枚举)
 PRIMITIVES = {
     'WinkPos': {                                   # 冲刺：沿准星水平方向位移，路径上命中；逻辑层登记冲刺校验
@@ -148,6 +151,8 @@ PRIMITIVES = {
         'offset': ('float', 0.0, True, (0.0, 20.0)),          # center=front 时，中心在准星水平方向前方多远
         'target': ('enum', 'enemy', False, ('enemy', 'all')),
         'pierce_static': ('bool', False, False, None),
+        'explosion': ('bool', False, False, None),            # 算"爆炸"：两层都按爆炸处理（逻辑层 explosion=True 发爆炸消息；武器技能伤害用 fx.weapon_damage(explosion=True)）
+        'multiple_explode': ('bool', False, False, None),     # 吃武器的"多重爆炸"属性（MultipleExplodeCnt，铭刻会加）：两层同一个开关，原版爆炸弹都开
     },
     'RayCast': {                                   # 瞬发射线（命中扫描）：从镜头中心朝准星，第一帧打完；命中敌人调 Hit，打到地形算命中点
         'distance': ('float', 60.0, True, (1.0, 200.0)),
@@ -157,6 +162,47 @@ PRIMITIVES = {
         'spread': ('float', 4.5, False, (0.0, 30.0)),         # 散布半角（度）
         'falloff': ('float', 1.0, False, (0.0, 1.0)),         # 伤害随距离线性衰减到射程处的这个倍数（1 = 不衰减；作者在 Hit 里用 cls.pellet_scale(skill)）
         'target': ('enum', 'enemy', False, ('enemy', 'all')),
+        'speed': ('float', RAY_HITSCAN, True, (1.0, RAY_HITSCAN)),   # 飞行速度（米/秒）；500 = 命中扫描（一帧打完），更小 = 有飞行时间的直线弹（两层同一个速度）
+        'visual': ('visual', '', False, None),               # 弹体：'' 无 / 'Res/…' 原版预制体 / 'gfmod:orb' 程序生成的光球 / 'mod:<包>.bundle#<资源名>'
+        'trail': ('visual', '', False, None),                # 拖尾（同上的写法；gfmod:orb 自带拖尾）
+        'color': ('color', '#ffd27a', False, None),          # gfmod:* 程序表现的颜色
+        'size': ('float', 0.12, False, (0.01, 2.0)),          # gfmod:orb 的直径（米）
+        'trail_time': ('float', 0.15, False, (0.0, 2.0)),     # gfmod:orb 拖尾的时长（秒，0 = 不拖尾）
+    },
+    'Projectile': {                                # 抛射弹（两层都是 ThrowByPowerCartoon）：本机客户端用刚体模拟飞行 / 反弹，命中与落点报给逻辑层（原版客户端校验的做法）
+        'speed': ('float', 30.0, True, (1.0, 200.0)),         # 初速（米/秒），朝准星
+        'gravity': ('float', 9.8, True, (-30.0, 80.0)),       # 竖直向下的净加速度（米/秒²）；0 = 直飞，负数 = 上飘
+        'radius': ('float', 0.2, False, (0.02, 3.0)),         # 碰撞半径（米）
+        'bounces': ('int', 0, False, (-1, 20)),               # 撞景物反弹几次后引爆：0 = 第一次碰到景物就结束；-1 = 一直弹到引信时间
+        'bounce': ('float', 0.6, False, (0.0, 1.0)),          # 反弹系数（水平与竖直同值）
+        'fuse': ('float', 3.0, True, (0.05, 30.0)),           # 引信 / 寿命（秒）：到点触发 Trigger 并结束（后面的节点接爆炸）
+        'hit_over': ('bool', True, False, None),              # 碰到敌人就结束（直接命中）
+        'pierce': ('int', 0, False, (0, 10)),                 # hit_over 时最多穿过几个敌人才结束（0 = 碰到第一个就结束）
+        'inner_radius': ('float', 0.0, False, (0.0, 3.0)),    # 内层碰撞球半径（0 = 没有）
+        'target': ('enum', 'enemy', False, ('enemy', 'all')),
+        'carrier': ('visual', PROJECTILE_CARRIER, False, None),   # 承载物理的原版预制体（要带 Rigidbody / SphereCollider / GrenadeTrigger），必须是 Res/ 路径
+        'visual': ('visual', '', False, None),               # 弹体外观：'' = 承载预制体自己的样子；其它写法同 RayCast.visual（这时承载预制体的渲染器关掉）
+        'trail': ('visual', '', False, None),                # 拖尾预制体（ThrowByPower 的 grenadeEffect）
+        'color': ('color', '#ff9a3c', False, None),
+        'size': ('float', 0.3, False, (0.01, 3.0)),
+        'trail_time': ('float', 0.3, False, (0.0, 2.0)),
+    },
+    'Charge': {                                    # 蓄力（两层都是 ChargeCartoon）：只用于 kind="charge" 的第一个节点；按住期间每 interval 秒升一级，松开（原版 AS 蓄力类写 ShootEnd）结束
+        'interval': ('float', 0.1, False, (0.01, 2.0)),       # 每升一级的秒数
+        'max_level': ('int', 10, False, (1, 30)),
+        'per_bullet_cost': ('int', 0, False, (0, 10)),        # 每级消耗的子弹（0 = 按技能的 m_BulletUse 扣一次）
+        'auto_end': ('bool', False, False, None),             # 蓄满自动发射
+        'advance_end': ('bool', True, False, None),           # 允许没蓄满就松开（False 时没蓄满松开会被逻辑层判错打断）
+    },
+    'Beam': {                                      # 持续光束（两层都是 CastingRayCartoon）：只用于 kind="continuous" 的第一个节点；按住期间持续命中，松开结束
+        'distance': ('float', 30.0, True, (1.0, 200.0)),
+        'pierce': ('int', 1, False, (1, 10)),
+        'radius': ('float', 0.0, False, (0.0, 3.0)),          # 0 = 细射线；> 0 = 球形扫掠
+        'cost_bullet': ('bool', True, False, None),           # 持续期间按射速扣子弹（原版持续武器都扣）
+        'target': ('enum', 'enemy', False, ('enemy', 'all')),
+        'visual': ('visual', 'gfmod:beam', False, None),     # 'gfmod:beam' = 平台画的光束；'Res/…' = 原版光束预制体（交给节点）
+        'color': ('color', '#7fe8ff', False, None),
+        'size': ('float', 0.06, False, (0.005, 1.0)),         # gfmod:beam 的宽度（米）
     },
     'JumpCrash': {                                 # 起跳下砸：沿准星水平方向抛物线起跳，过最高点后加速下落，落地结束（后面接 DirectPos center="self" 做落地冲击）
         'up_speed': ('float', 9.0, True, (1.0, 30.0)),        # 起跳竖直速度（米/秒）
@@ -201,7 +247,11 @@ SHOW_EVENTS_SKILL = ('start', 'end', 'hold')
 HOLD_STEPS = ('hand_anim', 'fov')
 SHOW_EVENTS_NODE = ('start', 'hit', 'end')     # 节点的 hit 时间线每个节点只执行一次（第一次命中时），不随命中数叠加
 
-# 表现步骤（只在施放者自己的客户端执行）：参数名 -> (类型, 缺省值, 范围)
+# 表现步骤：参数名 -> (类型, 缺省值, 范围)。缺省只在施放者自己的客户端执行；effect / sound / weapon_anim 可写 for：
+# self = 只有自己、all = 每个客户端（队友也看得到 / 听得到）、others = 只有别人。不写 for 时武器技能（kind != active）按 all，英雄技能按 self
+STEP_FOR = ('self', 'all', 'others')
+STEP_FOR_STEPS = ('effect', 'sound', 'weapon_anim')
+OPTIONAL_STEP_KEYS = ('for',)       # 不写就不补缺省（客户端按技能种类决定）
 STEPS = {
     'weapon_down': {'time': ('float', 0.1, (0.0, 2.0))},
     'weapon_up': {'time': ('float', 0.2, (0.0, 2.0))},
@@ -212,9 +262,12 @@ STEPS = {
     'hitstop': {'time': ('float', 0.06, (0.01, 0.5)), 'scale': ('float', 0.05, (0.0, 1.0))},   # 顿帧：本机时间放慢到 scale 倍，持续 time 秒（真实时间）
     'jump': {'height': ('float', 2.0, (0.2, 8.0))},
     # 特效 / 音效：path 是游戏资源路径或别名（见 FX_ALIASES）；at = self（自己）/ end（本节点的终点：射线命中点、范围检测中心、冲刺终点；技能级时间线是自己）
-    'effect': {'path': ('str', 'explosion', None), 'at': ('enum', 'end', ('self', 'end', 'hits')), 'time': ('float', 2.0, (0.1, 10.0)),
-               'scale': ('float', 1.0, (0.1, 10.0))},
-    'sound': {'path': ('str', 'sound_explosion', None), 'at': ('enum', 'end', ('self', 'end', 'hits'))},   # hits：霰弹每发命中敌人的点（其它节点 = end）
+    'effect': {'path': ('fx', 'explosion', None), 'at': ('enum', 'end', ('self', 'end', 'hits', 'muzzle')), 'time': ('float', 2.0, (0.1, 10.0)),
+               'scale': ('float', 1.0, (0.1, 10.0)), 'for': ('enum', None, STEP_FOR)},
+    'sound': {'path': ('str', 'sound_explosion', None), 'at': ('enum', 'end', ('self', 'end', 'hits', 'muzzle')),   # hits：霰弹每发命中敌人的点（其它节点 = end）
+              'for': ('enum', None, STEP_FOR)},
+    # 武器动画：原版武器技能 CAction 里的两句 —— Animator_SetTrigger(trigger, 武器) 与 TransformAni(clip)；写空串跳过那一句
+    'weapon_anim': {'trigger': ('name', 'Fire', None), 'clip': ('name', 'attack', None), 'for': ('enum', None, STEP_FOR)},
     # 曳光：从屏幕右下（手的位置）到本节点终点的一道快速光线（纯表现，命中仍是瞬时的）
     'tracer': {'time': ('float', 0.08, (0.02, 1.0)), 'width': ('float', 0.08, (0.01, 1.0)), 'color': ('vec3', [1.0, 0.8, 0.35], (0.0, 1.0))},
     # 技能手动画：从零英雄的技能手 Animator 切到 state（模型目录 model.json 的 hand.states 之一），fade 秒交叉淡入。只对自带技能手的英雄有效
@@ -279,6 +332,16 @@ def _check_value(where, name, spec, v):
         if v not in oRange:
             raise SpecError('%s 的 %s 必须是 %s 之一，实际为 %r' % (where, name, ' / '.join(oRange), v))
         return v
+    elif sType == 'visual':
+        if not visual_ok(v):
+            raise SpecError('%s 的 %s 必须是 \'\'、Res/ 开头的原版预制体路径、%s 或 mod:<相对路径>.bundle#<资源名>，实际为 %r'
+                            % (where, name, ' / '.join(GFMOD_VISUALS), v))
+        return v
+    elif sType == 'color':
+        import re
+        if not isinstance(v, str) or not re.match(r'^#[0-9a-fA-F]{6}$', v):
+            raise SpecError('%s 的 %s 必须是 #RRGGBB 颜色，实际为 %r' % (where, name, v))
+        return v.lower()
     lo, hi = oRange
     if not lo <= v <= hi:
         raise SpecError('%s 的 %s 超出范围 [%s, %s]：%r' % (where, name, lo, hi, v))
@@ -314,6 +377,10 @@ def check_node(where, kind, params, charge):
     for sName in sorted(params):
         if sName not in dSpec:
             raise SpecError('%s 没有参数 %r（%s 的参数：%s）' % (where, sName, kind, ' / '.join(sorted(dSpec))))
+        oW = as_w(params[sName])
+        if oW is not None:
+            dFixed[sName] = check_w(where, sName, dSpec[sName], oW)
+            continue
         dFixed[sName] = _check_value(where, sName, dSpec[sName], params[sName])
     for sName in sorted(dSpec):
         if sName in dFixed or sName in dCharge:
@@ -322,6 +389,8 @@ def check_node(where, kind, params, charge):
         if oDefault is None:
             raise SpecError('%s 缺少参数 %s' % (where, sName))
         dFixed[sName] = oDefault
+    if kind == 'Projectile' and not dFixed['carrier'].startswith('Res/'):
+        raise SpecError('%s 的 carrier 必须是 Res/ 开头的原版预制体路径（要带刚体与 GrenadeTrigger），实际为 %r' % (where, dFixed['carrier']))
     return dFixed, dCharge
 
 
@@ -376,11 +445,20 @@ def check_show(where, show, events):
                     if not isinstance(v, str) or not re.match(STATE_RE, v):
                         raise SpecError('%s：步骤 %s 的 %s 必须是 Animator 状态名（字母开头，字母 / 数字 / 下划线），实际为 %r' % (where, sDo, sKey, v))
                     dNorm[sKey] = v
-                elif sType == 'str':
+                elif sType in ('str', 'fx'):
                     v = dStep[sKey]
-                    if not isinstance(v, str) or not v or (v not in FX_ALIASES and not v.startswith('Res/')):
-                        raise SpecError('%s：步骤 %s 的 %s 必须是 FX_ALIASES 里的别名（%s）或以 Res/ 开头的资源路径，实际为 %r'
-                                        % (where, sDo, sKey, ' / '.join(sorted(FX_ALIASES)), v))
+                    bMod = sType == 'fx' and isinstance(v, str) and v.startswith('mod:') and visual_ok(v)
+                    if not isinstance(v, str) or not v or (v not in FX_ALIASES and not v.startswith('Res/') and not bMod):
+                        raise SpecError('%s：步骤 %s 的 %s 必须是 FX_ALIASES 里的别名（%s）或以 Res/ 开头的资源路径%s，实际为 %r'
+                                        % (where, sDo, sKey, ' / '.join(sorted(FX_ALIASES)),
+                                           '（特效也可以是 mod:<相对路径>.bundle#<资源名>）' if sType == 'fx' else '', v))
+                    dNorm[sKey] = v
+                elif sType == 'name':
+                    import re
+                    v = dStep[sKey]
+                    if not isinstance(v, str) or (v and not re.match(STATE_RE, v)):
+                        raise SpecError('%s：步骤 %s 的 %s 必须是动画触发 / 片段名（字母开头，字母 / 数字 / 下划线），或空串表示跳过，实际为 %r'
+                                        % (where, sDo, sKey, v))
                     dNorm[sKey] = v
                 elif sType == 'vec3':
                     v = dStep[sKey]
@@ -394,6 +472,8 @@ def check_show(where, show, events):
             for sKey in sorted(dSpec):
                 if sKey not in dNorm and dSpec[sKey][0] == 'state':
                     raise SpecError('%s：步骤 %s 必须写 %s' % (where, sDo, sKey))
+                if sKey not in dNorm and sKey in OPTIONAL_STEP_KEYS:
+                    continue
                 if sKey not in dNorm:
                     oDefault = dSpec[sKey][1]
                     dNorm[sKey] = list(oDefault) if isinstance(oDefault, list) else oDefault
@@ -612,3 +692,295 @@ def mod_value(value, total):
     if typ == 'int':
         return int(round(v))
     return v
+
+
+# ---- 武器技能：@skill(kind="shoot" | "charge" | "continuous") 与 @weapon(template=...)（docs/weapon_fire.md） ----
+# 输入、射速、弹药、换弹、开镜交给原版：武器行 ItemSkillInfo[槽].HitSkillType 选原版射击方式类（客户端 SkillSlotBase.createAttInfo），
+# 它按住 / 松开时调 SkillManager.InitSkill(技能号)；技能本身（这里生成的节点图）只管"一次射击"的表现与命中。
+SKILL_KINDS = ('active', 'shoot', 'charge', 'continuous')
+WEAPON_KINDS = ('shoot', 'charge', 'continuous')
+# 客户端 createAttInfo 认得的全部 HitSkillType（IDA SkillSlotBase$$createAttInfo 的字符串分支；写错得到 null：武器能拿起但开不了火）。
+# TRIGGER_ALLBULLET 有常量与类，但工厂里没有这一支，不在内
+TRIGGERS = ('TRIGGER_SINGLE', 'TRIGGER_AUTO', 'TRIGGER_CLICKAUTO', 'TRIGGER_CONTINUE', 'TRIGGER_AUTO_CONTINUE', 'TRIGGER_CAN_BREAK_SHOOT',
+            'TRIGGER_SINGLE_CHARGE', 'TRIGGER_AUTO_CHARGE', 'TRIGGER_DOWN_UP', 'TRIGGER_UP_FIRE', 'TRIGGER_DOWN_SAVE', 'TRIGGER_FLYSWORD',
+            'TRIGGER_AUTOFIRE', 'TRIGGER_QTEATT', 'TRIGGER_DUALBLADES', 'TRIGGER_TWICE_AUTO', 'TRIGGER_TWICE_SINGLE')
+# 平台的从零武器技能能配的射击方式：每按一次（或按住时按射速重复）调一次 InitSkill 的那些。
+# 其余（DOWN_SAVE / FLYSWORD / QTEATT / DUALBLADES / TWICE_* / AUTOFIRE / CAN_BREAK_SHOOT）带专属组件或特例，暂不开放
+KIND_TRIGGERS = {
+    'shoot': ('TRIGGER_SINGLE', 'TRIGGER_AUTO', 'TRIGGER_CLICKAUTO', 'TRIGGER_UP_FIRE', 'TRIGGER_DOWN_UP'),
+    'charge': ('TRIGGER_SINGLE_CHARGE', 'TRIGGER_AUTO_CHARGE'),          # ASSingleChargeShoot / ASAutoChargeShoot：松开时通知 ChargeCartoon
+    'continuous': ('TRIGGER_CONTINUE', 'TRIGGER_AUTO_CONTINUE'),          # ASContinueShoot：按住期间一个技能对象，松开写 ShootEnd
+}
+KIND_PF_TYPE = {'shoot': 'PF_TYPE_SHOOT', 'charge': 'PF_TYPE_CHARGE', 'continuous': 'PF_TYPE_CONSHOOT'}   # attackdata.PerformType / 逻辑层 m_PFType
+KIND_BASE = {'shoot': 'CPerform', 'charge': 'CChargePerform', 'continuous': 'CContinuousPerform'}          # cl_perform.attack 里的基类
+KIND_FIRST_NODE = {'charge': 'Charge', 'continuous': 'Beam'}     # 这两种的第一个节点必须是它（也只能是第一个节点）
+WEAPON_CHECK_FORBID = 1001          # FORBID_ATTACK：开火的禁止类型（原版武器技能 m_CheckForbid / attackdata.FobidType）
+WEAPON_FORBID_RULE = 0
+MAX_TRAJECTORY = 30                 # per_trajectory 每次最多建几条节点链（两层同值）
+# 武器技能里不许写的 @skill 参数（输入、冷却归原版射击方式类与武器的 AttSpeed）：名字 -> 视为没写时的值
+WEAPON_FORBIDDEN_META = {'key': None, 'cooldown': None, 'hold': False, 'charge_time': 1.0, 'charges': 1, 'interval': 0.0, 'cost': None,
+                         'aim': None, 'blocking': True, 'cancel_by': None, 'hold_move_scale': 1.0, 'icon': None}
+# W("属性")：节点参数绑定到武器属性。名字 -> 客户端 STR_ENUM.INFO_PROP_LIST 的编号（CArgBase.GetSkillItemAttr）；逻辑层读 skill.m_Cache[名字]。
+# AttDis 在客户端走 CArgBase.GetWeaponAttDis（原版 Cartoon900201 的取法），逻辑层 cl_action.GetWeaponAttDis = m_Cache['AttDis']
+W_ATTRS = {'Pierce': 32, 'BulletSpeed': 20, 'AttDis': 19, 'Radius': 15, 'Trajectory': 28, 'MultipleExplodeCnt': 66}
+
+
+def visual_ok(v):
+    import re
+    if not isinstance(v, str):
+        return False
+    if v == '' or v in GFMOD_VISUALS or (v.startswith('Res/') and len(v) > 4):
+        return True
+    m = re.match(r'^mod:([A-Za-z0-9_./-]+\.bundle)#([A-Za-z0-9_ .-]+)$', v)
+    return bool(m) and '..' not in m.group(1).split('/') and not m.group(1).startswith('/')
+
+
+def mod_bundle_of(v):
+    """'mod:<相对路径>.bundle#<资源名>' -> (相对路径, 资源名)；不是这种写法返回 None。"""
+    if not isinstance(v, str) or not v.startswith('mod:') or '#' not in v:
+        return None
+    sPath, sAsset = v[4:].split('#', 1)
+    return sPath, sAsset
+
+
+def as_w(v):
+    """W(...) 的规范形式 {"w": 属性, "scale", "add", "default"}；不是 W 绑定返回 None。运行时的 W 对象带 _gf_w，SDK 解析出来的是 dict。"""
+    d = getattr(v, '_gf_w', None)
+    if d is None and isinstance(v, dict) and 'w' in v:
+        d = v
+    return dict(d) if d is not None else None
+
+
+def check_w(where, name, spec, w):
+    """校验一个 W 绑定，返回带好取值规则的 dict：{"w", "scale", "add", "default", "min", "max", "int"}（两层按 w_value 算）。"""
+    sType, oDefault, _, oRange = spec
+    if sType not in ('float', 'int'):
+        raise SpecError('%s 的 %s 不是数值参数，不能绑定武器属性' % (where, name))
+    extra = sorted(set(w) - set(['w', 'scale', 'add', 'default']))
+    if extra:
+        raise SpecError('%s 的 %s = W(...) 有不认识的参数 %s' % (where, name, ', '.join(extra)))
+    sAttr = w.get('w')
+    if sAttr not in W_ATTRS:
+        raise SpecError('%s 的 %s = W(%r)：能绑定的武器属性只有 %s' % (where, name, sAttr, ' / '.join(sorted(W_ATTRS))))
+    fScale, fAdd, oDef = w.get('scale', 1.0), w.get('add', 0.0), w.get('default')
+    for sKey, v in (('scale', fScale), ('add', fAdd)):
+        if not _is_num(v):
+            raise SpecError('%s 的 %s = W(...) 的 %s 必须是数字' % (where, name, sKey))
+    if oDef is not None and not _is_num(oDef):
+        raise SpecError('%s 的 %s = W(...) 的 default 必须是数字' % (where, name))
+    lo, hi = oRange
+    if oDef is None:
+        oDef = oDefault if oDefault is not None else lo
+    oDef = min(max(float(oDef), lo), hi)
+    return {'w': sAttr, 'scale': float(fScale), 'add': float(fAdd), 'default': oDef, 'min': float(lo), 'max': float(hi),
+            'int': sType == 'int'}
+
+
+def w_value(binding, raw):
+    """绑定武器属性的参数值：属性值 × scale + add（属性取不到时用 default），夹到参数范围，整数参数四舍六入五成双取整。客户端 SkillMath.WValue 同一公式。"""
+    v = binding['default'] if raw is None else float(raw) * binding['scale'] + binding['add']
+    v = min(max(v, binding['min']), binding['max'])
+    return int(round(v)) if binding['int'] else float(v)
+
+
+def resolve_w(values, read_attr):
+    """values 里的 W 绑定换成数值：read_attr(属性名) -> 数值或 None。返回新的 dict。"""
+    out = dict(values)
+    for k in sorted(out):
+        b = out[k]
+        if isinstance(b, dict) and 'w' in b:
+            try:
+                raw = read_attr(b['w'])
+            except Exception:
+                raw = None
+            out[k] = w_value(b, raw)
+    return out
+
+
+def check_kind(where, kind):
+    if kind not in SKILL_KINDS:
+        raise SpecError('%s 的 kind 必须是 %s 之一，实际为 %r' % (where, ' / '.join(SKILL_KINDS), kind))
+    return kind
+
+
+def check_trigger(where, trigger, kind=None):
+    """武器槽的 trigger（HitSkillType）：必须是客户端认得的值；槽里放的是平台的武器技能时还要与它的 kind 相配。"""
+    if trigger not in TRIGGERS:
+        raise SpecError('%s 的 trigger %r 不是客户端认得的射击方式（可用 %s）' % (where, trigger, ' / '.join(TRIGGERS)))
+    if kind in KIND_TRIGGERS and trigger not in KIND_TRIGGERS[kind]:
+        raise SpecError('%s 的 trigger %s 不能驱动 kind="%s" 的技能（可用 %s）' % (where, trigger, kind, ' / '.join(KIND_TRIGGERS[kind])))
+    return trigger
+
+
+def node_casting(kind, index):
+    """节点 Init 的 casting 参数（两层同值）：英雄技能都是 1（施放期间人处于施法状态）；射击每发是 0（原版 p9002）；
+    蓄力 / 持续的第一个节点是 1（原版 p9505 / p9402），其后是 0。"""
+    if kind == 'active':
+        return 1
+    if kind in ('charge', 'continuous') and index == 0:
+        return 1
+    return 0
+
+
+def fan_index(kind):
+    """per_trajectory 从哪个节点开始按弹丸数分成多条链：射击从第一个节点；蓄力从 Charge 之后的那个（原版 9505 在松开时按弹丸数建箭）。"""
+    return 1 if kind == 'charge' else 0
+
+
+def trajectory_count(n):
+    """弹丸数（游戏的 GetTrajectory）-> 实际建的链数：至少 1 条、至多 MAX_TRAJECTORY 条（两层同一规则）。"""
+    try:
+        n = int(n)
+    except (TypeError, ValueError):
+        n = 1
+    return max(1, min(MAX_TRAJECTORY, n))
+
+
+def check_weapon_meta(where, kind, meta):
+    """武器技能不许写的 @skill 参数（meta 里没写或等于缺省值才行）。"""
+    for sKey in sorted(WEAPON_FORBIDDEN_META):
+        v = meta.get(sKey, WEAPON_FORBIDDEN_META[sKey])
+        if v != WEAPON_FORBIDDEN_META[sKey]:
+            raise SpecError('%s：kind="%s" 的武器技能不能写 %s（输入、冷却由武器的射击方式与 AttSpeed 决定）' % (where, kind, sKey))
+
+
+def check_weapon_skill(where, kind, meta, nodes, per_trajectory):
+    """武器技能（kind != active）的整体规则。meta：@skill 的参数；nodes：[(节点名, 原语, fixed, charge)]。"""
+    check_weapon_meta(where, kind, meta)
+    if not isinstance(per_trajectory, bool):
+        raise SpecError('%s 的 per_trajectory 必须是 True / False' % where)
+    sFirst = KIND_FIRST_NODE.get(kind)
+    for i, (sName, sKind, dFixed, dCharge) in enumerate(nodes):
+        if sKind in ('Charge', 'Beam') and (i != 0 or KIND_FIRST_NODE.get(kind) != sKind):
+            raise SpecError('%s 的节点 %s：%s 只能作为 kind="%s" 技能的第一个节点' % (where, sName, sKind, 'charge' if sKind == 'Charge' else 'continuous'))
+        if sKind in ('WinkPos', 'JumpCrash', 'JumpAttack'):
+            raise SpecError('%s 的节点 %s：武器技能不能用位移原语 %s' % (where, sName, sKind))
+        if dCharge and (kind != 'charge' or i == 0):
+            raise SpecError('%s 的节点 %s：只有 kind="charge" 技能里 Charge 之后的节点能写 charge（按蓄力等级插值）' % (where, sName))
+        if sKind == 'RayCast' and dFixed.get('pellets', 1) != 1 and per_trajectory:
+            raise SpecError('%s 的节点 %s：per_trajectory 与 pellets 不能同时用（弹丸数由武器的 Trajectory 决定）' % (where, sName))
+    if sFirst is not None and (not nodes or nodes[0][1] != sFirst):
+        raise SpecError('%s：kind="%s" 的第一个节点必须是 node.%s' % (where, kind, sFirst))
+    if per_trajectory and kind == 'continuous':
+        raise SpecError('%s：kind="continuous" 不能用 per_trajectory' % where)
+    if per_trajectory and len(nodes) <= fan_index(kind):
+        raise SpecError('%s：per_trajectory 需要 Charge 之后还有节点' % where)
+
+
+def check_active_nodes(where, nodes):
+    """英雄技能（kind=active）里不能出现的东西：Charge / Beam 节点、W(...) 绑定。"""
+    for sName, sKind, dFixed, dCharge in nodes:
+        if sKind in ('Charge', 'Beam'):
+            raise SpecError('%s 的节点 %s：%s 只能用在武器技能（kind="%s"）里' % (where, sName, sKind, 'charge' if sKind == 'Charge' else 'continuous'))
+        for k in sorted(dFixed):
+            if isinstance(dFixed[k], dict) and 'w' in dFixed[k]:
+                raise SpecError('%s 的节点 %s：%s = W(...) 只能用在武器技能里（英雄技能没有"当前武器"）' % (where, sName, k))
+
+
+# ---- @weapon(template=...)：从零生成武器数据，原版武器只当外形 / 动作模板 ----
+WEAPON_TEMPLATES = {'rifle': 1002, 'shotgun': 1201, 'hand_cannon': 1205, 'grenade_launcher': 1404, 'beam': 1402, 'bow': 1505,
+                    'charge_cannon': 1406}
+AMMO_TYPES = {'standard': 4502, 'large': 4503, 'special': 4504}
+RELOAD_SKILL = 1003                 # 原版通用的换弹技能（fillbullet/p1003：一个 FillTime 的 Timer）
+DUAL_RELOAD_SKILL = 1004
+# m_ItemAttr：键 -> 缺省值（None = 必填）。Att 是 100% 武器伤害的基数（WeaponDamage 的 Att 百分比乘它），AttSpeed 是每 100 秒的射击次数
+WEAPON_STATS = {'Att': None, 'AttSpeed': None, 'CrazyEff': 20000, 'Trajectory': 100, 'ThumpProb': 0, 'Radius': 0, 'UnwieldTime': 10,
+                'WieldTime': 30, 'LuckyHit': 0, 'MultipleExplodeCnt': 0, 'AIAttSpeed': None, 'Pierce': 1, 'BulletSpeed': 150, 'AttDis': 100,
+                'ReduceDis': 15, 'MaxReducePercent': 80, 'Accuracy': 0, 'Stability': 0, 'DebuffProb': 0}
+FIRE_SLOT_KEYS = ('skill', 'trigger', 'burst', 'burst_interval', 'name')
+
+
+def check_template(where, template):
+    """template：原版武器号（1001–1999）或 WEAPON_TEMPLATES 里的类型名；返回武器号。"""
+    if isinstance(template, str):
+        if template not in WEAPON_TEMPLATES:
+            raise SpecError('%s 的 template %r 不是已知的类型名（可用 %s，或直接写原版武器号）' % (where, template, ' / '.join(sorted(WEAPON_TEMPLATES))))
+        return WEAPON_TEMPLATES[template]
+    if not isinstance(template, int) or isinstance(template, bool) or not 1001 <= template <= 1999:
+        raise SpecError('%s 的 template 必须是原版武器号（1001–1999）或类型名，实际为 %r' % (where, template))
+    return template
+
+
+def check_stats(where, stats):
+    """stats -> 完整的 m_ItemAttr（没写的取平台缺省值，不取模板的）。"""
+    if not isinstance(stats, dict):
+        raise SpecError('%s 的 stats 必须是 {属性: 值}（必填 Att / AttSpeed）' % where)
+    for k in sorted(stats):
+        if k not in WEAPON_STATS:
+            raise SpecError('%s 的 stats 有未知属性 %r（可用 %s）' % (where, k, ' / '.join(sorted(WEAPON_STATS))))
+        if not _is_num(stats[k]) or stats[k] < 0:
+            raise SpecError('%s 的 stats[%r] 必须是非负数' % (where, k))
+    out = {}
+    for k in sorted(WEAPON_STATS):
+        v = stats.get(k, WEAPON_STATS[k])
+        if v is None and k == 'AIAttSpeed':
+            v = stats.get('AttSpeed')
+        if v is None:
+            raise SpecError('%s 的 stats 必须写 %s' % (where, k))
+        out[k] = v
+    if out['AttSpeed'] <= 0:
+        raise SpecError('%s 的 stats.AttSpeed 必须大于 0（每 100 秒的射击次数）' % where)
+    if out['Trajectory'] < 100:
+        raise SpecError('%s 的 stats.Trajectory 至少 100（100 = 每次一发）' % where)
+    return out
+
+
+def check_ammo(where, ammo):
+    """ammo -> {"type": 子弹号, "clip": 弹匣, "reload_time": 秒}。"""
+    if not isinstance(ammo, dict):
+        raise SpecError('%s 的 ammo 必须是 {"type": standard|large|special, "clip": 弹匣, "reload_time": 秒}' % where)
+    extra = sorted(set(ammo) - set(['type', 'clip', 'reload_time']))
+    if extra:
+        raise SpecError('%s 的 ammo 有不认识的键 %s' % (where, ', '.join(extra)))
+    sType = ammo.get('type', 'standard')
+    iType = AMMO_TYPES.get(sType, sType)
+    if iType not in AMMO_TYPES.values():
+        raise SpecError('%s 的 ammo.type 必须是 %s（或子弹号 4502/4503/4504）' % (where, ' / '.join(sorted(AMMO_TYPES))))
+    iClip = ammo.get('clip')
+    if not isinstance(iClip, int) or isinstance(iClip, bool) or not 1 <= iClip <= 999:
+        raise SpecError('%s 的 ammo.clip 必须是 1–999 的整数' % where)
+    fReload = ammo.get('reload_time', 1.5)
+    if not _is_num(fReload) or not 0.1 <= fReload <= 20:
+        raise SpecError('%s 的 ammo.reload_time 必须是 [0.1, 20] 秒' % where)
+    return {'type': iType, 'clip': iClip, 'reload_time': float(fReload)}
+
+
+def check_fire(where, fire, kind_of_skill):
+    """fire={槽: {"skill", "trigger", "burst", "burst_interval", "name"}} -> 规范化的槽表。kind_of_skill(SID) -> 平台技能的 kind 或 None（原版 / @attack 技能）。"""
+    if not isinstance(fire, dict) or not fire:
+        raise SpecError('%s 的 fire 必须是非空的 {槽号: {"skill": SID, "trigger": …}}' % where)
+    out = {}
+    for iSlot in sorted(fire):
+        w = '%s 的 fire[%r]' % (where, iSlot)
+        if not isinstance(iSlot, int) or isinstance(iSlot, bool) or not 0 <= iSlot <= 3:
+            raise SpecError('%s：槽号必须是 0–3 的整数' % w)
+        d = fire[iSlot]
+        if not isinstance(d, dict) or 'skill' not in d or 'trigger' not in d:
+            raise SpecError('%s 必须是 {"skill": SID, "trigger": "TRIGGER_…"}' % w)
+        extra = sorted(set(d) - set(FIRE_SLOT_KEYS))
+        if extra:
+            raise SpecError('%s 有不认识的键 %s' % (w, ', '.join(extra)))
+        iSkill = d['skill']
+        if not isinstance(iSkill, int) or isinstance(iSkill, bool):
+            raise SpecError('%s 的 skill 必须是技能 SID' % w)
+        sKind = kind_of_skill(iSkill)
+        if sKind == 'active':
+            raise SpecError('%s：技能 %d 是英雄技能（kind="active"），武器槽要用 kind="shoot" / "charge" / "continuous" 的 @skill' % (w, iSkill))
+        sTrigger = check_trigger(w, d['trigger'], sKind)
+        iBurst = d.get('burst', 1)
+        if not isinstance(iBurst, int) or isinstance(iBurst, bool) or not 1 <= iBurst <= 20:
+            raise SpecError('%s 的 burst 必须是 1–20 的整数（连发数）' % w)
+        fGap = d.get('burst_interval', 0.0)
+        if not _is_num(fGap) or not 0 <= fGap <= 5:
+            raise SpecError('%s 的 burst_interval 必须是 [0, 5] 秒' % w)
+        sName = d.get('name', '')
+        if not isinstance(sName, str):
+            raise SpecError('%s 的 name 必须是字符串（射击模式名）' % w)
+        out[iSlot] = {'skill': iSkill, 'trigger': sTrigger, 'burst': iBurst, 'burst_interval': float(fGap), 'name': sName}
+    return out
+
+
+def burst_cd(burst_interval):
+    """连发间隔（秒）-> 客户端 ItemSkillInfo.ContCD（1/100 秒）与逻辑层 AttPerform 的 RepeatCold（= ContCD × 25，原版 1002：8 / 200、5 / 125）。"""
+    iCont = int(round(burst_interval * 100))
+    return iCont, iCont * 25

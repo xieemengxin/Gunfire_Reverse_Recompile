@@ -96,7 +96,95 @@ def _set_att_skills(iSID, dComp, dSkills):
         iSkill = dCfg.get('skill') if isinstance(dCfg, dict) else None
         if oPerform.GetPerformModule(iSkill) is None:
             raise ValueError('weapon %d: skill %r (slot %r) not found' % (iSID, iSkill, iSlot))
+        if _skill.kind_of(iSkill) == 'active':
+            raise ValueError('weapon %d: skill %d (slot %r) is a hero skill (kind="active"); weapon slots need kind="shoot" / "charge" / "continuous"'
+                             % (iSID, iSkill, iSlot))
         dAtt[iSlot] = (iSkill,) + tuple(dAtt[iSlot][1:])
+
+
+# @weapon(template=...) 从模板取的字段：外形 / 类别 / 商店与 AI 相关（不涉及伤害与弹道的数值）
+TEMPLATE_FIELDS = ('m_Shape', 'm_Type', 'm_CanDoubleHold', 'm_Quality', 'm_ShopCash', 'm_bCanSell', 'm_AIAccuracyRate', 'm_AIWeaponDam', 'm_ClassifyTag')
+TEMPLATE_COMPONENTS = ('Hold', 'Snipe')       # 组件结构取模板的（手持时的移速、开镜）；Bullet / Perform 从零生成，Enhance / Inscription 是空的标准件
+
+
+def _template_weapon(decl):
+    """@weapon(template=...)：配置类从 weapondata.CWeaponData 直接派生（不继承模板的类，模板的特殊机制不会带过来），
+    m_ItemAttr = 平台缺省 + stats，m_ComponentAttr 的 Bullet / Perform 由 ammo / fire 生成；外形、类别、Hold / Snipe 组件取模板。"""
+    from . import _skillspec as S
+    iSID = decl['sid']
+    dMeta = decl['meta']
+    sWhere = 'weapon %d' % iSID
+    if decl.get('base') is not None:
+        raise ValueError('%s: base and template cannot be used together (base = modify a copy of a weapon, template = build from scratch)' % sWhere)
+    if dMeta.get('skills'):
+        raise ValueError('%s: a template weapon declares its slots with fire=, not skills=' % sWhere)
+    if dMeta.get('inscribable'):
+        raise ValueError('%s: inscribable is not supported on template weapons yet (use base=1202)' % sWhere)
+    if _pick_name(dMeta.get('name')) is None:
+        raise ValueError('%s: name is required' % sWhere)
+    try:
+        iTemplate = S.check_template(sWhere, dMeta.get('template'))
+        dStats = S.check_stats(sWhere, dMeta.get('stats'))
+        dFire = S.check_fire(sWhere, dMeta.get('fire'), _skill.kind_of)
+        dAmmo = S.check_ammo(sWhere, dMeta['ammo']) if dMeta.get('ammo') is not None else None
+    except S.SpecError as e:
+        raise ValueError(str(e))
+    oTpl = _game('cl_item').GetItemCls(iTemplate)
+    if oTpl is None or getattr(_game('cl_item').g_ItemModule.get(iTemplate), OURS, False):
+        raise ValueError('%s: template %r is not a weapon of the game' % (sWhere, iTemplate))
+    oPerform = _game('cl_perform')
+    dAtt = {}
+    for iSlot, d in sorted(dFire.items()):
+        if oPerform.GetPerformModule(d['skill']) is None:
+            raise ValueError('%s: skill %r (fire slot %r) not found' % (sWhere, d['skill'], iSlot))
+        _iCont, iRepeat = S.burst_cd(d['burst_interval'])
+        dAtt[iSlot] = (d['skill'], d['burst'], iRepeat, 0)       # (技能, 连发数, 连发间隔, 元素)：同原版 AttPerform
+    dTplComp = getattr(oTpl, 'm_ComponentAttr', {}) or {}
+    dTplBullet = dTplComp.get('Bullet', {}) or {}
+    if dAmmo is None:
+        dBullet = copy.deepcopy(dTplBullet)
+    else:
+        dBullet = {'MaxBullet': dAmmo['clip'], 'FillTime': int(round(dAmmo['reload_time'] * 100)), 'BulletType': dAmmo['type'],
+                   'Fill': S.RELOAD_SKILL, 'Chamber': 0, 'DualFill': S.DUAL_RELOAD_SKILL, 'BulletVerticalAcc': 0, 'DelayAutoFillFrame': 0,
+                   'FillBulletCnt': 1}
+    dComp = {'Enhance': {}, 'Bullet': dBullet, 'Perform': {'AttPerform': dAtt}, 'Inscription': {}}
+    for sComp in TEMPLATE_COMPONENTS:
+        if sComp in dTplComp:
+            dComp[sComp] = copy.deepcopy(dTplComp[sComp])
+    oData = None
+    for oKlass in oTpl.__mro__:
+        if oKlass.__name__ == 'CWeaponData':
+            oData = oKlass
+            break
+    if oData is None:
+        raise ValueError('%s: template %r has no weapondata.CWeaponData base' % (sWhere, iTemplate))
+    dBody = {}
+    for k in TEMPLATE_FIELDS:
+        if hasattr(oTpl, k):
+            dBody[k] = getattr(oTpl, k)
+    dBody.update({'m_SID': iSID, 'm_Name': _pick_name(dMeta.get('name')), 'm_ItemAttr': dStats, 'm_ExtItemAttr': {}, 'm_ComponentAttr': dComp,
+                  'm_ElementType': getattr(_game('cl_commondefines'), 'DAM_TYPE_NORMAL', 0), 'm_CBFuncAction': {},
+                  'm_GfTemplate': iTemplate})
+    if dMeta.get('model') is not None:
+        dBody['m_Shape'] = iSID
+    oAuthor = decl['cls']
+    for k, v in oAuthor.__dict__.items():
+        if k in SKIP_ATTRS or k == '__module__':
+            continue
+        if k in ('m_ItemAttr', 'm_ComponentAttr') and isinstance(v, dict):
+            dBody[k] = _merge(dBody[k], v)      # 类体可以再补 / 改（如 Hold 组件的移速）
+        else:
+            dBody[k] = v
+    _inscribe.prepare_body(iSID, dMeta, dBody, oTpl)
+    _check_bullet(dBody['m_ComponentAttr'], iSID)
+    oCls = type(oAuthor.__name__, (oData,), dBody)
+    sModName = 'cl_platformdata.%s.weapon.i%d' % (_platform_name(), iSID)
+    oMod = types.ModuleType(sModName)
+    oMod.CItem = oCls
+    setattr(oMod, OURS, True)
+    _log.write('GFDIAG fire logic template-weapon sid=%d template=%d slots=%s ammo=%s' % (
+        iSID, iTemplate, ','.join('%d:%d' % (k, v[0]) for k, v in sorted(dAtt.items())), dBullet.get('BulletType')))
+    return oCls, oMod
 
 
 def _build_weapon(decl):
@@ -108,6 +196,12 @@ def _build_weapon(decl):
     if not isinstance(iSID, int) or not (SID_MIN <= iSID <= SID_MAX):
         raise ValueError('weapon sid %r out of range %d-%d' % (iSID, SID_MIN, SID_MAX))
     _check_free(iSID)
+    if decl['meta'].get('template') is not None:
+        decl['built'] = _template_weapon(decl)
+        decl['built_epoch'] = g_Epoch
+        return decl['built']
+    if decl.get('base') is None:
+        raise ValueError('weapon %d: needs base= (a copy of a game weapon) or template= (built from scratch)' % iSID)
     oBase = _game('cl_item').GetItemCls(decl['base'])
     if oBase is None:
         raise ValueError('weapon %d: base item %r not found' % (iSID, decl['base']))
@@ -188,6 +282,9 @@ def inspect_weapon(sid):
     dInfo['path'] = _platform().GetItemPath(sid)
     dAtt = oCls.m_ComponentAttr.get('Perform', {}).get('AttPerform', {})
     dInfo['att_perform'] = {str(k): v[0] for k, v in dAtt.items()}
+    if getattr(oCls, 'm_GfTemplate', None) is not None:
+        dInfo['template'] = oCls.m_GfTemplate
+        dInfo['att_perform_full'] = {str(k): list(v) for k, v in dAtt.items()}
     if getattr(oCls, _inscribe.FLAG, False):
         dInfo['inscribable'] = {'component': 'Inscription' in oCls.m_ComponentAttr, 'tags': list(getattr(oCls, 'm_ClassifyTag', ())),
                                 'start_inscriptions': getattr(oCls, 'm_GfStartInscriptions', None)}

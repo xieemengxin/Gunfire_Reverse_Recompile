@@ -99,3 +99,14 @@ def StateReceiveDam(oTarget, oLifeCycle, iDamVal, iElementType, iShowTips, iIgno
     oState = oLifeCycle.GetObject()
     g_Calls.append(('StateReceiveDam', oTarget.m_ID, oState.m_StateInfo['AID'], iDamVal, iElementType, oState.m_SID))
     oTarget.ReceiveState(oState.m_StateInfo['AID'], {'MainDam': [[iDamVal, oState.Reason()]], 'SourceState': oState.m_SID, 'Element': iElementType})
+
+
+def WeaponDamage(oSkill, dWeaponArgs, dArgs, sendPFMsg=False):
+    g_Calls.append(('WeaponDamage', oSkill.m_Update.get('CurVID'), dict(dWeaponArgs), sendPFMsg))
+
+
+def GetTrajectory(oSkill):
+    # 真游戏：m_Cache['Trajectory'] // 100 + min(1, 客户端缓存的额外弹丸)
+    if 'Trajectory' not in oSkill.m_Cache:
+        return 0
+    return oSkill.m_Cache['Trajectory'] // 100 + min(1, getattr(oSkill, 'm_ExtraTrajectory', 0))

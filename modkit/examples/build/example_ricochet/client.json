@@ -1,0 +1,420 @@
+{
+  "attacks": [],
+  "patches": [],
+  "weapons": [
+    {
+      "sid": 1951,
+      "base": 1205,
+      "name": {
+        "SimpleCN": "回弹炮",
+        "English": "Ricochet Cannon"
+      },
+      "desc": {
+        "SimpleCN": "GFMod 示例武器：弹体会在墙面和地面反弹两次，碰到敌人或第三次落地时爆炸。",
+        "English": "GFMod sample weapon: the shell bounces twice off walls and floors, then explodes on an enemy or on the third landing."
+      },
+      "skills": {},
+      "effects": null,
+      "model": null,
+      "template": 1205,
+      "fire": {
+        "0": {
+          "skill": 9861,
+          "trigger": "TRIGGER_SINGLE",
+          "burst": 1,
+          "burst_interval": 0.0,
+          "name": "单发",
+          "cont_cd": 0
+        }
+      },
+      "ammo": {
+        "type": 4504,
+        "clip": 6,
+        "fill_time": 220,
+        "reload_skill": 1003,
+        "dual_reload_skill": 1004
+      },
+      "fly": {
+        "bullet_speed": 32,
+        "att_dis": 90
+      }
+    },
+    {
+      "sid": 1952,
+      "base": 1002,
+      "name": {
+        "SimpleCN": "三连发射线枪",
+        "English": "Triple Ray Gun"
+      },
+      "desc": {
+        "SimpleCN": "GFMod 示例武器：每枪三道射线。全自动 / 单发三连点射（光球）两种模式。",
+        "English": "GFMod sample weapon: three rays per shot. Full-auto, or a three-round burst of orbs."
+      },
+      "skills": {},
+      "effects": null,
+      "model": null,
+      "template": 1002,
+      "fire": {
+        "0": {
+          "skill": 9862,
+          "trigger": "TRIGGER_AUTO",
+          "burst": 1,
+          "burst_interval": 0.0,
+          "name": "全自动",
+          "cont_cd": 0
+        },
+        "1": {
+          "skill": 9863,
+          "trigger": "TRIGGER_SINGLE",
+          "burst": 3,
+          "burst_interval": 0.08,
+          "name": "点射",
+          "cont_cd": 8
+        }
+      },
+      "ammo": {
+        "type": 4502,
+        "clip": 45,
+        "fill_time": 180,
+        "reload_skill": 1003,
+        "dual_reload_skill": 1004
+      },
+      "fly": {
+        "bullet_speed": 260,
+        "att_dis": 120
+      }
+    }
+  ],
+  "monsters": [],
+  "acts": [],
+  "levels": [],
+  "skills": [
+    {
+      "sid": 9861,
+      "key": null,
+      "name": {
+        "SimpleCN": "回弹弹",
+        "English": "Ricochet Shell"
+      },
+      "desc": {},
+      "icon": null,
+      "cooldown": 0.01,
+      "hold": false,
+      "charge_time": 1.0,
+      "charges": 1,
+      "interval": 0.0,
+      "blocking": -1.0,
+      "cancel_by": [],
+      "hold_move_scale": 1.0,
+      "forbid_rule": 0,
+      "show": {
+        "start": [
+          {
+            "do": "weapon_anim",
+            "clip": "attack",
+            "trigger": "Fire",
+            "delay": 0.0
+          },
+          {
+            "do": "effect",
+            "at": "muzzle",
+            "path": "Res/Effects/Prefabs/weapon/9512/9512_MuzzleFlash",
+            "time": 0.35,
+            "scale": 1.0,
+            "delay": 0.0
+          },
+          {
+            "do": "camera_shake",
+            "amp": [
+              0.0,
+              0.0,
+              1.2
+            ],
+            "speed": 20.0,
+            "time": 0.08,
+            "delay": 0.0
+          }
+        ]
+      },
+      "nodes": [
+        {
+          "index": 0,
+          "name": "Shell",
+          "kind": "Projectile",
+          "params": {
+            "bounce": 0.7,
+            "bounces": 2,
+            "color": "#ff9a3c",
+            "fuse": 3.0,
+            "gravity": 14.0,
+            "hit_over": true,
+            "radius": 0.18,
+            "size": 0.3,
+            "speed": {
+              "w": "BulletSpeed",
+              "scale": 1.0,
+              "add": 0.0,
+              "default": 30.0,
+              "min": 1.0,
+              "max": 200.0,
+              "int": false
+            },
+            "trail_time": 0.35,
+            "visual": "gfmod:orb",
+            "carrier": "Res/Effects/Prefabs/weapon/9512/9512_trail",
+            "inner_radius": 0.0,
+            "pierce": 0,
+            "target": "enemy",
+            "trail": "",
+            "when": "after"
+          },
+          "charge": {},
+          "show": {}
+        },
+        {
+          "index": 1,
+          "name": "Blast",
+          "kind": "DirectPos",
+          "params": {
+            "center": "prev_end",
+            "explosion": true,
+            "multiple_explode": true,
+            "radius": {
+              "w": "Radius",
+              "scale": 1.0,
+              "add": 0.0,
+              "default": 3.0,
+              "min": 0.1,
+              "max": 20.0,
+              "int": false
+            },
+            "angle": 90.0,
+            "facing": "aim",
+            "height": 2.0,
+            "inner": 0.0,
+            "near": 1.5,
+            "offset": 0.0,
+            "pierce_static": false,
+            "shape": "sphere",
+            "target": "enemy",
+            "when": "after"
+          },
+          "charge": {},
+          "show": {
+            "start": [
+              {
+                "do": "effect",
+                "at": "end",
+                "path": "Res/Effects/Prefabs/weapon/9512/9512_hit_explode",
+                "time": 2.0,
+                "scale": 1.0,
+                "delay": 0.0
+              },
+              {
+                "do": "sound",
+                "at": "end",
+                "path": "Res/Sound/Weapon/1512/Weapon_1512_Explode",
+                "delay": 0.0
+              }
+            ]
+          }
+        }
+      ],
+      "kind": "shoot",
+      "per_trajectory": false,
+      "bullet_use": 1,
+      "pf_type": "PF_TYPE_SHOOT"
+    },
+    {
+      "sid": 9862,
+      "key": null,
+      "name": {
+        "SimpleCN": "三连射线",
+        "English": "Triple Ray"
+      },
+      "desc": {},
+      "icon": null,
+      "cooldown": 0.01,
+      "hold": false,
+      "charge_time": 1.0,
+      "charges": 1,
+      "interval": 0.0,
+      "blocking": -1.0,
+      "cancel_by": [],
+      "hold_move_scale": 1.0,
+      "forbid_rule": 0,
+      "show": {
+        "start": [
+          {
+            "do": "weapon_anim",
+            "clip": "attack",
+            "trigger": "Fire",
+            "delay": 0.0
+          },
+          {
+            "do": "effect",
+            "at": "muzzle",
+            "path": "Res/Effects/Prefabs/weapon/9002/9002_MuzzleFlash",
+            "time": 0.3,
+            "scale": 1.0,
+            "delay": 0.0
+          }
+        ]
+      },
+      "nodes": [
+        {
+          "index": 0,
+          "name": "Ray",
+          "kind": "RayCast",
+          "params": {
+            "distance": {
+              "w": "AttDis",
+              "scale": 1.0,
+              "add": 0.0,
+              "default": 60.0,
+              "min": 1.0,
+              "max": 200.0,
+              "int": false
+            },
+            "pierce": {
+              "w": "Pierce",
+              "scale": 1.0,
+              "add": 0.0,
+              "default": 1.0,
+              "min": 1.0,
+              "max": 10.0,
+              "int": true
+            },
+            "speed": {
+              "w": "BulletSpeed",
+              "scale": 1.0,
+              "add": 0.0,
+              "default": 500.0,
+              "min": 1.0,
+              "max": 500.0,
+              "int": false
+            },
+            "visual": "Res/Effects/Prefabs/weapon/9002/9002_trail",
+            "color": "#ffd27a",
+            "falloff": 1.0,
+            "pellets": 1,
+            "radius": 0.0,
+            "size": 0.12,
+            "spread": 4.5,
+            "target": "enemy",
+            "trail": "",
+            "trail_time": 0.15,
+            "when": "after"
+          },
+          "charge": {},
+          "show": {
+            "hit": [
+              {
+                "do": "effect",
+                "at": "end",
+                "path": "hit_flesh",
+                "time": 1.0,
+                "scale": 1.0,
+                "delay": 0.0
+              }
+            ]
+          }
+        }
+      ],
+      "kind": "shoot",
+      "per_trajectory": true,
+      "bullet_use": 1,
+      "pf_type": "PF_TYPE_SHOOT"
+    },
+    {
+      "sid": 9863,
+      "key": null,
+      "name": {
+        "SimpleCN": "光球射线",
+        "English": "Orb Ray"
+      },
+      "desc": {},
+      "icon": null,
+      "cooldown": 0.01,
+      "hold": false,
+      "charge_time": 1.0,
+      "charges": 1,
+      "interval": 0.0,
+      "blocking": -1.0,
+      "cancel_by": [],
+      "hold_move_scale": 1.0,
+      "forbid_rule": 0,
+      "show": {
+        "start": [
+          {
+            "do": "weapon_anim",
+            "clip": "attack",
+            "trigger": "Fire",
+            "delay": 0.0
+          },
+          {
+            "do": "effect",
+            "at": "muzzle",
+            "path": "Res/Effects/Prefabs/weapon/9002/9002_MuzzleFlash",
+            "time": 0.3,
+            "scale": 1.0,
+            "delay": 0.0
+          }
+        ]
+      },
+      "nodes": [
+        {
+          "index": 0,
+          "name": "Ray",
+          "kind": "RayCast",
+          "params": {
+            "color": "#7fe8ff",
+            "distance": {
+              "w": "AttDis",
+              "scale": 1.0,
+              "add": 0.0,
+              "default": 60.0,
+              "min": 1.0,
+              "max": 200.0,
+              "int": false
+            },
+            "pierce": {
+              "w": "Pierce",
+              "scale": 1.0,
+              "add": 1.0,
+              "default": 1.0,
+              "min": 1.0,
+              "max": 10.0,
+              "int": true
+            },
+            "size": 0.14,
+            "speed": {
+              "w": "BulletSpeed",
+              "scale": 0.5,
+              "add": 0.0,
+              "default": 500.0,
+              "min": 1.0,
+              "max": 500.0,
+              "int": false
+            },
+            "trail_time": 0.2,
+            "visual": "gfmod:orb",
+            "falloff": 1.0,
+            "pellets": 1,
+            "radius": 0.0,
+            "spread": 4.5,
+            "target": "enemy",
+            "trail": "",
+            "when": "after"
+          },
+          "charge": {},
+          "show": {}
+        }
+      ],
+      "kind": "shoot",
+      "per_trajectory": true,
+      "bullet_use": 1,
+      "pf_type": "PF_TYPE_SHOOT"
+    }
+  ]
+}

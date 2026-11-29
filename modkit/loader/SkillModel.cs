@@ -13,8 +13,8 @@ public static class SkillMath
     public const int MaxNodes = 16;
     public const int ChargeKey = 0x47460001;     // 节点数据 Dict 里的蓄力键（_skillspec.CHARGE_KEY）
     public const int ChargeScale = 1000;
-    public static readonly string[] Kinds = { "WinkPos", "DirectPos", "Timer", "RayCast", "JumpCrash", "JumpAttack" };
-    public static readonly string[] Steps = { "weapon_down", "weapon_up", "camera_shake", "fov", "jump", "hitstop", "effect", "sound", "tracer", "hand_anim" };
+    public static readonly string[] Kinds = { "WinkPos", "DirectPos", "Timer", "RayCast", "JumpCrash", "JumpAttack", "Projectile", "Charge", "Beam" };
+    public static readonly string[] Steps = { "weapon_down", "weapon_up", "camera_shake", "fov", "jump", "hitstop", "effect", "sound", "tracer", "hand_anim", "weapon_anim" };
     public static readonly string[] HoldSteps = { "hand_anim", "fov" };     // 技能的 hold 时间线（按住蓄力 / 瞄准开始时，没有技能对象）能用的步骤（_skillspec.HOLD_STEPS）
 
     /// <summary>节点要求上一个节点命中过才建（when = after_hit）。</summary>
@@ -28,15 +28,146 @@ public static class SkillMath
     public static double Lerp(double lo, double hi, double ratio) => lo + (hi - lo) * Clamp01(ratio);
 
     /// <summary>节点参数在某个蓄力比例下的值：写在 charge 里的按比例插值，否则取固定值（与 _skillspec.node_values 同一公式）。</summary>
-    public static double Value(SkillNodeRow node, string name, double ratio, double fallback = 0)
+    public static double Value(SkillNodeRow node, string name, double ratio, double fallback = 0, Func<string, double?> weaponAttr = null)
     {
+        if (node.W.TryGetValue(name, out var w)) return WValue(w, weaponAttr?.Invoke(w.Attr));     // W("属性")：武器属性换算（_skillspec.w_value）
         if (node.Charge.TryGetValue(name, out var range)) return Lerp(range.Lo, range.Hi, ratio);
         return node.Num.TryGetValue(name, out var v) ? v : fallback;
     }
 
-    /// <summary>自己放的技能：节点参数再乘上本地英雄的觉醒修正（逻辑层 _skill.node_values_of 同一公式）。</summary>
-    public static double ValueMine(SkillNodeRow node, string name, double ratio, double fallback = 0) =>
-        AwakenMods.Adjust(node.SkillSid, node.Name + "." + name, Value(node, name, ratio, fallback));
+    /// <summary>自己放的技能：节点参数（基础值：声明值 / 蓄力插值 / 武器属性）再乘上本地英雄的觉醒修正（逻辑层 _skill.node_values_of 同一公式）。</summary>
+    public static double ValueMine(SkillNodeRow node, string name, double ratio, double fallback = 0, Func<string, double?> weaponAttr = null) =>
+        AwakenMods.Adjust(node.SkillSid, node.Name + "." + name, Value(node, name, ratio, fallback, weaponAttr));
+
+    /// <summary>W 绑定的值：属性 × Scale + Add（取不到用 Default），夹到 [Min, Max]，整数参数四舍六入五成双取整（_skillspec.w_value）。</summary>
+    public static double WValue(WBinding w, double? raw)
+    {
+        var v = raw is double r ? r * w.Scale + w.Add : w.Default;
+        v = Math.Min(Math.Max(v, w.Min), w.Max);
+        return w.IsInt ? Math.Round(v) : v;
+    }
+
+    // ---- 武器技能（@skill(kind=...)，_skillspec 的同名规则） ----
+    public const int MaxTrajectory = 30;
+    public const double RayHitscan = 500;          // _skillspec.RAY_HITSCAN
+    public const int ChainStride = 64;              // 链键 = 链号 × 64 + 节点序号（节点最多 16 个）
+    public static readonly string[] SkillKinds = { "active", "shoot", "charge", "continuous" };
+    public static readonly string[] Triggers =
+    {
+        "TRIGGER_SINGLE", "TRIGGER_AUTO", "TRIGGER_CLICKAUTO", "TRIGGER_CONTINUE", "TRIGGER_AUTO_CONTINUE", "TRIGGER_CAN_BREAK_SHOOT",
+        "TRIGGER_SINGLE_CHARGE", "TRIGGER_AUTO_CHARGE", "TRIGGER_DOWN_UP", "TRIGGER_UP_FIRE", "TRIGGER_DOWN_SAVE", "TRIGGER_FLYSWORD",
+        "TRIGGER_AUTOFIRE", "TRIGGER_QTEATT", "TRIGGER_DUALBLADES", "TRIGGER_TWICE_AUTO", "TRIGGER_TWICE_SINGLE"
+    };
+    public static readonly Dictionary<string, string[]> KindTriggers = new()
+    {
+        ["shoot"] = new[] { "TRIGGER_SINGLE", "TRIGGER_AUTO", "TRIGGER_CLICKAUTO", "TRIGGER_UP_FIRE", "TRIGGER_DOWN_UP" },
+        ["charge"] = new[] { "TRIGGER_SINGLE_CHARGE", "TRIGGER_AUTO_CHARGE" },
+        ["continuous"] = new[] { "TRIGGER_CONTINUE", "TRIGGER_AUTO_CONTINUE" },
+    };
+    public static readonly Dictionary<string, int> WAttrs = new() { ["Pierce"] = 32, ["BulletSpeed"] = 20, ["AttDis"] = 19, ["Radius"] = 15, ["Trajectory"] = 28, ["MultipleExplodeCnt"] = 66 };
+
+    /// <summary>节点 Init 的 casting（_skillspec.node_casting）：英雄技能 1；射击 0；蓄力 / 持续的第一个节点 1、其后 0。</summary>
+    public static int NodeCasting(string kind, int index) => kind == "active" || ((kind == "charge" || kind == "continuous") && index == 0) ? 1 : 0;
+
+    /// <summary>per_trajectory 从哪个节点分成多条链（_skillspec.fan_index）。</summary>
+    public static int FanIndex(string kind) => kind == "charge" ? 1 : 0;
+
+    /// <summary>游戏的弹丸数 -> 建几条链（_skillspec.trajectory_count）。</summary>
+    public static int TrajectoryCount(int n) => Math.Max(1, Math.Min(MaxTrajectory, n));
+
+    public static int ChainKey(int chain, int index) => chain * ChainStride + index;
+
+    public static (int Chain, int Index) SplitKey(int key) => (key / ChainStride, key % ChainStride);
+
+    /// <summary>蓄力比例按网络精度量化（ToWire / FromWire），两层用同一个值。</summary>
+    public static double Quantize(double ratio) => ToWire(ratio) / (double)ChargeScale;
+
+    /// <summary>表现步骤在这个客户端执不执行：for 没写时武器技能按 all、英雄技能按 self。</summary>
+    public static bool StepRuns(SkillStep st, string skillKind, bool ctrl)
+    {
+        var f = st.Str.TryGetValue("for", out var v) && v != null ? v : skillKind == "active" ? "self" : "all";
+        return f == "all" || (f == "self" && ctrl) || (f == "others" && !ctrl);
+    }
+
+    /// <summary>ThrowByPower 的 upForce.y（GrenadeTrigger 每个物理帧按 ForceMode.Acceleration 加的力）：
+    /// 刚体受重力时它要把场景重力 sceneG（正数）换成作者要的净下落加速度 want，否则直接给 -want。</summary>
+    public static double UpForce(double sceneG, bool useGravity, double want) => useGravity ? sceneG - want : -want;
+
+    /// <summary>两帧之间刚体速度的突变算一次"撞到东西反弹"：两帧速度都够快（> minSpeed），方向变化超过 minAngle 度。</summary>
+    public static bool IsBounce(double ax, double ay, double az, double bx, double by, double bz, double minSpeed = 2.0, double minAngle = 25.0)
+    {
+        var la = Math.Sqrt(ax * ax + ay * ay + az * az);
+        var lb = Math.Sqrt(bx * bx + by * by + bz * bz);
+        if (la < minSpeed || lb < minSpeed) return false;
+        var cos = (ax * bx + ay * by + az * bz) / (la * lb);
+        return cos < Math.Cos(minAngle * Math.PI / 180.0);
+    }
+
+    /// <summary>反弹次数用完了没有：bounces = -1 不限；0 由游戏自己处理（hitStaticOver，第一次碰到景物就结束）。</summary>
+    public static bool BouncesSpent(int bounces, int seen) => bounces > 0 && seen > bounces;
+
+    /// <summary>"#rrggbb" -> 0..1 的三元组；写错返回 null。</summary>
+    public static (float R, float G, float B)? ParseColor(string hex)
+    {
+        if (hex == null || hex.Length != 7 || hex[0] != '#') return null;
+        if (!int.TryParse(hex.Substring(1), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var v)) return null;
+        return (((v >> 16) & 255) / 255f, ((v >> 8) & 255) / 255f, (v & 255) / 255f);
+    }
+
+    /// <summary>"mod:&lt;相对路径&gt;.bundle#&lt;资源名&gt;" -> (相对路径, 资源名)；不是这种写法返回 null。</summary>
+    public static (string Bundle, string Asset)? ModRef(string v)
+    {
+        if (v == null || !v.StartsWith("mod:", StringComparison.Ordinal)) return null;
+        var at = v.IndexOf('#');
+        if (at < 5 || at == v.Length - 1) return null;
+        var path = v.Substring(4, at - 4);
+        if (path.StartsWith("/") || path.Contains("..") || !path.EndsWith(".bundle", StringComparison.Ordinal)) return null;
+        return (path, v.Substring(at + 1));
+    }
+
+    /// <summary>低面数 UV 球（半径 0.5）：顶点 (x,y,z) 平铺与三角形索引。程序生成的弹体（gfmod:orb）用。</summary>
+    public static (float[] Verts, int[] Tris) SphereMesh(int rings = 6, int segments = 10)
+    {
+        var verts = new List<float>();
+        var tris = new List<int>();
+        for (var r = 0; r <= rings; r++)
+        {
+            var phi = Math.PI * r / rings;
+            for (var s = 0; s <= segments; s++)
+            {
+                var th = 2 * Math.PI * s / segments;
+                verts.Add((float)(0.5 * Math.Sin(phi) * Math.Cos(th)));
+                verts.Add((float)(0.5 * Math.Cos(phi)));
+                verts.Add((float)(0.5 * Math.Sin(phi) * Math.Sin(th)));
+            }
+        }
+
+        var row = segments + 1;
+        for (var r = 0; r < rings; r++)
+        for (var s = 0; s < segments; s++)
+        {
+            var a = r * row + s;
+            var b = a + row;
+            tris.AddRange(new[] { a, b, a + 1, a + 1, b, b + 1 });
+        }
+
+        return (verts.ToArray(), tris.ToArray());
+    }
+
+    /// <summary>武器技能行的额外规则（SDK 已校验，这里防产物被改坏或版本不匹配）；返回 null 表示没问题。</summary>
+    public static string CheckWeapon(SkillRow row)
+    {
+        if (Array.IndexOf(SkillKinds, row.Kind) < 0) return $"kind '{row.Kind}' 不认识（加载器版本太旧？）";
+        if (!row.IsWeapon) return null;
+        if (row.Key != null) return "武器技能不能有按键";
+        var first = row.Kind == "charge" ? "Charge" : row.Kind == "continuous" ? "Beam" : null;
+        if (first != null && (row.Nodes.Count == 0 || row.Nodes[0].Kind != first)) return $"kind={row.Kind} 的第一个节点必须是 {first}";
+        if (row.PerTrajectory && row.Nodes.Count <= FanIndex(row.Kind)) return "per_trajectory 需要分叉点之后还有节点";
+        foreach (var n in row.Nodes)
+        foreach (var w in n.W.Values)
+            if (!WAttrs.ContainsKey(w.Attr)) return $"节点 {n.Name} 绑定了不认识的武器属性 '{w.Attr}'";
+        return null;
+    }
 
     public static int ToWire(double ratio) => (int)Math.Round(Clamp01(ratio) * ChargeScale);   // 与 Python round 同为四舍六入五成双
 
@@ -55,7 +186,7 @@ public static class SkillMath
             if (Array.IndexOf(Kinds, n.Kind) < 0) return $"节点 {i} 的种类 '{n.Kind}' 不认识（加载器版本太旧？）";
             if (n.Kind == "WinkPos" && !n.Num.ContainsKey("distance") && !n.Charge.ContainsKey("distance")) return $"节点 {i} 缺少 distance";
             if (n.Kind == "Timer" && !n.Num.ContainsKey("time")) return $"节点 {i} 缺少 time";
-            if (!row.Hold && n.Charge.Count > 0) return $"节点 {i} 有蓄力区间但技能不是按住蓄力";
+            if (!row.Hold && row.Kind != "charge" && n.Charge.Count > 0) return $"节点 {i} 有蓄力区间但技能不是按住蓄力";
             if (n.Str.TryGetValue("when", out var when) && when != "after" && when != "after_hit") return $"节点 {i} 的 when '{when}' 不认识";
             if (i == 0 && NeedsHit(n)) return "第一个节点不能要求上一个节点命中";
             if (i == 0 && n.Str.TryGetValue("center", out var c0) && c0 == "prev_end") return "第一个节点不能以上一个节点的终点为中心";
@@ -80,7 +211,7 @@ public static class SkillMath
         if (row.Charges < 1 || row.Charges > 20) return $"charges {row.Charges} 不在 1-20 内";
         if (row.Aim != null && (row.Aim.MaxRange <= 0 || row.Aim.Radius <= 0 || Array.IndexOf(AimShapes, row.Aim.Shape) < 0))
             return "aim 的 max_range / radius 必须大于 0，shape 只能是 " + string.Join(" / ", AimShapes);
-        return null;
+        return CheckWeapon(row);
     }
 
     /// <summary>资源够不够付这个技能：cost -1 = 要求满。没收到过逻辑层的同步时 max 为 0，按表里的上限算（值为 0）。</summary>

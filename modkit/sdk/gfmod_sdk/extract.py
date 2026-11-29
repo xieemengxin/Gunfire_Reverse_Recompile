@@ -14,7 +14,8 @@ class DeclarationError(Exception):
         Exception.__init__(self, "%s:%s: %s" % (self.path, lineno, message))
 
 
-_WEAPON_PARAMS = ("sid", "base", "name", "desc", "skills", "effects", "model", "inscribable", "start_inscriptions", "tags")
+_WEAPON_PARAMS = ("sid", "base", "name", "desc", "skills", "effects", "model", "inscribable", "start_inscriptions", "tags",
+                  "template", "fire", "stats", "ammo")      # 与运行时 gfmod.weapon 的参数次序相同
 _ATTACK_PARAMS = ("sid", "base", "name")
 _PATCH_PARAMS = ("sid", "name", "desc", "skills", "effects")
 _MONSTER_PARAMS = ("sid", "base", "name", "model")
@@ -26,7 +27,7 @@ _MODE_PARAMS = ("id", "enter", "keys", "exit_key", "forbid", "show")   # 与运�
 _LEVEL_PARAMS = ("id", "map", "rooms", "layer", "slot", "weight", "exclusive", "like", "info", "topology", "name", "insert_before")
 _GAME_MAP_PARAMS = ("id", "dir")
 _SKILL_PARAMS = ("sid", "key", "name", "cooldown", "desc", "icon", "hold", "charge_time", "charges", "interval", "cost", "aim", "blocking", "cancel_by",
-                 "hold_move_scale")
+                 "hold_move_scale", "kind")
 _RESOURCE_PARAMS = ("id", "max", "gain", "only_in_mode", "decay", "decay_delay", "reset_on_death", "name")   # 与运行时 gfmod.resource 的参数次序相同   # 与运行时 gfmod.skill 的参数次序相同
 _EXTRA_KEY_RESERVED = ("W", "A", "S", "D", "E", "Q", "R", "F")      # 与运行时 _hero.EXTRA_KEY_RESERVED / 加载器同值
 _EXTRA_KEY_RE = re.compile(r"^([A-Z]|F([1-9]|1[0-2])|Mouse[3-6]|Keypad[0-9]|Alpha[5-9])$")
@@ -156,8 +157,8 @@ def _skills(value, path, lineno):
         if not _is_int(entry["skill"]):
             raise DeclarationError(path, lineno, "skills 槽 %d 的 skill 必须是整数" % slot)
         trigger = entry.get("trigger")
-        if "trigger" in entry and (not isinstance(trigger, str) or not trigger.startswith("TRIGGER_")):
-            raise DeclarationError(path, lineno, "skills 槽 %d 的 trigger 必须是以 TRIGGER_ 开头的字符串" % slot)
+        if "trigger" in entry:
+            _spec_call(path, lineno, S.check_trigger, "skills 槽 %d" % slot, trigger)      # 白名单：客户端 createAttInfo 认得的值（与 kind 的配合在 build 时查）
         out[slot] = {"skill": entry["skill"], "trigger": trigger}
     return out
 
@@ -178,13 +179,41 @@ def _inscribe_fields(args, path, lineno):
     return {"inscribable": bool(insc), "start_inscriptions": start, "tags": None if tags is None else list(tags)}
 
 
+def _template_fields(args, path, lineno):
+    """@weapon(template=...)：从零的武器数据（模板只给外形 / 动作）。fire 里技能 kind 与 trigger 的配合在 build 时查（要看到全部 @skill）。"""
+    where = "weapon %s" % args.get("sid")
+    if "base" in args:
+        raise DeclarationError(path, lineno, "weapon 的 base 与 template 只能写一个（base = 改一把原版武器的副本，template = 从零生成）")
+    if "skills" in args:
+        raise DeclarationError(path, lineno, "template 武器的开火槽写在 fire= 里，不用 skills=")
+    if args.get("inscribable"):
+        raise DeclarationError(path, lineno, "template 武器暂不支持 inscribable（基础武器请用 base=1202）")
+    for req in ("fire", "stats"):
+        if req not in args:
+            raise DeclarationError(path, lineno, "template 武器必须写 %s=" % req)
+    template = _spec_call(path, lineno, S.check_template, where, args["template"])
+    stats = _spec_call(path, lineno, S.check_stats, where, args["stats"])
+    fire = _spec_call(path, lineno, S.check_fire, where, args["fire"], lambda sid: None)
+    ammo = _spec_call(path, lineno, S.check_ammo, where, args["ammo"]) if args.get("ammo") is not None else None
+    return {"base": template, "template": template, "fire": fire, "stats": stats, "ammo": ammo}
+
+
 def _weapon(call, cls, path, lineno):
-    args = _parse_args("weapon", _WEAPON_PARAMS, ("sid", "base", "name"), call, path, lineno)
+    args = _parse_args("weapon", _WEAPON_PARAMS, ("sid", "name"), call, path, lineno)
+    tpl = None
+    if "template" in args:
+        tpl = _template_fields(args, path, lineno)
+    elif "base" not in args:
+        raise DeclarationError(path, lineno, "weapon 缺少参数 base（改一把原版武器的副本）或 template（从零生成，原版武器只当外形模板）")
+    else:
+        for k in ("fire", "stats", "ammo"):
+            if k in args:
+                raise DeclarationError(path, lineno, "weapon 的 %s= 只用于 template 武器（base 武器在类体里改 m_ItemAttr / m_ComponentAttr，槽用 skills=）" % k)
     desc = args.get("desc")
-    return dict({
+    out = dict({
         "kind": "weapon",
         "sid": args["sid"],
-        "base": args["base"],
+        "base": args.get("base"),
         "name": _text_map(args["name"], path, lineno, "name"),
         "desc": {} if desc is None else _text_map(desc, path, lineno, "desc"),
         "skills": _skills(args["skills"], path, lineno) if "skills" in args else {},
@@ -193,6 +222,9 @@ def _weapon(call, cls, path, lineno):
         "class_name": cls.name,
         "lineno": lineno,
     }, **_inscribe_fields(args, path, lineno))
+    if tpl is not None:
+        out.update(tpl)
+    return out
 
 
 def _patch_weapon(call, cls, path, lineno):
@@ -518,6 +550,25 @@ def _spec_call(path, lineno, fn, *args):
         raise DeclarationError(path, lineno, str(e))
 
 
+def _w_call(node, path, lineno, what):
+    """节点参数写成 W("属性", scale=…, add=…, default=…)（gfmod.W 绑定武器属性）：返回 {"w": …, …}；不是 W 调用返回 None。"""
+    if not isinstance(node, ast.Call) or _call_name(node) != "W":
+        return None
+    if any(isinstance(a, ast.Starred) for a in node.args) or any(k.arg is None for k in node.keywords) or len(node.args) > 4:
+        raise DeclarationError(path, lineno, "%s = W(...) 的参数必须是 W(\"属性\", scale=, add=, default=)" % what)
+    names = ("w", "scale", "add", "default")
+    out = {}
+    for name, a in zip(names, node.args):
+        out[name] = _literal(a, path, lineno, "%s 的 W(...)" % what)
+    for kw in node.keywords:
+        if kw.arg not in names[1:] or kw.arg in out:
+            raise DeclarationError(path, lineno, "%s = W(...) 没有参数 %s（可用 scale / add / default）" % (what, kw.arg))
+        out[kw.arg] = _literal(kw.value, path, lineno, "%s 的 W(...)" % what)
+    if "w" not in out:
+        raise DeclarationError(path, lineno, "%s = W(...) 要写武器属性名" % what)
+    return out
+
+
 def _skill_node(item, index, sid, path):
     kind = _node_kind(item, path)
     where = "skill %d 的节点 %s" % (sid, item.name)
@@ -532,7 +583,8 @@ def _skill_node(item, index, sid, path):
             elif name == "show":
                 show = _literal(stmt.value, path, stmt.lineno, "%s.show" % item.name)
             elif name in spec:
-                params[name] = _literal(stmt.value, path, stmt.lineno, "%s.%s" % (item.name, name))
+                w = _w_call(stmt.value, path, stmt.lineno, "%s.%s" % (item.name, name))
+                params[name] = w if w is not None else _literal(stmt.value, path, stmt.lineno, "%s.%s" % (item.name, name))
             elif kind in S.PRIMITIVES:
                 raise DeclarationError(path, stmt.lineno, "%s 没有参数 %r（%s 的参数：%s）" % (where, name, kind, " / ".join(sorted(spec))))
         elif isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -547,16 +599,22 @@ def _skill_node(item, index, sid, path):
 
 
 def _skill(call, cls, path, lineno):
-    args = _parse_args("skill", _SKILL_PARAMS, ("sid", "name", "cooldown"), call, path, lineno)
+    args = _parse_args("skill", _SKILL_PARAMS, ("sid", "name"), call, path, lineno)
     sid = args["sid"]
     if not _is_int(sid):
         raise DeclarationError(path, lineno, "skill 的 sid 必须是整数")
+    kind = _spec_call(path, lineno, S.check_kind, "skill %d" % sid, args.get("kind", "active"))
+    weapon_kind = kind in S.WEAPON_KINDS
+    if weapon_kind:
+        _spec_call(path, lineno, S.check_weapon_meta, "skill %d" % sid, kind, args)     # 先查不许写的参数；节点规则在下面
+    elif "cooldown" not in args:
+        raise DeclarationError(path, lineno, "skill 缺少参数 cooldown")
     key = args.get("key")
     if key is not None and (not isinstance(key, str) or not re.match(S.KEY_RE, key) or key in S.KEY_RESERVED):
         raise DeclarationError(path, lineno, "skill 的键 %r 不可用（除 %s 外的字母、F1-F12、Mouse3-6、Keypad0-9、Alpha5-9）"
                                % (key, "/".join(S.KEY_RESERVED)))
-    cooldown = args["cooldown"]
-    if isinstance(cooldown, bool) or not isinstance(cooldown, (int, float)) or not 0 < cooldown <= 600:
+    cooldown = args.get("cooldown", 0.01)
+    if not weapon_kind and (isinstance(cooldown, bool) or not isinstance(cooldown, (int, float)) or not 0 < cooldown <= 600):
         raise DeclarationError(path, lineno, "skill 的 cooldown 必须是 (0, 600] 内的秒数")
     hold = args.get("hold", False)
     if not isinstance(hold, bool):
@@ -577,13 +635,20 @@ def _skill(call, cls, path, lineno):
     icon = args.get("icon")
     if icon is not None and (not isinstance(icon, str) or not icon.lower().endswith(".png")):
         raise DeclarationError(path, lineno, "skill 的 icon 必须是 mod 目录里的 PNG 路径（相对 mod 根目录）")
-    nodes, show, forbid, base_attr, callbacks = [], None, S.DEFAULT_FORBID_RULE, {}, []
+    nodes, show, forbid, base_attr, callbacks = [], None, (S.WEAPON_FORBID_RULE if weapon_kind else S.DEFAULT_FORBID_RULE), {}, []
+    per_trajectory, bullet_use = False, 1
     for item in cls.body:
         name = _assign_name(item)
         if isinstance(item, ast.ClassDef):
             nodes.append(_skill_node(item, len(nodes), sid, path))
         elif name == "show":
             show = _literal(item.value, path, item.lineno, "show")
+        elif name == "per_trajectory":
+            per_trajectory = _literal(item.value, path, item.lineno, "per_trajectory")
+        elif name == "m_BulletUse":
+            bullet_use = _literal(item.value, path, item.lineno, "m_BulletUse")
+            if not _is_int(bullet_use) or not 0 <= bullet_use <= 100:
+                raise DeclarationError(path, item.lineno, "m_BulletUse 必须是 0–100 的整数（每发扣的子弹，客户端 attackdata.EatBullet 同值）")
         elif name in ("m_SID", "m_PFType", "m_ActionInfo", "m_HaltActionInfo", "m_EndActionInfo", "m_ExtPerform", "m_Name"):
             raise DeclarationError(path, item.lineno, "skill 不能设置 %s（由 @skill 决定）" % name)
         elif name == "m_ForbidRule":
@@ -611,7 +676,14 @@ def _skill(call, cls, path, lineno):
             raise DeclarationError(path, n["lineno"], "skill %d 的节点 %s 写了 toward=\"mark\"，但技能没有 aim=、前面也没有 mark > 0 的 Timer 节点（落点圈）" % (sid, n["name"]))
     if nodes[0]["params"].get("when") == "after_hit":
         raise DeclarationError(path, nodes[0]["lineno"], "skill %d 的第一个节点不能写 when=\"after_hit\"（它前面没有节点）" % sid)
-    if not hold:
+    plain = [(n["name"], n["kind"], n["params"], n["charge"]) for n in nodes]
+    if weapon_kind:
+        _spec_call(path, lineno, S.check_weapon_skill, "skill %d" % sid, kind, args, plain, per_trajectory)
+    else:
+        _spec_call(path, lineno, S.check_active_nodes, "skill %d" % sid, plain)
+        if per_trajectory is not False:
+            raise DeclarationError(path, lineno, "skill %d 的 per_trajectory 只用于武器技能（kind=\"shoot\" / \"charge\"）" % sid)
+    if not hold and not weapon_kind:
         for n in nodes:
             if n["charge"]:
                 raise DeclarationError(path, n["lineno"], "skill %d 的节点 %s 写了 charge，但 @skill 没有 hold=True" % (sid, n["name"]))
@@ -645,6 +717,9 @@ def _skill(call, cls, path, lineno):
         "forbid_rule": forbid,
         "show": show,
         "nodes": nodes,
+        "skill_kind": kind,
+        "per_trajectory": bool(per_trajectory),
+        "bullet_use": bullet_use,
         "callbacks": sorted(callbacks),
         "class_name": cls.name,
         "lineno": lineno,

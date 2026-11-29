@@ -54,7 +54,7 @@ static class ModSkills
     {
         var now = Time.time;
         foreach (var r in runs.Values)
-            if (r.Ctrl && !r.Finished && SkillMath.Block(r.Row.Sid, r.Row.Blocking, r.Row.CancelBy, r.Row.Charges, now - r.Born, row.Sid) == BlockDecision.Block)
+            if (r.Ctrl && !r.Finished && !r.Row.IsWeapon && !row.IsWeapon && SkillMath.Block(r.Row.Sid, r.Row.Blocking, r.Row.CancelBy, r.Row.Charges, now - r.Born, row.Sid) == BlockDecision.Block)
                 return r;
         return null;
     }
@@ -65,7 +65,7 @@ static class ModSkills
         var now = Time.time;
         var victims = new List<SkillRun>();
         foreach (var r in runs.Values)
-            if (r.Ctrl && !r.Finished && SkillMath.Block(r.Row.Sid, r.Row.Blocking, r.Row.CancelBy, r.Row.Charges, now - r.Born, row.Sid) == BlockDecision.Interrupt)
+            if (r.Ctrl && !r.Finished && !r.Row.IsWeapon && !row.IsWeapon && SkillMath.Block(r.Row.Sid, r.Row.Blocking, r.Row.CancelBy, r.Row.Charges, now - r.Born, row.Sid) == BlockDecision.Interrupt)
                 victims.Add(r);
         foreach (var r in victims)
         {
@@ -80,7 +80,7 @@ static class ModSkills
     public static bool BusyLocalOther(int sid)
     {
         foreach (var r in runs.Values)
-            if (r.Ctrl && !r.Finished && r.Row.Sid != sid) return true;
+            if (r.Ctrl && !r.Finished && !r.Row.IsWeapon && r.Row.Sid != sid) return true;      // 开枪（武器技能）不算"正在放技能"
         return false;
     }
 
@@ -90,7 +90,7 @@ static class ModSkills
         get
         {
             foreach (var r in runs.Values)
-                if (r.Ctrl && !r.Finished) return true;
+                if (r.Ctrl && !r.Finished && !r.Row.IsWeapon) return true;
             return false;
         }
     }
@@ -100,7 +100,12 @@ static class ModSkills
 
     static bool OwnedRow(DataHelper.attackdataclass r) => r != null && ownRowObjects.Contains(r.Pointer);
 
-    public static void InjectAttackRows(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.attackdataclass> table, string source, Func<int, bool> only = null)
+    /// <summary>
+    ///     补 attackdataclass 行。weaponTable = false：英雄技能进 careerpfdata / throwdata（原有行为）；true：武器技能（kind != active）进 attackdata，
+    ///     与原版武器技能 9002 等同一张表（射击方式类 SetPerformCD / ShootCanAttack 按 GetAllSkillData 取行）。
+    /// </summary>
+    public static void InjectAttackRows(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.attackdataclass> table, string source, Func<int, bool> only = null,
+                                        bool weaponTable = false)
     {
         if (!Plugin.Active || table == null || Rows.Count == 0) return;
         try
@@ -110,6 +115,7 @@ static class ModSkills
             foreach (var row in Rows.Values)
             {
                 if (only != null && !only(row.Sid)) continue;
+                if (row.IsWeapon != weaponTable) continue;
                 if (table.ContainsKey(row.Sid))
                 {
                     // 表里已有这一行：是我们自己先前补的就跳过；否则是游戏的行（技能号被游戏占用），mod 技能的图标 / 说明 / 禁止规则会用游戏的
@@ -165,6 +171,7 @@ static class ModSkills
     {
         // 所有集合字段都初始化：游戏里有遍历它们的地方，留 null 会空引用
         var r = new DataHelper.attackdataclass();
+        DataHelper.SCommonProp prop;
         r.ID = row.Sid;
         r.Name = Text(row.Name, lang) ?? row.Sid.ToString();
         r.Desc = Text(row.Desc, lang) ?? "";
@@ -180,7 +187,7 @@ static class ModSkills
         r.SyncPerformCnt = 0;
         r.PerformType = "";
         r.PassRule = new Il2CppSystem.Collections.Generic.List<int>();
-        var prop = new DataHelper.SCommonProp();
+        prop = new DataHelper.SCommonProp();
         prop.CoolingTime = (int)Math.Round(row.Cooldown * 100);
         prop.Radius = 0;
         prop.Duration = 0;
@@ -198,6 +205,19 @@ static class ModSkills
         r.PerformProp = new Il2CppSystem.Collections.Generic.Dictionary<string, int>();
         r.IsInitiative = 0;
         r.HitExtraSkill = new Il2CppSystem.Collections.Generic.List<int>();
+        if (row.IsWeapon)
+        {
+            // 武器技能：照原版 9002 / 9505 / 9402 的行（EatBullet = 每发扣弹，FobidType 1001 = 开火禁止类，PerformType 决定射击 / 蓄力 / 持续）
+            r.EatBullet = row.BulletUse;
+            r.FobidType = 1001;
+            r.PerformType = row.PfType ?? "PF_TYPE_SHOOT";
+            r.CanHitFlaw = 1;
+            r.CareerPerformSubType = 0;
+            r.IconID = 0;
+            r.PerformProp["ChargeTime"] = 0;
+            prop.CoolingTime = 0;
+        }
+
         return r;
     }
 
@@ -231,6 +251,8 @@ static class ModSkills
                 halt[row.Sid] = (CSkillLoad.SkillAction)(Action<CSkillBase>)OnHalt;
             }
 
+            RegisterCacheIndex();
+
             registered = true;
             SkillDiag.Log("skill-register", $"skill register when={when} sids={string.Join(",", Rows.Keys)}", 5);
         }
@@ -238,6 +260,39 @@ static class ModSkills
         {
             SkillDiag.Error("register " + when, e);
         }
+    }
+
+    /// <summary>
+    ///     per_trajectory 的武器技能：同原版 p9002 在 CSkillLoad.m_SkillCacheIndex 里登记 [SKILLCACHE_EXTRATRAJECTORY]，客户端施放时按 Trajectory 的小数部分
+    ///     掷出"额外弹丸"、随技能缓存报给逻辑层（逻辑层 GetSkillCacheIndex 同值），两层的 GetTrajectory 因此同数。登记不上时两层都是 0 个额外弹丸（仍一致）。
+    /// </summary>
+    static void RegisterCacheIndex()
+    {
+        try
+        {
+            var cache = CSkillLoad.m_SkillCacheIndex;
+            if (cache == null) return;
+            var sids = new List<int>();
+            foreach (var row in Rows.Values)
+            {
+                if (!row.IsWeapon || !row.PerTrajectory) continue;
+                cache[row.Sid] = (CSkillLoad.SkillCacheAction)(Func<CSkillBase, Il2CppSystem.Collections.Generic.List<ServerDefine.SkillCacheIndex>>)ExtraTrajectoryIndex;
+                sids.Add(row.Sid);
+            }
+
+            if (sids.Count > 0) SkillDiag.Log("fire-cacheindex", $"fire cache-index register sids={string.Join(",", sids)} index=EXTRATRAJECTORY", 3);
+        }
+        catch (Exception e)
+        {
+            SkillDiag.Error("register cache index", e);
+        }
+    }
+
+    static Il2CppSystem.Collections.Generic.List<ServerDefine.SkillCacheIndex> ExtraTrajectoryIndex(CSkillBase skill)
+    {
+        var l = new Il2CppSystem.Collections.Generic.List<ServerDefine.SkillCacheIndex>();
+        l.Add(ServerDefine.SkillCacheIndex.SKILLCACHE_EXTRATRAJECTORY);
+        return l;
     }
 
     static void OnAction(CSkillBase skill)
@@ -252,6 +307,7 @@ static class ModSkills
             if (ctrl) run.MarkPoint = SkillInput.TakePendingAim(row.Sid);      // 技能的 aim 指示器松开时定下的落点
             runs[skill.Pointer] = run;
             SkillDiag.Log("skill-action-" + row.Sid, $"skill action sid={row.Sid} ctrl={ctrl} act={skill.ActNum} att={skill.AttID} charge={charge:0.000}", 10);
+            if (row.IsWeapon) SkillDiag.Log($"fire-action-{row.Sid}-{ctrl}", $"fire action sid={row.Sid} kind={row.Kind} ctrl={ctrl} act={skill.ActNum} att={skill.AttID} per_trajectory={row.PerTrajectory}", 30);
             run.Start();
         }
         catch (Exception e)
@@ -307,12 +363,12 @@ static class ModSkills
 }
 
 /// <summary>一次施放：按节点图依次建节点（上一个结束时建下一个），执行表现时间线，结束时恢复。</summary>
-sealed class SkillRun
+sealed partial class SkillRun
 {
     public readonly SkillRow Row;
     public readonly CSkillBase Skill;
     public readonly bool Ctrl;
-    public readonly double Charge;
+    public double Charge;          // 英雄技能：按住蓄力的比例；kind="charge"：Charge 节点结束时按蓄力等级定下（量化后与逻辑层同值）
     public readonly float Born;
     public bool Finished;
 
@@ -403,35 +459,54 @@ sealed class SkillRun
         }
 
         Steps(Row.Show, "start", "skill");
-        StartNode(0);
+        SpawnNode(0, 0);
     }
 
-    void StartNode(int i)
+    /// <summary>建第 i 个节点：per_trajectory 的分叉节点按游戏的弹丸数（CArgBase.GetTrajectory，与逻辑层 cl_action.GetTrajectory 同源）建多条链，否则沿用链号。</summary>
+    void SpawnNode(int i, int chain)
+    {
+        if (Finished || i >= Row.Nodes.Count) return;
+        if (Row.IsWeapon && Row.PerTrajectory && i == SkillMath.FanIndex(Row.Kind))
+        {
+            var raw = 1;
+            try { raw = CArgBase.GetTrajectory(Skill); }
+            catch (Exception e) { SkillDiag.Error($"sid={Row.Sid} GetTrajectory", e); }
+            var count = SkillMath.TrajectoryCount(raw);
+            SkillDiag.Log($"fire-fan-{Row.Sid}-{Ctrl}", $"fire fan sid={Row.Sid} node={i} trajectory={raw} chains={count} ctrl={Ctrl}", 20);
+            for (var k = 0; k < count; k++) StartNode(i, k);
+            return;
+        }
+
+        StartNode(i, chain);
+    }
+
+    void StartNode(int i, int chain = 0)
     {
         if (Finished || i >= Row.Nodes.Count) return;
         var n = Row.Nodes[i];
+        var key = SkillMath.ChainKey(chain, i);
         CCartoonBase c;
         switch (n.Kind)
         {
             case "WinkPos":
             {
                 var w = new WinkPosCartoon();
-                w.m_InitSuccessAct = (Il2CppSystem.Action<int>)(Action<int>)(_ => Guard("InitSuccess", i, () => EnableWink(i, n, w)));
+                w.m_InitSuccessAct = (Il2CppSystem.Action<int>)(Action<int>)(_ => Guard("InitSuccess", key, () => EnableWink(key, n, w)));
                 c = w;
                 break;
             }
             case "DirectPos":
             {
                 var d = new DirectPosCartoon();
-                d.m_InitSuccessAct = (Il2CppSystem.Action<int>)(Action<int>)(_ => Guard("InitSuccess", i, () => EnableDirect(i, n, d)));
+                d.m_InitSuccessAct = (Il2CppSystem.Action<int>)(Action<int>)(_ => Guard("InitSuccess", key, () => EnableDirect(key, n, d)));
                 c = d;
                 break;
             }
             case "RayCast":
             {
                 var r = new RayCastCartoon();
-                r.m_InitSuccessAct = (Il2CppSystem.Action<int>)(Action<int>)(_ => Guard("InitSuccess", i, () => EnableRay(i, n, r)));
-                r.m_HitStaticAct = (Il2CppSystem.Action)(Action)(() => SkillDiag.Log($"skill-hitstatic-{Row.Sid}-{i}", $"skill node hit-static sid={Row.Sid} node={i}", 10));
+                r.m_InitSuccessAct = (Il2CppSystem.Action<int>)(Action<int>)(_ => Guard("InitSuccess", key, () => EnableRay(key, n, r)));
+                r.m_HitStaticAct = (Il2CppSystem.Action)(Action)(() => SkillDiag.Log($"skill-hitstatic-{Row.Sid}-{i}", $"skill node hit-static sid={Row.Sid} node={i} chain={chain}", 10));
                 c = r;
                 break;
             }
@@ -450,6 +525,12 @@ sealed class SkillRun
                 c = ja;
                 break;
             }
+            case "Projectile":
+            case "Charge":
+            case "Beam":
+                c = NewFireNode(i, chain, key, n);
+                if (c == null) return;
+                break;
             case "Timer":
             {
                 var t = new TimerCartoon();
@@ -464,10 +545,11 @@ sealed class SkillRun
         }
 
         c.m_SID = i;
-        c.m_HitAct = (Il2CppSystem.Action)(Action)(() => Guard("Hit", i, () => OnHit(i, n)));
-        c.m_EndAct = (Il2CppSystem.Action)(Action)(() => Guard("End", i, () => OnNodeEnd(i, n)));
-        c.Init(Skill, c, 1, 0);
+        c.m_HitAct = (Il2CppSystem.Action)(Action)(() => Guard("Hit", key, () => OnHit(key, n)));
+        c.m_EndAct = (Il2CppSystem.Action)(Action)(() => Guard("End", key, () => OnNodeEnd(key, n, c)));
+        c.Init(Skill, c, SkillMath.NodeCasting(Row.Kind, i), chain);
         SkillDiag.Log($"skill-node-{Row.Sid}-{i}", $"skill node init sid={Row.Sid} node={i} kind={n.Kind} id={SkillMath.NodeId(i)} ctrl={Ctrl}", 10);
+        if (Row.IsWeapon) SkillDiag.Log($"fire-node-{Row.Sid}-{i}-{Ctrl}", $"fire node init sid={Row.Sid} node={i} chain={chain} kind={n.Kind} casting={SkillMath.NodeCasting(Row.Kind, i)} ctrl={Ctrl}", 30);
     }
 
     void Guard(string what, int i, Action body)
@@ -489,7 +571,7 @@ sealed class SkillRun
     static bool Flag(SkillNodeRow n, string name) => n.Flag.TryGetValue(name, out var b) && b;
 
     float V(SkillNodeRow n, string name, double fallback = 0) =>
-        (float)(Ctrl ? SkillMath.ValueMine(n, name, Charge, fallback) : SkillMath.Value(n, name, Charge, fallback));     // 觉醒修正只算自己放的
+        (float)(Ctrl ? SkillMath.ValueMine(n, name, Charge, fallback, WeaponAttr) : SkillMath.Value(n, name, Charge, fallback, WeaponAttr));     // 觉醒修正只算自己放的
 
     /// <summary>准星的水平方向（拿不到时用角色朝向）。</summary>
     Vector3 AimFlat()
@@ -593,13 +675,17 @@ sealed class SkillRun
             NodeEnds[i] = center;
             SkillDiag.Log($"skill-init-{Row.Sid}-{i}", $"skill node InitSuccess sid={Row.Sid} node={i} kind=DirectPos ctrl=True shape={shp ?? "sphere"} near={V(n, "near", 1.5):0.0} radius={args[0]:0.00} center={cen ?? "self"} charge={Charge:0.000}", 10);
             Steps(n.Show, "start", $"node{i}");
-            d.EnableCtrl(Skill, center, center + dir, args, shape, Target(n), Flag(n, "pierce_static"), false,
-                         GO_ENUM.EXT_CHECK.CRT_EXTCHECK_NONE, false, 0);
+            var multi = Flag(n, "multiple_explode");
+            d.EnableCtrl(Skill, center, center + dir, args, shape, Target(n), Flag(n, "pierce_static"), Flag(n, "explosion"),
+                         GO_ENUM.EXT_CHECK.CRT_EXTCHECK_NONE, multi, multi ? 10 : 0);       // explosion / multipleExplode：逻辑层 _skill._logic_args 同值
+            if (Row.IsWeapon) SkillDiag.Log($"fire-boom-{Row.Sid}-{i}", $"fire blast sid={Row.Sid} key={i} center={center} radius={args[0]:0.00} explosion={Flag(n, "explosion")} multiple={multi}", 30);
         }
         else
         {
+            var multi = Flag(n, "multiple_explode");
+            d.EnableShow(Skill, args, shape, Target(n), Flag(n, "pierce_static"), Flag(n, "explosion"), multi, multi ? 10 : 0);
+            NodeEnds[i] = SafeStart(d);           // 别人放的：爆炸中心由节点数据给（at="end" 的表现用）
             Steps(n.Show, "start", $"node{i}");
-            d.EnableShow(Skill, args, shape, Target(n), Flag(n, "pierce_static"), false, false, 0);
         }
     }
 
@@ -611,6 +697,12 @@ sealed class SkillRun
         var pierce = (int)Math.Round(V(n, "pierce", 1));
         var dist = V(n, "distance", 60);
         var radius = V(n, "radius", 0);
+        if (Row.IsWeapon)
+        {
+            EnableWeaponRay(i, n, r, pierce, dist, radius);
+            return;
+        }
+
         if (Ctrl)
         {
             MarkCharge(r);
@@ -862,8 +954,9 @@ sealed class SkillRun
         }
     }
 
-    void OnNodeEnd(int i, SkillNodeRow n)
+    void OnNodeEnd(int i, SkillNodeRow n, CCartoonBase cartoon = null)
     {
+        if (Row.IsWeapon) FireNodeEnd(i, n, cartoon);
         if (Ctrl)
         {
             if (n.Kind is "JumpAttack" or "JumpCrash" or "WinkPos" or "Timer") NodeEnds[i] = CArgBase.CrtArgSelfPos(Skill);   // 位移类节点的终点 = 结束时自己的位置
@@ -886,28 +979,42 @@ sealed class SkillRun
         hits.TryGetValue(i, out var count);
         SkillDiag.Log($"skill-end-{Row.Sid}-{i}", $"skill node end sid={Row.Sid} node={i} hits={count}", 40);
         Steps(n.Show, "end", $"node{i}");
-        if (i + 1 < Row.Nodes.Count && SkillMath.NeedsHit(Row.Nodes[i + 1]) && count == 0)
+        var (chain, index) = SkillMath.SplitKey(i);
+        if (index + 1 < Row.Nodes.Count && SkillMath.NeedsHit(Row.Nodes[index + 1]) && count == 0)
         {
             // 与逻辑层同一条规则：下一个节点要求上一个命中过，没命中就到此结束
-            SkillDiag.Log($"skill-chainstop-{Row.Sid}-{i}", $"skill chain-stop sid={Row.Sid} after node={i} (no hit)", 20);
+            SkillDiag.Log($"skill-chainstop-{Row.Sid}-{i}", $"skill chain-stop sid={Row.Sid} after node={index} chain={chain} (no hit)", 20);
             return;
         }
 
-        StartNode(i + 1);
+        if (n.Kind == "Charge" && chargeLevel <= 0)
+        {
+            // 原版 ChargeCartoon：0 级（按下立刻松开）不触发，箭不射出；逻辑层同一条规则
+            SkillDiag.Log($"fire-charge-zero-{Row.Sid}", $"fire charge-zero sid={Row.Sid}: released at level 0, nothing fired", 10);
+            return;
+        }
+
+        SpawnNode(index + 1, chain);
     }
 
     void Steps(Dictionary<string, List<SkillStep>> show, string ev, string where)
     {
-        if (!Ctrl || Finished || show == null || !show.TryGetValue(ev, out var list)) return;   // 表现只在施放者自己的客户端
+        if (Finished || show == null || !show.TryGetValue(ev, out var list)) return;
         foreach (var st in list)
         {
+            // 缺省只在施放者自己的客户端；effect / sound / weapon_anim 按 for（武器技能缺省 all：队友也看得到枪口火光、爆炸、听得到声音）
+            var runs = Array.IndexOf(ForSteps, st.Do) >= 0 ? SkillMath.StepRuns(st, Row.Kind, Ctrl) : Ctrl;
+            if (!runs) continue;
             if (st.Delay > 0) later.Add((Time.time + (float)st.Delay, st, where));
             else Do(st, where);
         }
     }
 
+    static readonly string[] ForSteps = { "effect", "sound", "weapon_anim" };
+
     public void Tick(float now)
     {
+        if (Row.IsWeapon && !Finished) FireTick(now);
         if (hovering && Ctrl && !Finished)
         {
             // 保活：绕极小的圈（半径按 HeroMoveNet.minMoveDis 取，一周回到原处），客户端每半圈就够一次"位移超过 minMoveDis"，持续发移动包；看上去不动
@@ -968,6 +1075,18 @@ sealed class SkillRun
                     fovUsed = true;
                     var back = (float)N(st, "back", 0);
                     if (back > 0) SkillTicker.Later((float)N(st, "time", 0.1) + back, () => FovTween.Release(0.15f));
+                    break;
+                case "weapon_anim":
+                    WeaponAnim(st, where);
+                    break;
+                case "effect" when st.Str.TryGetValue("at", out var eat) && eat == "muzzle":
+                    MuzzleEffect(st, where);
+                    break;
+                case "sound" when st.Str.TryGetValue("at", out var sat) && sat == "muzzle":
+                    MuzzleSound(st, where);
+                    break;
+                case "effect" when st.Str.TryGetValue("path", out var mp) && SkillMath.ModRef(mp) != null:
+                    ModEffect(st, where);
                     break;
                 case "effect":
                 {
@@ -1096,6 +1215,7 @@ sealed class SkillRun
             SkillConfirm.Disarm(this);
             TimerBar.Hide(this);
             CameraRig.End(this, "skill-" + why);
+            if (Row.IsWeapon) FireFinish(why);
         }
         catch (Exception e)
         {
