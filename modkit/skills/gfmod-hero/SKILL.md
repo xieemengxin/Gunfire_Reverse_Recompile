@@ -73,7 +73,7 @@ class Sturdy:
 | `body` / `show` / `show_home` / `selecthome` | 展示模型 | 组队大厅 / 结算 Win·Lose / 主界面 / 选人 |
 
 - 包按顺序登记，后面覆盖前面的同名角色；`"optional": true` 的包不存在就跳过、不进 mod 指纹（用户自己的模型做成可选包，不入库）。
-- 技能手状态机：状态名列在 `hand.states`，`hand_anim` 步骤 CrossFade 到状态名（构建期核对）；层 8、shader 名 `Lightweight Render Pipeline/M1/Character`（替身，加载器按名换回）。
+- 技能手状态机：状态名列在 `hand.states`，`hand_anim` 步骤 CrossFade 到状态名（构建期核对）；层 8；材质的游戏 shader 由 `model.json` 包条目的 `shader` / `materials` 决定（缺省 `Lightweight Render Pipeline/M1/Character`），加载器不从材质读（替身引用运行时是断的）。
 - 图标：`icons`（`head / head_big / head_shop / head_locked / addition / benediction / talent[3]`），PNG。
 - 规格：hero_from_scratch.md 第 7–9 节；管线：`modkit/examples/example_brawler/tools/README_arms.md`（技能手）、`README_body.md`（身体与展示模型）。
   技能手骨架参考：`gfmod export hand 101 -o <目录>`（`skeleton.json`、`poses.json`、Blender 起始脚本 `blender_skeleton.py`、原版手臂网格）。

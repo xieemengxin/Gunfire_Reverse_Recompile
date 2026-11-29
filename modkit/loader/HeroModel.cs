@@ -14,6 +14,34 @@ public sealed class HeroModelSpec
         public string File;                                                  // 相对 mod 根
         public bool Optional;
         public Dictionary<string, string> Prefabs = new(StringComparer.Ordinal);   // 角色（hand / teammate / body / show / show_home / selecthome）-> 包里的预制体名
+        public string Shader;                                                 // 这个包里材质换成的游戏 shader（缺省 DefaultShader）
+        public Dictionary<string, string> Materials = new(StringComparer.Ordinal); // 按材质名单独指定 shader（覆盖 Shader）
+    }
+
+    /// <summary>英雄模型材质缺省换成的游戏 shader（第一人称手臂与第三人称身体都用它）。</summary>
+    public const string DefaultShader = "Lightweight Render Pipeline/M1/Character";
+
+    /// <summary>
+    ///     某个材质该换成哪个游戏 shader：materials 里按材质名指定的 > 包的 shader > DefaultShader。
+    ///     不从材质本身读：包里材质引用的是作者工程里的替身 shader，替身打进单独的包并丢弃，运行时这个引用是断的
+    ///     （material.shader 为空或是 Hidden/InternalErrorShader），读不出原来的名字。材质名去掉实例化后缀 " (Instance)"。
+    /// </summary>
+    public static string ShaderFor(Bundle b, string materialName)
+    {
+        var name = materialName ?? "";
+        const string inst = " (Instance)";
+        while (name.EndsWith(inst, StringComparison.Ordinal)) name = name.Substring(0, name.Length - inst.Length);
+        if (b != null && b.Materials.TryGetValue(name, out var s) && !string.IsNullOrEmpty(s)) return s;
+        return b != null && !string.IsNullOrEmpty(b.Shader) ? b.Shader : DefaultShader;
+    }
+
+    /// <summary>按包文件名找包的描述（Resolve 给出的是文件名）。</summary>
+    public Bundle BundleOf(string file)
+    {
+        Bundle hit = null;
+        foreach (var b in Bundles)
+            if (string.Equals(b.File, file, StringComparison.OrdinalIgnoreCase)) hit = b;
+        return hit;
     }
 
     public List<Bundle> Bundles = new();                                     // 后面的包覆盖前面的同名角色（可选的 Y Bot 包放最后）
@@ -71,6 +99,10 @@ public sealed class HeroModelSpec
                 };
                 if (b.TryGetProperty("prefabs", out var pf) && pf.ValueKind == JsonValueKind.Object)
                     foreach (var kv in pf.EnumerateObject()) bundle.Prefabs[kv.Name] = kv.Value.GetString();
+                if (b.TryGetProperty("shader", out var sh) && sh.ValueKind == JsonValueKind.String) bundle.Shader = sh.GetString();
+                if (b.TryGetProperty("materials", out var ms) && ms.ValueKind == JsonValueKind.Object)
+                    foreach (var kv in ms.EnumerateObject())
+                        if (kv.Value.ValueKind == JsonValueKind.String) bundle.Materials[kv.Name] = kv.Value.GetString();
                 spec.Bundles.Add(bundle);
             }
 

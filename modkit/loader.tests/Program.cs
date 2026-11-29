@@ -515,6 +515,21 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
     var res2 = sh?.Model?.Resolve(_ => true);
     Check("从零英雄：可选包不存在时跳过、存在时覆盖同名角色", res != null && res["teammate"].Prefab == "p_tm" && res["hand"].File == "assets/p/arms.bundle" &&
           res2["teammate"].Prefab == "y_tm" && res2["show"].Prefab == "p_show");
+    {
+        using var shDoc = System.Text.Json.JsonDocument.Parse(
+            "{\"bundles\":[{\"file\":\"a.bundle\",\"prefabs\":{\"hand\":\"h\"}}," +
+            "{\"file\":\"b.bundle\",\"prefabs\":{\"teammate\":\"t\"},\"shader\":\"X/Body\",\"materials\":{\"glow\":\"X/Glow\"}}]}");
+        var shSpec = HeroModelSpec.Read(shDoc.RootElement, "/m");
+        var a0 = shSpec.BundleOf("a.bundle");
+        var b0 = shSpec.BundleOf("B.BUNDLE");
+        Check("从零英雄：材质 shader 按模型目录决定（不从断开的材质引用读）",
+              HeroModelSpec.ShaderFor(a0, "pugilist_fpp") == HeroModelSpec.DefaultShader &&
+              HeroModelSpec.ShaderFor(b0, "skin") == "X/Body" &&
+              HeroModelSpec.ShaderFor(b0, "glow") == "X/Glow" &&
+              HeroModelSpec.ShaderFor(b0, "glow (Instance)") == "X/Glow" &&
+              HeroModelSpec.ShaderFor(null, null) == HeroModelSpec.DefaultShader &&
+              shSpec.BundleOf("c.bundle") == null);
+    }
     Check("从零英雄：资源路径约定", HeroModelSpec.PathOf(10540, "hand") == "Res/Characters/Hero/10540/10540" &&
           HeroModelSpec.PathOf(10540, "show_home") == "Res/Characters/Hero/10540/10540_Show_Home" &&
           HeroModelSpec.RoleOf("Res/Characters/Hero/10540/10540_Selecthome", 10540) == "selecthome" &&

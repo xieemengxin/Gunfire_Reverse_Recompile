@@ -5,7 +5,8 @@
 //
 // 生命周期：资源包与预制体整局常驻（DontUnloadUnusedAsset，挂在 DontDestroyOnLoad 的未激活节点下），不进 DYResourceManager 的池，
 // ClearResourcePool / WarOverClearResourcePool 不会动到它们；ObjectPoolManager 按预制体实例号建池，同一个预制体对象 = 同一个池，复用正常。
-// 材质：包里是作者工程的同名替身 shader，按名字换成游戏的（Shader.Find）；找不到的记诊断（GFDIAG hero-scratch shader-missing）。
+// 材质：包里材质引用的替身 shader 打进单独的包并丢弃，运行时引用是断的，读不出名字；所以不从材质读，而是按模型目录声明换成游戏的 shader
+// （HeroModelSpec.ShaderFor：materials 按材质名 > 包的 shader > Lightweight Render Pipeline/M1/Character），找不到的记诊断（GFDIAG hero-scratch shader-missing）。
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -93,31 +94,32 @@ static class HeroAssets
         // 副本挂在未激活节点下、自身保持激活：游戏从它实例化出来的对象是激活的。名字 = 请求路径的最后一段（与原版资源同规则）
         var copy = UnityEngine.Object.Instantiate(asset, holder.transform, false).Cast<GameObject>();
         copy.name = requested.Substring(requested.Replace('\\', '/').LastIndexOf('/') + 1);
-        var (fixedCount, missing) = FixShaders(copy);
+        var (fixedCount, missing) = FixShaders(copy, h.Model.BundleOf(src.File));
         prefabs[key] = copy;
         HeroScratch.Diag("res-hit-" + role, $"hero={h.Sid} role={role} path={requested} <- {src.File}:{src.Prefab} shaders_fixed={fixedCount} shaders_missing={missing}");
         return copy;
     }
 
-    static (int, int) FixShaders(GameObject go)
+    static (int, int) FixShaders(GameObject go, HeroModelSpec.Bundle bundle)
     {
         int fixedCount = 0, missing = 0;
         foreach (var r in go.GetComponentsInChildren<Renderer>(true))
         foreach (var m in r.sharedMaterials)
         {
-            if (m == null || m.shader == null) continue;
-            var name = m.shader.name;
-            var real = Shader.Find(name);
+            if (m == null) continue;
+            var want = HeroModelSpec.ShaderFor(bundle, m.name);
+            var real = Shader.Find(want);
             if (real == null || !real.isSupported)
             {
                 missing++;
-                HeroScratch.Diag("shader-missing", $"material={m.name} shader={name}: not found in the game (Shader.Find)", 10);
+                HeroScratch.Diag("shader-missing", $"material={m.name} shader={want}: not found in the game (Shader.Find)", 10);
                 continue;
             }
 
-            if (real.Pointer != m.shader.Pointer)
+            var cur = m.shader;
+            if (cur == null || real.Pointer != cur.Pointer)
             {
-                m.shader = real;
+                m.shader = real;                     // 属性（贴图 / 颜色）按名字留在材质里，换 shader 后重新绑定
                 fixedCount++;
             }
         }

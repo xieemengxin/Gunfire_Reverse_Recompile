@@ -69,6 +69,24 @@ def test_scratch_optional_bundle_copied_when_present(tmp_path):
     assert (tmp_path / "out" / "example_brawler" / "assets" / "p" / "body" / "ybot.bundle").is_file()
 
 
+def test_scratch_bundle_shader_and_materials_pass_through(tmp_path):
+    m = json.loads(json.dumps(MODEL))
+    m["bundles"][0]["shader"] = "Lightweight Render Pipeline/M1/Character"
+    m["bundles"][1]["materials"] = {"glow": "Lightweight Render Pipeline/M1/TempCharacter"}
+    h = build_src(tmp_path, model=m)["heroes"][0]
+    assert h["model"]["bundles"][0]["shader"] == "Lightweight Render Pipeline/M1/Character"
+    assert h["model"]["bundles"][1]["materials"] == {"glow": "Lightweight Render Pipeline/M1/TempCharacter"}
+    assert "shader" not in h["model"]["bundles"][1] and "materials" not in h["model"]["bundles"][0]
+
+
+@pytest.mark.parametrize("field,value", [("shader", ""), ("shader", 3), ("materials", {"a": ""}), ("materials", ["x"])])
+def test_scratch_bundle_shader_errors(tmp_path, field, value):
+    m = json.loads(json.dumps(MODEL))
+    m["bundles"][0][field] = value
+    with pytest.raises(DeclarationError, match=field):
+        build_src(tmp_path, model=m)
+
+
 def test_scratch_model_check_failure_fails_build(tmp_path):
     seen = []
 

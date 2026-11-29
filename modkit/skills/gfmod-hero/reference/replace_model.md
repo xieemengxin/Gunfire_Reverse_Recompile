@@ -65,7 +65,7 @@ modkit/examples/example_brawler/tools/build_body.sh --ybot <模型.fbx>
   - `hero_fpp_540_A_L`、`hero_fpp_540_A_R`：平时拿枪时看到的手（会被复制到武器上）。只能蒙武器骨架名单里的骨（`skeleton.json` 的 `weapon_bones`），通常是 17 根：扭转骨、手、手指。**包围盒不要超出原版手臂太多**，否则在武器上会被视锥剔除。大拳套之类的东西不要放在这两块里，会套在枪上穿模。
   - `pugilist_gauntlet_R`（名字可以换，但要同步构建描述）：只在技能手里显示的大块部件（拳套、护甲）。
 - 全部节点在第 8 层（第一人称武器相机只渲染这一层），几何离相机要超过 0.1 米。
-- 材质 shader 名写 `Lightweight Render Pipeline/M1/Character`（打包时是替身，加载器按名字换回游戏的）。
+- 材质换成哪个游戏 shader 由 `model.json` 的包条目决定：缺省 `Lightweight Render Pipeline/M1/Character`；个别材质要别的，写 `"materials": {"<材质名>": "<shader 名>"}`。打包时材质用的 shader 不重要（运行时那个引用是断的），但贴图属性名要和游戏 shader 一致（`_MainTex` / `_BaseMap`）。
 - 状态机：16 个状态，名字必须和 `model.json` 的 `hand.states` 一致：
   `Hidden`（默认，手在相机后下方，看不见）、`Enter`、`FormIdle`、`CannonFire`、`ChargeStart`、`ChargeLoop`、`Punch`、`Uppercut`、`SlamRaise`、`SlamHold`、`SlamLand`、`UltRise`、`UltHover`、`UltDive`、`UltLand`、`Exit`。各状态时长、是否循环、下一个状态见 `README_arms.md` 的表。每个 clip 要打满 68 根骨，并带渲染器开关曲线（`Hidden` 里拳套关、普通右手开；其余状态相反）。
 
@@ -102,7 +102,7 @@ modkit/skills/gfmod-workflow/scripts/deploy.sh --keep modkit/dev/build/logs modk
 - `BepInEx/LogOutput.log` 里没有 `PATCHFAIL`、`[Error`；
 - `GFDIAG hand ... leftSmr=True rightSmr=True`（武器上的手找到了）；
 - `GFDIAG hero-scratch res-hit-hand` / `res-hit-teammate` / `res-hit-selecthome`（资源从 mod 包里取到了）；
-- `GFDIAG hero-scratch shader-missing` 不应出现（出现说明材质 shader 名写错）；
+- `GFDIAG hero-scratch shader-missing` 不应出现（出现说明 `model.json` 里 `shader` / `materials` 写了游戏里没有的名字）；`res-hit-<角色> … shaders_fixed=N` 应等于该预制体的材质数；
 - `GFDIAG res-miss` 不应出现带 `owner=example_brawler` 的条目；
 - `GFDIAG hand-anim no-animator` / `inactive` 不应出现。
 

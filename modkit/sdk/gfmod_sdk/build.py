@@ -1289,6 +1289,7 @@ def _load_model(src_dir, model_rel, kind="weapon"):
     return result, files, generated
 
 
+HERO_DEFAULT_SHADER = "Lightweight Render Pipeline/M1/Character"   # 英雄模型材质缺省换成的游戏 shader（与加载器 HeroModelSpec.DefaultShader 同值）
 HERO_ROLES = ("hand", "teammate", "body", "show", "show_home", "selecthome")     # 加载器 HeroModelSpec.Roles 同值
 HERO_REQUIRED_ROLES = ("hand", "teammate")
 HERO_ICON_KEYS = ("head", "head_big", "head_shop", "head_locked", "addition", "benediction")
@@ -1337,8 +1338,14 @@ def _load_hero_model(src_dir, model_rel, career, hero_check):
     if not isinstance(doc.get("bundles"), list) or not doc["bundles"]:
         raise _ModelError("%s 的 bundles 必须是非空列表" % where)
     for i, b in enumerate(doc["bundles"]):
-        if not isinstance(b, dict) or set(b) - {"file", "optional", "prefabs"} or not isinstance(b.get("prefabs"), dict) or not b["prefabs"]:
-            raise _ModelError("%s 的 bundles[%d] 必须是 {file, prefabs: {角色: 预制体名}, optional?}" % (where, i))
+        if not isinstance(b, dict) or set(b) - {"file", "optional", "prefabs", "shader", "materials"} or not isinstance(b.get("prefabs"), dict) or not b["prefabs"]:
+            raise _ModelError("%s 的 bundles[%d] 必须是 {file, prefabs: {角色: 预制体名}, optional?, shader?, materials?}" % (where, i))
+        shader = b.get("shader")
+        if shader is not None and (not isinstance(shader, str) or not shader):
+            raise _ModelError("%s 的 bundles[%d].shader 必须是游戏里的 shader 名（缺省 %s）" % (where, i, HERO_DEFAULT_SHADER))
+        mats = b.get("materials")
+        if mats is not None and (not isinstance(mats, dict) or not all(isinstance(k, str) and k and isinstance(v, str) and v for k, v in mats.items())):
+            raise _ModelError("%s 的 bundles[%d].materials 必须是 {材质名: 游戏 shader 名}" % (where, i))
         norm = _inside(mdir, b.get("file"), "%s 的 bundles[%d].file" % (where, i))
         optional = b.get("optional", False)
         if not isinstance(optional, bool):
@@ -1356,7 +1363,14 @@ def _load_hero_model(src_dir, model_rel, career, hero_check):
         path = "%s/%s" % (mrel, norm)
         files.append(path)
         roles.update(b["prefabs"])
-        bundles.append(dict({"file": path, "prefabs": dict(sorted(b["prefabs"].items()))}, **({"optional": True} if optional else {})))
+        entry = {"file": path, "prefabs": dict(sorted(b["prefabs"].items()))}
+        if optional:
+            entry["optional"] = True
+        if shader is not None:
+            entry["shader"] = shader
+        if mats:
+            entry["materials"] = dict(sorted(mats.items()))
+        bundles.append(entry)
     missing = [r for r in HERO_REQUIRED_ROLES if r not in roles]
     if missing:
         raise _ModelError("%s 没有提供角色 %s 的预制体" % (where, ", ".join(missing)))

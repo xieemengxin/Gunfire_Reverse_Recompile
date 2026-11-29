@@ -125,6 +125,7 @@ class Pugilist:
 ```
 
 - 角色：`hand`（技能手，必需）、`teammate`（第三人称，必需）、`body`（组队大厅 / 赛季主页）、`show`（结算 Win / Lose）、`show_home`（主界面）、`selecthome`（选人）。
+- 包条目可选 `"shader": "<游戏 shader 名>"`（这个包里所有材质用它）与 `"materials": {"<材质名>": "<游戏 shader 名>"}`（个别材质单独指定）；不写就是角色 shader（见下"纯 mod 路径资源"末尾）。
 - 包按顺序登记，后面的包覆盖前面的同名角色；`optional` 的包不存在就跳过（例如不入库、由使用者自己转换的 Y Bot 身体包）。
   `optional` 的包只影响外观，不进 mod 指纹（`ModScanner.Fingerprint`）：联机双方一个有、一个没有也能进同一局。
 - `gfmod build` 把存在的包和图标复制进产物，`client.json` 的英雄项带上整理后的 `model`；并跑离线核对（`modkit/assets/gfassets/herocheck.py`，需要 UnityPy），有错整个构建失败：
@@ -145,7 +146,11 @@ class Pugilist:
 - 其余调用者：`BindObject / OnResListLoadCompleted / SaveAssetBundle` 是找到包之后的回调（纯 mod 路径到不了），`LoadSubSprite(InAtlas) / LoadFontAsset` 是图标 / 字体（`Looks` / `ModIcons`），`EngineLogicLink.L2CLog` 报的是 "Logicdata" / "Mapdata"。
 
 资源包与预制体整局常驻（`DontUnloadUnusedAsset`，挂在 `DontDestroyOnLoad` 的未激活节点下）；`ObjectPoolManager` 按预制体实例号建池，复用正常。
-材质的替身 shader 按名字换成游戏的（`Shader.Find`；技能手 / 身体用 `Lightweight Render Pipeline/M1/Character`，`MaterialCtrl` 只认这个名字）。
+材质的 shader 由模型目录决定，**不从材质本身读**：构建时替身 shader 打进单独的包并丢弃，运行时材质对它的引用是断的（`material.shader` 为空或是
+`Hidden/InternalErrorShader`），读不出原来的名字。加载器按 `HeroModelSpec.ShaderFor` 换成游戏的 shader（`Shader.Find`）：
+包条目的 `materials`（按材质名）> 包条目的 `shader` > 缺省 `Lightweight Render Pipeline/M1/Character`（技能手与身体都用它，`MaterialCtrl` 只认这个名字）。
+贴图、颜色等属性按名字留在材质里，换 shader 后重新绑定，所以作者材质的属性名要与游戏 shader 一致（`_MainTex` / `_BaseMap`）。
+（`Material.GetTag` 在游戏里被裁剪了，不能用材质 tag 带 shader 名。）
 诊断：`GFDIAG hero-scratch res-roles / res-hit-<角色> / res-<入口>-<角色> / res-missing-… / shader-missing / bundle-failed`、`GFDIAG res-preload tag=… seeded=… dropped=… rewritten=…`、`GFDIAG res-pool path=…`。
 
 ## 8. 第一人称技能手
