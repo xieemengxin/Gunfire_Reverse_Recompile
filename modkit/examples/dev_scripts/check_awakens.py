@@ -2,7 +2,8 @@
 # 运行：gfmod run examples/dev_scripts/check_awakens.py --game <游戏目录>
 # 不在对局里也能跑（打印登记）：每个从零英雄的觉醒库（g_TalentLibrary[Career]）、金杯三选一会注入的抽取表（按树）、
 # 各玩法金杯小游戏类原本的抽取表里有没有这个 Career（没有是正常的：平台在每局小游戏实例 OnInit 时注入）、等级被动（m_GradeInfo）。
-# 在对局里再打印本地英雄已获得的觉醒与等级、英雄等级，以及每个 @skill 参数的基础值与修正后的值（与客户端同一公式）。只读。
+# 在对局里再打印本地英雄已获得的觉醒与等级、英雄等级，以及每个 @skill 参数的基础值与修正后的值（与客户端同一公式；布尔参数按 0 / 1 修正后的真假），
+# 各技能可用的充能格数、本平台临时护盾的每一份（来源 / 剩余 / 到期帧 / 是否已打光）与内置冷却（fx.internal_cooldown 的到期帧）。只读。
 import importlib
 import pkgutil
 
@@ -89,3 +90,8 @@ else:
                 print('    逻辑层属性 ColdTime=%s MaxCover=%s' % (oPf.CalAttr('ColdTime'), oPf.CalAttr('MaxCover')))
             except Exception as e:
                 print('    读属性出错: %r' % e)
+    from gfmod import _ctx, fx
+    print('  可用充能: %s' % dict((d['sid'], fx.charges_left(oLocal, d['sid'])) for d in _registry.declarations('skill')))
+    print('  临时护盾（本平台，source / 剩余面板数 / 到期帧 / 已打光）: %s' % [(g['source'], iLeft / 100.0, g['until'], g['broken'])
+                                                                    for g, iLeft in _ctx.overshield_split(oLocal)])
+    print('  内置冷却（到期帧）: %s；当前帧 %s' % (dict(getattr(oLocal, fx.ICD_ATTR, None) or {}), oLocal.m_Game.GetFrameNum()))

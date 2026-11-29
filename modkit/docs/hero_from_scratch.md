@@ -183,13 +183,19 @@ class Pugilist:
 
 ```python
 @hero(sid=540, ..., trees=[{"name": {...}, "desc": {...}}, {...}, {...}])     # 三棵树的名字 / 说明（herodata.TalentIconInfo 1–3）
-@awaken(sid=18501, hero=540, max_level=3, weight=10, tree=1, name={...}, desc={"SimpleCN": "崩拳冲刺距离 {mul0}%"}, icon=None)
+VAL = {"knock": [10, 20, 35]}                                                       # 写在回调里的每级数值放在文件顶部的表里
+@awaken(sid=18501, hero=540, max_level=3, weight=10, tree=1, name={...}, icon="assets/icons/awakens/18501.png",
+        desc={"SimpleCN": "崩拳冲刺距离 {mul0}%，击退距离 +{knock}%"},
+        desc_max={"SimpleCN": "冲刺贯穿路径上的所有敌人"})                          # 满级多出的效果（只给 max_level=3）
 class MountainStep:
-    mods = [{"skill": 9081, "param": "Dash.distance", "mul": [1.15, 1.3, 1.5]}]     # 对本英雄 @skill / @resource 参数的修正
+    mods = [{"skill": 9081, "param": "Dash.distance", "mul": [1.15, 1.3, 1.5]},     # 对本英雄 @skill / @resource 参数的修正
+            {"skill": 9081, "param": "Dash.stop_on_hit", "add": [0, 0, -1]}]       # 布尔参数按 0 / 1 修正：3 级关掉
     attrs = [{"attr": "HPMax", "add": [100, 200, 300]}]                             # 英雄属性（随这一级生效、换级时换成新一级的值）
+    vals = VAL                                                                      # 只给 desc / desc_max 的 {名字} 占位符用
     @classmethod
     def on_gain(cls, hero, level): ...                                              # 自由代码；对称的 on_lose(cls, hero, level)
-# 技能回调里：gfmod.awaken_level(skill 或 hero, sid) -> 0..max_level
+# 技能回调里：gfmod.awaken_level(skill / hero / ctx.owner, sid) -> 0..max_level；满级效果写成 awaken_level(...) >= 3
+# gfmod.mode_of(skill / hero / ctx.owner) -> 当前形态 id 或 None（被动里判断"在拳法形态里"）
 ```
 
 **号段**：18500–19999（被动号段；原版 16794–20010 整段没有技能号；技能号在网络里 2 字节）。不与 `@skill` 共用 9001–9999——那段只留给玩家可施放的技能（客户端 `SKillID2SkillType` 只对它取禁止类型）。
@@ -210,6 +216,9 @@ SDK 的静态占用清单 `game_skill_sids.json` 来自 `g_PerformPath` + `p*.py
 
 **参数修正（两层同一公式）**：值 = 基础值 × Π mul + Σ add，夹到该参数的合法范围，整数参数四舍六入五成双（`_skillspec.mod_totals / mod_value`；加载器 `AwakenMath.Totals / Value`；三处测试用同一组数）。
 - 节点参数（`"节点名.参数"`，数值型的都行）：逻辑层在节点取值处（`_skill.node_values_of`：按蓄力插值之后）乘上；客户端在 `SkillRun.V` 里（只对自己放的技能，`SkillMath.ValueMine`）。
+  布尔节点参数（`stop_on_hit`、`pitch`、`hover` 等）按 0 / 1 修正：类型 `bool`、范围 [0, 1]，值 = 声明值（真 1 / 假 0）× mul + add，夹到范围后 ≥ 0.5 为真
+  （`_skillspec.mod_param_spec / mod_value`；客户端 `SkillRun.Flag` → `SkillMath.FlagMine`，只对自己放的技能；loader.tests 同一组数）。`{"param": "Dash.stop_on_hit", "add": [0, 0, -1]}` = 3 级关掉。
+  枚举 / 字符串参数不能修正。
 - `cooldown / charges`：落在逻辑层技能对象的属性上（`ColdTime / MaxCover`，`AttrChange(属性, "gfmod-awaken", 0, 差值)`，差值 = 修正后 − 声明值；换级 / 移除时重算），属性包与冷却包随之下发；
   客户端技能栏的格数与单格时长按同一公式改技能行（`AwakenMods.ApplyRows`）。`interval` 不开放：`UseInterval` 不在网络属性表里，改了以后下发属性时 KeyError（`cl_netattr.py:394`）。
 - `charge_time / hold_move_scale / aim.<参数>`：只有客户端用，改技能行。
@@ -223,6 +232,13 @@ SDK 的静态占用清单 `game_skill_sids.json` 来自 `g_PerformPath` + `p*.py
 `ID, Name, IconID, Type = 树, Career = 英雄的 Career（不等时进"他职业觉醒"）, UpLevel = max_level - 1, TalentDescDic{级: {Level, Desc, UpCost 0, BriefDesc}}, Desc = 满级说明, Rare / PassiveMap / CommonTalent 0`。
 图标 `icondata` 键 `9300000 + sid`（声明了 icon 时）；没有就用所在树的图标，再没有用原版 2025 的。选择面板、背包格子、结算页对缺行不判空：所有客户端都必须装同一份 mod（mod 指纹保证）。
 `desc` 里的占位符由 SDK 按每级数值渲染：`{mulN}`（第 N 条修正的百分比变化，带符号）、`{addN}`、`{attr_addN}`、`{attr_pctN}`、`{attr_rawN}`、`{level}`；客户端文本本身没有占位符（TMP 富文本，可写 `<color>`）。
+- `vals = {名字: 数 | [每级一个]}`（类体，SDK 读；运行时不用）：写在回调里、不经 `mods` 的数值（"击退 +10%""内置冷却 3 秒"）也放进文件顶部的表，`vals` 引用同一份，desc 里写 `{名字}`（按等级渲染成不带符号的数）。
+  名字是小写字母开头的 `[a-z0-9_]`，不能与 `level` / `mulN` / `addN` / `attr_*` 重名。
+- `desc_max={语言: 文本}`（只给 `max_level=3`）：满级多出的效果。SDK 把它（占位符按 3 级的数渲染）作为单独一行接在每一级说明后面：1、2 级是灰色的"满级（3 级解锁）：…"，3 级是金色的"满级：…"
+  （繁中"滿級（3 級解鎖）"，其它语言 "Max level (unlocks at Lv 3): …"）。为什么每级都带：选择面板（`PCTalentChoose.SetInfo`）主文本显示目标等级的 `TalentDescDic[级].Desc`，
+  下面三行等级槽显示各级的 `BriefDesc`；觉醒树 / 头像浮窗（`PCDescItemBase.ShowTalentItem`）显示行的 `Desc` = 满级那条（`dev/build/awaken/client/NOTES.md` §2.1、§2.5）——1、2 级就能看到满级多什么。
+  加载器现在 `Desc` 与 `BriefDesc` 用同一条，所以三行等级槽也各带这一行（灰 / 金色）；要让等级槽只显示数值，需要 client.json 另给每级的短说明、`AwakenRow` 读它（`AwakenModel.cs`，未做）。
+  效果本身在回调里按 `awaken_level(...) >= 3` 写。
 
 **属性单位**（实机第一轮订正：写 `HPMax add 800` 实际只加面板 8 点）：`attrs` 的 `add` 与 `@hero(attrs=)` / `m_BaseAttr` 一样是**游戏内部单位**；`HPMax` / `ShieldMax` / `ArmorMax` 的内部单位是**面板数 ×100**
 （逻辑层同步给客户端时 `TYPE_LONGD100` 发 `(v+99)//100`，`CL/cs_propdata.py:54/57/69`；原版天赋 2030"生命上限+20"写的是 `CommonChangeAttr('HPMax', 0, 2000)`，`talent/p2030.py:20`；
@@ -239,6 +255,17 @@ SDK 的静态占用清单 `game_skill_sids.json` 来自 `g_PerformPath` + `p*.py
 （实机：拳师每棵树 4 个）。加载器在这几个 `ShowInfo` 之后关掉没被填的格子（原版英雄六格都填，不受影响；网格不排未激活的格子，少于 6 个时就是 2 列排满再换行），
 并在 `ShowTalentInTree` 中途抛异常时关掉已打开的浮窗（异常照旧抛出，诊断 `GFDIAG awaken-panel pop-error`）。
 所以每棵树 1–6 个都可以；多于 6 个构建期报错（格子只有 6 个，第 7 个起不显示）。
+
+**示例拳师的 18 个觉醒**（`examples/example_brawler/logic/brawler.py`，数值都在文件顶部的 `AWK_VAL`；三类：A = 一级的新机制，权重 6；B = 三级、满级有质变（`desc_max`），权重 9；C = 三级纯数值，权重 10）：
+
+| 树 | A | B | C |
+|---|---|---|---|
+| 1 拳劲 | 18513 借力打力（崩拳打飞的敌人撞人：50% 伤害 + 晕 0.6 秒，撞墙伤害 +100%；`fx.knockback(hit_others=)`）、18514 回身拳（崩拳击杀重置冷却，内置 3 秒；`fx.refund_charge`） | 18501 崩山步（冲刺 +15/30/50%、击退 +10/20/35%；满级贯穿：`Dash.stop_on_hit` 3 级 -1）、18515 连环劲（命中受控敌人：其余主要技能冷却 -0.4/0.7/1.0 秒；满级刷新冲天拳，内置 6 秒） | 18502 一息蓄劲（蓄满时间 -15/30/45%）、18504 裂地（砸地范围 +10/20/30%、眩晕 +0.3/0.6/0.9 秒） |
+| 2 炮火 | 18516 引爆（手炮打受控敌人：3.5 米内其他敌人吃一发全中的 25%，按爆炸结算，每段控制一次）、18517 余弹回填（手炮击杀返还 1 发，内置 3 秒；主要技能命中推进手炮恢复 15%） | 18505 扩容弹仓（充能 +1/2/3；满级打空时下一发恢复减半）、18518 枪炮同源（伤害系数 +15/30/45%、元素异常累积 +20/40/60%；满级 25% 不耗充能） | 18506 速装（每发恢复 -10/20/30%）、18507 密集弹幕（弹丸 +2/4/6、散布 -10/20/30%） |
+| 3 怒意 | 18519 金钟罩（有硬气功护盾时受伤 -20%；到期没打掉的一半转拳意，每次最多 15）、18511 余烬（拳意满、没有硬气功护盾时自动补 40 点 / 4 秒） | 18520 铁布衫（硬气功护盾 +5/10/15 点、+1/2/3 秒；满级被打光时冲击波 6 米 400 点 + 震退，内置 4 秒）、18509 怒火中烧（拳意获取 +25/50/80%；满级放出终结技后保留 30 点） | 18510 天崩（终结技范围 +15/30/45%、伤害 +20/40/60%、悬停 +1/1.5/2 秒）、18512 满溢（拳意满时技能伤害 +10/20/30%） |
+
+停用的号：18503（升龙余韵，"挑中浮空敌人返还冷却"并进连环劲）、18508（铁拳护体，"技能命中回护盾"与硬气功 / 铁布衫重复）。图标 `assets/icons/awakens/<号>.png` 由 `tools/make_awaken_icons.py` 生成。
+离线测试：`runtime/tests/test_example_brawler_awakens.py`（每个觉醒每一级）、`sdk/tests/test_awaken.py::test_example_brawler_awakens`（每级说明的渲染、三类的分布、图标）。
 
 ## 11. 英雄等级被动（`@grade`）
 
@@ -290,7 +317,7 @@ class Sturdy:
 `GFDIAG hero-scratch war-begin / herodata / modeldata / herogradepfdata / sublimedata / icondata / talentdata-… / res-… / gate-… / hud-e / hud-q / slots-… / guard-error-… / SetHeroCtrl-exception / select-slot-… / select-info / select-name / skill-count-…`、`GFDIAG res-preload / res-pool`、`GFDIAG hand`、`GFDIAG hand-anim`、`GFDIAG awaken levels […] mods …`（客户端 `LogOutput.log`）；
 `GFDIAG awaken register / register-grade / choose-weights / gain / attr / enable-error / logic-error`（运行时 `runtime.log`）；`GFDIAG awaken-panel …`（客户端，觉醒树面板的格子与浮窗）。
 自检脚本：`gfmod run examples/dev_scripts/check_scratch_hero.py`（逻辑层登记是否齐全、本地英雄的技能表与形态 / 资源状态）；
-`check_awakens.py`（觉醒库、各玩法金杯、等级被动、已获得的觉醒与各技能参数的基础值 / 修正后的值）；`grant_awaken.py`（直接给当前英雄某个觉醒 N 级）。
+`check_awakens.py`（觉醒库、各玩法金杯、等级被动、已获得的觉醒与各技能参数的基础值 / 修正后的值，含布尔参数；硬气功临时护盾的剩余与内置冷却）；`grant_awaken.py`（直接给当前英雄某个觉醒 N 级，文件头列了拳师 18 个觉醒的号）。
 
 ## 14. 未实机验证的点
 

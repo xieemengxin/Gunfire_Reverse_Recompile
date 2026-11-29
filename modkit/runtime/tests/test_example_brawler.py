@@ -1,7 +1,6 @@
-import sys
 """示例 example_brawler 的实机第一轮订正：按 mod 的方式加载（_boot），再检查——
 自带被动（硬气功：受伤后临时护盾 + 内置冷却；乘势：打受控的敌人增伤）、技能归类（崩拳 / 砸地 / 冲天拳是主要技能）、
-手炮按武器伤害结算、等级被动的属性单位（内部 = 面板 ×100）。"""
+手炮按武器伤害结算、等级被动的属性单位（内部 = 面板 ×100）。觉醒见 test_example_brawler_awakens。"""
 import importlib
 
 from fakeworld import FakeGame, FakeUnit, damage_msg, send
@@ -42,27 +41,7 @@ def test_brawler_iron_shirt_and_press(game, finder_mod, tmp_path):
     hurt = {'AID': 5, 'CurVID': 1, 'TotalDam': [0, 0, 300], 'ExcessChange': [], 'DeductionDamage': 0}
     send(hero, 'MSG_WAR_REVTOTALDAM', dict(hurt))
     assert hero.ExcessShield() == 0                          # 缺省 guard_on="none"：受伤不触发；硬气功走技能命中（下面）
-    mod = [m for n, m in sys.modules.items() if n.startswith('gfmods.example_brawler') and hasattr(m, '_on_hit')][0]
-    fxm = mod.fx
-
-    class Skill(object):
-        def __init__(self):
-            self.m_Cache = {}
-    seen = []
-    old_v, old_o = fxm.victim, fxm.overshield
-    try:
-        cur = [mob]
-        fxm.victim = lambda sk: cur[0]
-        fxm.overshield = lambda sk, amount, time: seen.append((amount, time))
-        sk = Skill()
-        mod._on_hit(sk); mod._on_hit(sk)                     # 同一次施放打同一个敌人两下（霰弹）：只给一次
-        cur[0] = FakeUnit(w, 6, 'monster', hp=100000)
-        mod._on_hit(sk)                                      # 另一个敌人：再给一次
-        mod._on_hit(Skill())                                 # 下一次施放：重新算
-        mod._on_hit(Skill(), guard=False)                    # 手炮（武器）：不算
-        assert seen == [(20, 4.0)] * 3
-    finally:
-        fxm.victim, fxm.overshield = old_v, old_o
+    # 技能命中给的那份（每命中一个敌人、同一次施放同一个敌人一次）见 test_example_brawler_awakens.test_guard_once_per_enemy_per_cast
     send(hero, 'MSG_WAR_DEALTOTALDAM', {'AID': 1, 'VID': 5, 'TotalDam': [0, 0, 300]}, sub=1)   # 缺省只在受伤时触发
     fx = importlib.import_module('gfmod._fx')
     D = importlib.import_module('cl_commondefines')

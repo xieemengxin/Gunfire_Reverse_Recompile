@@ -954,19 +954,19 @@
       },
       "desc": {
         "SimpleCN": [
-          "崩拳冲刺距离 +15%，击退距离 +10%",
-          "崩拳冲刺距离 +30%，击退距离 +20%",
-          "崩拳冲刺距离 +50%，击退距离 +35%"
+          "崩拳冲刺距离 +15%，击退距离 +10%\n<color=#8C8C8C>满级（3 级解锁）：冲刺不再停在第一个敌人身上，而是贯穿路径上的所有敌人、把它们一并打飞</color>",
+          "崩拳冲刺距离 +30%，击退距离 +20%\n<color=#8C8C8C>满级（3 级解锁）：冲刺不再停在第一个敌人身上，而是贯穿路径上的所有敌人、把它们一并打飞</color>",
+          "崩拳冲刺距离 +50%，击退距离 +35%\n<color=#E8B04A>满级：冲刺不再停在第一个敌人身上，而是贯穿路径上的所有敌人、把它们一并打飞</color>"
         ],
         "English": [
-          "Collapsing Fist dash +15%, knockback +10%",
-          "dash +30%, knockback +20%",
-          "dash +50%, knockback +35%"
+          "Collapsing Fist dash +15%, knockback +10%\n<color=#8C8C8C>Max level (unlocks at Lv 3): the dash no longer stops at the first enemy: it plows through everyone in its path and sends them all flying</color>",
+          "Collapsing Fist dash +30%, knockback +20%\n<color=#8C8C8C>Max level (unlocks at Lv 3): the dash no longer stops at the first enemy: it plows through everyone in its path and sends them all flying</color>",
+          "Collapsing Fist dash +50%, knockback +35%\n<color=#E8B04A>Max level: the dash no longer stops at the first enemy: it plows through everyone in its path and sends them all flying</color>"
         ]
       },
-      "icon": null,
+      "icon": "assets/icons/awakens/18501.png",
       "max_level": 3,
-      "weight": 10,
+      "weight": 9,
       "tree": 1,
       "mods": [
         {
@@ -986,6 +986,24 @@
           "type": "float",
           "min": 0.5,
           "max": 30.0
+        },
+        {
+          "target": "skill",
+          "id": 9081,
+          "param": "Dash.stop_on_hit",
+          "add": [
+            0.0,
+            0.0,
+            -1.0
+          ],
+          "mul": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "type": "bool",
+          "min": 0.0,
+          "max": 1.0
         }
       ]
     },
@@ -1009,7 +1027,7 @@
           "Collapsing Fist charge time -45%"
         ]
       },
-      "icon": null,
+      "icon": "assets/icons/awakens/18502.png",
       "max_level": 3,
       "weight": 10,
       "tree": 1,
@@ -1035,51 +1053,6 @@
       ]
     },
     {
-      "sid": 18503,
-      "hero": 540,
-      "name": {
-        "SimpleCN": "升龙余韵",
-        "TraditionCN": "升龍餘韻",
-        "English": "Rising Dragon"
-      },
-      "desc": {
-        "SimpleCN": [
-          "冲天拳冷却 -1 秒；挑中已浮空的敌人时返还 1 秒冷却",
-          "冲天拳冷却 -2 秒；挑中已浮空的敌人时返还 1.5 秒冷却",
-          "冲天拳冷却 -3 秒；挑中已浮空的敌人时返还 2 秒冷却"
-        ],
-        "English": [
-          "Skyward Fist cooldown -1 s; hitting an airborne enemy refunds 1 s",
-          "cooldown -2 s; refund 1.5 s",
-          "cooldown -3 s; refund 2 s"
-        ]
-      },
-      "icon": null,
-      "max_level": 3,
-      "weight": 8,
-      "tree": 1,
-      "mods": [
-        {
-          "target": "skill",
-          "id": 9083,
-          "param": "cooldown",
-          "add": [
-            -1.0,
-            -2.0,
-            -3.0
-          ],
-          "mul": [
-            1.0,
-            1.0,
-            1.0
-          ],
-          "type": "float",
-          "min": 0.1,
-          "max": 600.0
-        }
-      ]
-    },
-    {
       "sid": 18504,
       "hero": 540,
       "name": {
@@ -1095,13 +1068,13 @@
         ],
         "English": [
           "Ground Slam area +10%, stun +0.3 s",
-          "area +20%, stun +0.6 s",
-          "area +30%, stun +0.9 s"
+          "Ground Slam area +20%, stun +0.6 s",
+          "Ground Slam area +30%, stun +0.9 s"
         ]
       },
-      "icon": null,
+      "icon": "assets/icons/awakens/18504.png",
       "max_level": 3,
-      "weight": 8,
+      "weight": 10,
       "tree": 1,
       "mods": [
         {
@@ -1188,19 +1161,19 @@
       },
       "desc": {
         "SimpleCN": [
-          "手炮充能 +1",
-          "手炮充能 +2",
-          "手炮充能 +3"
+          "手炮充能 +1 发\n<color=#8C8C8C>满级（3 级解锁）：打空弹仓时，下一发的恢复时间 -50%</color>",
+          "手炮充能 +2 发\n<color=#8C8C8C>满级（3 级解锁）：打空弹仓时，下一发的恢复时间 -50%</color>",
+          "手炮充能 +3 发\n<color=#E8B04A>满级：打空弹仓时，下一发的恢复时间 -50%</color>"
         ],
         "English": [
-          "Hand Cannon charges +1",
-          "Hand Cannon charges +2",
-          "Hand Cannon charges +3"
+          "Hand Cannon charges +1\n<color=#8C8C8C>Max level (unlocks at Lv 3): emptying the magazine cuts the next recharge by 50%</color>",
+          "Hand Cannon charges +2\n<color=#8C8C8C>Max level (unlocks at Lv 3): emptying the magazine cuts the next recharge by 50%</color>",
+          "Hand Cannon charges +3\n<color=#E8B04A>Max level: emptying the magazine cuts the next recharge by 50%</color>"
         ]
       },
-      "icon": null,
+      "icon": "assets/icons/awakens/18505.png",
       "max_level": 3,
-      "weight": 10,
+      "weight": 9,
       "tree": 2,
       "mods": [
         {
@@ -1243,7 +1216,7 @@
           "Hand Cannon recovery time -30%"
         ]
       },
-      "icon": null,
+      "icon": "assets/icons/awakens/18506.png",
       "max_level": 3,
       "weight": 10,
       "tree": 2,
@@ -1278,9 +1251,9 @@
       },
       "desc": {
         "SimpleCN": [
-          "手炮弹丸 +2，散布 -10%",
-          "手炮弹丸 +4，散布 -20%",
-          "手炮弹丸 +6，散布 -30%"
+          "手炮弹丸 +2 颗，散布 -10%",
+          "手炮弹丸 +4 颗，散布 -20%",
+          "手炮弹丸 +6 颗，散布 -30%"
         ],
         "English": [
           "Hand Cannon pellets +2, spread -10%",
@@ -1288,9 +1261,9 @@
           "Hand Cannon pellets +6, spread -30%"
         ]
       },
-      "icon": null,
+      "icon": "assets/icons/awakens/18507.png",
       "max_level": 3,
-      "weight": 8,
+      "weight": 10,
       "tree": 2,
       "mods": [
         {
@@ -1332,32 +1305,6 @@
       ]
     },
     {
-      "sid": 18508,
-      "hero": 540,
-      "name": {
-        "SimpleCN": "铁拳护体",
-        "TraditionCN": "鐵拳護體",
-        "English": "Iron Guard"
-      },
-      "desc": {
-        "SimpleCN": [
-          "拳法形态下技能命中时恢复 5 点护盾（每次施放一次）",
-          "命中时恢复 10 点护盾",
-          "命中时恢复 15 点护盾"
-        ],
-        "English": [
-          "Fist Stance skill hits restore 5 shield (once per cast)",
-          "restore 10 shield",
-          "restore 15 shield"
-        ]
-      },
-      "icon": null,
-      "max_level": 3,
-      "weight": 8,
-      "tree": 2,
-      "mods": []
-    },
-    {
       "sid": 18509,
       "hero": 540,
       "name": {
@@ -1367,19 +1314,19 @@
       },
       "desc": {
         "SimpleCN": [
-          "拳意获取 +25%",
-          "拳意获取 +50%",
-          "拳意获取 +80%"
+          "拳意获取 +25%\n<color=#8C8C8C>满级（3 级解锁）：放出毁天灭地后保留 30 点拳意</color>",
+          "拳意获取 +50%\n<color=#8C8C8C>满级（3 级解锁）：放出毁天灭地后保留 30 点拳意</color>",
+          "拳意获取 +80%\n<color=#E8B04A>满级：放出毁天灭地后保留 30 点拳意</color>"
         ],
         "English": [
-          "Fury gain +25%",
-          "Fury gain +50%",
-          "Fury gain +80%"
+          "Fury gain +25%\n<color=#8C8C8C>Max level (unlocks at Lv 3): keep 30 Fury after unleashing Cataclysm</color>",
+          "Fury gain +50%\n<color=#8C8C8C>Max level (unlocks at Lv 3): keep 30 Fury after unleashing Cataclysm</color>",
+          "Fury gain +80%\n<color=#E8B04A>Max level: keep 30 Fury after unleashing Cataclysm</color>"
         ]
       },
-      "icon": null,
+      "icon": "assets/icons/awakens/18509.png",
       "max_level": 3,
-      "weight": 10,
+      "weight": 9,
       "tree": 3,
       "mods": [
         {
@@ -1418,13 +1365,13 @@
         ],
         "English": [
           "Cataclysm area +15%, damage +20%, hover +1 s",
-          "area +30%, damage +40%, hover +1.5 s",
-          "area +45%, damage +60%, hover +2 s"
+          "Cataclysm area +30%, damage +40%, hover +1.5 s",
+          "Cataclysm area +45%, damage +60%, hover +2 s"
         ]
       },
-      "icon": null,
+      "icon": "assets/icons/awakens/18510.png",
       "max_level": 3,
-      "weight": 8,
+      "weight": 10,
       "tree": 3,
       "mods": [
         {
@@ -1493,19 +1440,15 @@
       },
       "desc": {
         "SimpleCN": [
-          "毁天灭地每击杀一个敌人返还 8 点拳意",
-          "每击杀返还 14 点拳意",
-          "每击杀返还 20 点拳意"
+          "拳法形态下拳意满时，只要身上没有硬气功护盾，就自动获得一份 40 点硬气功护盾（持续 4 秒）"
         ],
         "English": [
-          "Cataclysm kills refund 8 Fury each",
-          "refund 14 Fury each",
-          "refund 20 Fury each"
+          "In Fist Stance at full Fury, whenever you have no Iron Shirt shield you gain one: 40 shield for 4 s"
         ]
       },
-      "icon": null,
-      "max_level": 3,
-      "weight": 8,
+      "icon": "assets/icons/awakens/18511.png",
+      "max_level": 1,
+      "weight": 6,
       "tree": 3,
       "mods": []
     },
@@ -1525,13 +1468,201 @@
         ],
         "English": [
           "Skill damage +10% at full Fury",
-          "+20% at full Fury",
-          "+30% at full Fury"
+          "Skill damage +20% at full Fury",
+          "Skill damage +30% at full Fury"
         ]
       },
-      "icon": null,
+      "icon": "assets/icons/awakens/18512.png",
       "max_level": 3,
+      "weight": 10,
+      "tree": 3,
+      "mods": []
+    },
+    {
+      "sid": 18513,
+      "hero": 540,
+      "name": {
+        "SimpleCN": "借力打力",
+        "TraditionCN": "借力打力",
+        "English": "Borrowed Force"
+      },
+      "desc": {
+        "SimpleCN": [
+          "崩拳打飞的敌人撞上其他敌人时，对它们造成这一拳 50% 的伤害并击晕 0.6 秒（每次打飞每个敌人一次）；撞墙伤害 +100%"
+        ],
+        "English": [
+          "Enemies sent flying by Collapsing Fist hit the enemies they crash into for 50% of the punch and stun them for 0.6 s; wall impact damage +100%"
+        ]
+      },
+      "icon": "assets/icons/awakens/18513.png",
+      "max_level": 1,
       "weight": 6,
+      "tree": 1,
+      "mods": []
+    },
+    {
+      "sid": 18514,
+      "hero": 540,
+      "name": {
+        "SimpleCN": "回身拳",
+        "TraditionCN": "回身拳",
+        "English": "Rebound Fist"
+      },
+      "desc": {
+        "SimpleCN": [
+          "崩拳击杀敌人时立刻重置崩拳的冷却（内置冷却 3 秒）"
+        ],
+        "English": [
+          "A Collapsing Fist kill resets its cooldown (3 s internal cooldown)"
+        ]
+      },
+      "icon": "assets/icons/awakens/18514.png",
+      "max_level": 1,
+      "weight": 6,
+      "tree": 1,
+      "mods": []
+    },
+    {
+      "sid": 18515,
+      "hero": 540,
+      "name": {
+        "SimpleCN": "连环劲",
+        "TraditionCN": "連環勁",
+        "English": "Chain Force"
+      },
+      "desc": {
+        "SimpleCN": [
+          "主要技能或毁天灭地命中受控（击飞 / 击退 / 击晕中）的敌人时，其余主要技能冷却 -0.4 秒（每次施放一次）\n<color=#8C8C8C>满级（3 级解锁）：命中受控的敌人时直接刷新冲天拳（内置冷却 6 秒）</color>",
+          "主要技能或毁天灭地命中受控（击飞 / 击退 / 击晕中）的敌人时，其余主要技能冷却 -0.7 秒（每次施放一次）\n<color=#8C8C8C>满级（3 级解锁）：命中受控的敌人时直接刷新冲天拳（内置冷却 6 秒）</color>",
+          "主要技能或毁天灭地命中受控（击飞 / 击退 / 击晕中）的敌人时，其余主要技能冷却 -1 秒（每次施放一次）\n<color=#E8B04A>满级：命中受控的敌人时直接刷新冲天拳（内置冷却 6 秒）</color>"
+        ],
+        "English": [
+          "Hitting a launched / knocked back / stunned enemy with a main skill or Cataclysm cuts the other main skills' cooldowns by 0.4 s (once per cast)\n<color=#8C8C8C>Max level (unlocks at Lv 3): hitting a controlled enemy refreshes Skyward Fist (6 s internal cooldown)</color>",
+          "Hitting a launched / knocked back / stunned enemy with a main skill or Cataclysm cuts the other main skills' cooldowns by 0.7 s (once per cast)\n<color=#8C8C8C>Max level (unlocks at Lv 3): hitting a controlled enemy refreshes Skyward Fist (6 s internal cooldown)</color>",
+          "Hitting a launched / knocked back / stunned enemy with a main skill or Cataclysm cuts the other main skills' cooldowns by 1 s (once per cast)\n<color=#E8B04A>Max level: hitting a controlled enemy refreshes Skyward Fist (6 s internal cooldown)</color>"
+        ]
+      },
+      "icon": "assets/icons/awakens/18515.png",
+      "max_level": 3,
+      "weight": 9,
+      "tree": 1,
+      "mods": []
+    },
+    {
+      "sid": 18516,
+      "hero": 540,
+      "name": {
+        "SimpleCN": "引爆",
+        "TraditionCN": "引爆",
+        "English": "Detonate"
+      },
+      "desc": {
+        "SimpleCN": [
+          "手炮命中受控（击飞 / 击退 / 击晕中）的敌人时在它身上引爆：3.5 米内的其他敌人受到一发全中 25% 的爆炸伤害（每个敌人每次受控只引爆一次）"
+        ],
+        "English": [
+          "Hand Cannon hits on a launched / knocked back / stunned enemy detonate it: other enemies within 3.5 m take 25% of a full blast as explosion damage (once per control)"
+        ]
+      },
+      "icon": "assets/icons/awakens/18516.png",
+      "max_level": 1,
+      "weight": 6,
+      "tree": 2,
+      "mods": []
+    },
+    {
+      "sid": 18517,
+      "hero": 540,
+      "name": {
+        "SimpleCN": "余弹回填",
+        "TraditionCN": "餘彈回填",
+        "English": "Scavenged Rounds"
+      },
+      "desc": {
+        "SimpleCN": [
+          "手炮击杀敌人时返还 1 发充能（内置冷却 3 秒）；崩拳、砸地、冲天拳命中敌人时，手炮正在恢复的那一发进度 +15%（每次施放一次）"
+        ],
+        "English": [
+          "Hand Cannon kills refund 1 charge (3 s internal cooldown); Collapsing Fist, Ground Slam and Skyward Fist hits advance the recharging shell by 15% (once per cast)"
+        ]
+      },
+      "icon": "assets/icons/awakens/18517.png",
+      "max_level": 1,
+      "weight": 6,
+      "tree": 2,
+      "mods": []
+    },
+    {
+      "sid": 18518,
+      "hero": 540,
+      "name": {
+        "SimpleCN": "枪炮同源",
+        "TraditionCN": "槍砲同源",
+        "English": "Gun Kinship"
+      },
+      "desc": {
+        "SimpleCN": [
+          "手炮的伤害系数 +15%，元素异常累积 +20%（伤害本来就带主武器的元素）\n<color=#8C8C8C>满级（3 级解锁）：每发手炮有 25% 的几率不消耗充能</color>",
+          "手炮的伤害系数 +30%，元素异常累积 +40%（伤害本来就带主武器的元素）\n<color=#8C8C8C>满级（3 级解锁）：每发手炮有 25% 的几率不消耗充能</color>",
+          "手炮的伤害系数 +45%，元素异常累积 +60%（伤害本来就带主武器的元素）\n<color=#E8B04A>满级：每发手炮有 25% 的几率不消耗充能</color>"
+        ],
+        "English": [
+          "Hand Cannon damage coefficient +15%, elemental status buildup +20% (it already carries the main weapon's element)\n<color=#8C8C8C>Max level (unlocks at Lv 3): each blast has a 25% chance not to use a charge</color>",
+          "Hand Cannon damage coefficient +30%, elemental status buildup +40% (it already carries the main weapon's element)\n<color=#8C8C8C>Max level (unlocks at Lv 3): each blast has a 25% chance not to use a charge</color>",
+          "Hand Cannon damage coefficient +45%, elemental status buildup +60% (it already carries the main weapon's element)\n<color=#E8B04A>Max level: each blast has a 25% chance not to use a charge</color>"
+        ]
+      },
+      "icon": "assets/icons/awakens/18518.png",
+      "max_level": 3,
+      "weight": 9,
+      "tree": 2,
+      "mods": []
+    },
+    {
+      "sid": 18519,
+      "hero": 540,
+      "name": {
+        "SimpleCN": "金钟罩",
+        "TraditionCN": "金鐘罩",
+        "English": "Golden Bell"
+      },
+      "desc": {
+        "SimpleCN": [
+          "身上有硬气功护盾时受到的伤害 -20%；一份硬气功护盾到期时，没被打掉部分的 50% 转为拳意（每次最多 15 点）"
+        ],
+        "English": [
+          "-20% damage taken while you have an Iron Shirt shield; when one expires, 50% of what is left becomes Fury (up to 15)"
+        ]
+      },
+      "icon": "assets/icons/awakens/18519.png",
+      "max_level": 1,
+      "weight": 6,
+      "tree": 3,
+      "mods": []
+    },
+    {
+      "sid": 18520,
+      "hero": 540,
+      "name": {
+        "SimpleCN": "铁布衫",
+        "TraditionCN": "鐵布衫",
+        "English": "Iron Cloth"
+      },
+      "desc": {
+        "SimpleCN": [
+          "每份硬气功护盾 +5 点、持续 +1 秒\n<color=#8C8C8C>满级（3 级解锁）：硬气功护盾被打光时震出冲击波：6 米内的敌人受到 400 点伤害并被震退（内置冷却 4 秒）</color>",
+          "每份硬气功护盾 +10 点、持续 +2 秒\n<color=#8C8C8C>满级（3 级解锁）：硬气功护盾被打光时震出冲击波：6 米内的敌人受到 400 点伤害并被震退（内置冷却 4 秒）</color>",
+          "每份硬气功护盾 +15 点、持续 +3 秒\n<color=#E8B04A>满级：硬气功护盾被打光时震出冲击波：6 米内的敌人受到 400 点伤害并被震退（内置冷却 4 秒）</color>"
+        ],
+        "English": [
+          "Each Iron Shirt shield +5 and lasts +1 s\n<color=#8C8C8C>Max level (unlocks at Lv 3): when your Iron Shirt shield breaks, a shockwave deals 400 damage to enemies within 6 m and knocks them back (4 s internal cooldown)</color>",
+          "Each Iron Shirt shield +10 and lasts +2 s\n<color=#8C8C8C>Max level (unlocks at Lv 3): when your Iron Shirt shield breaks, a shockwave deals 400 damage to enemies within 6 m and knocks them back (4 s internal cooldown)</color>",
+          "Each Iron Shirt shield +15 and lasts +3 s\n<color=#E8B04A>Max level: when your Iron Shirt shield breaks, a shockwave deals 400 damage to enemies within 6 m and knocks them back (4 s internal cooldown)</color>"
+        ]
+      },
+      "icon": "assets/icons/awakens/18520.png",
+      "max_level": 3,
+      "weight": 9,
       "tree": 3,
       "mods": []
     }
@@ -1655,8 +1786,8 @@
             "English": "Fist Force"
           },
           "desc": {
-            "SimpleCN": "崩拳、冲天拳与砸地更远、更快、更重。",
-            "English": "Farther, faster, heavier fists."
+            "SimpleCN": "崩拳、冲天拳与砸地更远、更快、更重；打飞的敌人撞人，连招互减冷却。",
+            "English": "Farther, faster, heavier fists; knocked enemies crash into others, combos cut cooldowns."
           }
         },
         {
@@ -1666,8 +1797,8 @@
             "English": "Cannonade"
           },
           "desc": {
-            "SimpleCN": "手炮弹仓更大、装填更快、弹幕更密；命中护身。",
-            "English": "Bigger magazine, faster reload, denser blasts."
+            "SimpleCN": "手炮弹仓更大、装填更快、弹幕更密；打受控的敌人引爆，击杀回填。",
+            "English": "Bigger magazine, faster reload, denser blasts; detonate controlled enemies, kills reload."
           }
         },
         {
@@ -1677,8 +1808,8 @@
             "English": "Fury"
           },
           "desc": {
-            "SimpleCN": "拳意来得更快，毁天灭地更强。",
-            "English": "Faster fury and a stronger Cataclysm."
+            "SimpleCN": "硬气功护盾更厚更久，拳意来得更快，毁天灭地更强。",
+            "English": "Thicker Iron Shirt shields, faster Fury, a stronger Cataclysm."
           }
         }
       ],

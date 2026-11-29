@@ -409,27 +409,86 @@ def _num_text(v):
     return ("%d" % v) if v == int(v) else ("%g" % v)
 
 
-def _render_desc(d):
-    """desc 里的占位符按每级的 mods / attrs 渲染：{mulN} = 第 N 条修正的百分比变化（带符号，如 +15）、{addN} = 加量（带符号），
-    {attr_addN} / {attr_pctN} = 第 N 条属性的加值（面板数：HPMax / ShieldMax / ArmorMax 是 add ÷ 100）/ 百分比，{attr_rawN} = add 原数，{level} = 等级。"""
+# desc_max（满级多出的效果）在每一级说明里单独占一行：不到满级时灰色、标"3 级解锁"，满级时金色。
+# 选择面板（PCTalentChoose.SetInfo）主文本显示目标等级的 Desc、下面三行等级槽各显示那一级的 BriefDesc；觉醒树 / 头像浮窗显示满级的 Desc
+# （modkit/dev/build/awaken/client/NOTES.md §2.1、§2.5）——所以每一级都带上这一行，玩家在 1、2 级就能看到满级会多什么。TMP 富文本（<color>）。
+MAX_LINE_COLOR = {"locked": "#8C8C8C", "unlocked": "#E8B04A"}
+MAX_LINE_TEXT = {      # 语言 -> (未到满级, 满级)；{text} 是 desc_max 渲染后的文本
+    "SimpleCN": ("满级（3 级解锁）：{text}", "满级：{text}"),
+    "TraditionCN": ("滿級（3 級解鎖）：{text}", "滿級：{text}"),
+    "default": ("满级（3 级解锁）：{text}", "满级：{text}"),
+}
+MAX_LINE_OTHER = ("Max level (unlocks at Lv 3): {text}", "Max level: {text}")     # 其它语言（English 等）
+
+
+def _pick_lang(texts, lang):
+    for k in (lang, "SimpleCN", "default"):
+        if k in texts:
+            return texts[k]
+    return next(iter(texts.values()))
+
+
+VALS_RE = re.compile(r"^[a-z][a-z0-9_]{0,23}$")
+VALS_RESERVED = re.compile(r"^(level|(mul|add|attr_add|attr_pct|attr_raw)[0-9]+)$")
+
+
+def _check_vals(d):
+    """类体 vals = {名字: 数 | [每级一个]}：只给 desc / desc_max 的 {名字} 占位符用（回调里的数值放在文件顶部的表里，desc 引用同一份）。"""
+    vals = d.get("vals_raw")
+    if vals is None:
+        return {}
+    where = "%s %d 的 vals" % (d["kind"], d["sid"])
+    if not isinstance(vals, dict):
+        raise DeclarationError(d["path"], d["lineno"], '%s 必须是 {名字: 数 或 每级一个数的列表}' % where)
     out = {}
-    for lang, texts in d["desc"].items():
-        lst = []
-        for i, text in enumerate(texts):
-            vals = {"level": str(i + 1)}
-            for n, m in enumerate(d["mods"]):
-                vals["mul%d" % n] = "%+g" % round((m["mul"][i] - 1) * 100, 2)
-                vals["add%d" % n] = ("+" if m["add"][i] >= 0 else "") + _num_text(m["add"][i])
-            for n, a in enumerate(d["attrs"]):
-                fPanel = a["add"][i] / float(PANEL_DIV.get(a["attr"], 1))
-                vals["attr_add%d" % n] = ("+" if fPanel >= 0 else "") + _num_text(fPanel)
-                vals["attr_raw%d" % n] = ("+" if a["add"][i] >= 0 else "") + _num_text(a["add"][i])
-                vals["attr_pct%d" % n] = "%+g" % round(a["pct"][i], 2)
-            try:
-                lst.append(text.format(**vals))
-            except (KeyError, IndexError, ValueError) as e:
-                raise DeclarationError(d["path"], d["lineno"], "%s %d 的 desc 占位符不对（%s）：%r；可用 %s"
-                                       % (d["kind"], d["sid"], e, text, " ".join("{%s}" % k for k in sorted(vals))))
+    for k, v in vals.items():
+        if not isinstance(k, str) or not VALS_RE.match(k) or VALS_RESERVED.match(k):
+            raise DeclarationError(d["path"], d["lineno"], "%s 的名字 %r 不行（小写字母开头的 [a-z0-9_]，不能和 level / mulN / addN / attr_* 重名）" % (where, k))
+        out[k] = _spec_call_decl(d, S._mod_series, where, k, v, d["max_level"], 0.0)
+    return out
+
+
+def _desc_vals(d, i):
+    """第 i 级（下标）的占位符取值：{mulN} = 第 N 条修正的百分比变化（带符号，如 +15）、{addN} = 加量（带符号），
+    {attr_addN} / {attr_pctN} = 第 N 条属性的加值（面板数：HPMax / ShieldMax / ArmorMax 是 add ÷ 100）/ 百分比，{attr_rawN} = add 原数，{level} = 等级。"""
+    vals = {"level": str(i + 1)}
+    for n, m in enumerate(d["mods"]):
+        vals["mul%d" % n] = "%+g" % round((m["mul"][i] - 1) * 100, 2)
+        vals["add%d" % n] = ("+" if m["add"][i] >= 0 else "") + _num_text(m["add"][i])
+    for n, a in enumerate(d["attrs"]):
+        fPanel = a["add"][i] / float(PANEL_DIV.get(a["attr"], 1))
+        vals["attr_add%d" % n] = ("+" if fPanel >= 0 else "") + _num_text(fPanel)
+        vals["attr_raw%d" % n] = ("+" if a["add"][i] >= 0 else "") + _num_text(a["add"][i])
+        vals["attr_pct%d" % n] = "%+g" % round(a["pct"][i], 2)
+    for k, series in (d.get("vals") or {}).items():
+        vals[k] = _num_text(series[i])
+    return vals
+
+
+def _format_desc(d, text, vals, what="desc"):
+    try:
+        return text.format(**vals)
+    except (KeyError, IndexError, ValueError) as e:
+        raise DeclarationError(d["path"], d["lineno"], "%s %d 的 %s 占位符不对（%s）：%r；可用 %s"
+                               % (d["kind"], d["sid"], what, e, text, " ".join("{%s}" % k for k in sorted(vals))))
+
+
+def _render_desc(d):
+    """desc 里的占位符按每级的 mods / attrs 渲染（见 _desc_vals）。desc_max（只给 3 级的觉醒）按 3 级的数值渲染后，作为单独一行接在每一级后面：
+    1、2 级是灰色的"满级（3 级解锁）：…"，3 级是金色的"满级：…"。"""
+    dMax = d.get("desc_max") or {}
+    lLangs = list(d["desc"]) + [k for k in dMax if k not in d["desc"]]
+    out = {}
+    for lang in lLangs:
+        texts = d["desc"][lang] if lang in d["desc"] else (_pick_lang(d["desc"], lang) if d["desc"] else [""] * d["max_level"])
+        lst = [_format_desc(d, text, _desc_vals(d, i)) for i, text in enumerate(texts)]
+        if dMax:
+            sMax = _format_desc(d, _pick_lang(dMax, lang), _desc_vals(d, d["max_level"] - 1), "desc_max")
+            sLocked, sOpen = MAX_LINE_TEXT.get(lang, MAX_LINE_OTHER)
+            for i in range(len(lst)):
+                bOpen = i == d["max_level"] - 1
+                sLine = "<color=%s>%s</color>" % (MAX_LINE_COLOR["unlocked" if bOpen else "locked"], (sOpen if bOpen else sLocked).format(text=sMax))
+                lst[i] = (lst[i] + "\n" + sLine) if lst[i] else sLine
         out[lang] = lst
     return out
 
@@ -625,6 +684,7 @@ def _check_awakens(decls):
             raise DeclarationError(d["path"], d["lineno"], "%s %d 的 hero %d 必须是本 mod 里没有 base 的 @hero（按英雄自己的 Career 归属）" % (d["kind"], d["sid"], d["hero"]))
         d["mods"] = _spec_call_decl(d, S.check_mods, "%s %d" % (d["kind"], d["sid"]), d["mods_raw"], d["max_level"], kinds_of, res)
         d["attrs"] = _check_attrs_decl(d)
+        d["vals"] = _check_vals(d)
         d["desc"] = _render_desc(d)
         if d["kind"] == "grade":
             if (d["hero"], d["level"]) in grade_lv:

@@ -23,7 +23,7 @@ _AI_USE_PARAMS = ("sid", "weight", "dist", "repeat", "when")              # gfmo
 _AI_PHASE_PARAMS = ("hp_below", "add", "cooldown_scale", "on_enter")     # gfmod.ai.phase
 _HERO_PARAMS = ("sid", "base", "name", "desc", "skills", "start_weapon", "extra_skills", "replace", "modes", "keys",
                 "career", "shape", "model", "slots", "attrs", "defend", "career_skills", "trees", "passives")   # 与运行时 gfmod.hero 的参数次序相同
-_AWAKEN_PARAMS = ("sid", "hero", "name", "desc", "icon", "max_level", "weight", "tree")   # 与运行时 gfmod.awaken 的参数次序相同
+_AWAKEN_PARAMS = ("sid", "hero", "name", "desc", "icon", "max_level", "weight", "tree", "desc_max")   # 与运行时 gfmod.awaken 的参数次序相同
 _GRADE_PARAMS = ("sid", "hero", "level", "name", "desc")                                 # 与运行时 gfmod.grade 的参数次序相同
 _MODE_PARAMS = ("id", "enter", "keys", "exit_key", "forbid", "show", "crosshair")   # 与运行时 gfmod.mode 的参数次序相同
 _LEVEL_PARAMS = ("id", "map", "rooms", "layer", "slot", "weight", "exclusive", "like", "info", "topology", "name", "insert_before")
@@ -825,7 +825,15 @@ def _awaken(call, cls, path, lineno):
     icon = args.get("icon")
     if icon is not None and (not isinstance(icon, str) or not icon.lower().endswith(".png")):
         raise DeclarationError(path, lineno, "awaken 的 icon 必须是 mod 目录里的 PNG 路径（相对 mod 根目录）")
-    mods, attrs = _passive_body(cls, path, "awaken")
+    desc_max = args.get("desc_max")
+    if desc_max is not None:
+        if isinstance(desc_max, str):
+            desc_max = {"default": desc_max}
+        if not isinstance(desc_max, dict) or not desc_max or not all(isinstance(k, str) and isinstance(v, str) for k, v in desc_max.items()):
+            raise DeclarationError(path, lineno, "awaken 的 desc_max 必须是文本或 {语言: 文本}（满级多出的效果，渲染成每一级说明里单独的一行）")
+        if mx != 3:
+            raise DeclarationError(path, lineno, "awaken 的 desc_max 只给 max_level=3 的觉醒（满级才有的效果）")
+    mods, attrs, vals = _passive_body(cls, path, "awaken")
     return {
         "kind": "awaken",
         "sid": args["sid"],
@@ -833,20 +841,23 @@ def _awaken(call, cls, path, lineno):
         "hero": args["hero"],
         "name": _text_map(args["name"], path, lineno, "name"),
         "desc": _awaken_desc(args.get("desc"), mx, path, lineno),
+        "desc_max": desc_max,
         "icon": icon,
         "max_level": mx,
         "weight": weight,
         "tree": tree,
         "mods_raw": mods,              # build 时对照 @skill / @resource 校验成规范形式（S.check_mods）
         "attrs_raw": attrs,
+        "vals_raw": vals,              # desc 的 {名字} 占位符（build 时按等级展开）
         "class_name": cls.name,
         "lineno": lineno,
     }
 
 
 def _passive_body(cls, path, what):
-    """@awaken / @grade 的类体：mods、attrs 两个字面量（其余是逻辑层代码：on_gain / on_lose 等）；不能写 m_*。"""
-    mods = attrs = None
+    """@awaken / @grade 的类体：mods、attrs、vals 三个字面量（其余是逻辑层代码：on_gain / on_lose 等）；不能写 m_*。
+    vals = {名字: 数 | [每级一个]}：回调里自己用的数值（不经 mods 的效果），只给 desc / desc_max 的 {名字} 占位符用。"""
+    mods = attrs = vals = None
     for item in cls.body:
         if isinstance(item, ast.Assign) and len(item.targets) == 1 and isinstance(item.targets[0], ast.Name):
             name = item.targets[0].id
@@ -854,9 +865,11 @@ def _passive_body(cls, path, what):
                 mods = _literal(item.value, path, item.lineno, "%s 的 mods" % what)
             elif name == "attrs":
                 attrs = _literal(item.value, path, item.lineno, "%s 的 attrs" % what)
+            elif name == "vals":
+                vals = _literal(item.value, path, item.lineno, "%s 的 vals" % what)
             elif name.startswith("m_"):
                 raise DeclarationError(path, item.lineno, "%s 不能在类体里设置 %s（模块由平台生成；效果用 mods / attrs / on_gain）" % (what, name))
-    return mods, attrs
+    return mods, attrs, vals
 
 
 def _grade(call, cls, path, lineno):
@@ -865,7 +878,7 @@ def _grade(call, cls, path, lineno):
         raise DeclarationError(path, lineno, "grade 的 hero 必须是英雄 SID")
     if args["level"] not in (1, 2, 3, 4, 5):
         raise DeclarationError(path, lineno, "grade 的 level 必须是 1–5（英雄等级）")
-    mods, attrs = _passive_body(cls, path, "grade")
+    mods, attrs, vals = _passive_body(cls, path, "grade")
     return {
         "kind": "grade",
         "sid": args["sid"],
@@ -878,6 +891,7 @@ def _grade(call, cls, path, lineno):
         "icon": None,
         "mods_raw": mods,
         "attrs_raw": attrs,
+        "vals_raw": vals,
         "class_name": cls.name,
         "lineno": lineno,
     }
