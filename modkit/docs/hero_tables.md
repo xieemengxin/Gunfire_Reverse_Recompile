@@ -13,8 +13,11 @@
   `grep -rnE "(DUAL|LIGHTNING|FLAME|GAMBLER|NONA|EXECUTOR|INKMASTER|GARDENER|WUKONG|LION|FLY|MUSIC)_HERO" CL`）、
   `GetHero2HeroCareer()[m_SID]` / `GetHero2HeroThrow()[m_SID]`（`CL/cl_action/__init__.py:978,1003,1016,1044`、`cl_evcon/__init__.py:3026`、`cl_perform/bulletchange/action.py:525` 等，缺键直接 KeyError）、
   `m_WarData.GetHeroData(m_SID)`（`cl_hero/__init__.py:112`）。沿用 base 的 SID，这些自然与 base 一致（与 `modkit/docs/monster_tables.md` 的"沿用 DataSID"同一思路）。
-- 发给客户端的属性包里的 SID 换回 mod 的（`_hero._prop_value` 包 `cl_netattr.GetPropValue`；`HERO_PROP_INIT` 含 `'SID'`，取值方式 `ATTR_GET` 即 `m_SID`，`CL/cs_propdata.py:169`、`cl_netattr.py:88`），
-  客户端按它查 `herodata[SID].Skill / StartGun / Name`。
+- **发给客户端的局内英雄 SID 也是 base 的**（`HERO_PROP_INIT` 含 `'SID'`，取值 `m_SID`，`CL/cs_propdata.py:169`、`cl_netattr.py:88`）。
+  实机验证：第一版把它换成 mod 的 SID，进局后客户端每帧 `CameraCtrlByCurve.Update` NRE（`CameraManager.TpsCameraCom` 为空）、E 无变身、鼠标转动异常——
+  客户端对英雄 SID 有专属初始化（第三人称相机、变身形态、`OCHero220Sound`、`LionHeroRotate`、`Hero219PropMonitor_Logic`、`HeroHandSkinCtrl` 等，
+  `HeroCtrlMgr.SetHeroCtrl` 把包里的 SID 记进 `HeroCtrlMgr.CurWarHeroSID`，大量局内模块按它走），发 mod SID 这些全部缺失。现在局内一律 base，这些自然落在 base 上。
+- **局内客户端按 mod 英雄取数**由加载器处理（`loader/HeroWar.cs`）：见下面“局内读 herodata”。
 
 ## SID 区间：500–999
 
@@ -85,6 +88,22 @@ Career 号（如 118）与英雄 SID（220）、模型号 Shape（1018）是三�
 - 例外：武器强化类 perform 用**SID 元组**排除熔炉（`cl_perform/weaponenhance/p13801…13808.py` 的 `m_ExcludeList`，含 1202）；mod 的基础武器不在排除表里，这些强化可能作用到它。"熔炉位带铭刻 / 工匠 / 蚀刻"是后续任务，届时一并处理。
 - `@hero(start_weapon=...)` 校验：武器存在且类型含 `EQUIP_TYPE_FUNDAMENTALWEAPON`（SDK 另校验在 1001–1999，客户端 `IsWeapon`）。客户端 `herodata.StartGun` 同步改。
 
+## 局内读 herodata（loader/HeroWar.cs）
+
+- 局内读英雄表的入口：`DataHelper.HeroData.GetHeroData(sid)`（`client_xrefs` 列出约 90 个调用者；局内的有 `OCPlayerBase.AddClientSkill / CreateMouseCareer / CreateThrowAttInfo`——按 `Skill["Left" / "Right" / "Space" / "Reload" / "Throw"]` 建各技能位的输入对象——
+  `PCWeaponInfoManager.InitPCWeaponInfo`、`HeroHandSkinCtrl.Init`、`HeroBeHitCtrl.*`、`CharacterMotionManager.*`、`AssaultProgressBar.InitHeroIcon`），传入的都是 `HeroCtrlMgr.CurWarHeroSID`（= 包里的 SID = base）。
+- 做法：大厅里选中的英雄（`CharaterData.CurFightheroSID`，只由 `GS2CHeroInfo / GS2CSetCurHero` 设置，局内不变）是 mod 英雄时，`HeroCtrlMgr.SetHeroCtrl` 的 Prefix 记下 `HeroWar.Active`；
+  `GetHeroData` 的 Postfix 在 `Active != null && sid == Active.Base` 时把结果换成 mod 英雄的行（Skill / StartGun / Name / HeroBrief）；`HeroCtrlMgr.ClearHero / OutWarClear` 的 Postfix 清掉（离开战斗、查看战报时）。
+  大厅 / 选人 / 战绩里没有 Active，直接按 SID 查，所以 220 显示 220、501 显示 501。
+- 联机取舍：Active 只描述本地玩家。局内有队友用真正的 base 英雄（220）时，本地的 `GetHeroData(220)` 也会得到 mod 英雄的行——影响的只是局内显示用的名字 / 简介 / 图标一类（技能位对象只为本地英雄建）；
+  队友用另一个 mod 英雄时，对方的战斗表现由对方客户端按它自己的 Active 处理，本地看到的是 base 英雄的外观与名字。两种情况都不会崩（行总是存在）。
+- 逻辑层与客户端的一致性：逻辑层 `m_HeroPerform` / `m_PerformList` 来自 mod 数据类，客户端局内取 mod 行的 `Skill`，两者来自同一份声明（`skills=`）；逻辑层发的“技能列表”是 `m_PerformList` 里每个技能的添加包，
+  客户端 `OCPlayerBase.AddPerform → AddClientSkill → CreateMouseCareer` 用技能 SID 与 `herodata.Skill` 的值比较来分配 Left / Right / Reload / Space 位（所以两边必须一致）。
+- **客户端按技能 SID 写死的状态检查**：`ASCareerMouse` / `ASCareerSpace` 的 `skillsid2state`（`.ctor` 里 `{1435, 1330, 1331 -> 33604}`，`CheckState` 在表里找不到该技能就返回 false）；
+  派生技能不在表里就放不出。加载器在两个类的构造函数后补 `skillsid2state[派生SID] = skillsid2state[base]`（`SkillState.Alias`）。`ASHulkReload.ShootCanAttack` 检查的是固定状态而不是按技能，不需要补。
+- 另一类按技能 SID 写死：逻辑层状态 33604 的回调里 `CheckInPointPerform(..., {1336, 1330, 1331, 1332, 1337, 1310, 1435})`（命中累积连击状态 33827、重击计数）、`CommonHeroSwitchPerform(..., 'Career', 1329/1334)` 与 `'Throw', 1434/1435`。
+  派生技能不在这些字典里，所以**派生的拳法技能没有连击累积 / 重击计数加成，变身与退出变身时 E/Q 位切回的是原版技能**（覆盖 Career / Throw 位的 mod 技能会被姿态切走）。
+
 ## 客户端
 
 - `client.json` 的 `"heroes"`：`[{sid, base, name, desc, skills:{槽:技能SID}, start_weapon}]`；没有英雄的 mod 不出现该键。
@@ -94,7 +113,7 @@ Career 号（如 118）与英雄 SID（220）、模型号 Shape（1018）是三�
   没有按英雄 SID / Career 范围的判断。
 - 其它按英雄 SID 的客户端表（`emoticondata.HeroID`、`standbyactiondata.HeroID`、`devicecompdata.ExclusiveHero`）原版英雄也只有部分有行，缺行是常态，不补。
   模型：`modeldata[Shape]` 沿用 base（`HeroModelDict / TeamHeroModelDict / GalleryModelDict` 由 Shape 取）。换模型是后续任务。
-- 局内客户端收到的英雄 SID 是 mod 的（见上）；若客户端有 `== 220` 之类写死的英雄特判会对 mod 英雄失效（**未验证**，需要游戏内看苍玦的拳法姿态动画 / 特效是否正常）。
+- 局内客户端收到的英雄 SID 是 base 的，所以 `== 220` 之类的专属初始化全部生效（见上“局内读 herodata”）。
 
 ## 存档与统计
 
@@ -110,6 +129,43 @@ Career 号（如 118）与英雄 SID（220）、模型号 Shape（1018）是三�
 | 近期战绩 `HE`（自己与队友） | 换成 base 英雄 SID（卸载后客户端按英雄号查表不会出错） | `warresultcon.py:1484,1514` |
 | 局内存档点 | 包 `CWarManager.HandleRecordReport`：mod 英雄不写（读档会还原成 base 英雄且数据对不上） | `cl_warmgr/saveelement.py:435-449`、`mobject.py:2279` |
 | 成就 / 解锁进度 | **不处理**：局内英雄是 base 的，按英雄的成就 / 解锁进度（`m_Achievement`、`m_UnlockProgressCon`）会把 mod 英雄的对局算在 base 头上 | 已知限制 |
+
+## 拳法技能能否脱离姿态：E / Q / 第三个键（调查结论）
+
+- **逻辑层不挡**：释放技能的客户端包（`cl_perform/net.py:224 C2GSSkillStart`）带的是**技能实例号**（`UnpackInt(2)`），逻辑层只做 `oWarrior.GetPerform(iPerform)`——英雄有没有这个技能——然后 `cl_war.UsePerform`；
+  没有“这个英雄能不能放这个技能 / 这个位”的位名校验。`m_HeroPerform` 只用于 `GetCareerPerform / GetThrowPerform / SwitchPerform`（E / Q 位及姿态里的切换）。冷却、能量按技能（CPerform 的 `ColdTime / MinUseEnergy`，记在技能实例上），不按位。
+  1330 / 1331 / 1332 / 1336 的 `m_ForbidRule`（1098 / 1012 / 1108）是“放技能期间禁止什么”，不是前置条件；`MinUseEnergy`：1330 / 1331 / 1332 均为 0，1336 在姿态里被状态 33604 强制为 3000。
+- **客户端挡**：`ASCareerMouse`（Left / Right）、`ASCareerSpace`（Space）的 `CheckState` 要求状态 33604（见上），`ASHulkReload`（Reload）的 `ShootCanAttack` 要求固定状态。位名绑定是**数据驱动**的：`herodata.Skill` 的值与添加的技能 SID 比较，
+  但类（`ASCareerMouse / ASRightMouse / ASCareerSpace / ASHulkReload`）与它们的状态要求是写死的。这几个位在没有状态 33604 时不生效。
+- **动画只在第三人称里**：`118_3p` 控制器（`118_Strong` 预制体根节点的 Animator，54 个片段）有 `118_Tps_Skill1330_01..04 / 1331_01..03 / 1332_* / 1336_01 / 1334 / 1335 / 1310 / 1435`，
+  层 `Skill1331 / Skill1310 / Skill1334 / Skill1335 / Skill1435 / StrongFrom ...`；第一人称手臂控制器 `118`（data2757，`118_default / 118_throw / 112_skill_*` 共 4 个状态）里一个拳法技能都没有。
+  第三人称视角由变身（状态 33604 + `StrongFrom` + 第三人称相机）切入，所以拳法技能 = 第三人称技能，不能在第一人称原形态下放出像样的动画。
+- **“开局即常驻姿态”**：技术上是让英雄一直带着状态 33604（`AttackerAddState(33604, 0 = 永久)`），可行但代价大：状态里带 +25000 生命上限、免疫击退、`JumpHeight` 大幅提高、`1310` 冲刺冷却 +30000 倍（几乎禁用冲刺）、
+  E 位被切成“退出变身”（1334）、Q 位切成 1435，并通过 `MSG_WAR_CHANGE_BIGLION` 让客户端进入第三人称形态；游戏设计里化形后拳法 + 枪械并用（`ASSelectManager` 在持枪与拳法技能间切换），
+  所以“持有其它武器”本身不冲突，冲突的是被强制成第三人称视角与固定的 E/Q/Shift 语义。
+- **方案分级**（把三个拳法技能放到 E / Q / 第三个键上）：
+  1. 仅数据（现在能做）：保持姿态玩法，E 变身后 Left / Right / Space / Reload 位放派生技能（已实现，示例即此）；覆盖 `Career` / `Throw` 位的 mod 技能会在姿态进出时被切回原版（见上），不推荐。
+  2. 数据 + 小改（可做，未验证）：开局即带状态 33604 让英雄一直处于姿态，E/Q 的语义由姿态状态里的 `CommonHeroSwitchPerform` 决定（改成别的技能需要新状态节点图）。
+  3. 需要新动画（第一人称不变身放拳法技能）：给 `118` 第一人称手臂控制器加 `Skill133x` 状态与片段（加载器已有“自带资源包 + 动画片段别名”流程，见 `ModelSpec.Animations`），再配新节点图。工作量大，Unity 2018.4 资源包要自己做。
+  4. 需要新节点图：让 E / Q 位直接触发新的 CPerform（自己的节点图）而不依赖姿态——节点图是 Python，可做；但客户端表现（动画 + 本地预测的 `CAction<SID>`）仍受 3 限制。
+
+## 额外技能槽（调查结论与实现）
+
+- **逻辑层**：不受限。`m_HeroPerform` 的键集合不影响释放（上文）；给英雄加技能 = 加进 `m_PerformList`，`InitPerform` 在建英雄时 `AddPerform` 并发添加包。冷却、能量按技能。
+  已实现：`@hero(extra_skills=[{"key": "Z", "skill": 9061}, ...])`，运行时把技能加进 `m_PerformList`（不占 base 的技能位；技能必须存在或是 `@attack` 声明的），键名由 SDK / 运行时 / 加载器三处校验，逻辑层不用键。
+- **客户端按键绑定**：
+  - E / Q / Shift / 武器技能是数据驱动的：`keymapdata` 只有四行（`$<mainskill>` / `$<grenskill>` / `$<weaponskill>` / `$<fastmove>` → `WinKey / CtrKey` 键码），玩家可在设置里改；输入由 `PCInputSystem`（`AddInEvent`、`AddLongJumpAction(Func check, Action down, Action up)`）分发。
+  - 苍玦的 Left / Right / Space / Reload 位**不在 keymap 里**，是写死的输入类（`ASCareerMouse / ASRightMouse / ASCareerSpace / ASHulkReload`，`OCPlayerBase` 的 `LeftMouseASSlot / RightMouseASSlot / ReloadMouseASSlot / SpaceASSlot`），没有第五个现成位。
+  - 加载器自己监听按键可行：`UnityEngine.Input.GetKeyDown(KeyCode)` 每帧检测（可配置键名），再调用技能入口。
+- **客户端“放技能”入口**：`OCPlayerBase.AddClientSkill(sid, id, ownerID)` 在逻辑层添加技能时给技能建输入对象（`AttackSkillBase` 子类，如 `ASCareerMouse(ownerID, performID)`），`AttackSkillBase.OnDown / OnUp` 走本地表现 + 发 `C2GSSkillStart` 包
+  （`SkillManager.InitSkill(attid, actnum, perform, attrObjID, isctrl, attackSkill, cusData, victim, updateInit, skillActId, s2cStart)` 建本地技能；`ForbidManager.IsForbidBySkill` 查禁止）。
+  可行做法：Postfix `OCPlayerBase.AddClientSkill`，本地玩家且 sid 在 `HeroWar.Active` 的额外技能里时，自己 `new` 一个输入对象（`performID` 即回调里的 `id`）存进字典；一个 MonoBehaviour 每帧查键：按下调 `OnDown()`、抬起调 `OnUp()`。
+  但 `ASCareerMouse.CheckState` 会按 `skillsid2state` 要状态，额外技能要么也补进该表（只对姿态内的技能有意义），要么换一个不查状态的输入类。**这一步没做**：输入对象的创建与生命周期（清理、死亡、换武器时 `EndFire`）只能靠游戏内试，没有验证手段，写错会让每个进局崩溃。
+- **冷却的本地数据**：技能冷却在逻辑层记在技能实例上（`CPerform.m_BaseAttrData['ColdTime']`），客户端 `AttackSkillBase.PerformCD / LastAttTime`（本地）与 `InitiativeSkill`（`SkillSID / IntervalFrame / LastFrame`）持有；技能位对象的 `PerformCD` 可供自绘 HUD 读取。具体字段含义未验证。
+- **HUD**：E / Q 的图标与冷却遮罩由技能栏界面按 `careerpfdata / throwdata` 的 `IconID` 绘制（具体界面类 / 预制体未逐个确认）。按“屏蔽原版、自绘”的原则，自绘 N 个技能的技能栏需要：技能 SID 列表（`extra_skills`）、
+  图标（`careerpfdata[sid].IconID` → `icondata`，派生技能克隆 base 行所以有图标）、冷却（`ColdTime` 与上次释放帧，或读输入对象的 `PerformCD`）、按键名（`extra_skills[].key`）；加载器已有自绘 UI 框架（`UiKit.cs`、`LevelBarView.cs`）可复用。**没做**。
+- **实现分级**：(A) 已完成：声明 + 校验 + 逻辑层加技能 + client.json / 加载器解析。(B) 需实机试：加载器按键监听 + 输入对象创建。(C) 在 B 之后：自绘技能栏（图标 / 冷却 / 键名）。
+  键名规则（SDK / 运行时 / 加载器同值）：Unity `KeyCode` 名，除 `W A S D E Q R F` 外的大写字母、`F1`–`F12`、`Mouse3`–`Mouse6`、`Keypad0`–`Keypad9`、`Alpha5`–`Alpha9`；同一英雄内不重复。玩家改过的键位无法检查冲突。
 
 ## 游戏内需要验证的假设（按风险排序）
 

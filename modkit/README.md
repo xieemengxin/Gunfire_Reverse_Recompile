@@ -106,6 +106,8 @@ class Brawler:
 
 - 英雄 `sid`：**500–999**（逻辑层英雄 SID 在网络里是 2 字节）。`base` 必须是原版英雄；新英雄是 base 的变体：模型（Shape）、职业（Career，觉醒 / 祝福 / 升华按它归属）、专属机制都沿用，不能在类体里改 `m_SID / m_Shape / m_Career`。
 - mod 英雄默认可选，不受 DLC 锁限制（以 DLC 英雄为 base 也一样），登录时自动放进英雄容器并满级；英雄等级与统计不写进存档，卸载 mod 后读档当前英雄回退默认英雄。局内存档点不为 mod 英雄保存。
+- 额外技能：`extra_skills=[{"key": "Z", "skill": 9061}]`（键名为 Unity KeyCode，除 W A S D E Q R F 外的大写字母 / F1–F12 / Mouse3–6 / Keypad0–9 / Alpha5–9）：逻辑层已把技能加进英雄；按键触发的客户端部分尚未实现。
+- 局内客户端把英雄当 base 英雄（相机、变身、音效等专属初始化都按 base），技能位 / 开局武器 / 名字由加载器在局内换成 mod 英雄的行；覆盖的 Left / Right / Space / Reload 位仍需先 E 变身（客户端要求状态 33604）。
 - 节点方法里要取同一技能的另一个节点类用 `gfmod.node(cls, 节点号)`。示例 `modkit/examples/example_hero`；登记点、Career 使用点、客户端限制、存档处理与依据见 `modkit/docs/hero_tables.md`。
 
 ## 测试
