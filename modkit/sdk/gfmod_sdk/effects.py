@@ -143,6 +143,10 @@ def _body(cls, path, kind, levels):
                             v = _literal(kw.value, path, item.lineno, "cooldown")
                             if not _num(v) or not 0 <= v <= 3600:
                                 raise _err(path, item.lineno, "%s 的 @on %s：cooldown 必须是 [0, 3600] 秒" % (where, item.name))
+                        elif kw.arg == "cooldown_group":
+                            v = _literal(kw.value, path, item.lineno, "cooldown_group")
+                            if not isinstance(v, str) or not v:
+                                raise _err(path, item.lineno, "%s 的 @on %s：cooldown_group 必须是非空字符串（同组的处理器共用内置冷却）" % (where, item.name))
                         elif kw.arg == "chance":
                             v = _literal(kw.value, path, item.lineno, "chance")
                             if not _num(v) or not 0 < v <= 1:

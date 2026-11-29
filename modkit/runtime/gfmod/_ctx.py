@@ -115,6 +115,62 @@ def shield(oTarget, amount=None, ratio=None):
     return iAdd / float(SCALE)
 
 
+OVERSHIELD_ATTR = '_gfmod_overshield'     # 英雄身上本平台给的临时护盾：[[还剩多少（内部数）, 定时器键], ...]
+OVERSHIELD_TIME = (0.1, 600.0)
+g_OverKey = [0]
+
+
+def overshield(oTarget, amount, time):
+    """临时护盾：游戏的"过量护盾"（ExcessShield，cl_warrior.py:664-711 TrueModifyExcessAttr）——护盾上限与当前护盾同时 +amount，
+    受伤时先扣它（TrueModify 的 iCalExcess，cl_warrior.py:813），客户端照原版显示（ExcessShield / ShieldMax 同步）。
+    原版"陆吾遗物回盾"（st33473）同一做法：加时 CommonAddExcessAttr(+)，到期 CommonAddExcessAttr(-剩余)。
+    time 秒后收回这一次给的、还没被打掉的部分（多次叠加时被打掉的量优先算在先到期的那份上）。
+    总过量受游戏的 m_MaxExcessAttr 限制（缺省 100000 = 面板 1000）。amount 是面板数；返回实际加上的面板数。"""
+    if not _num(amount) or amount <= 0:
+        raise ValueError('overshield: amount must be a positive panel number, got %r' % (amount,))
+    if not _num(time) or not OVERSHIELD_TIME[0] <= time <= OVERSHIELD_TIME[1]:
+        raise ValueError('overshield: time must be seconds in [%g, %g], got %r' % (OVERSHIELD_TIME + (time,)))
+    oTarget = raw_of(oTarget)
+    if oTarget is None or oTarget.IsDead():
+        return 0
+    iBefore = int(oTarget.ExcessShield())
+    oTarget.TrueModifyExcessAttr('Shield', int(round(amount * SCALE)), 1)
+    iGot = int(oTarget.ExcessShield()) - iBefore
+    if iGot <= 0:
+        return 0
+    g_OverKey[0] += 1
+    sKey = 'gfmod-overshield-%d' % g_OverKey[0]
+    lGrants = getattr(oTarget, OVERSHIELD_ATTR, None)
+    if lGrants is None:
+        lGrants = []
+        setattr(oTarget, OVERSHIELD_ATTR, lGrants)
+    lGrants.append([iGot, sKey])
+    from . import _fx
+    oTarget.Call_Out(lambda: expire_overshield(oTarget, sKey), _fx._frames(time), sKey)
+    _log.write('GFDIAG fx overshield target=%s add=%d time=%.2f excess=%d' % (getattr(oTarget, 'm_ID', '?'), iGot, time, int(oTarget.ExcessShield())))
+    return iGot / float(SCALE)
+
+
+def expire_overshield(oTarget, sKey):
+    """到期：本平台给的临时护盾还剩 min(当前过量, 各份之和)；其它还没到期的份优先保留，这一份收回剩下的。"""
+    lGrants = getattr(oTarget, OVERSHIELD_ATTR, None) or []
+    lMine = [g for g in lGrants if g[1] == sKey]
+    if not lMine:
+        return 0
+    lGrants.remove(lMine[0])
+    try:
+        iPool = min(int(oTarget.ExcessShield()), lMine[0][0] + sum(g[0] for g in lGrants))
+        iOthers = min(iPool, sum(g[0] for g in lGrants))
+        iTake = iPool - iOthers
+        if iTake > 0:
+            oTarget.TrueModifyExcessAttr('Shield', -iTake, 0)
+        _log.write('GFDIAG fx overshield-expire target=%s take=%d excess=%d' % (getattr(oTarget, 'm_ID', '?'), iTake, int(oTarget.ExcessShield())))
+        return iTake
+    except Exception:
+        _log.write('GFDIAG fx overshield-expire-error\n%s' % traceback.format_exc())
+        return 0
+
+
 def damage(oAttack, oVictim, amount, element=None, pfid=0, tips=True):
     """attacker 对 victim 造成 amount（面板数）技能伤害：经伤害系数 / 抗性、飘字、击杀归 attacker。返回 True 表示交给了游戏。"""
     oAttack, oVictim = raw_of(oAttack), raw_of(oVictim)
@@ -214,6 +270,12 @@ class Unit(object):
         return self.raw.Shield() / float(SCALE)
 
     @property
+    def controlled(self):
+        """本平台的控制（fx.launch / fx.knockback / fx.stun）此刻在这个目标身上：'launch' / 'knockback' / 'stun'，没有为 None。"""
+        from . import _fx
+        return _fx.is_controlled(self.raw)
+
+    @property
     def pos(self):
         try:
             return tuple(self.raw.GetPos())
@@ -228,6 +290,9 @@ class Unit(object):
 
     def shield(self, amount=None, ratio=None):
         return shield(self.raw, amount, ratio)
+
+    def overshield(self, amount, time):
+        return overshield(self.raw, amount, time)
 
     def damage(self, amount, source=None, element=None):
         return damage(raw_of(source) or self.raw, self.raw, amount, element)
@@ -313,6 +378,10 @@ class Ctx(object):
 
     def shield(self, target=None, amount=None, ratio=None):
         return shield(raw_of(target) or self._owner, amount, ratio)
+
+    def overshield(self, amount, time, target=None):
+        """临时护盾（面板数，time 秒后收回没被打掉的部分；见 overshield）。缺省给 owner。"""
+        return overshield(raw_of(target) or self._owner, amount, time)
 
     def damage(self, target, amount, element=None):
         """对 target 造成伤害（来源 = owner；状态里来源 = 加状态的人，类型是持续伤害）。"""

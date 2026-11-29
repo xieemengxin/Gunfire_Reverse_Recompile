@@ -276,6 +276,22 @@ def test_cooldown_and_chance(game):
     assert 10 < n < 30
 
 
+def test_cooldown_group_shared(game):
+    on = game.gfmod.on
+    seen = []
+    declare_passive(game, body={'a': on('kill', cooldown=1.0, cooldown_group='g')(lambda cls, ctx: seen.append('a')),
+                                'b': on('fire', cooldown=1.0, cooldown_group='g')(lambda cls, ctx: seen.append('b'))})
+    apply(game)
+    w, hero, mob, elite = world()
+    game.gfmod.grant(hero, 18601)
+    kill(hero, mob)
+    send(hero, 'MSG_WAR_WEAPONFIRE', {'Skill': None, 'ItemID': 3})
+    assert seen == ['a']                           # 同组共用一份冷却
+    w.seconds(1.1)
+    send(hero, 'MSG_WAR_WEAPONFIRE', {'Skill': None, 'ItemID': 3})
+    assert seen == ['a', 'b']
+
+
 def test_assist_kill_excludes_own_kill_and_cancel_before_die(game):
     on = game.gfmod.on
     seen = []

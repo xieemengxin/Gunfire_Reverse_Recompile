@@ -294,7 +294,14 @@ class Rage:
 - 哪些英雄有：英雄的形态里有 `only_in_mode`，或英雄的技能（额外技能 / 形态按键 / 按键覆盖）里有花费它的。
 - 花费：`cost={id: "full" | 数量}`。生成的 `CanUse` 不够就失败（日志 `GFDIAG skill logic refuse sid=… reason=resource rage 37.0 < 100.0`），Action 开头扣除（full = 扣到 0）。客户端按同步来的值本地预判（不够时这一下按 fallback 处理）。
 - 同步：数值取整后变化时广播 `GS2CMonsterActionSM(英雄, 1, "gfmod:res:<id>:<值>:<上限>", 0)`（与形态、击飞同一条通道）。客户端技能栏上方画资源条（形态限定的只在形态内显示），满时变金色并提示"就绪"。
-- 无敌：`fx.invulnerable(skill, time, full=False, until_skill_end=True)` → `cl_action.AttackerAddState(skill, 33060 | 1009, time × 100, 1 | 0, {})`。33060 只免伤害、不影响仇恨；1009 通用无敌但怪物会丢仇恨。两者没有图标 / 特效，被打时飘"免疫"；只拦经 `ReceiveDamage` 的伤害。`until_skill_end` 时技能结束（含打断）即移除。
+- 无敌：`fx.invulnerable(skill, time, full=False, until_skill_end=True)` → `cl_action.AttackerAddState(skill, 33060 | 1009, time × 100, 1 | 0, {})`。33060 只免伤害；1009 通用无敌（另免负面状态；它顺带设的 `PY_FLAG_EXCLUDEHATE` 只有友方 AI 读，怪物仇恨不变——之前文档写"怪物会丢仇恨"不对）。两者没有图标 / 特效，被打时飘"免疫"；只拦经 `ReceiveDamage` 的伤害，命中照算。`until_skill_end` 时技能结束（含打断）即移除。
+- 不可命中：`fx.untargetable(skill_or_hero, time=3, until_skill_end=True, drop_aggro=True)`（实机第一轮：毁天灭地"应该让人物不可命中"）。
+  依据：怪物的子弹 / 近战 / 范围都在逻辑层判定（客户端不上报英雄受击）；几乎所有命中节点对每个受击者调 `CheckVictimState`，`oVictim.IsNeglectAttack(oSkill)` 为真 → `VICTIM_STATE_BLOCK`：
+  范围类不把他放进目标表（`crt_directpos.py:319`），射线 / 子弹当撞墙（不伤害、不发命中消息，`crt_raycast.py:239`）。原版"灵界狂潮选奖励"就是给英雄实例换 `IsNeglectAttack`（`cl_warmgr/survivorelement.py:856`，结束 `del`）。
+  做法：实例上换 `IsNeglectAttack`——敌对阵营（`skill.m_Cache['Side']` ≠ 英雄阵营）的节点一律 BLOCK，自己 / 队友的治疗增益照旧；`drop_aggro` 时再设原版隐身用的 `PY_FLAG_EXCLUDEMONSTERHATE`
+  （怪物取不到锁定目标、技能选人跳过他，`monsteragent.py:951/1144/1434`）。这个标志没有引用计数、而且怪物会把他从仇恨表里删掉：结束时只在身上没有原版隐身（33556 / 33576 / 33397 / 39675 / 33559）时清标志，
+  并把开始时记下的仇恨条目补回原来追他的怪（同 `cl_action.CommonAddMonterHateInfo` 的写法，但不把别的怪拉过来）。多份叠加按引用计数，最后一份撤销才还原。
+  不拦不经命中节点的伤害（持续伤害、场景伤害、直接改血）：要连这些一起免请同时 `fx.invulnerable`（毁天灭地两个都加）。日志 `GFDIAG fx untargetable hero=… hate_saved=…` / `untargetable-end … why=expire|skill_end hate_restored=…`。
 - 日志：逻辑层 `GFDIAG res register id=rage max=100 … heroes=[540]`、`GFDIAG res change hero=… id=rage 99.2 -> 100.0 / 100 why=damage`（满、清零、花费、死亡时记）、`GFDIAG fx invulnerable hero=… state=33060 time=5.00`；客户端 `GFDIAG res sync id=rage value=100/100`。
 
 ## 原版 E / Q 的 HUD

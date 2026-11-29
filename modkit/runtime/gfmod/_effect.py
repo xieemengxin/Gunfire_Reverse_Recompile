@@ -59,8 +59,9 @@ def _num(v):
 # ---- 作者用的标记 ----
 class On(object):
     """@on(event, ...) 的结果：类体里的一个事件处理器。"""
-    def __init__(self, fn, event, when, cooldown, chance, priority, msg, sub):
+    def __init__(self, fn, event, when, cooldown, chance, priority, msg, sub, cooldown_group=None):
         self.fn = fn
+        self.cooldown_group = cooldown_group
         self.event = event
         self.when = when
         self.cooldown = cooldown
@@ -77,10 +78,11 @@ class Every(object):
         self.first = first
 
 
-def on(event=None, when=None, cooldown=0.0, chance=1.0, priority=0, msg=None, sub=-1):
-    """事件处理器：@on("kill", when=lambda ctx: ..., cooldown=秒, chance=0..1)。不在词表里的消息用 @on(msg="MSG_WAR_XXX", sub=子消息)。"""
+def on(event=None, when=None, cooldown=0.0, chance=1.0, priority=0, msg=None, sub=-1, cooldown_group=None):
+    """事件处理器：@on("kill", when=lambda ctx: ..., cooldown=秒, chance=0..1)。不在词表里的消息用 @on(msg="MSG_WAR_XXX", sub=子消息)。
+    cooldown_group：同一宿主里写了同一个组名的处理器共用一份内置冷却（如"受伤或命中时，每 4 秒最多一次"）。"""
     def deco(fn):
-        return On(fn, event, when, cooldown, chance, priority, msg, sub)
+        return On(fn, event, when, cooldown, chance, priority, msg, sub, cooldown_group)
     return deco
 
 
@@ -178,9 +180,13 @@ def collect_body(cls, where, levels, hooks, check_event):
                 raise ValueError('%s: @on %s: chance must be in (0, 1]' % (where, k))
             if isinstance(v.priority, bool) or not isinstance(v.priority, int):
                 raise ValueError('%s: @on %s: priority must be an integer' % (where, k))
+            sGroup = getattr(v, 'cooldown_group', None)
+            if sGroup is not None and (not isinstance(sGroup, str) or not sGroup):
+                raise ValueError('%s: @on %s: cooldown_group must be a non-empty string' % (where, k))
             tKey = check_event('%s @on %s' % (where, k), v)
             lHandlers.append({'name': k, 'event': v.event or v.msg, 'key': tKey, 'fn': fn, 'when': v.when,
-                              'cooldown': float(v.cooldown), 'chance': float(v.chance), 'priority': v.priority})
+                              'cooldown': float(v.cooldown), 'chance': float(v.chance), 'priority': v.priority,
+                              'cd_key': ('group:' + sGroup) if sGroup else k})
         elif isinstance(v, Every):
             fn = _func(v.fn)
             if fn is None:
@@ -305,7 +311,8 @@ def gate(host, where, h, oCdOwner, ctx, iNow):
             setattr(oCdOwner, '_gfmod_cd', dCd)
         except Exception:
             pass
-    if h['cooldown'] > 0 and dCd.get(h['name'], -1) > iNow:
+    sCd = h.get('cd_key', h['name'])
+    if h['cooldown'] > 0 and dCd.get(sCd, -1) > iNow:
         return False
     if h['when'] is not None:
         try:
@@ -317,5 +324,5 @@ def gate(host, where, h, oCdOwner, ctx, iNow):
     if h['chance'] < 1 and g_Rng.random() >= h['chance']:
         return False
     if h['cooldown'] > 0:
-        dCd[h['name']] = iNow + _frames(h['cooldown'])
+        dCd[sCd] = iNow + _frames(h['cooldown'])
     return True

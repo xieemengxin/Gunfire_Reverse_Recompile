@@ -454,11 +454,12 @@ def stun(skill, victim=None, time=0.9, delay=None, style='dizzy', anim=True):
 
 # ---- 无敌 ----
 INVULN_DAMAGE = 33060      # 只免伤害（原版"墨灵出击退出变身后免疫伤害"：FIGHT_KEY_IGNOREDAMAGE），不影响怪物仇恨
-INVULN_FULL = 1009         # 通用无敌（免伤 + 免 debuff），但会让怪物丢失仇恨（PY_FLAG_EXCLUDEHATE）
+INVULN_FULL = 1009         # 通用无敌（免伤 + 免 debuff：FIGHT_KEY_WUDI）；它顺带设的 PY_FLAG_EXCLUDEHATE 只有友方 AI 读（servantagent / heroagent），怪物仇恨不变
 
 
 def invulnerable(skill, time=3.0, full=False, until_skill_end=True):
-    """给施放者加无敌状态：full=False 只免伤害（33060），full=True 通用无敌（1009，怪物会丢仇恨）。两者都没有图标 / 特效，被打时飘"免疫"。
+    """给施放者加无敌状态：full=False 只免伤害（33060），full=True 通用无敌（1009，另免负面状态）。两者都没有图标 / 特效，被打时飘"免疫"。
+    命中照算（只是伤害为 0）；要"打不中、怪物不选"用 fx.untargetable。
     time：最长秒数；until_skill_end=True 时技能结束（含被打断）就移除（cl_action.AttackerAddState 的 iWithPF=1）。
     只拦经 ReceiveDamage 的伤害，直接改血的不拦。"""
     if not _num(time) or not 0.04 <= time <= 60:
@@ -472,6 +473,162 @@ def invulnerable(skill, time=3.0, full=False, until_skill_end=True):
     oAttack = skill.GetAttack() if hasattr(skill, 'GetAttack') else None
     _log.write('GFDIAG fx invulnerable hero=%s state=%d time=%.2f until_skill_end=%s' % (getattr(oAttack, 'm_ID', '?'), iState, time, until_skill_end))
     return True
+
+
+# ---- 不可命中 / 不被选中 ----
+# 依据（CL = clientlogic）：怪物的子弹 / 近战 / 范围都在逻辑层判定，客户端不上报"英雄被打"。几乎所有命中节点对每个受击者调
+# CheckVictimState（cl_perform/cartoon/mobject.py:223），其中 oVictim.IsNeglectAttack(oSkill) 为真 -> VICTIM_STATE_BLOCK：
+# 范围类不把这个人放进目标表（crt_directpos.py:319），射线类当撞墙（不伤害、不发命中消息，crt_raycast.py:239）。
+# 原版"灵界狂潮选奖励"就是给英雄实例换 IsNeglectAttack（cl_warmgr/survivorelement.py:856，结束时 del，:878）。
+# 不被选中：PY_FLAG_EXCLUDEMONSTERHATE（原版隐身 st33556 同一个标志）：怪物取不到锁定目标、把英雄从仇恨表删掉、技能选人跳过
+# （monsteragent.py:951 / 1144 / 1434，ac_pfative.py:1289）。标志没有引用计数，仇恨是删除——结束时只在没有原版隐身时清标志，并把开始时的仇恨补回去。
+UNTARGET_ATTR = '_gfmod_untarget'
+VANILLA_HIDING = (33556, 33576, 33397, 39675, 33559)      # 原版隐身类状态（都设 EXCLUDEMONSTERHATE）：还在时不清标志
+g_UntargetKey = [0]
+
+
+def _neglect(oHero, oSkill):
+    """替换后的 IsNeglectAttack：敌对阵营的技能节点一律判 BLOCK；自己 / 队友的（治疗、增益）照旧交给原来的判断。"""
+    try:
+        iSide = oSkill.m_Cache.get('Side') if isinstance(getattr(oSkill, 'm_Cache', None), dict) else None
+    except Exception:
+        iSide = None
+    if iSide is not None and iSide != getattr(oHero, 'm_Side', iSide):
+        return True
+    d = getattr(oHero, UNTARGET_ATTR, None) or {}
+    oPrev = d.get('prev')
+    if oPrev is not None:
+        return oPrev(oSkill)
+    return type(oHero).IsNeglectAttack(oHero, oSkill)
+
+
+def _scene_monsters(oHero):
+    oGame = oHero.m_Game
+    oScene = oGame.m_SceneMgr.GetScene(oHero.m_Scene)
+    if not oScene:
+        return []
+    D = _game('cl_only')
+    lOut = []
+    for iMonster in list(oScene.GetObjectsByType('Monster')):
+        oMonster = oGame.GetObject(iMonster, getattr(D, 'PY_FLAG_DEAD', 3))
+        if oMonster is not None and getattr(oMonster, 'm_Agent', None) is not None:
+            lOut.append(oMonster)
+    return lOut
+
+
+def _hate_snapshot(oHero):
+    """开始时记下哪些怪的仇恨表里有这个英雄（条目照抄）、哪些正锁定着他。"""
+    dOut = {}
+    for oMonster in _scene_monsters(oHero):
+        oAgent = oMonster.m_Agent
+        dHate = oAgent.GetData('HateData', {}) or {}
+        oLock = oAgent.GetLockEnemy()
+        bLock = oLock is not None and getattr(oLock, 'm_ID', None) == oHero.m_ID
+        if oHero.m_ID in dHate or bLock:
+            import copy
+            dOut[oMonster.m_ID] = (copy.deepcopy(dHate.get(oHero.m_ID)), bLock)
+    return dOut
+
+
+def _hate_restore(oHero, dSaved):
+    """结束时把仇恨补回去（同 cl_action.CommonAddMonterHateInfo 的写法，但只补开始时在表里的怪）；原来锁定他的怪，若当前目标仇恨 <= 0 就改回锁他。"""
+    iNow = _now(oHero.m_Game)
+    n = 0
+    for oMonster in _scene_monsters(oHero):
+        if oMonster.m_ID not in dSaved:
+            continue
+        dEntry, bLock = dSaved[oMonster.m_ID]
+        oAgent = oMonster.m_Agent
+        dHate = oAgent.GetData('HateData', {}) or {}
+        if oHero.m_ID not in dHate:
+            dEntry = dEntry or {'Dam': {}, 'Hate': [0, iNow], 'Immutable': 0}
+            if isinstance(dEntry.get('Hate'), list) and len(dEntry['Hate']) > 1:
+                dEntry['Hate'][1] = iNow
+            dHate[oHero.m_ID] = dEntry
+        oNow = oAgent.GetLockEnemy()
+        if bLock and (oNow is None or (oNow.m_ID in dHate and dHate[oNow.m_ID]['Hate'][0] <= 0)):
+            oAgent.SetLockEnemy(oHero.m_ID)
+        oAgent.SetData('HateData', dHate)
+        n += 1
+    return n
+
+
+def untargetable(skill_or_hero, time=3.0, until_skill_end=True, drop_aggro=True):
+    """让英雄（或技能的施放者）不可命中：敌方技能节点判 BLOCK（范围攻击不算他、子弹 / 射线打到他身上当撞墙，不伤害也不触发受击）；
+    drop_aggro=True（缺省）时怪物也不选他（原版隐身的 PY_FLAG_EXCLUDEMONSTERHATE），结束时把开始时的仇恨补回去。
+    time：最长秒数；until_skill_end=True 且传的是技能对象时，技能结束（含被打断）就撤销。可以叠加（引用计数，最后一份撤销时才恢复）。
+    不拦不经命中节点的伤害（持续伤害、场景伤害、直接改血）；要连这些一起免请再加 fx.invulnerable。返回 True 表示生效。"""
+    if not _num(time) or not 0.04 <= time <= 60:
+        raise ValueError('fx.untargetable: time must be seconds in [0.04, 60], got %r' % (time,))
+    oSkill = skill_or_hero if hasattr(skill_or_hero, 'm_Update') and hasattr(skill_or_hero, 'GetAttack') else None
+    oHero = _target_of(skill_or_hero)
+    if oHero is None or oHero.IsDead():
+        return False
+    import types
+    try:
+        d = getattr(oHero, UNTARGET_ATTR, None)
+        if d is None:
+            d = {'tokens': {}, 'hate': {}, 'flag': False, 'prev': None}
+            setattr(oHero, UNTARGET_ATTR, d)
+        if not d['tokens']:
+            d['prev'] = oHero.__dict__.get('IsNeglectAttack')
+            oHero.IsNeglectAttack = types.MethodType(_neglect, oHero)
+        if drop_aggro and not d['flag']:
+            d['hate'] = _hate_snapshot(oHero)
+            oHero.m_Game.SetPyFlag(oHero.m_ID, getattr(_game('cl_only'), 'PY_FLAG_EXCLUDEMONSTERHATE', 32), 1)
+            d['flag'] = True
+        g_UntargetKey[0] += 1
+        sKey = 'gfmod-untarget-%d' % g_UntargetKey[0]
+        d['tokens'][sKey] = 1
+        oHero.Call_Out(lambda: untargetable_end(oHero, sKey, 'expire'), _frames(time), sKey)
+        if until_skill_end and oSkill is not None and hasattr(oSkill, 'AddEndFunc'):
+            oSkill.AddEndFunc(lambda _s: untargetable_end(oHero, sKey, 'skill_end'))
+    except Exception:
+        _log.write('GFDIAG fx untargetable-error\n%s' % traceback.format_exc())
+        return False
+    _log.write('GFDIAG fx untargetable hero=%s time=%.2f until_skill_end=%s drop_aggro=%s hate_saved=%d'
+               % (oHero.m_ID, time, until_skill_end, drop_aggro, len(d['hate'])))
+    return True
+
+
+def untargetable_end(oHero, sKey, why='removed'):
+    """撤销一份 untargetable（重复调用无害）；最后一份撤销时还原 IsNeglectAttack、清标志（没有原版隐身时）、补回仇恨。"""
+    d = getattr(oHero, UNTARGET_ATTR, None)
+    if not d or sKey not in d['tokens']:
+        return False
+    del d['tokens'][sKey]
+    try:
+        oHero.Remove_Call_Out(sKey)
+    except Exception:
+        pass
+    if d['tokens']:
+        return True
+    try:
+        oCur = oHero.__dict__.get('IsNeglectAttack')
+        if oCur is not None and getattr(oCur, '__func__', None) is _neglect:
+            if d['prev'] is not None:
+                oHero.IsNeglectAttack = d['prev']
+            else:
+                del oHero.IsNeglectAttack
+        d['prev'] = None
+        iRestored = 0
+        if d['flag']:
+            d['flag'] = False
+            oStates = getattr(oHero, 'm_State', None)
+            bHiding = any(oStates.GetItemBySID(s) for s in VANILLA_HIDING) if oStates is not None else False
+            if not bHiding:
+                oHero.m_Game.SetPyFlag(oHero.m_ID, getattr(_game('cl_only'), 'PY_FLAG_EXCLUDEMONSTERHATE', 32), 0)
+            iRestored = _hate_restore(oHero, d['hate'])
+            d['hate'] = {}
+        _log.write('GFDIAG fx untargetable-end hero=%s why=%s hate_restored=%d' % (oHero.m_ID, why, iRestored))
+    except Exception:
+        _log.write('GFDIAG fx untargetable-end-error\n%s' % traceback.format_exc())
+    return True
+
+
+def is_untargetable(who):
+    d = getattr(_target_of(who), UNTARGET_ATTR, None)
+    return bool(d and d['tokens'])
 
 
 # ---- 受击者 / 护盾 / 冷却（觉醒等效果常用） ----
@@ -490,23 +647,44 @@ def _hero_of(skill_or_hero):
 
 
 def shield(skill_or_hero, amount):
-    """给英雄（或施放者）恢复护盾 amount 点（夹到护盾上限；英雄死亡时不做）。走游戏的 HPDirectModify('Shield', …)：飘字、同步与原版回盾相同。"""
+    """给英雄（或技能的施放者）恢复护盾 amount 点——**面板数**（与 ctx.shield 相同；游戏内部 ×100），夹到护盾上限，英雄死亡时不做。
+    走游戏的 HPDirectModify('Shield', …)：飘字、同步与原版回盾相同。返回实际回的面板数。"""
     if not _num(amount) or amount <= 0:
         raise ValueError('fx.shield: amount must be a positive number, got %r' % (amount,))
-    oHero = _hero_of(skill_or_hero)
-    if oHero is None or oHero.IsDead():
-        return 0
+    from . import _ctx
     try:
-        iRoom = max(0, int(oHero.QueryAttr('ShieldMax')) - int(oHero.Shield()))
-        iAdd = min(iRoom, int(round(amount)))
-        if iAdd <= 0:
-            return 0
-        oReason = _game('cl_object.reason').CStrReason('gfmod.shield')
-        oHero.HPDirectModify('Shield', oHero.m_ID, iAdd, oReason)
-        return iAdd
+        return _ctx.shield(_target_of(skill_or_hero), amount)
     except Exception:
         _log.write('GFDIAG fx shield-error\n%s' % traceback.format_exc())
         return 0
+
+
+def overshield(target, amount, time):
+    """临时护盾 amount 点（面板数）：游戏的"过量护盾"（护盾上限与当前护盾同加，受伤先扣），time 秒后收回没被打掉的部分。
+    target：技能对象（给施放者）/ 英雄 / Unit。返回实际加上的面板数（夹到游戏的过量上限）。见 _ctx.overshield。"""
+    from . import _ctx
+    try:
+        return _ctx.overshield(_target_of(target), amount, time)
+    except ValueError:
+        raise
+    except Exception:
+        _log.write('GFDIAG fx overshield-error\n%s' % traceback.format_exc())
+        return 0
+
+
+def is_controlled(who, now=None):
+    """目标此刻是否处在本平台的控制里：'launch'（fx.launch 挑飞、浮空中）/ 'knockback'（fx.knockback 位移中或落地硬直）/
+    'stun'（fx.stun 击晕，含"落地后再晕"排上的）/ None。who：受击者对象、Unit，或技能对象（取当前命中的受击者）。
+    只认本平台的控制；原版的禁锢 / 冰冻等状态不算（要判断它们用 ctx.victim.has_state）。叠加时返回最近一次施加的种类。"""
+    if who is not None and hasattr(who, 'm_Update') and hasattr(who, 'GetAttack'):
+        oVictim = victim(who)
+    else:
+        oVictim = _target_of(who)
+    if oVictim is None:
+        return None
+    iNow = now if now is not None else _now(getattr(oVictim, 'm_Game', None))
+    d = ctrl_of(oVictim, iNow)
+    return d['kind'] if d else None
 
 
 def refund_cooldown(skill, seconds, sid=None):

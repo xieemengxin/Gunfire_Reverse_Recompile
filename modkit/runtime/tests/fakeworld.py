@@ -108,6 +108,8 @@ class FakeUnit(object):
         self.m_FakeAttr = {k: {'base': v, 'mods': {}} for k, v in base.items()}
         self.m_HP = hp
         self.m_Shield = 0
+        self.m_ExcessShield = 0              # 过量护盾（cl_warrior：护盾上限 = 基础 + 过量）
+        self.m_MaxExcessAttr = 100000
         self.dead = False
         self.m_BaseDamRatio = {}
         self.m_BaseRecvDamRatio = {}
@@ -126,7 +128,24 @@ class FakeUnit(object):
         a = self.m_FakeAttr[sAttr]
         iMul = sum(m for m, _ in a['mods'].values())
         iAdd = sum(x for _, x in a['mods'].values())
-        return (a['base'] + iAdd) * (10000 + iMul) // 10000
+        iVal = (a['base'] + iAdd) * (10000 + iMul) // 10000
+        return iVal + (self.m_ExcessShield if sAttr == 'ShieldMax' else 0)
+
+    def ExcessShield(self):
+        return self.m_ExcessShield
+
+    def TrueModifyExcessAttr(self, sAttr, iChange, iHPModify=1, iAttackPlayer=0):
+        # 真代码 cl_warrior.py:671 的护盾部分：过量夹到 [0, m_MaxExcessAttr]；上限随之变；加且 iHPModify 时当前护盾同加；当前护盾夹到新上限
+        assert sAttr == 'Shield'
+        if not iChange or (iChange <= 0 and self.m_ExcessShield <= 0):
+            return iChange
+        iOldMax, iOldVal = self.QueryAttr('ShieldMax'), self.m_Shield
+        self.m_ExcessShield = max(0, min(self.m_MaxExcessAttr, self.m_ExcessShield + iChange))
+        iCurMax = self.QueryAttr('ShieldMax')
+        self.m_Shield = min(self.m_Shield, iCurMax)
+        if iChange > 0 and iHPModify:
+            self.m_Shield += iCurMax - iOldMax - (self.m_Shield - iOldVal)
+        return iChange
 
     def AttrChange(self, sAttr, iMul, iAdd, sKey, iRefresh=1, iSave=0, iPreExclude=0):
         self.m_FakeAttr[sAttr]['mods'][sKey] = (iMul, iAdd)       # 真游戏：KeyError（属性不存在）

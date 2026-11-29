@@ -69,7 +69,8 @@ class Bloodlust:
 - `attrs = [...]`：与 `@awaken` 的 `attrs` **同一种写法**——`{"attr": 名, "add": 数 | [每级], "pct": 百分比 | [每级]}`；`A.add(名, 值)`、`A.pct(名, 百分比)`、`A.mul(名, 倍数)`（= pct (倍数-1)×100）、
   `A.dealt(百分比)`（造成伤害，游戏的 `CommonChangeBaseDamRatio`）、`A.taken(百分比)`（受到伤害，`CommonChangeBaseReceiveDamageRatio`）。
   `add` 是**游戏属性自己的单位**（与 `m_BaseAttr` / `@hero(attrs=)` 相同：HPMax 6500 = 面板 65；MoveSpeed 500 = 5.0 米/秒，加值同样 ×0.01）；`pct` 换成万分比交给 `CommonChangeAttr`。
-- `@on(event, when=None, cooldown=0, chance=1, priority=0)` / `@on(msg="MSG_WAR_XXX", sub=-1)`：处理器 `def f(cls, ctx)`。`when(ctx)` 条件、`cooldown` 秒（每个宿主实例一份）、`chance` 0..1、`priority`（只对游戏里按优先级派发的消息键有效）。
+- `@on(event, when=None, cooldown=0, chance=1, priority=0, cooldown_group=None)` / `@on(msg="MSG_WAR_XXX", sub=-1)`：处理器 `def f(cls, ctx)`。`when(ctx)` 条件、`cooldown` 秒（每个宿主实例一份）、`chance` 0..1、`priority`（只对游戏里按优先级派发的消息键有效）、
+  `cooldown_group`：同一宿主里写同一个组名的处理器共用一份内置冷却（"受伤或命中时，每 4 秒最多一次"）。
 - `@every(秒, first=None)`：周期回调 `def f(cls, ctx)`，一个宿主可以有多个。
 - 钩子（`@classmethod`）：被动 `on_gain(cls, hero, level)` / `on_lose(cls, hero, level)`；状态 `on_enter(cls, ctx)` / `on_leave(cls, ctx)`（`ctx.why`：expire 到期 / removed 被移除或顶替 / died 承受者死亡或倒地 / disabled 暂时停用（离场、队友 AI 接管））/ `on_stack(cls, ctx)`（`ctx.old_stacks` → `ctx.stacks`）。
 - 不能写 `m_*`（模块由平台生成）。作者代码里的异常一律记 `GFDIAG passive|state logic-error …` 后吞掉，不抛给游戏。
@@ -80,8 +81,10 @@ class Bloodlust:
 - 效果：`ctx.heal(target=None, amount=, ratio=)`、`ctx.shield(...)`、`ctx.damage(target, amount, element=)`、`ctx.add_state(target, sid, time=, stacks=, args=)`、`ctx.remove_state(target, sid)`、
   `ctx.refund_cooldown(秒, 技能号)`、`ctx.resource_add(id, n)`、`ctx.damage_factor(pct=, add=, side="attack"|"victim")`（只对结算前的伤害消息有意义）、`ctx.cancel()`（截断消息，如 before_die 免死）、
   `ctx.raw("PassiveFillBullet", 1, 0)`（逃生口：按名字调任意 `cl_evact` / `cl_evcon` 函数，自动补前两个参数 `(owner, 回调对象)`；原版约定见 §5）。
-- `Unit`：`id / sid / is_hero / is_monster / is_elite（精英或首领）/ is_boss / dead / hp / hp_max / hp_ratio / shield_value / pos / attr(名)`，
-  `heal / shield / damage / add_state / remove_state / has_state / state_stacks / grant / revoke / passives / refund_cooldown / resource_add`；`unit.raw` 是游戏对象。
+- `Unit`：`id / sid / is_hero / is_monster / is_elite（精英或首领）/ is_boss / dead / hp / hp_max / hp_ratio / shield_value / pos / attr(名)`、
+  `controlled`（本平台的控制此刻在它身上：`'launch'` / `'knockback'` / `'stun'` / None，同 `fx.is_controlled`），
+  `heal / shield / overshield / damage / add_state / remove_state / has_state / state_stacks / grant / revoke / passives / refund_cooldown / resource_add`；`unit.raw` 是游戏对象。
+  `ctx.overshield(amount, time, target=None)` 同 `fx.overshield`（缺省给 owner）。
 - 数值单位：`amount`、`damage`、`heal`、`shield`、`hp` 都是**面板上的数**（游戏内部 ×100：`CalDealTotalDam` 取整到 100；HP / Shield 的属性同步类型 `TYPE_LONGD100` 发 `(v+99)//100`，`CL/cl_duonet/netfunc.py:301`、`CL/cl_netattr.py:125`）。
 
 ### `fx`（技能回调、被动、状态里都能用）
@@ -90,6 +93,12 @@ class Bloodlust:
 - `fx.hit(source, target, amount, element=None)`：技能伤害（`CWarrior.ReceiveDamage`，走伤害系数 / 抗性 / 飘字，击杀归 source）。
 - `fx.area(source, radius, amount, center=None, element=None, state=None, state_time=None, stacks=1)`：半径内的敌人各受一次伤害，可顺带加状态（取目标用游戏的 `cl_math.GetAttackTargetList` 球形，同 `EventGetRangeTargetByFightType`）。
 - `fx.cast(owner, sid, target=None, data=None)`：以服务器发起的方式放一个游戏技能（§7）。
+- `fx.shield(target, amount)`：回护盾（**面板数**，与 `ctx.shield` 相同；夹到上限）。实机第一轮之前它按内部数算（写 60 实际只回 0.6 点），已改成面板数。
+- `fx.overshield(target, amount, time)`：临时护盾（面板数）——游戏的"过量护盾" `ExcessShield`（`cl_warrior.py:664-711 TrueModifyExcessAttr`）：护盾上限与当前护盾同时 +amount，
+  受伤时先扣它（`TrueModify` 的 `iCalExcess`，`cl_warrior.py:813`），客户端照原版显示。原版"陆吾遗物回盾"（`state/st33473.py`）同一做法：加时 `CommonAddExcessAttr(+)`、到期 `CommonAddExcessAttr(-剩余)`。
+  `time` 秒后收回这一份还没被打掉的部分（多份叠加时被打掉的量优先算在先到期的那份上；原版别的来源给的过量护盾不动）；总过量受游戏的 `m_MaxExcessAttr`（缺省 100000 = 面板 1000）限制。返回实际加上的面板数。
+- `fx.is_controlled(who)`：受击者此刻是否处在本平台的控制里（`fx.launch` 浮空中 / `fx.knockback` 位移或落地硬直 / `fx.stun`，含"落地后再晕"排上的）：返回种类或 None。原版的禁锢 / 冰冻不算。
+- `fx.untargetable(skill_or_hero, time, until_skill_end=True, drop_aggro=True)`：不可命中 + 怪物不选（见 `skill_from_scratch.md` "资源"一节下的说明）。
 
 ## 2. 事件词表
 
