@@ -10,6 +10,14 @@ mod 自带地图的逻辑层数据（`.pxsc` 物理碰撞、`.map3dnavmesh` 导�
 | `modkit/unity`（`GFModMapGen` / `GFModMapExport`） | 由 `map.json` 生成客户端场景 + 预制体并打成两个 Unity 包；从 Unity 场景导出 `map.json` + OBJ | 装了 Unity 2018.4.36f1 的机器（Windows / macOS） | 见 `modkit/unity/README.md` |
 | `sdk`（`gfmod build-map` / `gfmod build`） | 把上面的产物打进 mod | 任意系统 | 见各自 README |
 
+## 从渲染网格提取贴合碰撞（`gfmaps/fitcol.py`）
+
+美术模型（建筑、塔、佛像……）自己没有碰撞：整体包围盒会在门洞、柱间、飞檐下留下"看不见的墙"，也进不去殿内。`fitcol` 把三角网格切成高度层，每层把与该层相交的三角形的水平投影盖到的格子标成实心（门洞、柱间、墙上的洞在这一层里没有三角形，所以保持空），再：
+- **建筑**：`fit_parts(pos, tris, parts)`，各部分（地面层 / 檐 / 屋顶）用各自的格子与层厚，贪心合并成最少的矩形、上下相同的矩形合成更高的盒子 -> `boxes`；屋顶才"填洞"（殿内保持空）。地面层只取人身体够得到的高度（例如 0.5..2.5m），檐下净空高于头顶。
+- **实心摆件**：`fit_prism_stack(pos, tris, step, cell, ...)`，每层每个连通块取凸包（简化到 <= max_verts 个顶点）拉成棱柱，叠成一个三角网格 -> `meshes`（每个模型一个 OBJ，实例共用 cooking 结果）。最下面一层厚 0.6m（大于爬升上限 0.5m），导航不会爬上摆件的基座。
+用法与参数示例：`examples/example_temple/tools/layout.py` 的 `COLLIDERS`；`tools/col_report.py` 给出每个摆件前后的盒子 / 三角面数、相对包围盒的体积比、碰撞侧面到渲染表面的距离（"离模型多远就被挡住"）。检查图：`tools/preview.sh` 把碰撞体画成红色线框叠在模型上（殿内视角、俯视剖面）。
+烘焙导航后用 `nav.keep_connected_from`（见 `docs/map_format.md`）剔除孤岛，再在自检里确认"殿内一个点在主连通块上"。
+
 ## 三种工作方式
 
 1. **有 Windows 的作者**：装好 gfcook（一次性）、设 `GFMOD_COOK`、`GFMOD_GAME_DIR`，`gfmod build-map <地图目录> <地图号> --prebuilt` 生成预构建文件，之后 `gfmod build` 直接用。

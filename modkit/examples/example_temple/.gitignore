@@ -5,3 +5,4 @@
 /maps/temple/build_stats.json
 # Unity 工具打出的客户端包（由 map.json + 上面的素材生成）
 /maps/temple/client/
+/maps/temple/col_report.json

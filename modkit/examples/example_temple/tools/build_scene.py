@@ -47,12 +47,26 @@ def chunk_of(mesh):
     return 'c%d_%d' % (int(((lo[0] + hi[0]) / 2) // CELL), int(((lo[2] + hi[2]) / 2) // CELL))
 
 
+_fit_files = {}
+
+
 def place_model(name, key, at, yaw=0.0, scale=1.0, col='default'):
     m = lib.load_model(key)
     t = lib.transform(m, at, yaw, scale)
     addvis(chunk_of(t), t)
     stats['placed'][key] = stats['placed'].get(key, 0) + 1
     spec = L.COLLIDERS.get(key) if col == 'default' else col
+    if isinstance(spec, tuple) and spec[0] == 'fitprism':
+        if key not in _fit_files:
+            V, T = lib.fit_prism_mesh(m, **spec[1])
+            fn = 'meshes/fit_%s.obj' % key
+            meshio.write_obj(os.path.join(OUT, fn), [tuple(float(x) for x in v) for v in V], T, 'fit_' + key)
+            _fit_files[key] = (fn, len(V), len(T))
+        fn = _fit_files[key][0]
+        sc = [scale] * 3 if np.isscalar(scale) else list(scale)
+        cmeshes.append({'name': name, 'file': fn, 'area': 1, 'kind': 'cover', 'render': False,
+                        'position': [round(float(v), 4) for v in at], 'rotation': [0, round(float(yaw), 4), 0], 'scale': [float(v) for v in sc]})
+        return
     sc = np.array([scale] * 3 if np.isscalar(scale) else scale, float)
     R = lib.yaw_matrix(yaw)
     for i, (cx, cy, cz, sx, sy, sz) in enumerate(lib.collision_boxes(m, spec)):
@@ -208,6 +222,7 @@ def main():
     with open(os.path.join(OUT, 'map.json'), 'w', encoding='utf-8') as f:
         json.dump(desc, f, ensure_ascii=False, indent=1)
         f.write('\n')
+    stats['fit_meshes'] = {k: {'file': v[0], 'verts': v[1], 'tris': v[2]} for k, v in _fit_files.items()}
     stats['render_tris'] = tot_tris
     stats['boxes'] = len(boxes); stats['collision_meshes'] = len(cmeshes); stats['materials'] = len(mats)
     json.dump(stats, open(os.path.join(OUT, 'build_stats.json'), 'w'), indent=1)

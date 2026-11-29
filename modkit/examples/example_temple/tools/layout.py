@@ -20,8 +20,36 @@ STONE = 'T_Podium_04_DCZ'        # 石砖地面
 BRICK = 'T_Podium_02_c01_DCZ'    # 砖墙面
 WOOD = 'T_Platform_Ground_c01_DCZ'
 
-# 模型缺省碰撞：None=不碰；'box'；('slices', n)；('low', ymax)；('clusters', ymax, gap)；('boxes', [...])
+# 模型缺省碰撞（贴合渲染网格，gfmaps.fitcol；局部坐标、未缩放，按摆放的缩放 / 旋转变换）：
+#   ('fitbox', parts)  建筑：每部分 dict(y=(下, 上), step, cell, fill)；地面层 = 人身体够得到的高度（只有墙 / 柱，门洞与柱间是空的），
+#                       中段 = 檐 / 墙上部（高于人头顶），屋顶 = 粗格子整块填实
+#   ('fitprism', dict(step, cell, fill, max_verts))  实心摆件：每层每个连通块的凸包棱柱，合成一个三角网格（每个模型一个 OBJ，实例共用）
+#   'box'（整体盒，只给本来就是长方体的件）、None（不碰）
+def _bld(ground_top, roof_y, mid=True):
+    parts = [dict(y=(0.5, ground_top), cell=0.25)]
+    if roof_y > ground_top:
+        parts.append(dict(y=(ground_top, roof_y), cell=0.25))
+    parts.append(dict(y=(roof_y, None), step=2.5, cell=0.5, fill=True))
+    return ('fitbox', parts)
+
+
 COLLIDERS = {
+    'hall': _bld(3.0, 4.4), 'sidehall': _bld(3.8, 3.9), 'gate': _bld(2.5, 3.4),
+    'stupa_big': ('fitprism', dict(step=0.5, cell=0.25, max_verts=12)), 'stupa_tall': ('fitprism', dict(step=0.5, cell=0.15)),
+    'stupa3': ('fitprism', dict(step=0.5, cell=0.15)), 'stupa3b': ('fitprism', dict(step=0.5, cell=0.15)),
+    'stupa4': ('fitprism', dict(step=0.5, cell=0.15)), 'stupa4b': ('fitprism', dict(step=0.5, cell=0.15)),
+    'lion': ('fitprism', dict(step=0.4, cell=0.1)), 'lantern': ('fitprism', dict(step=0.4, cell=0.1)),
+    'sutra_pillar': ('fitprism', dict(step=0.5, cell=0.12)), 'vat': ('fitprism', dict(step=0.3, cell=0.15)),
+    'censer': ('fitprism', dict(step=0.2, cell=0.08)), 'bell': ('fitprism', dict(step=0.5, cell=0.12, fill=False)),
+    'drum': ('fitprism', dict(step=0.5, cell=0.15)), 'incense_table': ('fitprism', dict(step=0.2, cell=0.1, fill=False)),
+    'buddha': ('fitprism', dict(step=0.4, cell=0.15, max_verts=12)), 'buddha_mile': ('fitprism', dict(step=0.4, cell=0.12)),
+    'buddha_lusena': ('fitprism', dict(step=0.4, cell=0.15, max_verts=12)), 'venerable': ('fitprism', dict(step=0.6, cell=0.15)),
+    'tomb_a': ('fitprism', dict(step=0.4, cell=0.08)), 'tomb_b': ('fitprism', dict(step=0.4, cell=0.08)), 'crate': 'box',
+    'stage': ('fitprism', dict(step=0.3, cell=0.15)), 'pillar': ('fitprism', dict(step=0.5, cell=0.1)),
+}
+
+# 旧做法（整体盒 / 按高度切片的叠盒），只给 col_report.py 做前后对比
+OLD_COLLIDERS = {
     'hall': 'box', 'sidehall': 'box', 'gate': ('clusters', 3.5, 1.2),
     'stupa_big': ('slices', 4), 'stupa_tall': ('slices', 3), 'stupa3': ('slices', 3), 'stupa3b': ('slices', 2),
     'stupa4': ('slices', 3), 'stupa4b': ('slices', 2),
@@ -110,7 +138,7 @@ sym(t='place', name='stupa3_c', m='stupa3', at=[18.0, 0, 47.5])
 sym(t='place', name='bell_c', m='bell', at=[22.0, 0, 31.0], yaw=0)
 
 # 偏殿（每侧一座，可绕行一圈）
-sym(t='place', name='sidehall', m='sidehall', at=[10.5, 0, 36.2], yaw=0, scale=0.55)
+sym(t='place', name='sidehall', m='sidehall', at=[10.5, 0, 36.2], yaw=0, scale=[0.55, 0.75, 0.55])
 sym(t='place', name='stupa4_y', m='stupa4', at=[11.0, 0, 46.0])
 sym(t='place', name='vat_y', m='vat', at=[9.5, 0, 52.0], yaw=10)
 sym(t='place', name='sutra_y', m='sutra_pillar', at=[13.5, 0, 42.5])
@@ -125,14 +153,14 @@ add(t='lane', name='lane_w', x0=0.0, x1=LANE_W, wall_x=LANE_W, wall_dir=1, z0=LA
 add(t='lane', name='lane_e', x0=W - LANE_W, x1=W, wall_x=W - LANE_W, wall_dir=-1, z0=LANE_Z[0], z1=LANE_Z[1], y1=PY, tex=STONE)
 
 # ---------------------------------------------------------------------------------------------- 台基（y = PY）
-add(t='place', name='hall', m='hall', at=[30, PY, 71.4], yaw=180, scale=0.8)
+add(t='place', name='hall', m='hall', at=[30, PY, 71.4], yaw=180, scale=[1.0, 0.9, 0.8])
 sym(t='place', name='venerable', m='venerable', at=[23.2, PY, 58.0])
 sym(t='place', name='buddha_mile', m='buddha_mile', at=[13.0, PY, 66.0], yaw=170)
 sym(t='place', name='buddha', m='buddha', at=[10.0, PY, 74.5], yaw=180, scale=0.8)
 sym(t='place', name='incense', m='incense_table', at=[26.0, PY, 62.0])
 sym(t='place', name='vat_h', m='vat', at=[17.0, PY, 60.5], yaw=45)
 sym(t='place', name='stupa4_h', m='stupa4b', at=[39.0, PY, 59.5])
-sym(t='place', name='lantern_h', m='lantern', at=[19.5, PY, 66.0])
+sym(t='place', name='lantern_h', m='lantern', at=[14.0, PY, 63.0])
 sym(t='place', name='bell_h', m='bell', at=[6.5, PY, 60.0], yaw=90)
 sym(t='place', name='crate_h1', m='crate', at=[18.0, PY, 72.0], yaw=15)
 sym(t='place', name='crate_h2', m='crate', at=[19.4, PY, 72.2], yaw=-10)
@@ -143,4 +171,7 @@ add(t='run', name='rail_plat_w', m='rail_b', frm=[LANE_W + 0.3, LANE_Z[1] + 0.25
 add(t='run', name='rail_plat_e', m='rail_b', frm=[STAIR_X[1] + 0.1, LANE_Z[1] + 0.25], to=[W - LANE_W - 0.3, LANE_Z[1] + 0.25], y=PY, step=2.0, face=(0, -1), col=('wall', 1.07, 0.3))
 
 # ---------------------------------------------------------------------------------------------- 玩家出生点 / 刷怪区信息（供 make_level 与校验使用；不影响地图）
+# 自检用的探测点：必须在导航主连通块上（出生点可达）
+PROBES = {'hall_center': [30.0, PY, 72.5], 'hall_door': [30.0, PY, 67.6], 'gate_doorway': [30.0, 0.0, 10.0],
+          'sidehall_w_inside': [10.5, 0.0, 36.2], 'sidehall_e_inside': [49.5, 0.0, 36.2], 'bridge_mid': [30.0, 1.2, 21.4]}
 SPAWNS = [[28.5, 0.0, 3.0], [31.5, 0.0, 3.0], [28.5, 0.0, 5.2], [31.5, 0.0, 5.2]]

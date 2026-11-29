@@ -57,8 +57,8 @@ ZONES = {
     4: dict(cls=2, base=2081, sid=20811, pos=mirror([[8, 10], [12, 5], [18, 12], [24, 3]])),                                # 广场：近战
     5: dict(cls=5, base=2141, sid=21411, pos=grid(3, 66, 17, 79, 4.0, True)),                              # 台基后角：中型远程
     6: dict(cls=3, base=2101, sid=21011, pos=mirror([[10, 60], [15, 59], [20, 61], [13, 63]])),                             # 台基前沿：左弩兵
-    7: dict(cls=3, base=2101, sid=40011, pos=grid(18, 58.5, 42, 62.5, 4.0)),                           # 大殿前：试作兵
-    8: dict(cls=4, base=3123, sid=None, elite=True, pos=grid(24, 58.5, 36, 62.5, 3.0)),                                    # 大殿前：精英
+    7: dict(cls=3, base=2101, sid=40011, pos=grid(20, 69.5, 40, 76, 4.0)),                           # 大殿里：试作兵
+    8: dict(cls=4, base=3123, sid=None, elite=True, pos=grid(24, 70, 36, 75.5, 3.0)),                                    # 大殿里：精英
     9: dict(cls=2, base=2081, sid=20811, pos=mirror([[2.3, 50], [2.3, 46]]) + [[30, 58.5]]),                                # 台基边坡道上 + 台阶口：近战
 }
 
@@ -143,7 +143,7 @@ def main_():
             actions.append({"func": 12, "param": [g, {str(area): 100}, [[n, 100]], 0, -1], "type": "AreaMonster"})
         rules.append({"Action": actions, "Cond": {"param": [] if cond is None else [cond], "rule": 0 if cond is None else 3}})
     bornpos = [{"Facing": [0.0, 0.0, 1.0], "Pos": [p[0], p[1], p[2]], "SID": 1001} for p in L.SPAWNS]
-    tp = snap(30.0, 60.5, 3.5)
+    tp = snap(30.0, 74.0, 3.5)
     line = {
         "GamePlayPoint": None, "LineLoc": 2, "Merge": 0, "SpawnRule": rules, "area": 1, "bornpos": bornpos, "dynabuild": [], "dynaob": [],
         "floorobstacle": None, "grapplinghookpos": None, "hookropenpc": {}, "initbuild": [],
@@ -151,7 +151,7 @@ def main_():
         "lineob": [], "monsterarea": [], "monsterconf": [], "monsterelitepos": [], "monstershowpos": [],
         "monsterspawn": [spawn_entry(i) for i in sorted(ZONES)],
         "movebuildpos": None, "phasechallengepos": {}, "posline": {}, "relifepos": [],
-        "scenenpc": {"npc": [], "transfer": [{"Facing": [0.0, 0.0, -1.0], "GlobalPrefab": 1001061, "Paths": [], "Pos": [30.0, round(tp[0], 3), 60.5],
+        "scenenpc": {"npc": [], "transfer": [{"Facing": [0.0, 0.0, -1.0], "GlobalPrefab": 1001061, "Paths": [], "Pos": [30.0, round(tp[0], 3), 74.0],
                                                "Scale": [0.366, 0.375, 0.37], "SID": 1001}]},
         "scenesummon": {"Circle": []}, "sightpos": {"ReadyPos": None, "StartPos": {}}, "staticevt": [], "summonarea": [], "survivalData": None,
         "thundercenterpos": None, "thunderstormsafepos": None, "transfernpc": {}, "transferpos": [], "trapGroup": {}, "windsummonpos": None}

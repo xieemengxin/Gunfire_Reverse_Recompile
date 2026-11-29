@@ -68,6 +68,15 @@ def main():
             bad += 1
     print('points checked %d, off the main component: %d' % (len(pts), bad))
     ok &= bad == 0
+    # 探测点（殿内、门洞、桥面……）必须在主连通块上：出生点可达
+    import importlib
+    sys.path.insert(0, HERE)
+    L = importlib.import_module('layout')
+    for name, p in L.PROBES.items():
+        h = navgraph.find_poly(polys, p[0], p[1], p[2], 1.0)
+        good = h is not None and h[0] in main_set
+        print('  probe %-18s %s -> %s' % (name, p, 'reachable from spawn (main component)' if good else 'NOT REACHABLE'))
+        ok &= good
     # 3 / 4. 碰撞贴合
     blocks = build_map.collision_blocks(spec)
     V, T = [], []

@@ -18,13 +18,15 @@ from gfmaps import visual  # noqa: E402
 
 def parse():
     a = sys.argv[sys.argv.index('--') + 1:]
-    o = {'files': [], 'views': ['top'], 'res': 1400, 'tex': '', 'out': 'render', 'map': None, 'target': None, 'ortho': None, 'collision': False}
+    o = {'files': [], 'views': ['top'], 'res': 1400, 'tex': '', 'out': 'render', 'map': None, 'target': None, 'ortho': None, 'collision': False, 'overlay': False, 'cut': None}
     i = 0
     while i < len(a):
         k = a[i]
         if k == '--collision':
             o['collision'] = True; i += 1; continue
-        if k in ('--tex', '--out', '--map', '--res', '--views', '--target', '--ortho'):
+        if k == '--overlay':
+            o['overlay'] = True; i += 1; continue
+        if k in ('--cut', '--tex', '--out', '--map', '--res', '--views', '--target', '--ortho'):
             v = a[i + 1]
             o[k[2:]] = int(v) if k == '--res' else (v.split(';') if k == '--views' else v)
             i += 2
@@ -38,6 +40,7 @@ def to_b(p):
 
 
 mat_cache = {}
+OVERLAY = False
 
 
 def material(name, texdir, color=None):
@@ -97,20 +100,79 @@ def add_boxes(mj):
     import math as m
     d = json.load(open(mj))
     base = os.path.dirname(mj)
+    edges = []                                  # Unity 世界坐标的线段
     for b in d.get('boxes', []):
         if b.get('mode', 'BLOCK') == 'AIRWALL':
             continue
         c, s = b['center'], b['size']
-        bpy.ops.mesh.primitive_cube_add(size=1)
-        ob = bpy.context.active_object
-        ob.dimensions = (s[0], s[2], s[1])
-        ry = b.get('rotation', [0, 0, 0])[1]
-        ob.location = (-c[0], -c[2], c[1])
-        ob.rotation_euler = (0, 0, m.radians(ry))
-        _wire(ob, c[1] + s[1] / 2)
+        ry = m.radians(b.get('rotation', [0, 0, 0])[1])
+        cs, sn = m.cos(ry), m.sin(ry)
+        corners = []
+        for sx in (-1, 1):
+            for sy in (-1, 1):
+                for sz in (-1, 1):
+                    x, y, z = sx * s[0] / 2, sy * s[1] / 2, sz * s[2] / 2
+                    corners.append((c[0] + cs * x + sn * z, c[1] + y, c[2] - sn * x + cs * z))
+        if OVERLAY:
+            for i in range(8):
+                for k in (1, 2, 4):
+                    if not i & k:
+                        edges.append((corners[i], corners[i | k]))
+        else:
+            bpy.ops.mesh.primitive_cube_add(size=1)
+            ob = bpy.context.active_object
+            ob.dimensions = (s[0], s[2], s[1])
+            ob.location = (-c[0], -c[2], c[1])
+            ob.rotation_euler = (0, 0, m.radians(b.get('rotation', [0, 0, 0])[1]))
+            _wire(ob, c[1] + s[1] / 2)
     for mm in d.get('meshes', []):
         ob = _obj(os.path.join(base, mm['file']), mm)
-        _wire(ob, max(v.co.z for v in ob.data.vertices))
+        if OVERLAY:
+            me = ob.data
+            seen = set()
+            for p in me.polygons:
+                vs = list(p.vertices)
+                for i in range(len(vs)):
+                    e = tuple(sorted((vs[i], vs[(i + 1) % len(vs)])))
+                    if e not in seen:
+                        seen.add(e)
+                        va, vb = me.vertices[e[0]].co, me.vertices[e[1]].co
+                        edges.append(((-va.x, va.z, -va.y), (-vb.x, vb.z, -vb.y)))
+            bpy.data.objects.remove(ob)
+        else:
+            _wire(ob, max(v.co.z for v in ob.data.vertices))
+    if OVERLAY:
+        _bars(edges)
+
+
+def _bars(edges, r=0.03):
+    """线段 -> 细方柱，合并成一个红色网格（Unity 坐标 -> Blender）。"""
+    V, F = [], []
+    for a, b in edges:
+        a = np.array(a, float); b = np.array(b, float)
+        d = b - a
+        L = np.linalg.norm(d)
+        if L < 1e-6:
+            continue
+        d /= L
+        t = np.array([0, 1, 0.0]) if abs(d[1]) < 0.9 else np.array([1, 0, 0.0])
+        u = np.cross(d, t); u /= np.linalg.norm(u); w = np.cross(d, u)
+        base = len(V)
+        for p in (a, b):
+            for su, sw in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+                V.append(p + r * (su * u + sw * w))
+        for i in range(4):
+            j = (i + 1) % 4
+            F.append((base + i, base + j, base + 4 + j, base + 4 + i))
+    Vb = [(-v[0], -v[2], v[1]) for v in V]
+    me = bpy.data.meshes.new('colbars')
+    me.from_pydata(Vb, [], F)
+    me.update()
+    mat = bpy.data.materials.new('colred')
+    mat.diffuse_color = (1.0, 0.1, 0.05, 1)
+    me.materials.append(mat)
+    ob = bpy.data.objects.new('colbars', me)
+    bpy.context.scene.collection.objects.link(ob)
 
 
 def _obj(path, mm):
@@ -132,6 +194,16 @@ def _obj(path, mm):
     ob = bpy.data.objects.new('c', me)
     bpy.context.scene.collection.objects.link(ob)
     return ob
+
+
+def _wire_overlay(ob):
+    m = bpy.data.materials.new('colwire')
+    m.diffuse_color = (1.0, 0.1, 0.05, 1)
+    ob.data.materials.clear()
+    ob.data.materials.append(m)
+    md = ob.modifiers.new('w', 'WIREFRAME')
+    md.thickness = 0.05
+    md.use_boundary = True
 
 
 def _wire(ob, top):
@@ -166,12 +238,22 @@ def render(view, o, bb):
     if o['target']:
         ctr = np.array([float(x) for x in o['target'].split(',')])
     ext = float(np.max(hi - lo))
+    if view.startswith('c:'):
+        v = [float(x) for x in view[2:].split(',')]
+        cb = np.array([-v[0], -v[2], v[1]]); tb = np.array([-v[3], -v[5], v[4]])
+        co.location = tuple(cb)
+        co.rotation_euler = d_to_euler(tb - cb)
+        cam.lens = v[6] if len(v) > 6 else 20
+        cam.clip_start = 0.1; cam.clip_end = 500
+        return co
     if view == 'top':
         cam.type = 'ORTHO'
         cam.ortho_scale = float(o['ortho'] or max(hi[0] - lo[0], hi[1] - lo[1]) * 1.08)
         co.location = (ctr[0], ctr[1], ctr[2] + 200)
         co.rotation_euler = (0, 0, math.pi)
         cam.clip_end = 1000
+        if o['cut']:
+            cam.clip_start = 200 + ctr[2] - float(o['cut']) if False else max(0.1, co.location[2] - float(o['cut']))
     else:
         az, el, *rest = [float(x) for x in view[2:].split(',')]
         dist = rest[0] if rest else ext * 1.2
@@ -197,14 +279,16 @@ def d_to_euler(d):
 
 
 def main():
+    global OVERLAY
     o = parse()
+    OVERLAY = o['overlay']
     bpy.ops.wm.read_factory_settings(use_empty=True)
     setup(o['res'], o['collision'])
     lo = np.array([1e9] * 3); hi = np.array([-1e9] * 3)
     if not o['collision']:
         for f in o['files']:
             add_gfvm(f, o['tex'])
-    if o['map'] and o['collision']:
+    if o['map'] and (o['collision'] or o['overlay']):
         add_boxes(o['map'])
     # 范围（Unity 坐标，取所有物体的包围盒再转回）
     pts = []

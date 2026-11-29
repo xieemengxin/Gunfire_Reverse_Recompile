@@ -303,6 +303,8 @@ def collision_boxes(mesh, spec):
     p = mesh.pos.astype(np.float64)
     if kind == 'boxes':
         return [tuple(b) for b in spec[1]]
+    if kind == 'fitbox':
+        return fit_parts(mesh, spec[1])
 
     def aabb(sel, y0=None, y1=None):
         q = p[sel]
@@ -400,3 +402,24 @@ def _orient(V, T, n):
             ok = np.dot(nrm, (A + B + C) / 3 - c) > 0
         out.append((a, b, d) if ok else (a, d, b))
     return out
+
+
+_fit_cache = {}
+
+
+def fit_parts(mesh, parts):
+    """建筑用贴合碰撞盒（gfmaps.fitcol.fit_parts），带缓存。"""
+    from gfmaps import fitcol
+    key = (id(mesh), repr(parts))
+    if key not in _fit_cache:
+        _fit_cache[key] = fitcol.fit_parts(mesh.pos, mesh.tris, parts)
+    return _fit_cache[key]
+
+
+def fit_prism_mesh(mesh, step=1.0, cell=0.2, fill=True, max_verts=10, y0=0.0, first=0.6):
+    """实心摆件用的凸包棱柱叠层网格（gfmaps.fitcol.fit_prism_stack），带缓存。"""
+    from gfmaps import fitcol
+    key = (id(mesh), 'prism', step, cell, fill, max_verts, y0, first)
+    if key not in _fit_cache:
+        _fit_cache[key] = fitcol.fit_prism_stack(mesh.pos, mesh.tris, step, cell, fill, max_verts, y0, first)
+    return _fit_cache[key]
