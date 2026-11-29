@@ -524,3 +524,57 @@ def refund_cooldown(skill, seconds, sid=None):
     except Exception:
         _log.write('GFDIAG fx refund-cooldown-error sid=%s\n%s' % (iSid, traceback.format_exc()))
         return False
+
+
+# ---- 状态与即时效果（被动 / 状态的回调、技能回调里都能用；实现见 _state / _cast / _ctx） ----
+def state(target, sid, time=None, stacks=1, source=None, args=None):
+    """给目标加状态：sid 是 @state 的号（或类）或游戏自己的状态号（如燃烧 20026）。time 秒（None = @state 的 duration / 原生状态永久）。返回状态实例或 None。"""
+    from . import _state
+    return _state.add(_target_of(target), sid, time=time, stacks=stacks, source=_target_of(source), args=args)
+
+
+def remove_state(target, sid):
+    """移除目标身上这个号的全部实例，返回移除了几个。"""
+    from . import _state
+    return _state.remove(_target_of(target), sid)
+
+
+def state_stacks(target, sid):
+    from . import _state
+    return _state.stacks(_target_of(target), sid)
+
+
+def dispel(target, tag):
+    """按 @state(tags=) 的标签移除，返回移除了几个实例。"""
+    from . import _state
+    return _state.dispel(_target_of(target), tag)
+
+
+def hit(source, target, amount, element=None):
+    """source 对 target 造成 amount（面板数）伤害（技能伤害类型；element：normal / fire / corrosion / thunder / true）。"""
+    from . import _ctx
+    return _ctx.damage(_target_of(source), _target_of(target), amount, element)
+
+
+def area(source, radius, amount, center=None, element=None, state=None, state_time=None, stacks=1):
+    """范围伤害（半径内的敌人），可顺带加状态。返回命中的对象列表。"""
+    from . import _cast
+    return _cast.area(_target_of(source), radius, amount, center=center, element=element, state=state, state_time=state_time, stacks=stacks)
+
+
+def cast(owner, sid, target=None, data=None):
+    """以服务器发起的方式放一个游戏技能（被动触发技能的原版做法）；@skill 暂不支持服务器模式（记 GFDIAG passive cast-unsupported）。"""
+    from . import _cast
+    return _cast.cast(_target_of(owner), sid, target=target, data=data)
+
+
+def _target_of(who):
+    """技能对象 -> 施放者；Unit -> 游戏对象；其余原样。"""
+    if who is None:
+        return None
+    from . import _ctx
+    if isinstance(who, _ctx.Unit):
+        return who.raw
+    if hasattr(who, 'm_Update') and hasattr(who, 'GetAttack'):
+        return who.GetAttack()
+    return who

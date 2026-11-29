@@ -23,6 +23,9 @@ STATE = (
     ('_resource', ('g_Specs', 'g_Hero')),
     ('_hero', ('g_Own',)),
     ('_monster', ('g_Models',)),
+    ('_passive', ('g_Specs',)),
+    ('_state', ('g_Specs',)),
+    ('_perform', ('g_Claims',)),
 )
 STATUS_FILE = 'round_status.json'
 

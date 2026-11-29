@@ -224,6 +224,7 @@ public sealed class ModInfo
     public List<PatchRow> Patches = new();
     public List<HeroRow> Heroes = new();
     public List<AwakenRow> Awakens = new();
+    public List<StateRow> States = new();         // @state：statedata 行与图标（StateModel.cs）
     public List<MonsterRow> Monsters = new();
     public List<LevelRow> Levels = new();
     public List<MapRow> Maps = new();
@@ -335,6 +336,10 @@ public static class ModScanner
             if (client.TryGetProperty("awakens", out var aw) && aw.ValueKind == JsonValueKind.Array)
                 foreach (var a in aw.EnumerateArray())
                     mod.Awakens.Add(AwakenRow.Read(a, dir));
+
+            if (client.TryGetProperty("states", out var sts) && sts.ValueKind == JsonValueKind.Array)
+                foreach (var st in sts.EnumerateArray())
+                    mod.States.Add(StateRow.Read(st, dir));
 
             if (client.TryGetProperty("resources", out var res) && res.ValueKind == JsonValueKind.Array)
                 foreach (var r in res.EnumerateArray())
@@ -844,6 +849,9 @@ public static class ModScanner
             if (row.Prefabs.Count == 0)
                 return $"mod '{mod.Id}' 的地图 {row.Id} 没有预制体清单";
         }
+
+        var stateBad = StateRow.Validate(mods);      // @state：号段、kind、跨 mod 重号
+        if (stateBad != null) return stateBad;
 
         return null;
     }

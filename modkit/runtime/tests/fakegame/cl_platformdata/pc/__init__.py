@@ -11,6 +11,8 @@ g_WeaponClassifyTag = ReadOnly({10: [1002, 1003], 11: [1002]})
 
 g_TalentLibrary = ReadOnly({101: {2025: 10, 2026: 10}})
 
+g_State = ReadOnly((1002, 1003, 20026))        # 状态号表（真游戏 pc/__init__.py:4633 的元组）
+
 
 def GetTalentLibrary():
     return g_TalentLibrary

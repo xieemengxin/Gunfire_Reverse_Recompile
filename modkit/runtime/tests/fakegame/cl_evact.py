@@ -1,0 +1,12 @@
+# 假的 cl_evact：被动回调里用到的几个（照真游戏 cl_evact/__init__.py 精简）
+g_Calls = []
+
+
+def EventChangeDamFactor(oListener, oEventCB, iType, iAdd, iMul, iMask, sSuffix=''):
+    dEvent = oEventCB.GetCBEventInfo()
+    sKey = dEvent.get('StateKey') or dEvent.get('PFKey') or dEvent.get('ItemKey') or ''
+    oEventCB.GetCBMsgInfo()['DamFactor'][iType][sKey + sSuffix] = (iAdd, iMul, iMask)
+
+
+def PassiveFillBullet(oWarrior, oEventCB, iFillValue, iClientBehavior):
+    g_Calls.append(('PassiveFillBullet', oWarrior.m_ID, iFillValue))

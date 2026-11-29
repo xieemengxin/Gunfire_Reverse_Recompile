@@ -19,8 +19,10 @@ from . import _mode
 from . import _resource
 from . import _fx as fx
 from ._hooks import on_game_end, on_game_start, wrap
+from ._effect import A, every, on
 
-__all__ = ['weapon', 'patch_weapon', 'attack', 'skill', 'mode', 'hero', 'awaken', 'grade', 'awaken_level', 'resource_value', 'resource_add', 'node', 'fx', 'charge', 'monster', 'level', 'act', 'game_map', 'on_game_start', 'on_game_end', 'wrap']
+__all__ = ['weapon', 'patch_weapon', 'attack', 'skill', 'mode', 'hero', 'awaken', 'grade', 'awaken_level', 'resource_value', 'resource_add', 'node', 'fx', 'charge', 'monster', 'level', 'act', 'game_map', 'on_game_start', 'on_game_end', 'wrap',
+           'passive', 'state', 'on', 'every', 'A', 'grant', 'revoke']
 
 
 def _mod_id_of(cls):
@@ -62,7 +64,7 @@ def attack(sid, base, name=None):
 
 
 def hero(sid, base=None, name=None, desc=None, skills=None, start_weapon=None, extra_skills=None, replace=None, modes=None, keys=None,
-         career=None, shape=None, model=None, slots=None, attrs=None, defend='shield', career_skills=None, trees=None):
+         career=None, shape=None, model=None, slots=None, attrs=None, defend='shield', career_skills=None, trees=None, passives=None):
     # 新增英雄。两种形态：
     # * 写 base：base 英雄的变体。sid 取 500–999；Shape / Career 沿用 base；类体覆盖英雄数据类（m_BaseAttr 等，dict 与 base 递归合并）。
     # * 不写 base：从零的英雄（不借任何原版英雄，见 modkit/docs/hero_from_scratch.md）。career 缺省 = sid、shape（模型号）缺省 = sid + 10000；
@@ -79,11 +81,12 @@ def hero(sid, base=None, name=None, desc=None, skills=None, start_weapon=None, e
     # modes：挂上的形态（@mode 的 id）；keys：形态外的按键覆盖（{键: @skill SID 或 None}，None 表示只吃掉这个原版键，如外壳英雄的 Q）。
     # 形态的 enter 技能、形态内按键的技能、keys 里的技能都自动加进英雄的技能列表。
     # start_weapon：开局武器（顶替熔炉），必须是基础武器类型（以 1202 为 base 的 @weapon）；缺省沿用 base 的。desc 只有客户端用（选人界面的简介）
+    # passives：英雄常驻的 @passive（进英雄的 m_PerformList，建英雄时由游戏 AddPerform 并启用；两种形态都可以用）
     def deco(cls):
         if name is None:
             raise ValueError('hero %r: name is required' % (sid,))
         dMeta = {'name': name, 'desc': desc, 'skills': skills, 'start_weapon': start_weapon, 'extra_skills': extra_skills, 'replace': replace,
-                 'modes': modes, 'keys': keys}
+                 'modes': modes, 'keys': keys, 'passives': passives}
         if base is None:
             dMeta.update({'career': career, 'shape': shape, 'model': model, 'slots': slots, 'attrs': attrs, 'defend': defend,
                           'career_skills': career_skills, 'trees': trees})
@@ -186,6 +189,47 @@ def resource_add(who, id, amount, why='author'):
     # 给英雄的资源加（负数为减）；夹到 [0, max]，变化时广播给客户端
     from . import _awaken, _resource
     return _resource.add(_awaken.hero_of(who), id, amount, why)
+
+
+def passive(sid, name=None, desc=None, icon=None, max_level=1, active_while_dead=False):
+    # 被动（原生被动 perform，从零生成）。sid 取 18500–19999 的空号（被动号段，与 @awaken / @grade 共用）；name / desc / icon 只有界面显示被动的宿主才用（本轮不进客户端）。
+    # 类体：attrs = [A.add("HPMax", 800), A.pct("MoveSpeed", 10), A.dealt(15)]（持有期间的属性修正，可按等级给列表）；
+    #   @on("kill", when=lambda ctx: ..., cooldown=秒, chance=0..1) def f(cls, ctx)：事件（词表见 docs/passive_and_state.md）；@every(秒) def t(cls, ctx)：周期；
+    #   on_gain / on_lose(cls, hero, level)：classmethod，启用 / 停用时调（与 @awaken 同名同签名）。
+    # 挂法：@hero(passives=[sid])，或代码 gfmod.grant(英雄, sid) / gfmod.revoke(英雄, sid)。active_while_dead=False：死亡 / 倒地时停用，复活时重开。
+    def deco(cls):
+        _registry.declare('passive', _mod_id_of(cls), sid, None, cls,
+                          {'name': name, 'desc': desc, 'icon': icon, 'max_level': max_level, 'active_while_dead': active_while_dead})
+        return cls
+    return deco
+
+
+def state(sid, name, desc=None, icon=None, kind='buff', duration=None, stack='refresh', max_stacks=1, show=True, die_remove=True,
+          dying_remove=False, save=False, tags=None, effect=None, weight=0, broadcast=True, attrs_per_stack=True):
+    # 从零定义的状态（游戏的 CState，从零生成）。sid 取 50000–65535；kind：buff / debuff（会被免疫负面挡住）/ special；duration：秒，None = 永久；
+    # stack：refresh（单实例，再加刷新时长并 +层）/ extend（再加累加时长）/ replace（顶替）/ keep（已有就不加）/ independent（每次一个实例各自计时）；
+    # max_stacks：层数上限（independent 时是实例数上限）；show：下发客户端（statedata 行 / 图标 / 层数）；icon：mod 目录里的 PNG；effect：状态期间挂在身上的现成特效预制体路径；
+    # tags：平台标签（fx.dispel 按标签移除）；save：永久状态进局内存档。name / desc / icon / effect / weight 只有客户端用。
+    # 类体同 @passive：attrs（attrs_per_stack=True 时按层数倍乘）、@on、@every；钩子 on_enter / on_leave / on_stack(cls, ctx)（ctx.why：expire / removed / died / disabled）。
+    def deco(cls):
+        _registry.declare('state', _mod_id_of(cls), sid, None, cls,
+                          {'name': name, 'desc': desc, 'icon': icon, 'kind': kind, 'duration': duration, 'stack': stack, 'max_stacks': max_stacks,
+                           'show': show, 'die_remove': die_remove, 'dying_remove': dying_remove, 'save': save, 'tags': tags, 'effect': effect,
+                           'weight': weight, 'broadcast': broadcast, 'attrs_per_stack': attrs_per_stack})
+        return cls
+    return deco
+
+
+def grant(who, sid, level=1):
+    # 给英雄 / 怪物加一个 @passive（游戏的 AddPerform：建实例、启用；已有则改等级）。返回被动实例
+    from . import _passive
+    return _passive.grant(who, sid, level)
+
+
+def revoke(who, sid):
+    # 移除 grant 加的被动（RemovePerform：停用撤销全部效果）。返回原来有没有
+    from . import _passive
+    return _passive.revoke(who, sid)
 
 
 def charge(skill_obj):
@@ -355,6 +399,16 @@ def _result(session):
     try:
         for sId in dState['resources']:
             dState['inspect_resources'][sId] = _resource.inspect_resource(sId)
+    except Exception:
+        dState['inspect_error'] = traceback.format_exc()
+    dState['inspect_passives'] = {}
+    dState['inspect_states'] = {}
+    try:
+        from . import _passive, _state
+        for iSID in [d['sid'] for d in _registry.declarations('passive')]:
+            dState['inspect_passives'][str(iSID)] = _passive.inspect_passive(iSID)
+        for iSID in [d['sid'] for d in _registry.declarations('state')]:
+            dState['inspect_states'][str(iSID)] = _state.inspect_state(iSID)
     except Exception:
         dState['inspect_error'] = traceback.format_exc()
     dState['inspect_attacks'] = {}

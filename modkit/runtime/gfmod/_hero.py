@@ -420,6 +420,9 @@ def build(decl):
             raise ValueError('hero %d: key %s is used by both extra_skills and keys' % (sid, dOne['key']))
     decl['modes_resolved'] = list(lModeIds)
     decl['keys_resolved'] = dKeysOut
+    if dMeta.get('passives'):           # @hero(passives=)：常驻被动进技能列表（InitPerform 逐个 AddPerform 并启用）
+        from . import _passive
+        dBody['m_PerformList'] = lList = _passive.hero_list(sid, lList, dMeta['passives'])
     iWeapon = dMeta.get('start_weapon')
     if iWeapon is not None:
         _check_start_weapon(sid, iWeapon)

@@ -1187,6 +1187,7 @@ void CopyDir(string from, string to)
 }
 
 failures += WorkshopTests.Run(NewRoot);
+failures += StateTests.Run(NewRoot);
 
 Console.WriteLine(failures == 0 ? "ALL PASSED" : $"{failures} FAILED");
 return failures == 0 ? 0 : 1;

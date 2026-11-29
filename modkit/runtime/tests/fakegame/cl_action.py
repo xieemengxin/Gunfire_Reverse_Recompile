@@ -44,3 +44,58 @@ g_AttrChanges = []      # 测试读：[(英雄, 属性, 万分比, 加值, 生�
 
 def CommonChangeAttr(oTarget, oLifeCycle, sAttr, iMul, iAdd, iPreExclude=0):
     g_AttrChanges.append((oTarget, sAttr, iMul, iAdd, oLifeCycle.Key() if hasattr(oLifeCycle, 'Key') else oLifeCycle))
+    if hasattr(oTarget, 'm_FakeAttr') and hasattr(oLifeCycle, 'm_Apply'):     # 被动 / 状态测试的假单位：真的改属性，生命周期停用时清
+        oLifeCycle.m_Apply[sAttr] = 1
+        oTarget.AttrChange(sAttr, iMul, iAdd, oLifeCycle.Key())
+
+
+# ---- 被动 / 状态用到的游戏函数（照真游戏 cl_action/__init__.py:73 / 501 / 521 / 667 / 1286、ac_state.py:47 精简） ----
+g_Listens = []         # 测试读：[(目标 ID, 消息, 子消息, 组号, 监听对象)]
+
+
+def CommonListenMsgCallBack(oTarget, oLifeCycle, iMsg, iSub, iGroup, iOnce, iPriority):
+    import cl_msgcenter
+    dEvent = oLifeCycle.AttrCache()
+    dEvent['LifeCycle'] = oLifeCycle
+    sKey = oLifeCycle.Key()
+    oCB = oLifeCycle.GetObject().m_EventCB
+    cl_msgcenter.AddFunction(oTarget, iMsg, lambda oListener, dMsg: oCB.CBFuncAction(oListener, iGroup, dEvent, dMsg), sKey, iSub, iOnce, iPriority)
+    oLifeCycle.AddDisableType(2, iMsg, sKey, iSub)      # DISABLE_TYPE_MSG
+    g_Listens.append((oTarget.m_ID, iMsg, iSub, iGroup, 'self'))
+
+
+def _listen_other(sWhat, oOther, oTarget, oLifeCycle, iMsg, iSub, iGroup):
+    import cl_msgcenter
+    dEvent = oLifeCycle.AttrCache()
+    dEvent['LifeCycle'] = oLifeCycle
+    sKey = oLifeCycle.Key()
+    oCB = oLifeCycle.GetObject().m_EventCB
+    cl_msgcenter.AddFunction(oOther, iMsg, lambda oListener, dMsg: oCB.CBFuncAction(oTarget, iGroup, dEvent, dMsg), sKey, iSub, 0, 0)
+    oLifeCycle.AddDisableFunc(lambda w, lc: cl_msgcenter.DoneEvent(oOther, iMsg, sKey, iSub))
+    g_Listens.append((oTarget.m_ID, iMsg, iSub, iGroup, sWhat))
+
+
+def CommonListenLevelCtrlMsgCallBack(oTarget, oLifeCycle, iMsg, iSub, iGroup):
+    _listen_other('levelctrl', oTarget.m_Game.m_LevelCtrl, oTarget, oLifeCycle, iMsg, iSub, iGroup)
+
+
+def CommonListenWarMgrMsgCallBack(oTarget, oLifeCycle, iMsg, iSub, iGroup):
+    _listen_other('warmgr', oTarget.m_Game.m_WarMgr, oTarget, oLifeCycle, iMsg, iSub, iGroup)
+
+
+def CommonChangeBaseDamRatio(oTarget, oLifeCycle, iMul, iAdd, iMask, iCloseRemove=1):
+    sKey = oLifeCycle.Key()
+    oTarget.ChangeBaseDamRatio(sKey, iAdd, iMul, iMask)
+    oLifeCycle.AddUniqueDisableFunc('CommonChangeBaseDamRatio', lambda w, lc: w.ClearBaseDamRatioByKey(sKey), 0)
+
+
+def CommonChangeBaseReceiveDamageRatio(oTarget, oLifeCycle, iAdd, iMul):
+    sKey = oLifeCycle.Key()
+    oTarget.ChangeBaseRecvDamRatio(sKey, iAdd, iMul)
+    oLifeCycle.AddUniqueDisableFunc(sKey, lambda w, lc: w.ClearBaseRecvDamRatioByKey(sKey), 0)
+
+
+def StateReceiveDam(oTarget, oLifeCycle, iDamVal, iElementType, iShowTips, iIgnoreShield=0, iIgnoreArmor=0, iPlaySound=1, iExShowTipsType=0, dExtReason=None):
+    oState = oLifeCycle.GetObject()
+    g_Calls.append(('StateReceiveDam', oTarget.m_ID, oState.m_StateInfo['AID'], iDamVal, iElementType, oState.m_SID))
+    oTarget.ReceiveState(oState.m_StateInfo['AID'], {'MainDam': [[iDamVal, oState.Reason()]], 'SourceState': oState.m_SID, 'Element': iElementType})

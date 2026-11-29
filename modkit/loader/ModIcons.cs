@@ -58,6 +58,13 @@ static class ModIcons
             entries[AwakenBase + a.Sid] = e;
         }
 
+        foreach (var (key, file, what) in StateTables.IconFiles())      // @state 的图标（statedata.IconPath 指向带标记的路径）
+        {
+            var e = new Entry { What = what };
+            for (var i = 0; i < 4; i++) e.Files[i] = file;
+            entries[key] = e;
+        }
+
         foreach (var (_, h) in HeroScratch.All())
         {
             var m = h.Model;
