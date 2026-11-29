@@ -154,13 +154,27 @@ public static class CrosshairModel
         return (left, perCharge > 0 ? Clamp01(1 - next / perCharge) : 0);
     }
 
-    /// <summary>每段的填充（0..1）：前 left 段满、第 left 段按恢复进度填（只在还有格没满时）、其余空。n 少于 max 时多出来的格不显示。</summary>
+    /// <summary>
+    ///     外圈每段的填充：只表示可用的整发——前 left 段满、其余全暗（每开一枪整整暗掉一段，恢复满一格时整段点亮）。
+    ///     恢复进度不画在外段上（实机第一轮：上一格已恢复了七成时再开一枪，看起来像"只少了 1/4"），见 <see cref="Recharge" />。
+    ///     n 少于 max 时多出来的格不显示。
+    /// </summary>
     public static double[] Fills(int n, int max, int left, double progress)
     {
         var f = new double[Math.Max(0, n)];
         for (var i = 0; i < f.Length; i++)
-            f[i] = i < left ? 1 : i == left && left < max ? Clamp01(progress) : 0;
+            f[i] = i < left ? 1 : 0;
         return f;
+    }
+
+    /// <summary>
+    ///     恢复进度弧：画在"下一个将被点亮的那一段"（第 left 段）的内侧，从 0 填到 1，满了就消失并点亮对应的外段。
+    ///     满仓（left ≥ max）或那一段不显示（left ≥ n）时 Index = -1（隐藏）。只依赖剩几格与进度，不依赖每格恢复时间的具体数值。
+    /// </summary>
+    public static (int Index, double Fill) Recharge(int n, int max, int left, double progress)
+    {
+        if (left < 0 || left >= max || left >= n) return (-1, 0);
+        return (left, Clamp01(progress));
     }
 
     /// <summary>第 i 段的弧：起点（从正上方顺时针的角度）与跨度（度）。一段时是整圈。</summary>

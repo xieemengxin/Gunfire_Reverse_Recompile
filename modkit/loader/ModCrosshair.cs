@@ -43,7 +43,8 @@ static class ModCrosshair
     static bool shown;
     static string hiddenWhy;
     static readonly CrosshairFx fx = new();
-    static Sprite ringSprite, outlineSprite, discSprite, discOutlineSprite;
+    static Sprite ringSprite, outlineSprite, discSprite, discOutlineSprite, rechargeSprite;
+    static Image rechargeArc;                 // 恢复进度：外圈内侧一条更细、更暗的弧，画在下一个将被点亮的那一段的位置
     static float half;                       // 圆环图的半边长（1080p 像素）
     static Color colLit, colTrack, colOutline, colHit, colWarn;
 
@@ -122,6 +123,10 @@ static class ModCrosshair
             half = r + t / 2 + o + 2;
             ringSprite = RingSprite(r - t / 2, r + t / 2, half);
             outlineSprite = o > 0 ? RingSprite(r - t / 2 - o, r + t / 2 + o, half) : null;
+            var rt = Math.Max(1f, t * 0.45f);                 // 进度弧：外段宽度的一半不到，紧贴在外段内侧
+            var rr = r - t / 2 - o - rt / 2 - 1.5f;
+            rechargeSprite = rr - rt / 2 > 1f ? RingSprite(rr - rt / 2, rr + rt / 2, half) : null;
+            rechargeArc = null;
             ring = UiKit.NewRect(root, "ring", new Vector2(half * 2, half * 2), Vector2.zero);
             ReadColors();
 
@@ -243,6 +248,8 @@ static class ModCrosshair
 
         // 描边整圈都在底下：先建的在下层，所以描边 -> 底槽 -> 亮段的顺序按层重排
         foreach (var s in segs) s.Outline?.transform.SetAsFirstSibling();
+        if (rechargeArc != null) UnityEngine.Object.Destroy(rechargeArc.gameObject);
+        rechargeArc = rechargeSprite != null ? Filled(UiKit.NewImage(ring, "recharge", rechargeSprite, colLit, size, Vector2.zero, 0f), 0) : null;
         builtN = n;
     }
 
@@ -340,10 +347,26 @@ static class ModCrosshair
             s.Fill.fillAmount = (float)(span / 360.0 * fills[i]);
             var pop = (float)fx.Pop(i, now);
             var lit = Lerp(colLit, new Color(1f, 1f, 1f, 1f), pop * 0.7f);
-            lit.a = Clamp01(colLit.a * (fills[i] >= 1 ? 1f : 0.85f) + pop * 0.3f);
+            lit.a = Clamp01(colLit.a + pop * 0.3f);
             s.Fill.color = Lerp(lit, colWarn, warn * 0.8f);
             s.Track.color = Lerp(colTrack, new Color(colWarn.r, colWarn.g, colWarn.b, Math.Max(colTrack.a, 0.55f)), warn);
             if (s.Outline != null) s.Outline.color = colOutline;
+        }
+
+        if (rechargeArc != null)
+        {
+            var (ri, rfill) = CrosshairModel.Recharge(n, max, left, progress);
+            if (ri < 0 || rfill <= 0)
+                rechargeArc.fillAmount = 0f;
+            else
+            {
+                var (rstart, rspan) = CrosshairModel.Arc(ri, n, spec.Gap);
+                rechargeArc.rectTransform.localEulerAngles = new Vector3(0f, 0f, -(float)rstart);
+                rechargeArc.fillAmount = (float)(rspan / 360.0 * rfill);
+                var rc = Lerp(colLit, colTrack, 0.35f);       // 比亮段暗
+                rc.a = Clamp01(colLit.a * 0.75f);
+                rechargeArc.color = Lerp(rc, colWarn, warn * 0.8f);
+            }
         }
 
         var scale = 1f + (float)(spec.Spread * f.Spread / Math.Max(1.0, spec.Size));

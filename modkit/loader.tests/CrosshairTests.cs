@@ -88,11 +88,38 @@ static class CrosshairTests
         Check("单格技能：冷却剩余 / 总长", s0 == 1 && Near(sp0, 1) && s1 == 0 && Near(sp1, 0.2), $"{s0}/{sp0} {s1}/{sp1}");
 
         // ---- 每段填充 ----
-        Check("填充：前 left 段满、下一段按进度、其余空", CrosshairModel.Fills(4, 4, 2, 0.4).SequenceEqual(new[] { 1, 1, 0.4, 0 }));
-        Check("填充：满格时没有正在恢复的段", CrosshairModel.Fills(4, 4, 4, 1).SequenceEqual(new double[] { 1, 1, 1, 1 }));
-        Check("填充：全空时只有第一段在填", CrosshairModel.Fills(4, 4, 0, 0.3).SequenceEqual(new[] { 0.3, 0, 0, 0 }));
-        Check("填充：固定 3 段、技能 5 格时多出来的不显示", CrosshairModel.Fills(3, 5, 4, 0.5).SequenceEqual(new double[] { 1, 1, 1 }) &&
-                                                            CrosshairModel.Fills(3, 5, 2, 0.5).SequenceEqual(new[] { 1, 1, 0.5 }));
+        Check("外段：只表示整发——前 left 段满、其余全暗（不画恢复进度）", CrosshairModel.Fills(4, 4, 2, 0.4).SequenceEqual(new double[] { 1, 1, 0, 0 }));
+        Check("外段：满仓全亮", CrosshairModel.Fills(4, 4, 4, 1).SequenceEqual(new double[] { 1, 1, 1, 1 }));
+        Check("外段：打空全暗", CrosshairModel.Fills(4, 4, 0, 0.3).SequenceEqual(new double[] { 0, 0, 0, 0 }));
+        Check("外段：固定 3 段、技能 5 格时多出来的不显示", CrosshairModel.Fills(3, 5, 4, 0.5).SequenceEqual(new double[] { 1, 1, 1 }) &&
+                                                            CrosshairModel.Fills(3, 5, 2, 0.5).SequenceEqual(new double[] { 1, 1, 0 }));
+        {
+            // 实机第一轮：每格恢复 0.8 秒、最小间隔 0.33 秒连发——第二枪时上一格已恢复约七成，旧画法看起来"只少了 1/4"。
+            // 现在按 ChargeState 模拟连发：外段数严格等于 left，每枪 left 减 1 时恰好一段由满变暗；进度弧在第 left 段、满仓时隐藏。不依赖每格恢复时间的具体数值。
+            var ok = true;
+            foreach (var per in new[] { 0.8, 2.5, 6.0 })
+            {
+                var remaining = 0.0;
+                for (var shot = 0; shot < 4; shot++)
+                {
+                    if (shot > 0) remaining = Math.Max(0, remaining - 0.33);                 // 两枪之间（期间可能恢复满一格：那是整段点亮，另算）
+                    var (lb, pb) = CrosshairModel.ChargeState(remaining, per, 4);
+                    var before = CrosshairModel.Fills(4, 4, lb, pb);
+                    remaining += per;                                                       // 开一枪：总剩余冷却 + 一格
+                    var (left, progress) = CrosshairModel.ChargeState(remaining, per, 4);
+                    var fills = CrosshairModel.Fills(4, 4, left, progress);
+                    ok &= left == lb - 1 && fills.Count(x => x >= 1) == left && fills.All(x => x == 0 || x == 1);
+                    ok &= Enumerable.Range(0, 4).Count(i => before[i] == 1 && fills[i] == 0) == 1 && Enumerable.Range(0, 4).All(i => fills[i] <= before[i]);
+                    var (ri, rf) = CrosshairModel.Recharge(4, 4, left, progress);
+                    ok &= ri == left && rf >= 0 && rf <= 1;
+                }
+            }
+
+            Check("连发：每枪恰好整整暗掉一段、外段数 = left、进度弧在下一段（每格 0.8 / 2.5 / 6 秒都一样）", ok);
+        }
+        Check("进度弧：满仓隐藏、在第 left 段、段不显示时隐藏", CrosshairModel.Recharge(4, 4, 4, 1).Index == -1 &&
+              CrosshairModel.Recharge(4, 4, 1, 0.6) == (1, 0.6) && CrosshairModel.Recharge(3, 5, 3, 0.5).Index == -1 &&
+              CrosshairModel.Recharge(4, 4, 0, 1.7) == (0, 1.0));
 
         // ---- 弧：从正上方顺时针，段间留空隙；一段时整圈 ----
         var a0 = CrosshairModel.Arc(0, 4, 8);

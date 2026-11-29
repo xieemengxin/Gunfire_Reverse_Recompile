@@ -456,7 +456,9 @@ class FistStance:
 | `hit` / `hit_color` | True / `"auto"` | 命中时中心点闪光放大 + 四个斜向命中角标；`auto` = 原版命中准星颜色 |
 | `empty` / `warn_color` | `"both"` / `"#FF5040"` | 没有充能时按键的反馈：`shake` 左右抖动、`flash` 变警示色、`both`、`none` |
 
-颜色写 `"#RRGGBB"` 或 `"#RRGGBBAA"`。显示：前 `left` 段亮（可用的发数），第 `left` 段沿弧从起点顺时针按恢复进度填充，其余暗；打空时全暗、中心点也变暗；某一格充满时这一段短暂提亮。
+颜色写 `"#RRGGBB"` 或 `"#RRGGBBAA"`。显示：外圈分段**只表示可用的整发**——前 `left` 段亮、其余暗，每开一枪整整暗掉一段；恢复进度单独画成外圈内侧一条更细、更暗的弧，
+位置在"下一个将被点亮的那一段"，从 0 填到 1，满了就消失并点亮那一段（短暂提亮）；满仓时不显示。打空时外圈全暗、中心点也变暗。
+（实机第一轮之前恢复进度画在外段本身上：上一格已恢复七成时再开一枪，看起来像"只少了 1/4"。）显示只看剩几格与进度，不依赖每格恢复时间的具体数值。
 
 **数据**：与 mod 技能栏同一个来源，不另开通道。冷却 = `CoolDownManager.GetTotalRemainTime`（充能技能）/ `GetCD`、`GetSumTime`（单格技能），每格冷却 = 技能行的 `cooldown`（含觉醒修正）；
 格数上限 = `SkillInput.MaxCharges`：客户端技能属性同步过来的 `MaxCover`（`ItemPropCache.GetPropByItem(施放实例号).MaxCover`，原版 E 技能 HUD `HeroSKillLogicBase.RefreshViewSkillMaxCover` 同一个读法；
