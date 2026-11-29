@@ -216,7 +216,7 @@ def cmd_run(args):
         else:
             with open(args.script, encoding="utf-8") as f:
                 source = f.read()
-        name = devrun.deliver(game_dir, source)
+        name = devrun.deliver(game_dir, source, args=args.script_args)
     except (BuildError, OSError) as e:
         return _fail("错误: %s" % e)
     if not os.path.isfile(os.path.join(devrun.exec_dir(game_dir), "enabled")):
@@ -253,7 +253,29 @@ def cmd_game_ids(args):
     return 0
 
 
-def main(argv=None):
+def cmd_skills_install(args):
+    from . import skills
+    try:
+        dest, names, agents_md = skills.install(args.target, args.agent)
+    except BuildError as e:
+        return _fail("错误: %s" % e)
+    print("已安装 %d 个 skill 到 %s：%s" % (len(names), dest, ", ".join(names)))
+    if agents_md:
+        print("已更新 %s（GFMod skills 一段，指向各 SKILL.md）" % agents_md)
+    return 0
+
+
+def cmd_skills_list(args):
+    from . import skills
+    try:
+        for name, desc, d in skills.list_skills():
+            print("%s  %s\n    %s" % (name, d, desc))
+    except BuildError as e:
+        return _fail("错误: %s" % e)
+    return 0
+
+
+def make_parser():
     p = argparse.ArgumentParser(prog="gfmod", description="gfmod 打包工具")
     sub = p.add_subparsers(dest="cmd")
     sub.required = True
@@ -306,11 +328,27 @@ def main(argv=None):
     r.add_argument("-c", dest="code", help="直接给一行代码（是表达式就打印它的值）")
     r.add_argument("--game", help="游戏目录（缺省取环境变量 GFMOD_GAME_DIR）")
     r.add_argument("--timeout", type=float, default=30.0, help="等结果的秒数（缺省 30）")
+    r.add_argument("script_args", nargs="*", metavar="参数",
+                   help="传给脚本的参数，写在 -- 之后：gfmod run 脚本.py --game <目录> -- 40101 count=3；脚本里用 arg(0, 缺省) / arg(\"count\", 缺省) 或 ARGS 读")
     r.set_defaults(fn=cmd_run)
     g = sub.add_parser("game-ids", help="从反编译的逻辑层目录重新生成游戏已占用技能号清单（入库，构建期检查用）")
     g.add_argument("--src", required=True, help="反编译目录下的 clientlogic")
     g.set_defaults(fn=cmd_game_ids)
+    sk = sub.add_parser("skills", help="给编码代理用的 GFMod skills（modkit/skills/）")
+    sksub = sk.add_subparsers(dest="skills_cmd")
+    sksub.required = True
+    ski = sksub.add_parser("install", help="把 skills 复制到目标项目的 .claude/skills/，并（codex / all）在 AGENTS.md 里写一段指向它们的说明")
+    ski.add_argument("target", help="目标项目目录")
+    ski.add_argument("--agent", choices=("claude", "codex", "all"), default="all",
+                     help="claude：只复制到 .claude/skills/；codex / all：另外生成 / 更新 AGENTS.md 里的 GFMod skills 一段（缺省 all）")
+    ski.set_defaults(fn=cmd_skills_install)
+    skl = sksub.add_parser("list", help="列出可用的 skills")
+    skl.set_defaults(fn=cmd_skills_list)
     from . import market as _market
     _market.register(sub)
-    args = p.parse_args(argv)
+    return p
+
+
+def main(argv=None):
+    args = make_parser().parse_args(argv)
     return args.fn(args)

@@ -1,7 +1,9 @@
 """开发机 gfmod run：把源码投到 <游戏目录>/BepInEx/gfmod/exec/，等结果文件，打印输出。
 编译不在这里做：开发控制台插件（GFMod.DevConsole）在游戏进程内用 recompiler 库编成字节码再执行（见 docs/dev_console.md）。
 投递协议：先写 <名字>.py.tmp 再改名成 <名字>.py（插件只认 .py）；第一行 `#gfmod:single` 表示按交互式单条语句编译（表达式的值回显）。
+脚本参数（gfmod run <脚本> -- <参数...>）：先写 exec/args/<名字>.json（字符串列表），再投递 .py；运行时读入后放进命名空间的 ARGS / arg()。
 结果在 exec/out/<名字>.txt（每次一个新名字，不覆盖——网络盘对同名文件的内容有缓存），最后一行 `=== gfmod exec done: ok|error ===`。"""
+import json
 import os
 import time
 
@@ -44,11 +46,18 @@ def new_name(now=None):
     return "%s-%03d-%d" % (time.strftime("%Y%m%d-%H%M%S", time.localtime(t)), int(t * 1000) % 1000, os.getpid())
 
 
-def deliver(game_dir, source, name=None):
-    """投递源码，返回名字。"""
+def deliver(game_dir, source, name=None, args=None):
+    """投递源码，返回名字。args：脚本参数（字符串列表），在投递 .py 之前写到 exec/args/<名字>.json。"""
     name = name or new_name()
     d = exec_dir(game_dir)
     os.makedirs(d, exist_ok=True)
+    if args:
+        ad = os.path.join(d, "args")
+        os.makedirs(ad, exist_ok=True)
+        atmp = os.path.join(ad, name + ".json.tmp")
+        with open(atmp, "w", encoding="utf-8", newline="\n") as f:
+            json.dump([str(a) for a in args], f, ensure_ascii=False)
+        os.replace(atmp, os.path.join(ad, name + ".json"))
     tmp = os.path.join(d, name + ".py.tmp")
     with open(tmp, "w", encoding="utf-8", newline="\n") as f:
         f.write(source)
@@ -95,6 +104,10 @@ def split_result(text):
 
 def withdraw(game_dir, name):
     """超时后撤回还没被取走的投递，免得游戏以后启动时意外执行。返回是否撤回。"""
+    try:
+        os.remove(os.path.join(exec_dir(game_dir), "args", name + ".json"))
+    except OSError:
+        pass
     try:
         os.remove(os.path.join(exec_dir(game_dir), name + ".py"))
         return True

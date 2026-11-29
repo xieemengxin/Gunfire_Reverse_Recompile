@@ -1,7 +1,7 @@
 # 开发控制台：在运行中的游戏里执行任意 Python
 
 给 mod 开发者调试 / 快速试验用：在游戏的逻辑层（本机进程里的 Python）执行你自己写的代码。
-它**只提供"执行"**，不预置任何替你做事的函数（发武器、刷怪之类请自己写，看 `examples/dev_scripts/`）。
+它**只提供"执行"**，不预置任何替你做事的函数（发武器、刷怪之类请自己写，看各 skill 的 `scripts/`：`modkit/skills/gfmod-*/scripts/`）。
 
 范围：只在 GFMod 自身生效的场合可用（离线单机、全员装同一套 mod 的自建联机），只作用于本机逻辑层；
 只用游戏自带的 `CallPyFunc` 送码通道和 BepInEx 插件自身的能力，不做注入 / 隐藏 / 对抗检测之类的事。
@@ -49,30 +49,25 @@
 ```
 gfmod run 脚本.py --game <游戏目录>        # 或设环境变量 GFMOD_GAME_DIR
 gfmod run -c "1 + 1"                       # 单行：按 single 模式执行，表达式的值回显
+gfmod run 脚本.py -- 40101 count=3         # -- 之后是脚本参数
 ```
 投递源码到 `BepInEx/gfmod/exec/<时间戳>-<进程号>.py`（先写 `.py.tmp` 再改名；第一行 `#gfmod:single` 表示 single 模式），插件读入后编译执行并把文件移到 `exec/done/`，
 等 `exec/out/<同名>.txt`（输出与异常 traceback；编译错误也写在这里）并打印。脚本出错退出码 1；等不到结果（默认 30 秒，`--timeout`）退出码 2，提示可能原因并撤回投递。
+**脚本参数**：`--` 之后的参数先写成 `exec/args/<同名>.json`（字符串列表，先写 `.tmp` 再改名），再投递 `.py`；运行时 `remote_exec` 读入并删掉它，放进命名空间的 `ARGS`，`arg(位置或名字, 缺省)` 按缺省值的类型转换（`名字=值` 形式按名字取，其余按位置）。每次执行都重设：F8 与不带参数的投递是空表，`arg` 返回缺省值。撤回投递时参数文件一起删。
 每次一个新文件名，不覆盖：网络盘对同名文件的内容有缓存。这条文件路径每 0.5 秒看一眼 `exec/`（只对开发机投递）。
 
 ## 执行环境
 
 * 代码在模块级 `exec(code, 命名空间)` 执行，推导式 / 嵌套函数都正常。
-* 命名空间**跨次保留**（像 REPL）：上一段定义的变量 / 函数下一段还在；`_` 是上一个回显的值；`reset()` 清空。预置的只有 `gfmod`、`sys`、`reset`，其余自己 `import`（逻辑层的顶层模块都可直接导入，如 `import cl_framegame`）。
+* 命名空间**跨次保留**（像 REPL）：上一段定义的变量 / 函数下一段还在；`_` 是上一个回显的值；`reset()` 清空。预置的只有 `gfmod`、`sys`、`reset`、`arg`、`ARGS`（脚本参数，见上），其余自己 `import`（逻辑层的顶层模块都可直接导入，如 `import cl_framegame`）。
 * 输出：`print` / stdout / stderr 被捕获（最多 64K 字符），异常带完整 traceback。
 * 脚本很慢会卡住游戏（逻辑层是单线程，插件在主线程调用）。
 * 编译错误（语法错误等）原样显示，格式同 Python 的 `SyntaxError`。
 
 ## 例子
 
-`examples/dev_scripts/`（文档性质的样例，不属于平台 API）：
-
-| 脚本 | 做什么 |
-|---|---|
-| `dump_hero.py` | 打印当前英雄对象的 `m_*` 属性 |
-| `list_monsters.py` | 列出英雄所在场景活着的怪 |
-| `spawn_monster.py` | 在本机英雄正前方刷几只怪（`CreateMonster`，AI 同房间挑战的召唤；参数改脚本顶部的常量） |
-| `check_monster.py` | 一只 mod 怪物的登记、PFAI 与阶段，以及场景里每只的血量 / 阶段 / 技能冷却（见 `monster_from_scratch.md`） |
-| `repl_style.py` | 定义 `latest_hero()`，之后 `gfmod run -c "latest_hero().m_ID"` 直接用 |
+示例脚本按领域放在各 skill 的 `scripts/` 里（文档性质的样例，不属于平台 API），清单见 `modkit/skills/gfmod-debug/SKILL.md`「开发控制台脚本」；
+不带 `#!` 的是游戏内脚本（`gfmod run`），带 `#!` 的是开发机工具。
 
 取当前对局 / 英雄的写法（来自逻辑层 `cl_framegame.py`、`cl_warmgr/mobject.py`）：
 

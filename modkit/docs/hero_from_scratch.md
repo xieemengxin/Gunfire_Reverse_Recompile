@@ -316,8 +316,8 @@ class Sturdy:
 `GFDIAG hero-scratch-register / hero-scratch-init / hero-scratch-guard`（运行时 `runtime.log`）；
 `GFDIAG hero-scratch war-begin / herodata / modeldata / herogradepfdata / sublimedata / icondata / talentdata-… / res-… / gate-… / hud-e / hud-q / slots-… / guard-error-… / SetHeroCtrl-exception / select-slot-… / select-info / select-name / skill-count-…`、`GFDIAG res-preload / res-pool`、`GFDIAG hand`、`GFDIAG hand-anim`、`GFDIAG awaken levels […] mods …`（客户端 `LogOutput.log`）；
 `GFDIAG awaken register / register-grade / choose-weights / gain / attr / enable-error / logic-error`（运行时 `runtime.log`）；`GFDIAG awaken-panel …`（客户端，觉醒树面板的格子与浮窗）。
-自检脚本：`gfmod run examples/dev_scripts/check_scratch_hero.py`（逻辑层登记是否齐全、本地英雄的技能表与形态 / 资源状态）；
-`check_awakens.py`（觉醒库、各玩法金杯、等级被动、已获得的觉醒与各技能参数的基础值 / 修正后的值，含布尔参数；硬气功临时护盾的剩余与内置冷却）；`grant_awaken.py`（直接给当前英雄某个觉醒 N 级，文件头列了拳师 18 个觉醒的号）。
+自检脚本（`modkit/skills/gfmod-hero/scripts/`）：`gfmod run modkit/skills/gfmod-hero/scripts/check_scratch_hero.py`（逻辑层登记是否齐全、本地英雄的技能表与形态 / 资源状态）；
+`check_awakens.py`（觉醒库、各玩法金杯、等级被动、已获得的觉醒与各技能参数的基础值 / 修正后的值，含布尔参数；硬气功临时护盾的剩余与内置冷却）；`grant_awaken.py -- <觉醒号> level=<级>`（直接给当前英雄某个觉醒 N 级，文件头列了拳师 18 个觉醒的号）。
 
 ## 14. 未实机验证的点
 

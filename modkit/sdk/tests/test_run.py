@@ -127,3 +127,37 @@ def test_decode_result():
     assert devrun.decode_result("中文".encode("utf-8")) == "中文"
     assert devrun.decode_result("中文".encode("gbk")) == "中文"
     assert devrun.decode_result(b"\xff\xfe\xfa") == "\ufffd" * 3
+
+
+def test_run_passes_script_args_before_delivery(game_dir, tmp_path, capsys):
+    # gfmod run 脚本.py -- 参数...：参数先写 exec/args/<名字>.json（运行时读它），再投递 .py；名字与 .py 相同
+    import json
+    script = tmp_path / "s.py"
+    script.write_text("print(arg(0, 1))\n")
+    seen_args = []
+
+    class ArgsRuntime(FakeRuntime):
+        def loop(self):
+            while not self.stop:
+                for p in sorted(self.dir.glob("*.py")) if self.dir.is_dir() else ():
+                    a = self.dir / "args" / (p.stem + ".json")
+                    seen_args.append(json.loads(a.read_text(encoding="utf-8")) if a.exists() else None)
+                    break
+                if seen_args:
+                    return super().loop()
+                time.sleep(0.02)
+
+    with ArgsRuntime(game_dir):
+        assert cli.main(["run", str(script), "--game", str(game_dir), "--timeout", "5", "--", "40101", "count=3", "-1"]) == 0
+    assert seen_args == [["40101", "count=3", "-1"]]
+    capsys.readouterr()
+
+
+def test_run_without_args_writes_no_args_file_and_withdraw_removes_it(game_dir):
+    d = game_dir / "BepInEx" / "gfmod" / "exec"
+    n = devrun.deliver(str(game_dir), "print(1)\n", name="w1")
+    assert not (d / "args").exists()
+    n2 = devrun.deliver(str(game_dir), "print(1)\n", name="w2", args=["1"])
+    assert (d / "args" / (n2 + ".json")).exists()
+    assert devrun.withdraw(str(game_dir), n2) and not (d / "args" / (n2 + ".json")).exists()
+    assert devrun.withdraw(str(game_dir), n)

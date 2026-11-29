@@ -1,0 +1,103 @@
+---
+name: gfmod-skill
+description: 给 GFMod 从零写主动技能时使用——@skill 的节点原语（WinkPos / DirectPos / RayCast / JumpAttack / JumpCrash / Timer / Projectile）、表现步骤 show（hand_anim、weapon_anim、effect、sound、camera_shake、fov、telegraph…）、落点指示器 aim、hold 蓄力 / charges 充能 / blocking 与打断、category 归类与秘卷加成、节点 damage 伤害写法、参数修正管线；形态 @mode（按键覆盖、crosshair 形态准星）与资源条 @resource。
+---
+
+# 主动技能、形态、资源
+
+先读 `gfmod-workflow`。路径相对 `modkit/skills/gfmod-skill/`。**规范正文在 [skill_from_scratch.md](../../docs/skill_from_scratch.md)**（参数全表、两层链路、实机判据）；这里是要点与入口。
+武器开火技能（`kind=`）见 `gfmod-weapon`；怪物技能（`host="monster"`）见 `gfmod-monster`；击飞 / 击退 / 击晕等效果函数见 `gfmod-effects`。
+
+## 最小示例
+
+```python
+import cl_action
+from gfmod import fx, node, skill
+
+@skill(sid=9081, key="Z", cooldown=6.0, hold=True, charge_time=1.0, name={"SimpleCN": "崩拳"}, category="career")
+class CollapsingFist:
+    m_BaseAttrData = {"Att": 60000}                                   # 逻辑层 CPerform 属性（ColdTime 由 cooldown 换算）
+    show = {"start": [{"do": "weapon_down"}], "end": [{"do": "weapon_up", "time": 0.2}]}
+
+    class Dash(node.WinkPos):                                         # 节点按声明顺序编号 0、1、2…，依次运行（最多 16 个）
+        radius = 1.4
+        charge = {"distance": [4.0, 12.0], "speed": [22, 32]}        # 按蓄力比例插值（要 hold=True）
+        damage = "skill"                                              # 缺省；"weapon" = 武器伤害
+        show = {"hit": [{"do": "camera_shake", "time": 0.15}]}
+
+        @classmethod
+        def Hit(cls, skill):                                          # 节点回调：Hit / End / Trigger / Active；技能回调：Start / End / Halt
+            cls.deal(skill, int(skill.m_Cache["Att"] * (0.6 + 0.8 * cls.charge(skill))))
+            fx.launch(skill, height=3.0, time=0.9)
+```
+
+挂到英雄：`@hero(extra_skills=[9081, {"skill": 9082, "key": "X"}])`（独立按键），或形态 / `@hero(keys=)` 覆盖（见下）。
+
+## 规则
+
+- **号段** 9001–9999 的空号（与武器技能共用；`gfmod build` 查游戏占用清单 `game_skill_sids.json`）。**按键**是 Unity `KeyCode` 名，不能用 `W A S D E Q R F`（形态 / `keys=` 覆盖除外）。
+- 不以任何原版技能为底：逻辑层从零生成模块（`PF_TYPE_COMMON`），客户端由加载器按 `client.json` 的同一份节点图建同号节点。
+- 类体不能设 `m_SID / m_PFType / m_ActionInfo / m_HaltActionInfo / m_EndActionInfo / m_ExtPerform / m_Name`；缺省 `m_ForbidRule = 1044`、`m_CheckForbid = 1013`（眩晕 / 沉默时不能放）。
+- 回调里的异常记 `GFDIAG skill logic-error` 后吞掉，不传给游戏。写在回调里的数值放文件顶部的表。
+- 原语（参数、缺省值、两层实现）：`WinkPos` 冲刺、`DirectPos`（`sphere / sector / arc / cone`，`center` = `self / front / prev_end`）、`RayCast`（`pellets / spread / falloff` 霰弹）、
+  `JumpCrash` 起跳下砸、`JumpAttack` 三维冲刺（`toward = aim / up / down / mark`）、`Timer`（`hover / mark / confirm / progress / view`）。公共参数 `when = after | after_hit`。
+  表在 skill_from_scratch.md「节点原语与参数」。突进的空中倍率与动量（`air_speed_scale / carry_ground …`）、路径安全（只夹空气墙）都在同一节。
+- 节点取同一技能的另一个节点类：`gfmod.node(cls, 节点号)`；蓄力比例 `gfmod.charge(skill)` / `cls.charge(skill)`；插值后参数 `cls.param(skill, "distance")`。
+
+## 按键形态：hold / aim / charges / blocking
+
+- `hold=True, charge_time=秒`：按住蓄力、松开释放；`hold_move_scale` 按住期间移速倍率。`show` 可写 `hold` 时间线（只能用 `hand_anim` / `fov`）。
+- `aim={"max_range": 15, "shape": "sector" | "circle", "radius": 5, "angle": 140, "tap": 0.5, "tap_time": 0.2, "move_scale": …}`：按住瞄准、松开释放，落点交给 `JumpAttack(toward="mark")`；
+  Timer 的 `mark > 0` 是悬停选点。
+- `charges=N, interval=秒`：充能（`MaxCover` / `UseInterval`），技能栏右下角显示格数，可以连发。
+- `blocking=True | False | 秒数`（缺省 True：放完前阻塞别的 mod 技能）、`cancel_by=[SID…]`：两层同一规则（客户端按下时判，逻辑层 `CanUse` 复核）。
+- `cost={"rage": "full" | 数}`：花费 `@resource`。
+
+## 表现步骤（`show`）
+
+技能级 `start / end`（`hold`），节点级 `start / hit / end`；每步可带 `delay`；结束 / 打断 / 超时（20 秒）时加载器恢复现场。全表（参数与实现）在 skill_from_scratch.md「表现步骤」：
+`weapon_down` / `weapon_up`、`camera_shake`、`fov`、`effect`（`at = self / end / hits / muzzle`）、`sound`（别名 `sound_hit` …）、`tracer`、`hitstop`、`jump`、
+`hand_anim`（从零英雄的技能手 Animator 状态，状态名必须在英雄 `model.json` 的 `hand.states` 里，构建期核对）、`weapon_anim`（武器技能）、`telegraph` / `monster_anim`（怪物技能）。
+表现缺省只在施放者自己的客户端执行；`for="all"` 让队友也看到（武器技能缺省 all）。
+
+## 伤害与归类
+
+- 节点 `damage="skill"`（`PerformDamage`，技能伤害）/ `"weapon"`（`WeaponDamage`，武器向铭刻 / 秘卷 / 秘境门生效）；回调里 `cls.deal(skill, 伤害)`（游戏内部数）。
+- 声明式：`damage={"kind": "weapon", "base": "att" | "shot" | "dps" | "skill", "scale": 0.7, "fallback": 3.0}` 或 `damage = W("DPS", scale=0.7)`——"主武器输出 × 倍数"，
+  形态内取变身时手持的那把（skill_from_scratch.md「按主武器的输出定量」）；读数 `cls.weapon_value(skill, "DPS")`。
+- `category="career"`：算作英雄的"主要技能"，原版秘卷 / 祝福里"主要技能次数 / 冷却 / 使用主要技能时"对它生效。哪些生效、哪些做不到：[skill_category.md](../../docs/skill_category.md)。
+- 参数修正管线：`@awaken` 的 `mods`（`"节点名.参数"`、`cooldown`、`charges`、`charge_time`、`hold_move_scale`、`aim.<参数>`、`{"resource": id, "param": "gain"}`），
+  值 = 基础 × mul + add 后夹到参数范围，两层同一公式（`gfmod-hero`「觉醒」）。
+
+## 形态 `@mode` 与资源 `@resource`
+
+```python
+from gfmod import mode, resource
+
+@mode(id="fist", enter=9090, exit_key="F",                      # enter：进出切换用的 @skill
+      forbid=["fire", "reload", "switch_weapon", "aim", "weapon_skill", "grenade", "drop_weapon"],
+      keys={"Mouse0": 9091, "Mouse1": 9081, "LeftShift": {"skill": 9083, "fallback": "vanilla"}, "E": 9082},
+      show={"enter": [{"do": "weapon_down", "time": 0.15}], "exit": [{"do": "weapon_up", "time": 0.25}]},
+      crosshair={"style": "ring", "skill": 9091, "segments": "charges"})     # 形态准星：按充能格数分段的圆环
+class FistStance:
+    pass
+
+@resource(id="rage", max=100, gain={"damage": 0.002, "kill": 3.0}, only_in_mode="fist", name={"SimpleCN": "拳意"})
+class Rage:
+    pass
+```
+
+- 形态内按键可占原版键 `Mouse0 / Mouse1 / E / Q / LeftShift / F / R`；`fallback="vanilla"` 技能不可用时交还原版，`"swallow"` 吃掉。退出键 F 遇到可交互对象时照常交互。
+- 挂上：`@hero(modes=["fist"], keys={"E": 9090, "Q": None})`（形态外的按键覆盖，`None` = 只吃掉原版键）。死亡 / 换关自动退出形态。
+- 读写：`gfmod.mode_of(who)`、`gfmod.resource_value(who, id)`、`gfmod.resource_add(who, id, n)`。
+- 细节：skill_from_scratch.md「形态与按键覆盖」「形态准星」「资源与花费」。
+
+## 自检与诊断
+
+```bash
+gfmod run modkit/skills/gfmod-skill/scripts/check_skill_category.py   # 职业技能集合、每个 @skill 的 category / 节点 damage；对局里打印次数 / 冷却 / 临时护盾 / 不可命中
+```
+
+日志：`GFDIAG skill …`（客户端 `register / table / bind / InitSkill / node init / node hit / finish why=`，逻辑层 `skill logic register / InitSuccess / Hit / refuse / logic-error`）。
+"怎么从日志判断每一步"的表在 skill_from_scratch.md 同名一节。各技能参数的基础值 / 修正后的值：`gfmod-hero/scripts/check_awakens.py`。
+示例：`modkit/examples/example_brawler/logic/brawler.py`（手炮 / 崩拳 / 砸地 / 冲天拳 / 毁天灭地 / 变身）。

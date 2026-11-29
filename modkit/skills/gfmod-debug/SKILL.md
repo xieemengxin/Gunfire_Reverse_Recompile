@@ -1,0 +1,88 @@
+---
+name: gfmod-debug
+description: GFMod 出问题时使用——启动回报 report.json ok=false、PATCHFAIL、[Error、资源缺失 GFDIAG res-miss、shader-missing、表行缺失、技能 / 武器 / 怪物 / 英雄不生效、日志诊断关键字 GFDIAG 按模块的总表与判据、截图诊断 shot、ID 普查 survey_ids、开发控制台的自检脚本清单与 dump_hero 等调试脚本。
+---
+
+# 排查与诊断
+
+先读 `gfmod-workflow`。路径相对 `modkit/skills/gfmod-debug/`。
+
+## 日志在哪
+
+| 文件（游戏目录下） | 内容 |
+|---|---|
+| `BepInEx/gfmod/report.json` | 逻辑层启动回报：`ok`、`stage`（locate / finder / boot）、`error`（traceback 原文）、各类登记的号 |
+| `BepInEx/LogOutput.log` | 加载器（客户端）日志：补表、补丁、资源、`GFDIAG …` |
+| `BepInEx/gfmod/runtime.log` | 逻辑层日志：每局登记、`GFDIAG …`、作者代码的异常 |
+| `BepInEx/gfmod/round_status.json` | 每一轮（每局）登记的结果；失败时加载器记 `[Error]` 并在局内提示 |
+| 游戏自己的 `output_log.txt`（`%USERPROFILE%\AppData\LocalLow\duoyi\Gunfire Reborn\`） | 客户端真实报错（Unity 异常） |
+
+读测试机上刚写的文件用 `modkit/dev/win.sh cat <相对路径>`（经 ssh，SMB 挂载有缓存）；`findstr` 匹配不了中文，搜 ASCII 关键字。
+
+```bash
+python3 modkit/skills/gfmod-workflow/scripts/check_log.py --dir <日志目录> --mods mymod      # 启动判据一次查完
+python3 modkit/skills/gfmod-debug/scripts/grep_diag.py LogOutput.log runtime.log              # 按"GFDIAG 后两个词"汇总
+python3 modkit/skills/gfmod-debug/scripts/grep_diag.py LogOutput.log -k skill -k fire --all   # 只看某几个模块，逐行
+```
+
+## 常见故障与判据
+
+| 现象 | 先看 | 常见原因 |
+|---|---|---|
+| `report.json` 没出现 | `LogOutput.log` 末尾 | 游戏还没过登录；引导代码没送进去；没装任何 mod（逻辑层运行时随 mod 加载） |
+| `ok=false` | `stage` 与 `error` 的最后几行 | 号被占用 / 越界、参数不合法（`boot ok=False` 下一行是 traceback）；任一 mod 失败整套不启用 |
+| `PATCHFAIL <类>: …` | 那一行 | 补丁目标在这个版本里不存在、有重载没写参数类型（平台问题，见 `gfmod-platform-dev`）；只丢掉这一个补丁类 |
+| `[Error] … 已被游戏占用` | 那一行 | 号与游戏冲突（武器 / 英雄 / 状态等）：换空号（`list_ids.py --free`） |
+| `GFDIAG res-miss path=… owner=<id>` | path 与 via | mod 声明了却拿不到的资源：包名 / 预制体名 / 路径写错、可选包不存在（optional 才允许缺） |
+| `shader-missing` / `bundle-failed` | 同一行 | 材质 shader 名写错（英雄用 `Lightweight Render Pipeline/M1/Character`）；包是别的 Unity 版本打的或损坏 |
+| 表行缺失（客户端查不到某号） | `GFDIAG … table … added N rows`、`client lookup … row=fallback` | 补表的时机没到 / 行没登记；多半先有更早的错误 |
+| 技能按了没反应 | `GFDIAG skill bind / press / key refused … blocked= cooling= busy=` → `InitSkill … result=` | 键没绑上、被阻塞、冷却中、被禁止规则拦下 |
+| 位移被拉回 | 逻辑层 `GFDIAG move reject …`、`no dash data` | 两层速度不一致、空间边界（skill_from_scratch.md「怎么从日志判断每一步」） |
+| 作者代码报错 | `runtime.log` 的 `logic-error`（附 traceback） | 回调里的异常平台已吞掉，按 traceback 改 |
+| 界面不对 | 截图诊断（下） | — |
+
+## 诊断关键字（按模块）
+
+关键字都是 ASCII，可 grep。含义与判据在各文档的「诊断」一节：
+
+| 模块 | 关键字 | 文档 |
+|---|---|---|
+| 主动技能 | `GFDIAG skill …`（`register / table / bind / press / InitSkill / node init / node hit / finish why= / logic … / logic-error`） | [skill_from_scratch.md](../../docs/skill_from_scratch.md)「怎么从日志判断每一步」 |
+| 控制效果 | `GFDIAG launch / knock / stun / move …` | 同上「平台效果」各节 |
+| 形态 / 准星 | `GFDIAG mode …`、`GFDIAG crosshair …` | 同上「形态与按键覆盖」「形态准星」 |
+| 武器开火 | `GFDIAG fire …`、`GFDIAG wdamage …` | [weapon_fire.md](../../docs/weapon_fire.md)「诊断」 |
+| 武器界面 | `GFDIAG bag-data / bag-page …` | [weapon_ui.md](../../docs/weapon_ui.md) |
+| 英雄 | `GFDIAG hero-scratch …`、`hand …`、`hand-anim …`、`war-begin / war-end / war-hero-set` | [hero_from_scratch.md](../../docs/hero_from_scratch.md) 第 13 节 |
+| 觉醒 | `GFDIAG awaken …`、`awaken-panel …` | 同上第 10 节 |
+| 被动 / 状态 | `GFDIAG passive …`、`GFDIAG state …`、`GFDIAG fx overshield …` | [passive_and_state.md](../../docs/passive_and_state.md) §9 |
+| 怪物 | `GFDIAG mai …`、`GFDIAG mskill …`、`GFDIAG monster row …` | [monster_from_scratch.md](../../docs/monster_from_scratch.md)「诊断」 |
+| 资源 | `GFDIAG res-miss / res-error / res-preload / res-pool`、`integrity-warning suppressed` | [workshop_ui.md](../../docs/workshop_ui.md)「"检测到资源缺失！"提示的来源」 |
+| 创意工坊 | `GFDIAG workshop …` | 同上「诊断」 |
+| 开发控制台 | `console: <名字> ok|error`（runtime.log） | [dev_console.md](../../docs/dev_console.md)「实机判据」 |
+
+## 标记文件（建在 `BepInEx/gfmod/` 下，空文件即可）
+
+- `shot`：游戏定时截图到 `BepInEx/gfmod/shots/`——界面问题先自己看图（用完删掉）。
+- `survey_ids`：导出客户端全部表的 ID 占用（`client_ids.json`）。
+- `dev_console`：开启开发控制台（重启游戏后生效）。
+
+## 开发控制台脚本
+
+`gfmod run <脚本> --game <游戏目录> [-- 参数]`（用法见 `gfmod-workflow`）。本 skill 的通用脚本：
+
+| 脚本 | 做什么 |
+|---|---|
+| `scripts/dump_hero.py` | 打印当前英雄对象的 `m_*` 属性 |
+| `scripts/repl_style.py` | 定义 `latest_hero()`，之后 `gfmod run -c "latest_hero().m_ID"` 直接用（命名空间跨次保留） |
+
+各领域的自检脚本：`gfmod-weapon/scripts/`（`check_weapon_fire`、`drop_weapon`）、`gfmod-skill/scripts/`（`check_skill_category`）、
+`gfmod-hero/scripts/`（`check_scratch_hero`、`check_awakens`、`grant_awaken`）、`gfmod-effects/scripts/`（`check_effects`、`grant_passive`、`add_state`）、
+`gfmod-monster/scripts/`（`spawn_monster`、`check_monster`、`list_monsters`）。自己写脚本时取当前对局 / 英雄：
+
+```python
+import cl_framegame
+game = cl_framegame.GetGame(max(cl_framegame.GetAllGame()))
+hero = game.m_WarMgr.GetHeroByPlayer(sorted(game.GetRealPlayers())[0])
+```
+
+开发机工具（带 `#!`）：`scripts/grep_diag.py`、`gfmod-workflow/scripts/check_log.py`。

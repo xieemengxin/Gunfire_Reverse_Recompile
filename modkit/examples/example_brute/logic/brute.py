@@ -5,7 +5,7 @@
 #                  AI 一次放 1–2 发（repeat_from：从 Aim 节点再走一遍）
 #   半血之后（阶段 2）：所有技能冷却 x 0.6，并多一招冲撞：原地蓄力（地面画出冲锋路径）-> 沿路径冲 14 米，撞到英雄即停、击退
 # AI 按与目标的水平距离选招（gfmod.ai 生成原版 PFAI：距离轴按招式端点切段）；阶段是原生被动（血量阈值 -> SetPhase）。
-# 放进关卡：logic/stage.py（第 1 幕第 1 关序的一个关卡，第 9 号房间的第一波必出一只）。开发时也可以用 examples/dev_scripts/spawn_monster.py 直接刷。
+# 放进关卡：logic/stage.py（第 1 幕第 1 关序的一个关卡，第 9 号房间的第一波必出一只）。开发时也可以用 modkit/skills/gfmod-monster/scripts/spawn_monster.py 直接刷（gfmod run … -- 40101）。
 # 数值单位：attrs 是游戏内部单位（MoveSpeed 与原版同单位；HPMax / ArmorMax / ShieldMax = 面板 x 100，这里不写 = 沿用骨架按等级成长的公式）；
 # fx.weapon_damage 的百分比 = 怪物自己 Att 的百分比（原版 435 个怪物技能都这样结算）；时间秒、距离米。
 from gfmod import ai, fx, monster, node, skill

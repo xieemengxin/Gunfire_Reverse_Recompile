@@ -1,0 +1,77 @@
+---
+name: gfmod-platform-dev
+description: 修改 GFMod 平台本身时使用（不是写 mod）——改加载器 modkit/loader（C# BepInEx 插件）、逻辑层运行时 modkit/runtime（游戏内 Python 3.6）、SDK modkit/sdk、开发控制台、Unity 工程或资源 / 地图工具；含仓库结构、平台硬规则（il2cpp 字典不用 foreach、Harmony 重载写参数类型、被裁剪方法、初始化期不碰游戏表、逐类补丁 PATCHFAIL、3.6 语法与 encoding、不顶替原版 ID）、测试与验收命令、测试机安全边界与装机、提交规范、IDA / 反编译源码的只读约定。
+---
+
+# 修改平台（加载器 / 运行时 / SDK）
+
+写 mod 的规范在其它 `gfmod-*` skill；这里是给改平台的人。路径相对 `modkit/skills/gfmod-platform-dev/`。
+
+## 仓库结构（`modkit/`）
+
+| 目录 | 内容 |
+|---|---|
+| `loader/` | BepInEx 插件 `GFMod.Loader`（C#，Il2CppInterop）：扫描 mod、算指纹、补客户端表、拦资源、表现；`build.sh` 打成 `out/plugins/GFMod.Loader`（dll + `bootstrap.b64` + 运行时 pyc） |
+| `loader.tests/` | 加载器的离线测试（`dotnet run`）：纯逻辑测试 + 静态检查 `StrippedCheck`、`InitSafetyTests` |
+| `runtime/` | 游戏解释器里运行的 Python 包 `gfmod`（`bootstrap.py` 引导）；`tests/` 用假游戏（`fakegame/`）测 |
+| `sdk/` | `gfmod` 命令（`gfmod_sdk/cli.py`）：new / build / install / export / build-map / run / install-devtools / game-ids / pack / market-* / skills；`tests/` |
+| `devconsole/` | 开发控制台插件 `GFMod.DevConsole`（进程内 recompiler）；`hosttest/` 宿主验证 |
+| `assets/`、`maps/` | 资源导出 / 核对工具 `gfassets`、地图工具链 `gfmaps`（各自有 `tests/`） |
+| `unity/` | Unity 2018.4 工程（打资源包、地图场景） |
+| `dev/` | `win.sh`（测试机部署 / 启停 / 读文件）、`client_calls.py` 等客户端分析脚本、`build/`（被 git 忽略的产物） |
+| `docs/` | 各专题的规范与依据；`skills/`：给编码代理的 skills（本目录） |
+| `examples/` | 示例 mod（也是集成测试的输入） |
+
+## 硬规则
+
+1. **不顶替原版 ID**：平台不得以任何形式让 mod 内容顶替原版 ID（换 `m_SID`、临时换 SID、技能别名、存档 / 战绩写成原版号、以原版号进表或进池）。
+   新功能只能走从零路径，借用仅限模板 / 模型 / 动画 / 表现资源。克隆式声明（`@hero(base=)`、`@attack`、`@weapon(base=)`）正在移除（改为构建报错并指向从零写法）；其余顶替 ID 的实现（客户端编号别名、存档 / 战绩换号等）由专门的审计清点后再改，新代码不得再加。
+2. **不用 `foreach` 遍历 il2cpp 字典**：interop 下值类型枚举器会让进程直接崩（实机登录时闪退）。按已知键 / 小整数范围探测（`ClientTables.cs`）。
+3. **Harmony 补丁目标有重载时必须写参数类型**（`[HarmonyPatch(typeof(X), "M", new[] { typeof(…) })]`），否则 `PatchAll` 抛 Ambiguous match。
+4. **不调用被裁剪的引擎方法**：interop 按完整 Unity 托管库生成，游戏裁掉的方法照样能编译，运行时才抛 `Method unstripping failed`（实机：`Physics.CapsuleCastAll`）。
+   `loader.tests` 的 `StrippedCheck` 拿 dll 引用的每个方法对照 Il2CppDumper 的 `dump.cs`；确认过能用的例外登记在 `StrippedAllow.cs` 并写理由。
+5. **插件加载期 / 表就绪前不访问游戏表**，也不碰静态构造会读表的类型（实机：给 `StateManager` 打诊断补丁，插件加载即崩）。
+   `InitSafetyTests` 从初始化入口沿 IL 调用图查；补丁目标的类初始化要在 `InitAllow.ClassInitReviewed`（写依据）或 `ClassInitReadsTables`（禁止）里；读表的可达方法要在 `InitAllow.Reads` 登记时机理由。
+6. **补丁逐类安装**：某个补丁类出错只丢掉它自己并记 `PATCHFAIL <类>: <原因>`（`Plugin.cs`），不影响别的。
+7. 客户端 `TableData.X.GetData()` 每次返回新字典：在取表函数返回时补行（Postfix），不能改一次了事。
+8. **运行时是 Python 3.6**：不用 3.7+ 语法；文本 `open` 一律写 `encoding`（游戏内缺省编码随系统区域，中文 Windows 是 GBK；`runtime/tests/test_console.py` 静态检查 `gfmod/` 与 `bootstrap.py`）。
+   exec 通道里的引导代码跑在函数体内：推导式看不到同段代码的名字，引导代码要平铺。
+9. **常量多处同值**（号段、模型号偏移、属性模板等在 SDK / 运行时 / 加载器各有一份）：改一处要改三处，测试断言同值。
+10. 逻辑层是权威：客户端只做表现与本机输入，两层同一公式的东西（技能参数修正、霰弹散布…）两边各有测试用同一组数。
+11. 修问题找统一模型或可验证机制，不做针对个例的特判；结论要有依据（反编译源码 `文件:行`、IDA 地址），写进对应的 `modkit/docs/*.md`。
+12. 游戏会把客户端报错上传官方（日志里 `upload error info success!!`）：不要让平台在正常流程里刷异常。
+
+## 测试与验收
+
+```bash
+python3 -m pytest modkit/runtime/tests -q
+(cd modkit/sdk && python3 -m pytest tests -q)
+python3 -m pytest modkit/maps/tests -q ; python3 -m pytest modkit/assets/tests -q      # pytest 要分目录跑（各有 conftest）
+python3 tools/m1logic_compile_custom_pyc.py --src modkit/runtime/gfmod --out /tmp/pyc --quiet   # 末行 failed=0
+modkit/loader/build.sh                       # 含 0 Error(s)
+(cd modkit/loader.tests && dotnet run)       # 末行 ALL PASSED
+modkit/skills/gfmod-platform-dev/scripts/verify_all.sh     # 上面这些 + skills 游戏脚本的 3.6 编译 + 全部示例 gfmod build（输出到临时目录）
+```
+
+示例的 `gfmod build` 输出到临时目录，不要写 `modkit/examples/build/`。改了 skills：`modkit/sdk/tests/test_skills.py`（前言、链接、CLI 子命令、号段表、fx 索引）。
+
+## 测试机（Windows，ssh 主机 `CFT-Win`）
+
+- 安全边界：只往游戏目录的 `BepInEx/` 下新增或修改文件，不改动、不覆盖、不删除游戏自带文件；游戏只用 `modkit/dev/win.sh launch / kill` 启停（`kill` 先正常关闭再强杀，
+  不要连续强杀——Steam 会卡在云同步确认框）；工具只在 `G:\gfmod_build`、`G:\gfmod_unity` 下运行；不动其它程序和系统设置。
+- 游戏目录经 SMB 挂在开发机 `/Volumes/192.168.100.249/…`（有缓存：刚写的文件用 `win.sh cat` 读）。Unity 2018.4.36f1 只在测试机上（`G:\gfmod_unity`，batchmode 经 ssh）。
+- 装机：`modkit/skills/gfmod-workflow/scripts/deploy.sh --loader [--devtools] <mod 目录>...`（构建 → kill → 装 mod 与加载器 → 删 report → launch → 等回报 → 判据）。
+  启动后游戏停在公告页，要用户手动确认进大厅；发出启动就先回报，再去看日志，等待要短。
+
+## IDA 与反编译源码（只读）
+
+- 逻辑层：反编译源码 `decompiled_data1_full/clientlogic`（CL）、`decompiled_data3_full/scriptclient`（SC）；客户端：IDA 数据库 `reverse_bin/*.i64`（IDA MCP 工具）、
+  interop 程序集 `modkit/dev/interop/Assembly-CSharp.dll`（Mono.Cecil 读类型签名）、`modkit/dev/client_calls.py <方法全名>` 列调用序列。
+- 只读：不改反编译源码，不在 IDA 里打补丁 / 改名 / 存库（`idb_save`、`patch`、`rename` 一类的操作不用）；结论写进文档并注明 `文件:行` 或地址。
+- 这些都是大文件、不入库（见 `.gitignore`），靠工具再生。
+
+## 提交
+
+- 简体中文提交信息，格式 `类型(gfmod): 说明`（feat / fix / tune / docs / test / chore）。**不加任何署名行**（不写 `Co-Authored-By`）。
+- 只提交自己改的文件：`git add <文件>` 后 `git commit -- <文件>`；工作区里别人的未提交改动不要带进提交，也不要还原。
+- 用户提供的模型、贴图等素材不入库；内容里不出现其它作品的角色名或素材名。

@@ -124,12 +124,12 @@ class AcidJuggernaut:
 4. 关卡声明：`logic/stage.py`（关 8100111，第 1 幕第 1 关序，`like=1101177`，权重 10，`exclusive=False`）；线路由 `tools/make_line.py` 从 `gfmod export level 1101177` 的导出改出。
    只想测它时改 `exclusive=True`（第 1 关序只剩这一关）；放到别的线路照第 1–3 步改那份导出的 JSON。
 
-## 开发脚本（`gfmod run <脚本> --game <游戏目录>`，参数改脚本顶部的常量）
+## 开发脚本（`gfmod run <脚本> --game <游戏目录> -- <参数>`，脚本在 `modkit/skills/gfmod-monster/scripts/`）
 
-- `examples/dev_scripts/spawn_monster.py`：在本机英雄正前方刷 `COUNT` 只 `MONSTER_SID`。走 `g.m_ResMgr.CreateMonster(场景, sid, 位置, 朝向, SIDE_TYPE_MONSTER, 等级, AI, None, {})`
+- `spawn_monster.py -- <怪物号> count= dist= spacing= grade=`：在本机英雄正前方刷几只。走 `g.m_ResMgr.CreateMonster(场景, sid, 位置, 朝向, SIDE_TYPE_MONSTER, 等级, AI, None, {})`
   （AI = `{'AIParamLv': PARAM_LEVEL_MEDIUM_HIGH, 'AIMethod': MONSTERAI_TYPE_DEFAULT}` 并上 `GetAIConfParam(HATESEARCH, MEDIUM_HIGH)`，同房间挑战的召唤）；
   不要直接调 `GetMonsterData(sid).Create`——只有 `CreateMonster` 会填 `InitMonsterData` 要的 `AddGrade / Grade`。刷出的怪不属于任何线路（不算波次 / 清怪目标）。
-- `examples/dev_scripts/check_monster.py`：登记（实例类 / 模板、骨架、技能的 `AttDistance / ColdTime`、PFAI 的组与距离行、阶段被动、`m_ExtraAIArgs`）；
+- `check_monster.py -- <怪物号>`：登记（实例类 / 模板、骨架、技能的 `AttDistance / ColdTime`、PFAI 的组与距离行、阶段被动、`m_ExtraAIArgs`）；
   在对局里再打印场景里每一只的血量、阶段、与英雄的距离、每个技能的冷却（当前倍率后 / 剩余）。`list_monsters.py` 列场景里所有活着的怪。
 
 ## 诊断

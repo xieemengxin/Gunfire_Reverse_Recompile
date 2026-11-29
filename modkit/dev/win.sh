@@ -6,6 +6,8 @@
 #   win.sh kill              结束游戏进程
 #   win.sh log [文件]        打印 BepInEx/LogOutput.log（或游戏目录内的其它文件）
 #   win.sh wait <正则> [秒]   等日志里出现某行，超时返回 1
+#   win.sh cat <相对路径>     经 ssh 读游戏目录内的文件（不经 SMB 缓存，读刚写出的日志 / 回报用）
+#   win.sh exists <相对路径>  经 ssh 看文件是否存在（是：输出 yes、返回 0）
 set -euo pipefail
 
 HOST="${GFMOD_SSH_HOST:-CFT-Win}"
@@ -50,7 +52,15 @@ case "${1:-}" in
     done
     echo "timeout waiting for: $pat" >&2; exit 1
     ;;
+  cat)
+    rel="${2//\//\\}"
+    ssh -o BatchMode=yes -o ConnectTimeout=10 "$HOST" "type \"$WIN\\$rel\""
+    ;;
+  exists)
+    rel="${2//\//\\}"
+    rsh "if exist \"$WIN\\$rel\" (echo yes) else (echo no)" | tr -d '\r' | grep -q yes && echo yes || { echo no; exit 1; }
+    ;;
   *)
-    sed -n '2,9p' "$0"; exit 2
+    sed -n '2,11p' "$0"; exit 2
     ;;
 esac

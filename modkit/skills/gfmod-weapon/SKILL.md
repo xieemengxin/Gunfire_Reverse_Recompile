@@ -1,0 +1,89 @@
+---
+name: gfmod-weapon
+description: 给 GFMod 做武器时使用——从零的模板武器 @weapon(template=…)、武器开火技能 @skill(kind="shoot"/"charge"/"continuous")（触发方式白名单、Projectile / RayCast / Beam / Charge 原语、W() 绑定武器属性、damage= 伤害写法）、武器模型目录与 gfmod export weapon、修改原版武器 @patch_weapon、武器的自检与测试脚本。
+---
+
+# 武器
+
+先读 `gfmod-workflow`（硬规则、号段、构建装机）。路径相对 `modkit/skills/gfmod-weapon/`。
+
+## 正式流程：从零的武器 = 开火技能 + 模板武器
+
+分工：**原版射击方式类管输入**（按键、射速 `AttSpeed`、点射、弹匣、换弹、开镜，由槽的 `trigger` 选），**技能只管"一枪"**（节点图与表现）。
+
+```python
+from gfmod import W, fx, node, skill, weapon
+
+@skill(sid=9861, kind="shoot", name={"SimpleCN": "回弹弹"})          # kind: shoot / charge / continuous
+class RicochetShell:
+    show = {"start": [{"do": "weapon_anim"},
+                      {"do": "effect", "path": "Res/Effects/Prefabs/weapon/9512/9512_MuzzleFlash", "at": "muzzle"}]}
+
+    class Shell(node.Projectile):
+        speed = W("BulletSpeed")        # 绑定武器属性：铭刻 / 秘卷改了它，这里跟着变
+        bounces = 2
+        visual = "gfmod:orb"
+
+    class Blast(node.DirectPos):
+        center = "prev_end"
+        radius = W("Radius", default=3.0)
+        explosion = True
+
+        @classmethod
+        def Hit(cls, skill):
+            fx.weapon_damage(skill, pct=100, explosion=True)        # 武器伤害（= cl_action.WeaponDamage）
+
+@weapon(sid=1951, template="hand_cannon", name={"SimpleCN": "回弹炮"},     # 原版武器只当外形 / 动作 / 准星 / 开镜 / 开火声的模板
+        fire={0: {"skill": 9861, "trigger": "TRIGGER_SINGLE"}},           # 槽: 技能、触发方式（必填）、burst / burst_interval / name
+        stats={"Att": 22000, "AttSpeed": 110, "BulletSpeed": 32, "Radius": 3},   # 必填 Att / AttSpeed；不取模板的数值
+        ammo={"type": "special", "clip": 6, "reload_time": 2.2})           # standard / large / special；不写沿用模板的弹匣
+class RicochetCannon:
+    pass
+```
+
+要点（细节与依据：[weapon_fire.md](../../docs/weapon_fire.md)）：
+- `template`：类型名 `rifle 1002 / shotgun 1201 / hand_cannon 1205 / grenade_launcher 1404 / beam 1402 / bow 1505 / charge_cannon 1406`，或直接写原版武器号（只借外形与动作）。
+- kind 与 trigger 必须相配（SDK 拦）：`shoot` ↔ SINGLE / AUTO / CLICKAUTO / UP_FIRE / DOWN_UP；`charge` ↔ SINGLE_CHARGE / AUTO_CHARGE（第一个节点 `node.Charge`）；
+  `continuous` ↔ CONTINUE / AUTO_CONTINUE（第一个节点 `node.Beam`）。写错在原版里是"能拿起但开不了火"。
+- 武器技能**不能**写 `key / cooldown / hold / charge_time / charges / interval / cost / aim / blocking / cancel_by / hold_move_scale / icon`；不能放进英雄的按键 / 形态 / 额外技能。
+- 原语：`RayCast`（`speed` < 500 有飞行时间，`visual` / `trail`；`pellets` / `spread` / `falloff` 霰弹）、`Projectile`（抛射 / 反弹 / 引信）、`DirectPos`（`explosion`）、`Charge`、`Beam`；
+  `per_trajectory = True` 按武器弹丸数（`Trajectory`，300 = 三发）建多条节点链。英雄技能的原语与参数表在 [skill_from_scratch.md「节点原语与参数」](../../docs/skill_from_scratch.md)。
+- `W("属性", scale=1, add=0, default=None)`：节点参数绑到武器属性，两层同一公式。`W("ShotDamage") / W("DPS") / W("Att")` 只能写在 `damage` 里。
+- 伤害：回调里 `fx.weapon_damage(skill, pct, explosion)`，或节点声明 `damage="weapon"`（武器伤害：武器向铭刻 / 秘卷生效、能打碎秘境门）/ `"skill"`，
+  或声明式 `damage={"kind": "weapon", "base": "dps", "scale": 0.7}`（见 skill_from_scratch.md「按主武器的输出定量」）。
+- 表现：`weapon_anim`、`effect` / `sound` 的 `at="muzzle"`；武器技能的表现缺省 `for="all"`（队友也看得到）。
+- 掉落池：template 武器缺省**不进**掉落池，`drop=True` 才进武器箱 / 商店；不进池的用 `scripts/drop_weapon.py` 拿到手测试。
+- 暂不支持：`aim`（开镜沿用模板）、`ShowInfo`（详情页文字沿用模板）。
+- 克隆式的 `@weapon(base=…)` 与 `@attack` 不要用（平台正在移除，移除后构建报错并指向本写法）。
+
+## 外观：武器模型目录
+
+```bash
+gfmod export weapon 1002 -o mymod/assets/proto3      # 导出原版外形为模型目录：model.json、textures/*.png、icon.png、meshes/*.glb、reference/
+```
+
+改里面的 PNG / glb 后在 `@weapon(..., model="assets/proto3")` 里声明。新武器有自己的外形号（= sid），`model.json` 的 `motion` 指明动作、骨架、持握沿用哪个原版外形号；
+没改的贴图 / 网格（sha1 与 `origin` 相同）不进产物。需要 UnityPy 与游戏资源索引。格式：[assets/README.md](../../assets/README.md)、[gfmesh_format.md](../../docs/gfmesh_format.md)；
+（`model=` 与 `template=` 一起用时，外观换成模型目录里的，动作仍按 `motion`。）
+
+## 修改原版武器（不是新增）
+
+```python
+from gfmod import patch_weapon
+
+@patch_weapon(1002, name={"SimpleCN": "铁骑·改"})
+class IronRiderTweak:
+    m_ComponentAttr = {'Bullet': {'MaxBullet': 60}}     # 只写要改的部分；去掉 mod 即恢复原版
+```
+
+不登记新号，就地改原版武器的配置（示例 `example_patch`）。表与每局快照的规则：[weapon_tables.md](../../docs/weapon_tables.md)；界面（背包、工匠、拾取卡）：[weapon_ui.md](../../docs/weapon_ui.md)。
+
+## 自检与诊断
+
+```bash
+gfmod run modkit/skills/gfmod-weapon/scripts/check_weapon_fire.py      # 登记：模板、开火槽、弹匣、节点图与 W 绑定；对局里再打印手中武器的属性与每个 W 的当前值
+gfmod run modkit/skills/gfmod-weapon/scripts/drop_weapon.py -- 1951    # 在脚下掉一把（-- [武器号] [grade=品质]），只在对局里
+```
+
+日志关键字 `GFDIAG fire …`（客户端 `fire action / fan / node init / projectile … / charge / beam / template-row / attr-error`，逻辑层 `fire logic …`），
+含义表见 [weapon_fire.md「诊断」](../../docs/weapon_fire.md)。示例：`modkit/examples/example_ricochet`（回弹炮、三连发射线枪）。

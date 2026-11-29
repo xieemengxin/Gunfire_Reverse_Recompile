@@ -32,3 +32,7 @@ reverse_bin/*.til
 .DS_Store
 __pycache__/
 *.pyc
+
+# Claude Code：子任务的工作副本与本机设置（.claude/skills/ 是指向 modkit/skills/ 的软链接，入库）
+.claude/worktrees/
+.claude/settings.local.json

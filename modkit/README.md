@@ -12,6 +12,7 @@
 | `probe/` | 一次性探针插件（确认游戏侧事实用） |
 | `dev/` | 远程部署/启动脚本 `win.sh`、demo 打包、BepInEx 补丁 |
 | `docs/` | 武器表清单、demo 测试说明 |
+| `skills/` | 给编码代理的 agent skills（每个领域一个：规范要点、参考文件、配套脚本）；仓库根 `AGENTS.md` 是入口，`gfmod skills install <项目>` 装进别的项目 |
 
 ## 写一个 mod
 
@@ -103,7 +104,7 @@ class AcidJuggernaut:
 - 招式的技能用 `@skill(host="monster")`（号段 46000–49999，怪物 AI 施放、服务器校验）：节点的 `at / toward`（`self / target / aim / cast_target / target_ground / front / muzzle / prev_end`）、
   `range / interruptible / backswing / repeat_from`、`node.MonsterDash`、表现步骤 `monster_anim`（`gfmod build` 按骨架的动画触发器词表核对）/ `telegraph`（地面预警圈）/ `camera_shake`（附近的英雄震屏）。
   见 `modkit/docs/skill_from_scratch.md`「怪物技能」。
-- 放进关卡：线路刷怪区 `AssignSID` 写该周目 / 幕刷怪池里有的原版 BaseSID、`CustomAI[BaseSID].MonsterSID` 写新怪；开发时 `gfmod run examples/dev_scripts/spawn_monster.py` 直接刷在面前，
+- 放进关卡：线路刷怪区 `AssignSID` 写该周目 / 幕刷怪池里有的原版 BaseSID、`CustomAI[BaseSID].MonsterSID` 写新怪；开发时 `gfmod run modkit/skills/gfmod-monster/scripts/spawn_monster.py -- 40101` 直接刷在面前，
   `check_monster.py` 查登记、PFAI 与场景里每只的阶段 / 冷却。
 - 示例：`modkit/examples/example_brute`（"酸蚀重甲"：荒漠泰坦的骨架，震地重锤 / 腐蚀弹 / 半血后的冲撞，第 1 幕第 1 关序的一个关卡里必刷一只）。
   全部机制、限制、日志与风险见 `modkit/docs/monster_from_scratch.md`。
@@ -170,7 +171,7 @@ class Sturdy:
 - 修正项：`"节点名.参数"`、`cooldown`、`charges`、`charge_time`、`hold_move_scale`、`aim.<参数>`，以及 `{"resource": id, "param": "gain"}`；值 = 基础 × mul + add，夹到参数范围。
   技能回调里用 `gfmod.awaken_level(skill, sid)` 查等级，`gfmod.resource_value / resource_add`、`fx.shield / fx.refund_cooldown / fx.victim` 写效果。
 - 金杯三选一会抽到它们（每局金杯实例里注入英雄 Career 的抽取表），客户端从游戏自己的觉醒等级表读等级。示例 `example_brawler`（三棵树 12 个觉醒 + 5 条等级被动）；
-  登记点、两层生效方式与依据见 `modkit/docs/hero_from_scratch.md`「觉醒」「英雄等级被动」。自检：`examples/dev_scripts/check_awakens.py`、`grant_awaken.py`。
+  登记点、两层生效方式与依据见 `modkit/docs/hero_from_scratch.md`「觉醒」「英雄等级被动」。自检：`modkit/skills/gfmod-hero/scripts/` 的 `check_awakens.py`、`grant_awaken.py`。
 
 ## 从零写主动技能（`@skill`）
 
@@ -239,7 +240,7 @@ class RicochetCannon:
 - `per_trajectory = True` 按武器弹丸数（`Trajectory`，300 = 三发）建多条节点链；新原语 `Projectile`（抛射 / 反弹 / 引信）、`Charge`（kind="charge"）、`Beam`（kind="continuous"），
   RayCast 加 `speed`（< 500 有飞行时间）与 `visual` / `trail`，DirectPos 加 `explosion`；表现步骤 `weapon_anim`、`at="muzzle"`、`for="all"`（队友也看得到，武器技能缺省）。
 - 示例 `modkit/examples/example_ricochet`（回弹炮、三连发射线枪）；`template` 与 `base` 的区别、两层的做法、日志判据见 `modkit/docs/weapon_fire.md`；
-  自检 `gfmod run examples/dev_scripts/check_weapon_fire.py`，测试时 `drop_weapon.py` 在脚下掉一把。
+  自检 `gfmod run modkit/skills/gfmod-weapon/scripts/check_weapon_fire.py`，测试时 `drop_weapon.py -- <武器号>` 在脚下掉一把。
 
 ## 被动与状态（`@passive` / `@state`）
 
@@ -276,7 +277,7 @@ class Ember:
   `fx.shield`（回护盾，面板数）、`fx.overshield(目标, 面板数, 秒)`（临时护盾：游戏的过量护盾，到期收回没被打掉的部分）、`fx.is_controlled(受击者)`（本平台的击飞 / 击退 / 击晕）；
   `@on(..., cooldown=4, cooldown_group="g")` 同组处理器共用内置冷却。数值单位：属性的 `add` 是内部单位（生命 / 护盾 / 护甲 = 面板 ×100），效果函数是面板数。
 - 示例 `modkit/examples/example_ember`；事件词表、两层登记点与依据、单位、生命周期、实机日志判据见 `modkit/docs/passive_and_state.md`。
-  自检：`examples/dev_scripts/check_effects.py`、`grant_passive.py`、`add_state.py`。
+  自检：`modkit/skills/gfmod-effects/scripts/` 的 `check_effects.py`、`grant_passive.py`、`add_state.py`。
 
 ## 初始武器带铭刻（基础武器 `inscribable=True`）
 
@@ -313,4 +314,4 @@ python3 -m pytest modkit/sdk/tests -q
 调试用：在运行中的游戏逻辑层执行任意 Python。独立的 BepInEx 插件 `GFMod.DevConsole`（`devconsole/`，`gfmod install-devtools <游戏目录>` 安装；缺省关闭，
 `Dev.Console = true` 或标记文件 `BepInEx/gfmod/dev_console` 开启）：游戏内 F8 控制台（输入框、历史、多行、输出滚动 / 复制），
 开发机 `gfmod run 脚本.py --game <游戏目录>` / `gfmod run -c "表达式"`。源码在游戏进程内由 recompiler 库编成字节码，经送码通道直接执行。
-详见 [docs/dev_console.md](docs/dev_console.md)，示例脚本在 `examples/dev_scripts/`，宿主验证在 `devconsole/hosttest/`。
+详见 [docs/dev_console.md](docs/dev_console.md)，示例脚本在各 skill 的 `scripts/`（`skills/gfmod-*/scripts/`），宿主验证在 `devconsole/hosttest/`。

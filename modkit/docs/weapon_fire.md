@@ -1,6 +1,6 @@
 # 从零的武器技能与从零的武器（`@skill(kind=...)` / `@weapon(template=...)`）
 
-示例：`modkit/examples/example_ricochet`（回弹炮、三连发射线枪）。自检脚本：`examples/dev_scripts/check_weapon_fire.py`、`drop_weapon.py`。
+示例：`modkit/examples/example_ricochet`（回弹炮、三连发射线枪）。自检脚本：`modkit/skills/gfmod-weapon/scripts/` 的 `check_weapon_fire.py`、`drop_weapon.py`（用法见 `gfmod-weapon` skill）。
 
 ## 分工：原版管输入，技能只管"一枪"
 

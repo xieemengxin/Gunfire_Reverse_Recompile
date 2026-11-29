@@ -1,0 +1,102 @@
+---
+name: gfmod-workflow
+description: GFMod mod 开发的总流程与规范。新建 mod、写 mod.json、选号（号段总表、查占用与空号）、gfmod build / install / 启动游戏 / 读启动回报与日志、开发控制台 gfmod run（含 -- 参数）、gfmod pack 打包发布与市场接口、创意工坊启用禁用时使用；做任何 GFMod 内容之前先读它。
+---
+
+# GFMod 开发总流程
+
+GFMod 是《枪火重生》（Unity 2018.4 IL2CPP）的玩家 mod 工具包，只用于离线单机与全员同 mod 的自建联机。两层：
+**逻辑层**——mod 作者写 Python 声明，SDK 编成游戏解释器（Python 3.6）的 pyc，由运行时 `gfmod` 包登记进游戏的表；
+**客户端**——BepInEx 插件（`modkit/loader/`）按构建产物 `client.json` 补客户端表、拦资源、做表现。
+
+下文 `gfmod` 指 `modkit/sdk/gfmod`（相对仓库根）；文中的相对路径都相对本文件所在的 `modkit/skills/gfmod-workflow/`。
+
+## 硬规则（所有 skill 共用）
+
+1. **新内容只走"从零"路径，不顶替原版 ID。** mod 内容在任何一层都用自己的号（自己的号段、自己的表行），
+   不得让它以原版的 ID 出现（换成原版 `m_SID`、客户端临时换 SID、技能别名、存档 / 战绩里写成原版号、以原版号的身份进表或进池）。
+   **借用只限模板、模型、动画、特效 / 表现资源**（例：`@weapon(template=…)` 借外形与动作、`@monster(skeleton=…)` 借模型与动画、导出原版模型再改）。
+   `@hero(base=…)`、`@weapon(base=…)`、`@attack(base=…)`、`@monster(base=…)` 这类克隆式声明不是正式流程，新内容不要用（平台正在移除它们，见 `gfmod-platform-dev` 硬规则 1）。
+2. **新增与修改分开**：新内容自带完整资源；改原版内容用单独的修改声明（如 `@patch_weapon`），不靠"克隆再改"。
+3. 装饰器参数必须是**字面量**（SDK 静态读取，不执行你的代码）；写在回调里的数值放文件顶部的表。
+4. 逻辑层代码跑在游戏的 **Python 3.6**：不要用 3.7+ 语法（`:=`、`dataclasses`、f-string 里的 `=` 等）；文本 `open` 一律写 `encoding='utf-8'`。
+5. 文本字段是 `{语言代号: 文本}`：`SimpleCN`、`TraditionCN`、`English`、`Japanese` …（游戏文本表的后缀）。
+6. 任何一个 mod 加载出错，整套 mod 都不启用，游戏按原版运行；原因在 `report.json` 与 `LogOutput.log`。
+7. 内容里不要用其它作品的角色名或素材名；用户提供的模型、贴图等素材不入库（产物放被 git 忽略的 `modkit/dev/build/`，或做成 `model.json` 里 `"optional": true` 的包）。
+
+## 新建与构建
+
+```bash
+gfmod new mymod                        # 骨架：mod.json + logic/guns.py
+gfmod build mymod -o /tmp/out          # -> /tmp/out/mymod/（mod.json、client.json、logic/*.pyc、assets/…）；打印各类登记的号
+gfmod install /tmp/out/mymod "<游戏目录>"   # 复制到 <游戏目录>/BepInEx/mods/mymod/（先删旧的）
+```
+
+`mod.json` 字段（`id` 必须匹配 `^[a-z][a-z0-9_]*$`）：`id`、`name`、`version`、`author`、`description`、`homepage`（http(s)://）、`preview`（缺省 `preview.png`）、`requires`（依赖的 mod id）。
+详见 [workshop_ui.md「mod.json 元数据」](../../docs/workshop_ui.md)。分发的是构建产物；联机按产物文件内容算指纹，双方的包必须一致（`optional` 资源包除外）。
+
+选号：先看 [reference/ids.md](reference/ids.md)（号段总表），再用 `scripts/list_ids.py` 查占用、找空号。
+
+## 装机、启动、看回报（测试机）
+
+测试机安全边界：只往游戏目录的 `BepInEx/` 下新增或修改文件；游戏只用 `modkit/dev/win.sh launch / kill` 启停；不动游戏自带文件、其它程序与系统设置。
+
+一条命令（构建 → 等游戏退出 → 安装 → 删回报 → 启动 → 等回报 → 查判据）：
+
+```bash
+modkit/skills/gfmod-workflow/scripts/deploy.sh modkit/examples/example_brawler            # 可给多个 mod 目录
+modkit/skills/gfmod-workflow/scripts/deploy.sh --loader --game "<SMB 挂载的游戏目录>" mymod  # 连加载器一起重建部署
+```
+
+选项见 `deploy.sh --help`（`--devtools` 装开发控制台、`--no-launch`、`--wait`、`--keep <日志目录>`）。它复用 `modkit/dev/win.sh`（`deploy / launch / kill / running / cat / exists`；
+SMB 读有缓存，刚写的文件用 `win.sh cat` 经 ssh 读）。启动后游戏停在公告页，要用户手动点"确认"进大厅；局内实机检查交给用户。
+
+**启动判据**（`scripts/check_log.py --dir <日志目录> --mods <id,...>` 自动查；排查见 `gfmod-debug`）：
+- `BepInEx/gfmod/report.json` 出现且 `ok` 为 true（false 时 `stage` + `error` 是 traceback 原文）；
+- `BepInEx/LogOutput.log` 没有 `PATCHFAIL`、`[Error`，没有属于本 mod 的 `GFDIAG res-miss … owner=<id>`、没有 `shader-missing` / `bundle-failed`；
+- `BepInEx/gfmod/runtime.log`（逻辑层）没有 `logic-error` / Traceback。
+
+## 开发控制台：`gfmod run`
+
+在运行中的游戏逻辑层执行 Python（调试用；独立插件 `GFMod.DevConsole`，缺省关闭）。装：`modkit/loader/build.sh && modkit/devconsole/build.sh && gfmod install-devtools <游戏目录>`；
+开：BepInEx 配置 `Dev.Console = true` 或建空文件 `BepInEx/gfmod/dev_console`，重启游戏；游戏内 F8 打开控制台。
+
+```bash
+export GFMOD_GAME_DIR="<游戏目录>"                    # 或每次 --game
+gfmod run -c "1 + 1"                                  # 单行：表达式的值回显
+gfmod run modkit/skills/gfmod-monster/scripts/spawn_monster.py -- 40101 count=3 dist=10
+```
+
+- `--` 之后是**脚本参数**：开发机先写 `exec/args/<名字>.json` 再投递脚本；脚本里用预置的 `arg(位置或名字, 缺省)` 读（按缺省值的类型转 int / float / bool / str；
+  `名字=值` 形式按名字取，其余按位置），原始字符串列表在 `ARGS`。没给参数时 `ARGS == []`，`arg` 返回缺省值——所以同一个脚本在 F8 里粘贴也能跑。
+- 命名空间跨次保留（像 REPL），`reset()` 清空；预置名只有 `gfmod`、`sys`、`reset`、`arg`、`ARGS`。脚本出错退出码 1，等不到结果（`--timeout`，缺省 30 秒）退出码 2 并撤回投递。
+- 各领域的自检 / 调试脚本在对应 skill 的 `scripts/` 里（不带 `#!` 的是游戏内脚本，用 `gfmod run`；带 `#!` 的是开发机工具）。
+- 机制与实机判据：[dev_console.md](../../docs/dev_console.md)。
+
+## 打包发布与创意工坊
+
+- `gfmod pack <build/id>... -o <市场目录>`：打成市场 zip（根目录恰好一个 `<id>/`，只允许数据类扩展名，`.py .dll .exe` 等一律拒绝）+ `ModVersion` JSON，并更新索引；
+  `gfmod market-index <市场目录>` 重建索引；`gfmod market-serve <市场目录> --port 8787` 是只监听 127.0.0.1 的本机模拟服务端。接口约定 [workshop_api.md](../../docs/workshop_api.md)。
+- 游戏内"创意工坊"（主界面"设置"下的入口，热键 `Workshop.OpenKey`，缺省 F6）：列表 / 详情 / 启用禁用（写 `BepInEx/gfmod/mods_enabled.json`，**重启后生效**；
+  启用连带依赖，依赖被禁用的 mod 不加载）、市场页下载安装。详见 [workshop_ui.md](../../docs/workshop_ui.md)。
+
+## 按任务读哪个 skill
+
+| 要做的事 | skill |
+|---|---|
+| 武器（从零模板武器、开火技能、模型、修改原版武器） | `gfmod-weapon` |
+| 主动技能 `@skill`、形态 `@mode`、资源条 `@resource` | `gfmod-skill` |
+| 英雄（从零）、觉醒、等级被动、英雄模型与动作 | `gfmod-hero` |
+| 被动 `@passive`、状态 `@state`、`gfmod.fx` 效果函数 | `gfmod-effects` |
+| 怪物（全新种类）、怪物技能与 AI | `gfmod-monster` |
+| 关卡、地图、幕 | `gfmod-level` |
+| 日志关键字、故障排查、截图诊断 | `gfmod-debug` |
+| 改平台本身（加载器 / 运行时 / SDK） | `gfmod-platform-dev` |
+
+## 脚本
+
+| 脚本 | 做什么 |
+|---|---|
+| `scripts/deploy.sh` | 装机助手（见上） |
+| `scripts/check_log.py` | 读 report.json / LogOutput.log / runtime.log 给出判据结论 |
+| `scripts/list_ids.py` | 列 mod 已占用的号、查重号与越界、找空号 |

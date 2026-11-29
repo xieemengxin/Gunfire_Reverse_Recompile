@@ -21,7 +21,7 @@ try:
     for _root in _roots:
         _f = _os.path.join(_root, 'BepInEx', 'gfmod', 'session.json')
         if _os.path.isfile(_f):
-            with open(_f, 'r') as _fh:
+            with open(_f, 'r', encoding='utf-8') as _fh:
                 _session = _json.loads(_fh.read())
             break
     if _session is None:
@@ -45,7 +45,7 @@ except Exception:
 
 if _session is not None and _session.get('report_path'):
     try:
-        with open(_session['report_path'], 'w') as _fh:
+        with open(_session['report_path'], 'w', encoding='utf-8') as _fh:
             _fh.write(_json.dumps(_report))
     except Exception:
         pass
