@@ -5,6 +5,8 @@
 # 客户端（加载器）按 client.json 里同一份节点图建同号节点、做表现、负责按键与技能栏。
 # 武器技能（kind = shoot / charge / continuous，docs/weapon_fire.md）：CPerform 改用 cl_perform.attack 的 CPerform / CChargePerform / CContinuousPerform，
 # 由原版射击方式类按武器槽的 HitSkillType 驱动（不绑键、不参与 @skill 之间的阻塞）；节点参数可绑定武器属性（W）、可按弹丸数分链（per_trajectory）。
+# 怪物技能（host = monster，docs/skill_from_scratch.md「怪物技能」）：CPerform 基于 cl_perform.monsterpf（PF_TYPE_MONSTERACT），由怪物 AI 施放、服务器校验，
+# 节点在 InitSuccess 里直接 EnableCtrl（-> 原语的 InitTraceServer），位置按节点的 at / toward / offset 取。
 import sys
 import traceback
 import types
@@ -18,14 +20,15 @@ SKILL_PKG = 'gfmods_gen.skill'
 OURS = '_gfmod'
 LOGIC_BASE = {'WinkPos': 'WinkPosCartoon', 'DirectPos': 'DirectPosCartoon', 'Timer': 'TimerCartoon', 'RayCast': 'RayCastCartoon',
               'JumpCrash': 'JumpCrashCartoon', 'JumpAttack': 'JumpAttackCartoon', 'Projectile': 'ThrowByPowerCartoon',
-              'Charge': 'ChargeCartoon', 'Beam': 'CastingRayCartoon'}
+              'Charge': 'ChargeCartoon', 'Beam': 'CastingRayCartoon', 'MonsterDash': 'MonsterDashCartoon'}
 # 不许在技能类里覆盖的 CPerform 属性：类型、动作表由生成器决定
 FIXED_ATTRS = ('m_SID', 'm_PFType', 'm_ActionInfo', 'm_HaltActionInfo', 'm_EndActionInfo', 'm_ExtPerform', 'm_Name')
 SKIP_ATTRS = ('__dict__', '__weakref__', '__qualname__', '__module__', '__doc__')
 CACHE_KEY = '_gfmod'
 JUMPATTACK_FINAL = 1.0      # JumpAttack 的 finalSpeed：两层取同一个值；逻辑层把它当 UpSpeed（非零 -> 冲刺检查不限时长）
 RAY_SPEED = S.RAY_HITSCAN     # 射线缺省速度（客户端用命中扫描 CRT_EXTCHECK_ONE_DISTANCE，一帧打完；两层取同一个值）
-PROJECTILE_G = 20.0          # Projectile 的 gravity 换成逻辑层 vAccelerate 时用的场景重力（逻辑层客户端校验时不模拟弹道，只记下；客户端按本机 Physics.gravity 换算）
+PROJECTILE_G = S.GAME_GRAVITY  # Projectile 的 gravity 换成逻辑层 vAccelerate 时用的场景重力：cl_only.GAME_GRAVITY = -18（原版 p7138 直飞写 (0, 18, 0)）；
+                               # 英雄技能（客户端校验）逻辑层不模拟弹道、只记下，怪物技能（服务器校验）的刚体弹按它飞
 DIAG_MAX = 20
 
 g_DiagCount = {}
@@ -94,6 +97,10 @@ class EventTrigger(Primitive):   # 预留
     _gf_kind = 'EventTrigger'
 
 
+class MonsterDash(Primitive):    # 怪物冲锋（只用于 @skill(host="monster")）
+    _gf_kind = 'MonsterDash'
+
+
 class NodeApi(object):
     """gfmod.node：既是 @attack 派生技能里"按节点号取另一个节点类"的函数 node(cls, number)，也提供 @skill 的节点原语 node.WinkPos 等。"""
     WinkPos = WinkPos
@@ -107,6 +114,7 @@ class NodeApi(object):
     Beam = Beam
     PowerJump = PowerJump
     EventTrigger = EventTrigger
+    MonsterDash = MonsterDash
 
     def __call__(self, cls, number):
         from . import _apply
@@ -135,14 +143,16 @@ def _func_of(v):
     return None, False
 
 
-def _collect_node(sid, sName, oInner):
+def _collect_node(sid, sName, oInner, sHost='hero'):
     sKind = oInner._gf_kind
     sWhere = 'skill %d node %s' % (sid, sName)
     if len(oInner.__bases__) != 1 or not issubclass(oInner.__bases__[0], Primitive):
         raise ValueError('%s: a node must derive from exactly one gfmod.node primitive' % sWhere)
     dParams, oCharge, oShow, dCallbacks, dHelpers = {}, None, None, {}, {}
-    dSpec = dict(S.PRIMITIVES.get(sKind, {}))
-    dSpec.update(S.NODE_COMMON)
+    try:
+        dSpec = dict.fromkeys(S.node_param_names(sKind, sHost, sWhere))
+    except S.SpecError as e:
+        raise ValueError(str(e))
     for k, v in oInner.__dict__.items():
         if k in SKIP_ATTRS or (k.startswith('__') and k.endswith('__')):
             continue
@@ -162,8 +172,8 @@ def _collect_node(sid, sName, oInner):
         else:
             raise ValueError('%s: unknown parameter %r (parameters of %s: %s)' % (sWhere, k, sKind, ', '.join(sorted(dSpec))))
     try:
-        dFixed, dCharge = S.check_node(sWhere, sKind, dParams, oCharge)
-        dShow = S.check_show(sWhere, oShow, S.SHOW_EVENTS_NODE)
+        dFixed, dCharge = S.check_node(sWhere, sKind, dParams, oCharge, sHost)
+        dShow = S.check_show(sWhere, oShow, S.SHOW_EVENTS_NODE, sHost, sKind)
     except S.SpecError as e:
         raise ValueError(str(e))
     return {'name': sName, 'kind': sKind, 'fixed': dFixed, 'charge': dCharge, 'show': dShow,
@@ -176,10 +186,20 @@ def collect(decl):
         return decl['spec']
     iSID = decl['sid']
     dMeta = decl['meta']
-    if isinstance(iSID, bool) or not isinstance(iSID, int) or not S.SKILL_SID_MIN <= iSID <= S.SKILL_SID_MAX:
-        raise ValueError('skill sid %r out of range %d-%d' % (iSID, S.SKILL_SID_MIN, S.SKILL_SID_MAX))
+    try:
+        sHost = S.check_host('skill %r' % (iSID,), dMeta.get('host', 'hero'))
+    except S.SpecError as e:
+        raise ValueError(str(e))
+    bMonster = sHost == 'monster'
+    iLo, iHi = (S.MONSTER_SKILL_SID_MIN, S.MONSTER_SKILL_SID_MAX) if bMonster else (S.SKILL_SID_MIN, S.SKILL_SID_MAX)
+    if isinstance(iSID, bool) or not isinstance(iSID, int) or not iLo <= iSID <= iHi:
+        raise ValueError('skill sid %r out of range %d-%d%s' % (iSID, iLo, iHi, ' (host="monster")' if bMonster else ''))
     if dMeta.get('name') is None:
         raise ValueError('skill %d: name is required' % iSID)
+    try:
+        dHostMeta = S.check_skill_host_meta('skill %d' % iSID, sHost, dMeta)
+    except S.SpecError as e:
+        raise ValueError(str(e))
     try:
         sKind = S.check_kind('skill %d' % iSID, dMeta.get('kind', 'active'))
     except S.SpecError as e:
@@ -221,7 +241,7 @@ def collect(decl):
         if isinstance(v, type):
             if not issubclass(v, Primitive):
                 raise ValueError('skill %d: inner class %s must derive from a node primitive (node.WinkPos / node.DirectPos / node.Timer)' % (iSID, k))
-            lNodes.append(_collect_node(iSID, k, v))
+            lNodes.append(_collect_node(iSID, k, v, sHost))
         elif k == 'show':
             oShow = v
         elif k in S.SKILL_CALLBACKS:
@@ -269,8 +289,10 @@ def collect(decl):
             if dNode['charge']:
                 raise ValueError('skill %d node %s: charge needs hold=True on @skill' % (iSID, dNode['name']))
     try:
-        dShow = S.check_show('skill %d' % iSID, oShow, S.SHOW_EVENTS_SKILL)
+        dShow = S.check_show('skill %d' % iSID, oShow, S.SHOW_EVENTS_SKILL, sHost)
         S.check_hold_show('skill %d' % iSID, dShow, bool(bHold) or dAim is not None)
+        iRepeat = S.check_monster_nodes('skill %d' % iSID, [(d['name'], d['kind'], d['fixed']) for d in lNodes],
+                                        dHostMeta['repeat_from']) if bMonster else None
     except S.SpecError as e:
         raise ValueError(str(e))
     oBase = dAttrs.get('m_BaseAttrData', {})
@@ -280,7 +302,9 @@ def collect(decl):
                     'cooldown': float(fCool), 'hold': bHold, 'charge_time': float(fChargeTime),
                     'charges': iCharges, 'interval': float(fInterval), 'cost': dCost, 'aim': dAim,
                     'blocking': fBlock, 'cancel_by': lCancelBy, 'hold_move_scale': fMoveScale,
-                    'kind': sKind, 'per_trajectory': bool(bPerTraj)}
+                    'kind': sKind, 'per_trajectory': bool(bPerTraj),
+                    'host': sHost, 'range': dHostMeta['range'], 'interruptible': dHostMeta['interruptible'],
+                    'backswing': dHostMeta['backswing'], 'repeat_from': dHostMeta['repeat_from'], 'repeat_index': iRepeat}
     return decl['spec']
 
 
@@ -732,6 +756,8 @@ def _weapon_value(cls, oSkill, sName):
 def node_values_of(cls, oSkill, fCharge):
     """节点在这次施放下的全部参数：声明值按蓄力插值、W(...) 换成武器属性，再乘上施放者觉醒的修正（客户端 SkillMath.Value + AwakenMath 同一公式）。"""
     dVals = S.resolve_w(S.node_values(cls._gf_fixed, cls._gf_charge, fCharge), lambda a: _weapon_attr(oSkill, a))
+    if getattr(cls, '_gf_host', 'hero') == 'monster':
+        return dVals         # 怪物技能没有觉醒修正
     try:
         from . import _awaken
         oHero = oSkill.GetAttack() if hasattr(oSkill, 'GetAttack') else None
@@ -815,6 +841,203 @@ def fire_diag(key, text, limit=DIAG_MAX):
     _log.write('GFDIAG fire %s' % text)
 
 
+# ---- 怪物技能（host="monster"）：服务器校验的节点 ----
+def mdiag(key, text, limit=DIAG_MAX):
+    n = g_DiagCount.get('mskill-' + key, 0)
+    if n >= limit:
+        return
+    g_DiagCount['mskill-' + key] = n + 1
+    _log.write('GFDIAG mskill %s' % text)
+
+
+def _fmt(v):
+    try:
+        return '(%.2f, %.2f, %.2f)' % (float(v[0]), float(v[1]), float(v[2]))
+    except Exception:
+        return '-'
+
+
+def _same_flat(a, b):
+    return a is None or b is None or ((a[0] - b[0]) ** 2 + (a[2] - b[2]) ** 2) < 1e-6
+
+
+def _attacker_facing(oSkill):
+    try:
+        v = oSkill.GetAttack().GetFacing()
+        if _norm_flat(v) is not None:
+            return _norm_flat(v)
+    except Exception:
+        pass
+    return (0.0, 0.0, -1.0)
+
+
+def _cur_cartoon(oSkill, cls):
+    """正在跑的这个节点的节点数据（游戏在 Update / DelayInit 里设好当前节点）；对不上时按节点类在 m_Cartoon 里找最近的一个。"""
+    try:
+        d = oSkill.GetCurCartoon()
+    except Exception:
+        d = None
+    if isinstance(d, dict) and d and (d.get('cls') is cls or (isinstance(d.get('ID'), int) and d['ID'] >> 8 == cls.m_SID)):
+        return d
+    for d in reversed(list((getattr(oSkill, 'm_Cartoon', None) or {}).values())):
+        if isinstance(d, dict) and d.get('cls') is cls:
+            return d
+    return None
+
+
+def _prev_end(oSkill, oPrev):
+    """at / toward = "prev_end"：上一个节点的终点。下一个节点在上一个的 End 里建（那时上一个还在节点栈里），游戏的 GetEndPositionInCrt 读它的 Final / CurPos；
+    Timer 与 MonsterDash 的节点数据里没有这两个键（会 KeyError）：Timer 取它自己 at / toward 定下的点，MonsterDash 取怪物冲完后此刻的位置。返回 (位置, 来源)。"""
+    A = _game('cl_action')
+    if oPrev is None:
+        return tuple(A.CrtArgSelfPos(oSkill)), 'self(no-prev)'
+    if oPrev._gf_kind == 'MonsterDash':
+        return tuple(A.CrtArgSelfPos(oSkill)), 'self-after-dash'
+    vMine = _cache(oSkill).setdefault('ends', {}).get(oPrev.m_SID)
+    if oPrev._gf_kind == 'Timer':
+        if vMine is not None:
+            return tuple(vMine), 'timer-point'
+        return tuple(A.CrtArgSelfPos(oSkill)), 'self(timer-without-point)'
+    try:
+        return tuple(A.GetEndPositionInCrt(oSkill, oPrev.m_SID)), 'game'
+    except Exception:
+        if vMine is not None:
+            return tuple(vMine), 'node-init'
+        return tuple(A.CrtArgSelfPos(oSkill)), 'self(no-end)'
+
+
+def resolve_position(oSkill, sToken, dCartoon=None, offset=None, oPrev=None):
+    """怪物技能的位置词 -> 世界坐标（cl_action 的 CrtArg*，与原版怪物技能同一组取法）。front / muzzle 的 offset 是 (右, 上, 前) 米。"""
+    A = _game('cl_action')
+    if sToken == 'self':
+        return tuple(A.CrtArgSelfPos(oSkill))
+    if sToken == 'target':
+        return tuple(A.CrtArgTargetPos(oSkill))
+    if sToken == 'aim':
+        return tuple(A.CrtArgMissingPos(oSkill, 0))
+    if sToken == 'cast_target':
+        return tuple(A.CrtArgSkillEndPos(oSkill))
+    if sToken == 'target_ground':
+        return tuple(A.CrtArgTargetGroundPos(oSkill))
+    if sToken in S.OFFSET_POSITIONS:
+        lOff = offset if offset is not None else S.MONSTER_DEFAULT_OFFSET[sToken]
+        return tuple(A.CrtArgMonsterMuzzlePos(oSkill, dCartoon if dCartoon is not None else {}, S.monster_offset(lOff)))
+    if sToken == 'prev_end':
+        return _prev_end(oSkill, oPrev)[0]
+    raise ValueError('unknown position %r (one of %s)' % (sToken, ', '.join(S.POSITIONS)))
+
+
+def _dash_end(vStart, vToward, dVals, vFacing):
+    """MonsterDash 的终点（水平，高度取起点）：distance > 0 沿方向冲这么远；否则冲到 toward 点再冲过 overshoot；都夹到 max_distance。"""
+    vDir = _norm_flat((vToward[0] - vStart[0], 0.0, vToward[2] - vStart[2])) or vFacing
+    if dVals['distance'] > 0:
+        fLen = dVals['distance']
+    else:
+        fLen = ((vToward[0] - vStart[0]) ** 2 + (vToward[2] - vStart[2]) ** 2) ** 0.5 + dVals['overshoot']
+    fLen = min(fLen, dVals['max_distance'])
+    return (vStart[0] + vDir[0] * fLen, vStart[1], vStart[2] + vDir[2] * fLen), fLen
+
+
+def _monster_server_init(cls, oSkill, dCartoon, dVals):
+    """怪物技能节点的服务器分支：按 at / toward 取位置，调 EnableCtrl（-> 原语的 InitTraceServer；时间 1/100 秒、速度 米/秒、角度 整度）。"""
+    iSID, sKind, iID = cls._gf_sid, cls._gf_kind, dCartoon.get('ID')
+    oPrev = cls._gf_prev
+    dState = _cache(oSkill)
+
+    def pos(sToken):
+        return None if sToken is None else resolve_position(oSkill, sToken, dCartoon, dVals.get('offset'), oPrev)
+
+    vAt, vTo = pos(dVals.get('at')), pos(dVals.get('toward'))
+    sExtra = ''
+    if sKind == 'Timer':
+        tArgs, dKw = _logic_args(sKind, dVals)
+        if vAt is not None or vTo is not None:
+            dSend = {}
+            if vAt is not None:
+                dSend['Start'] = vAt
+            if vTo is not None:
+                dSend['End'] = vTo
+            oSkill.Send(iID, dSend)          # 只用节点数据协议里有的键（netdata.g_Proto）：客户端的 telegraph 按它定位
+            dState.setdefault('ends', {})[cls.m_SID] = vTo if vTo is not None else vAt
+            mdiag('telegraph-%d-%d' % (iSID, cls.m_SID), 'telegraph-send sid=%d node=%d id=%s start=%s end=%s' % (iSID, cls.m_SID, iID, _fmt(vAt), _fmt(vTo)))
+        cls.EnableCtrl(oSkill, *tArgs, **dKw)
+    elif sKind == 'DirectPos':
+        tArgs, dKw = _logic_args(sKind, dVals)
+        vEnd = vTo
+        if dVals.get('shape') in S.SECTOR_SHAPES and _same_flat(vAt, vTo):
+            # 扇形的方向是 End - Start；两点重合时游戏直接 Over（crt_directpos.py:163）：退到怪物朝向
+            vF = _attacker_facing(oSkill)
+            vEnd = (vAt[0] + vF[0], vAt[1], vAt[2] + vF[2])
+            sExtra = ' facing-fallback=1'
+        dState['geo'][cls.m_SID] = (tuple(vAt), _norm_flat((vEnd[0] - vAt[0], 0, vEnd[2] - vAt[2])))
+        if dState['geo'][cls.m_SID][1] is not None:
+            dState['dir'] = dState['geo'][cls.m_SID][1]
+        dState.setdefault('ends', {})[cls.m_SID] = vAt
+        cls.EnableCtrl(oSkill, vAt, vEnd, *tArgs, **dKw)
+    elif sKind == 'RayCast':
+        tArgs, dKw = _logic_args(sKind, dVals)
+        dState['geo'][cls.m_SID] = (tuple(vAt), _norm_flat((vTo[0] - vAt[0], 0, vTo[2] - vAt[2])))
+        dState.setdefault('ends', {})[cls.m_SID] = vTo
+        cls.EnableCtrl(oSkill, vAt, vAt, vTo, *tArgs, **dKw)     # (Start, ShowStart, End, pierce, distance, speed)：ShowStart = 出手点（= MuzzlePos 时不另发 Start，客户端收 CheckStart）
+    elif sKind == 'Projectile':
+        tArgs, dKw = _logic_args(sKind, dVals)
+        vDir = (vTo[0] - vAt[0], vTo[1] - vAt[1], vTo[2] - vAt[2])
+        if abs(vDir[0]) + abs(vDir[1]) + abs(vDir[2]) < 1e-6:
+            vDir = _attacker_facing(oSkill)
+        if dVals.get('lob'):
+            # 抛物线：水平速度 speed、竖直加速度 = -gravity，落在 toward（原版 p7107 的 CrtArgSetParabolaSpeed，它把 SpeedVector 写进节点数据，InitTraceServer 直接用）
+            vDir = tuple(_game('cl_action').CrtArgSetParabolaSpeed(oSkill, dCartoon, vAt, vTo, dVals['speed'], -dVals['gravity']))
+        vAccel = S.monster_accel(dVals['gravity'])
+        dKw['ignoreMonster'] = True       # 与别的怪物的接触是 INVALID（只反弹），刚体层用 PXLAYER_RBULLET_NOMONS 不碰怪物
+        dState.setdefault('ends', {})[cls.m_SID] = vTo
+        sExtra = ' speed=%.1f accel=%s bounces=%d fuse=%d lob=%s' % (dVals['speed'], _fmt(vAccel), dVals['bounces'], tArgs[3], bool(dVals.get('lob')))
+        mdiag('proj-create-%d-%d' % (iSID, cls.m_SID), 'projectile create sid=%d node=%d id=%s start=%s dir=%s%s'
+              % (iSID, cls.m_SID, iID, _fmt(vAt), _fmt(vDir), sExtra))
+        cls.EnableCtrl(oSkill, vAt, vDir, dVals['speed'], tArgs[0], vAccel, *tArgs[2:], **dKw)
+    elif sKind == 'MonsterDash':
+        D = _game('cl_commondefines')
+        oAttack = oSkill.GetAttack()
+        vStart = tuple(oAttack.GetPos()) if oAttack is not None else vAt
+        vEnd, fLen = _dash_end(vStart, vTo, dVals, _attacker_facing(oSkill))
+        # 时长与速度二选一（另一个给 0 由 InitTraceServer 推出）：time > 0 -> (时长, 0)，否则 (0, speed)
+        iTotal, fSpeed = (int(round(dVals['time'] * 100)), 0.0) if dVals['time'] > 0 else (0, dVals['speed'])
+        iTarget = D.OBJ_ENEMY if dVals.get('target') == 'enemy' else D.OBJ_ALL
+        oSkill.Send(iID, {'Start': vStart, 'End': vEnd})
+        dState.setdefault('ends', {})[cls.m_SID] = vEnd
+        dState['geo'][cls.m_SID] = (vStart, _norm_flat((vEnd[0] - vStart[0], 0, vEnd[2] - vStart[2])))
+        if dState['geo'][cls.m_SID][1] is not None:
+            dState['dir'] = dState['geo'][cls.m_SID][1]
+        sExtra = ' len=%.2f total=%d speed=%.1f' % (fLen, iTotal, fSpeed)
+        # Collision=True：总是挂路径检测体（否则不停在英雄身上时不报命中），同一个英雄每个节点只算一次（Hit 里去重）
+        cls.EnableCtrl(oSkill, vEnd, iTotal, int(round(dVals['slide'] * 100)), fSpeed, bool(dVals['push']), Herobreak=bool(dVals['stop_on_hit']),
+                       bWaitOverTime=bool(dVals['full_time']), start=vStart, staticbreak=bool(dVals['stop_on_wall']), targettype=iTarget, Collision=True)
+        vAt, vTo = vStart, vEnd
+    mdiag('init-%d-%d' % (iSID, cls.m_SID), 'init sid=%d node=%d kind=%s id=%s at=%s:%s toward=%s:%s%s'
+          % (iSID, cls.m_SID, sKind, iID, dVals.get('at'), _fmt(vAt), dVals.get('toward'), _fmt(vTo), sExtra))
+
+
+def _projectile_static(cls, oSkill):
+    """怪物物理弹打到景物：服务器不数反弹次数（HitStaticOver 只有"第一次就结束"一种），在这里数；第 bounces + 1 次时按引信到点处理（Trigger + Over），
+    与客户端校验的弹体同一规则（docs/weapon_fire.md）。bounces = 0 由游戏自己结束（hitStaticOver），-1 一直弹到引信。"""
+    dVals = _cache(oSkill)['nodes'].get(cls.m_SID) or cls._gf_fixed
+    dCartoon = _cur_cartoon(oSkill, cls)
+    iKey = dCartoon.get('ID') if dCartoon else cls.m_SID
+    dCount = _cache(oSkill).setdefault('bounce', {})
+    n = dCount[iKey] = dCount.get(iKey, 0) + 1
+    iBounces = dVals.get('bounces', 0)
+    mdiag('proj-bounce-%d-%d' % (cls._gf_sid, cls.m_SID), 'projectile bounce sid=%d node=%d id=%s n=%d bounces=%d'
+          % (cls._gf_sid, cls.m_SID, iKey, n, iBounces), 60)
+    if iBounces == 0:
+        _cache(oSkill).setdefault('proj_end', {})[iKey] = 'static'
+        return
+    if iBounces > 0 and n > iBounces and dCartoon is not None and 'Over' not in dCartoon:
+        _cache(oSkill).setdefault('proj_end', {})[iKey] = 'bounces'
+        cls.Trigger(oSkill)
+        dCartoon['Over'] = 1             # ThrowByPowerCartoon.IsOver 认节点数据里的 Over（同 HitStaticOver / 直接命中的写法）
+        oSkill.Send(iKey, {'Trigger': 1})
+        mdiag('proj-detonate-%d-%d' % (cls._gf_sid, cls.m_SID), 'projectile detonate sid=%d node=%d id=%s reason=bounces n=%d' % (cls._gf_sid, cls.m_SID, iKey, n))
+
+
 def _make_node_class(iSID, iIndex, dNode, sModName):
     oBase = getattr(_game('cl_perform.cartoon.defines'), LOGIC_BASE[dNode['kind']])
     dCb = dNode['callbacks']
@@ -822,7 +1045,8 @@ def _make_node_class(iSID, iIndex, dNode, sModName):
 
     def InitSuccess(cls, oSkill, index, dCartoon):
         try:
-            fCharge = _read_charge(oSkill, dCartoon)
+            bMonster = cls._gf_host == 'monster'
+            fCharge = 0.0 if bMonster else _read_charge(oSkill, dCartoon)
             dVals = node_values_of(cls, oSkill, fCharge)
             if cls._gf_kind in ('WinkPos', 'JumpAttack') and _read_air(oSkill, dCartoon) and 'speed' in dVals:
                 dVals['speed'] *= dVals.get('air_speed_scale', 1.0)       # 客户端报"空中释放"：两层同一个速度
@@ -831,8 +1055,17 @@ def _make_node_class(iSID, iIndex, dNode, sModName):
             iCheck = getattr(oSkill, 'm_CheckType', 0)
             diag('init-%d-%d' % (iSID, cls.m_SID), 'logic InitSuccess sid=%d node=%d kind=%s check=%s charge=%.3f'
                  % (iSID, cls.m_SID, cls._gf_kind, iCheck, fCharge))
+            D = _game('cl_commondefines')
+            if bMonster and not iCheck & D.CRT_CHECK_CLIENT and iCheck & D.CRT_CHECK_SERVER:
+                # 怪物 AI 施放（没有客户端节点数据 -> 服务器校验）：按 at / toward 取位置，直接 EnableCtrl（原版 monsterpf 同一写法）
+                _monster_server_init(cls, oSkill, dCartoon, dVals)
+                return
+            if cls._gf_kind == 'MonsterDash':
+                _log.write('GFDIAG mskill no-server sid=%d node=%d check=%s: MonsterDash only runs server-checked, halting' % (iSID, cls.m_SID, iCheck))
+                oSkill.Halt('gfmod-no-server')
+                return
             tArgs, dKw = _logic_args(cls._gf_kind, dVals)
-            if iCheck & _game('cl_commondefines').CRT_CHECK_CLIENT:
+            if iCheck & D.CRT_CHECK_CLIENT:
                 lMissing = missing_client_keys(oSkill, cls._gf_kind, dCartoon.get('ID'))
                 if lMissing:
                     # 客户端节点没启用（加载器那边在 InitSuccess 里出错、没调 EnableCtrl）：节点数据缺键，游戏的 InitTraceClient 会 KeyError。
@@ -863,6 +1096,13 @@ def _make_node_class(iSID, iIndex, dNode, sModName):
         if sSkip:
             diag('arc-skip-%d-%d' % (iSID, cls.m_SID), 'logic Hit-skip sid=%d node=%d victim=%s reason=%s' % (iSID, cls.m_SID, iVid, sSkip))
             return
+        if cls._gf_kind == 'MonsterDash':
+            # 冲锋的路径检测体每帧都可能报同一个英雄：每个节点（这一次冲锋）每个受击者只算一次
+            dCur = _cur_cartoon(oSkill, cls)
+            seen = _cache(oSkill).setdefault('dash_seen', {}).setdefault(dCur.get('ID') if dCur else cls.m_SID, set())
+            if iVid in seen:
+                return
+            seen.add(iVid)
         dHits = _cache(oSkill)['hits']
         dHits[cls.m_SID] = dHits.get(cls.m_SID, 0) + 1
         dChain = _cache(oSkill)['chain_hits']
@@ -879,7 +1119,15 @@ def _make_node_class(iSID, iIndex, dNode, sModName):
 
     def Trigger(cls, oSkill):
         diag('trigger-%d-%d' % (iSID, cls.m_SID), 'logic Trigger sid=%d node=%d' % (iSID, cls.m_SID))
+        if cls._gf_host == 'monster':
+            _cache(oSkill).setdefault('triggered', set()).add(cls.m_SID)
         _call_author(iSID, sNode, 'Trigger', dCb.get('Trigger'), cls, oSkill)
+
+    def HitStatic(cls, oSkill):
+        # 打到景物（游戏在 Update 里按 m_Update['HitStatic'] 调；物理弹出生点在墙里时 InitTraceServer 当场调）
+        _call_author(iSID, sNode, 'HitStatic', dCb.get('HitStatic'), cls, oSkill)
+        if cls._gf_host == 'monster' and cls._gf_kind == 'Projectile' and getattr(oSkill, 'm_CheckType', 0) & _game('cl_commondefines').CRT_CHECK_SERVER:
+            _projectile_static(cls, oSkill)
 
     def Active(cls, oSkill):
         _call_author(iSID, sNode, 'Active', dCb.get('Active'), cls, oSkill)
@@ -891,13 +1139,26 @@ def _make_node_class(iSID, iIndex, dNode, sModName):
         iChain = _cur_loop(oSkill)
         iHits = _cache(oSkill)['chain_hits'].get((cls.m_SID, iChain), 0) if cls._gf_weapon else _cache(oSkill)['hits'].get(cls.m_SID, 0)
         _log.write('GFDIAG skill logic node-end sid=%d node=%d kind=%s chain=%d hits=%d' % (iSID, cls.m_SID, cls._gf_kind, iChain, iHits))
+        if cls._gf_host == 'monster' and cls._gf_kind == 'Projectile':
+            dCur = _cur_cartoon(oSkill, cls)
+            iKey = dCur.get('ID') if dCur else cls.m_SID
+            sWhy = _cache(oSkill).get('proj_end', {}).get(iKey) or ('fuse' if cls.m_SID in _cache(oSkill).get('triggered', ()) else
+                                                                      'hit' if iHits else 'static-or-timeout')
+            mdiag('proj-end-%d-%d' % (iSID, cls.m_SID), 'projectile end sid=%d node=%d id=%s reason=%s hits=%d final=%s'
+                  % (iSID, cls.m_SID, iKey, sWhy, iHits, _fmt((dCur or {}).get('Final', (dCur or {}).get('CurPos')))))
         _call_author(iSID, sNode, 'End', dCb.get('End'), cls, oSkill)
         oNext = cls._gf_next
-        if oNext is None or getattr(oSkill, 'm_HaltRS', None):
+        if getattr(oSkill, 'm_HaltRS', None):
+            return
+        if oNext is None:
+            if cls._gf_chain_end is not None:
+                cls._gf_chain_end(oSkill)
             return
         if oNext._gf_fixed.get('when') == 'after_hit' and iHits == 0:
             # 客户端同一条规则：上一个节点没命中就不建，技能到此结束
             _log.write('GFDIAG skill logic chain-stop sid=%d after node=%d chain=%d (no hit)' % (iSID, cls.m_SID, iChain))
+            if cls._gf_chain_end is not None:
+                cls._gf_chain_end(oSkill)
             return
         if cls._gf_kind == 'Charge' and _cache(oSkill).get('charge_level', 0) <= 0:
             # 原版 ChargeCartoon.OnArrive：蓄力等级为 0（按下立刻松开）不触发，箭不射出；客户端同一条规则
@@ -957,6 +1218,7 @@ def _make_node_class(iSID, iIndex, dNode, sModName):
         'InitSuccess': classmethod(InitSuccess),
         'Hit': classmethod(Hit),
         'Trigger': classmethod(Trigger),
+        'HitStatic': classmethod(HitStatic),
         'Active': classmethod(Active),
         'End': classmethod(End),
         'param': classmethod(param),
@@ -971,6 +1233,9 @@ def _make_node_class(iSID, iIndex, dNode, sModName):
         'chain': classmethod(lambda cls, oSkill: _cur_loop(oSkill)),             # per_trajectory：当前是第几条链（第几发弹丸）
         '_gf_weapon': False,
         '_gf_spawn': None,
+        '_gf_host': 'hero',
+        '_gf_prev': None,
+        '_gf_chain_end': None,          # 怪物技能：节点链走完（最后一个节点结束 / after_hit 没命中而停）时调：repeat_from、后摇
     })
     if dNode['kind'] == 'Charge':
         dBody['OnArrive'] = classmethod(OnArrive)
@@ -992,6 +1257,9 @@ def build(decl):
         setattr(oMod, 'CCartoon%d' % i, oNode)
     for i in range(len(lClasses) - 1):
         lClasses[i]._gf_next = lClasses[i + 1]
+        lClasses[i + 1]._gf_prev = lClasses[i]
+    sHost = dSpec.get('host', 'hero')
+    bMonster = sHost == 'monster'
     oAuthor = decl['cls']
     dCb = dSpec['callbacks']
     oRoot = lClasses[0]
@@ -1004,7 +1272,7 @@ def build(decl):
         """建第 iIndex 个节点：per_trajectory 的分叉节点按游戏的弹丸数（cl_action.GetTrajectory，与客户端 CArgBase.GetTrajectory 同源）建多条链，
         链号 = Init 的 index（= LoopID）；其余节点沿用上一个节点的链号。casting 按 _skillspec.node_casting（两层同值）。"""
         oNode = lClasses[iIndex]
-        iCasting = S.node_casting(sKind, iIndex)
+        iCasting = S.node_casting(sKind, iIndex, sHost, oNode._gf_fixed.get('casting'))
         if bPerTraj and iIndex == iFan:
             try:
                 iRaw = _game('cl_action').GetTrajectory(oSkill)
@@ -1018,15 +1286,65 @@ def build(decl):
             return
         oNode.Init(oSkill, {}, iCasting, iChain)
 
+    def chain_end(oSkill):
+        """怪物技能的节点链走完：repeat_from 时按 AI 给的连发次数（技能缓存 BallisticType，CAgent.Attack 的 Custom）从那个节点再来一遍；
+        都走完了才进后摇（cl_action.StartBackSwing，1/100 秒；原版 p21211 在最后一个节点的 End 里调）。"""
+        A = _game('cl_action')
+        dState = _cache(oSkill)
+        iRepeat = dSpec.get('repeat_index')
+        if iRepeat is not None:
+            try:
+                iTimes = int(A.GetSkillCacheData(oSkill, getattr(_game('cl_commondefines'), 'SKILLCACHE_BALLISTICTYPE', 12)) or 1)
+            except Exception:
+                iTimes = 1
+            iDone = dState.get('repeat_done', 1)
+            if iDone < iTimes:
+                dState['repeat_done'] = iDone + 1
+                for k in range(iRepeat, len(lClasses)):
+                    dState['hits'].pop(k, None)          # after_hit 按这一遍的命中算
+                mdiag('repeat-%d' % iSID, 'repeat sid=%d from=%d pass=%d/%d' % (iSID, iRepeat, iDone + 1, iTimes))
+                spawn(oSkill, iRepeat, 0)
+                return
+        if dSpec.get('backswing', 0) > 0:
+            iTime = int(round(dSpec['backswing'] * 100))
+            try:
+                A.StartBackSwing(oSkill, iTime)
+                mdiag('backswing-%d' % iSID, 'backswing sid=%d time=%d' % (iSID, iTime))
+            except Exception:
+                _log.write('GFDIAG mskill backswing-error sid=%d\n%s' % (iSID, traceback.format_exc()))
+
     for oNode in lClasses:
         oNode._gf_weapon = bWeapon
         oNode._gf_spawn = spawn
+        oNode._gf_host = sHost
+        oNode._gf_chain_end = chain_end if bMonster else None
 
     bCareer = decl['meta'].get('category', 'skill') == 'career'
     bWOut = damage_from_weapon(dSpec)
 
+    bSteady = not dSpec.get('interruptible', True)
+
+    def _steady(oSkill, bOn):
+        # interruptible=False：施放期间免重击 / 免眩晕（原版 p21821：Action 里 AddLogicKey，节点结束 RemoveLogicKey；AddLogicKey 自带技能结束时清）
+        D = _game('cl_commondefines')
+        A = _game('cl_action')
+        try:
+            for iKey in (D.FIGHT3_KEY_IGNORETHUMP, D.FIGHT3_KEY_IGNOREVERTIGO):
+                (A.AddLogicKey if bOn else A.RemoveLogicKey)(oSkill, iLogickey=iKey)
+        except Exception:
+            _log.write('GFDIAG mskill steady-error sid=%d on=%s\n%s' % (iSID, bOn, traceback.format_exc()))
+
     def Action(oSkill):
         diag('action-%d' % iSID, 'logic Action sid=%d' % iSID)
+        if bMonster:
+            # 怪物技能：怪物 AI 施放（CAgent.Attack -> cl_war.UsePerform），冷却 / 距离由 monsterpf.CPerform 与 AI 管；没有形态、资源、技能之间的阻塞
+            mdiag('action-%d' % iSID, 'action sid=%d check=%s vid=%s interruptible=%s' % (
+                iSID, getattr(oSkill, 'm_CheckType', None), (getattr(oSkill, 'm_Base', None) or {}).get('VID'), not bSteady))
+            if bSteady:
+                _steady(oSkill, True)
+            _call_author(iSID, '-', 'Start', dCb.get('Start'), oAuthor, oSkill)
+            spawn(oSkill, 0, 0)
+            return
         if bWOut:
             try:
                 from . import _wdamage
@@ -1063,15 +1381,24 @@ def build(decl):
 
     def End(oSkill):
         diag('skill-end-%d' % iSID, 'logic skill-end sid=%d' % iSID)
-        _unregister_active(oSkill)
+        if bMonster and bSteady:
+            _steady(oSkill, False)
+        if not bMonster:
+            _unregister_active(oSkill)
         _call_author(iSID, '-', 'End', dCb.get('End'), oAuthor, oSkill)
 
     def Halt(oSkill):
         diag('skill-halt-%d' % iSID, 'logic skill-halt sid=%d' % iSID)
-        _unregister_active(oSkill)
+        if bMonster and bSteady:
+            _steady(oSkill, False)
+        if not bMonster:
+            _unregister_active(oSkill)
         _call_author(iSID, '-', 'Halt', dCb.get('Halt'), oAuthor, oSkill)
 
     lCacheIndex = [getattr(_game('cl_commondefines'), 'SKILLCACHE_EXTRATRAJECTORY', 14)] if bPerTraj else []
+    if bMonster:
+        # 同原版 p21011：AI 的连发次数（Custom['BallisticType']）进技能缓存，下发给客户端；repeat_from 读它
+        lCacheIndex = [getattr(_game('cl_commondefines'), 'SKILLCACHE_BALLISTICTYPE', 12)]
 
     def GetSkillCacheIndex():
         # per_trajectory：同原版 p9002，客户端在技能缓存里报"额外弹丸"（Trajectory 的小数部分掷出来的那一发），两层 GetTrajectory 因此同数
@@ -1079,8 +1406,8 @@ def build(decl):
 
     oMod.Action, oMod.End, oMod.Halt, oMod.GetSkillCacheIndex = Action, End, Halt, GetSkillCacheIndex
     D = _game('cl_commondefines')
-    if bWeapon:
-        oMod.CPerform = _weapon_perform(decl, dSpec, sModName, Action, Halt, End)
+    if bWeapon or bMonster:
+        oMod.CPerform = (_monster_perform if bMonster else _weapon_perform)(decl, dSpec, sModName, Action, Halt, End)
         setattr(oMod, OURS, True)
         decl['built'] = oMod
         return oMod
@@ -1175,6 +1502,55 @@ def _weapon_perform(decl, dSpec, sModName, Action, Halt, End):
     return type('CPerform', (oBase,), dBody)
 
 
+def _monster_perform(decl, dSpec, sModName, Action, Halt, End):
+    """怪物技能的 CPerform：基于 cl_perform.monsterpf.CPerform（m_PFType = PF_TYPE_MONSTERACT、m_CheckForbid = FORBID_MONSTERPF；
+    CAgent.Attack 只放这种类型）。m_BaseAttrData 照原版怪物技能的五个键：AI 与行为树按 AttDistance 选技能（CalAttr 直接下标取），
+    ColdTime（1/100 秒）/ MaxCover 是冷却与充能，ChargeTime / DebuffProb 为 0（m_CacheAttr 里的键必须在这里）。不装英雄技能的 CanUse（形态 / 资源 / 阻塞）。"""
+    from . import _apply
+    iSID = decl['sid']
+    oBase = _game('cl_perform.monsterpf').CPerform
+    dAttrs = dict(dSpec['attrs'])
+    fMin, fMax = dSpec['range']
+    dBaseAttr = {'ColdTime': int(round(dSpec['cooldown'] * 100)), 'AttDistance': fMax, 'ChargeTime': 0, 'DebuffProb': 0,
+                 'MaxCover': dSpec['charges']}
+    dBaseAttr.update(dAttrs.pop('m_BaseAttrData', {}))
+    dBody = {
+        '__module__': sModName,
+        'm_SID': iSID,
+        'm_Name': _apply._pick_name(decl['meta'].get('name')) or ('skill%d' % iSID),
+        'm_ExtPerform': (),
+        'm_HaltInfo': {},
+        'm_IgnoreHalt': {},
+        'm_ActionInfo': {1: Action},
+        'm_HaltActionInfo': {1: Halt},
+        'm_EndActionInfo': {1: End},
+        'm_BaseAttrData': dBaseAttr,
+        'm_ForbidRule': S.MONSTER_FORBID_RULE,
+        'm_CacheAttr': list(S.MONSTER_CACHE_ATTR),
+        '_gf_host': 'monster',
+        '_gf_range': (fMin, fMax),        # 最近 / 最远施放距离（米）：@monster 的 PFAI 读它（AttDistance = 最远）
+    }
+    dBody.update(dAttrs)
+    for sKey in dBody['m_CacheAttr']:
+        if sKey not in dBody['m_BaseAttrData']:
+            raise ValueError('skill %d: m_CacheAttr key %r must be in m_BaseAttrData (monsterpf.AttrCache reads it with CalAttr)' % (iSID, sKey))
+    return type('CPerform', (oBase,), dBody)
+
+
+def host_of(iSID):
+    """平台 @skill 的 host（hero / monster；不是 @skill 返回 None）。"""
+    dDecl = find_decl(iSID)
+    if dDecl is None:
+        return None
+    return dDecl['meta'].get('host') or 'hero'
+
+
+def reject_monster_skill(where, iSID):
+    """英雄 / 形态引用的技能不能是怪物技能（它由怪物 AI 施放、服务器校验；SDK 构建期同一条规则）。"""
+    if host_of(iSID) == 'monster':
+        raise ValueError('%s: skill %d is a monster skill (@skill(host="monster")); heroes and modes cannot use it' % (where, iSID))
+
+
 def kind_of(iSID):
     """平台 @skill 的 kind（不是 @skill 返回 None）。"""
     dDecl = find_decl(iSID)
@@ -1250,6 +1626,11 @@ def inspect_skill(sid):
         if dDecl['sid'] == sid and 'spec' in dDecl:
             dInfo['kind'] = dDecl['spec'].get('kind', 'active')
             dInfo['per_trajectory'] = dDecl['spec'].get('per_trajectory', False)
+            if dDecl['spec'].get('host') == 'monster':
+                dInfo['host'] = 'monster'
+                dInfo['range'] = list(dDecl['spec']['range'])
+                dInfo['att_distance'] = oCls.m_BaseAttrData.get('AttDistance')
+                dInfo['cache_index'] = oMod.GetSkillCacheIndex()
     if dInfo['kind'] in S.WEAPON_KINDS:
         dInfo['bullet_use'] = getattr(oCls, 'm_BulletUse', None)
         dInfo['check_forbid'] = getattr(oCls, 'm_CheckForbid', None)

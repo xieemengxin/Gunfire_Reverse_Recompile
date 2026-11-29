@@ -111,7 +111,7 @@ class RicochetCannon:
   设计稿 E4 建议的 `9205_trail` 不行：9205 烈焰弹丸是慢速 RayCast，它的弹体没有物理组件（源码为准）。
 - **外观**（`visual`）：`''` = 承载预制体自己的样子；`gfmod:orb`（程序光球 + 拖尾）/ `Res/…`（另一个原版预制体）/ `mod:<包>.bundle#<资源>` 时挂到承载预制体下、关掉承载预制体的渲染器，节点结束时还原并摘下（预制体回游戏的对象池）。
 - **重力**：`GrenadeTrigger` 每个物理帧 `AddForce(upForce, ForceMode.Acceleration)`，叠在刚体自己的重力上（原版箭的 upForce 是正数 = 减小重力）。
-  客户端换算 `upForce.y = (刚体受重力 ? -Physics.gravity.y : 0) - gravity`，所以 `gravity` 就是作者要的净下落加速度；逻辑层只记下 `(0, 20 - gravity, 0)`（客户端校验时不用）。
+  客户端换算 `upForce.y = (刚体受重力 ? -Physics.gravity.y : 0) - gravity`，所以 `gravity` 就是作者要的净下落加速度；逻辑层只记下 `(0, 18 - gravity, 0)`（客户端校验时不用；18 = 逻辑层场景重力 `cl_only.GAME_GRAVITY = -18`，怪物技能的服务器刚体弹按它飞）。
 - **引信 / 寿命**：`fuse` 秒 → `delayTrigger = fuse × 100`（两层同单位：客户端 `m_waitTime = Time.time + delay × 0.01`，逻辑层 `Time2Frame(delay) = delay // 4` 帧）；到点 Trigger 并结束。
 - **反弹次数**：`bounces = 0` → `hitStaticOver = True`（原版：第一次碰到景物就结束）；`-1` → 一直弹到引信；`N > 0` → 平台每帧看刚体速度，两帧之间方向突变超过 25°（速度都 > 2 米/秒）算一次碰撞，
   第 N+1 次时把 `m_waitTime` 改成 0（原版下一帧按"引信到点"Trigger + Over）。反弹系数 `bounce` 原样给游戏（水平 = 竖直）。
@@ -168,7 +168,7 @@ Spoolup 属于模板的特殊机制，不带）。所有 mod 武器（base 与 t
 
 ## 没做的 / 限制
 
-- 服务器发起的武器技能（怪物、被动触发）：Projectile / RayCast 的 `InitTraceServer` 分支没有生成（玩家开枪都是客户端校验）；留给 `@skill(host="monster")`。
+- 服务器发起的武器技能（被动触发）：武器技能的 `InitTraceServer` 分支没有生成（玩家开枪都是客户端校验）。怪物施放的 Projectile / RayCast 见 `skill_from_scratch.md`「怪物技能」。
 - 原语：追踪（Trace）、分裂（SplitArrow）、近战挥砍（MeleeWeapon）、闪电链未做。
 - mod 弹体资源包对 CBullet 的结构要求未实机验证（程序光球与原版预制体是首选）；mod 音效不支持（Wwise 事件要所在的音效包已加载）。
 - 子弹改造规则（bulletchange）、按原版技能号改参数的专属铭刻对 mod 技能无效（本来就只对那把枪）。

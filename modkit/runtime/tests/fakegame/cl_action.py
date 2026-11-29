@@ -178,3 +178,120 @@ def GetTrajectory(oSkill):
     if 'Trajectory' not in oSkill.m_Cache:
         return 0
     return oSkill.m_Cache['Trajectory'] // 100 + min(1, getattr(oSkill, 'm_ExtraTrajectory', 0))
+
+
+# ---- 怪物技能（服务器校验）的位置与效果（照真游戏 cl_action/ac_pfative.py：668 / 742 / 757 / 779 / 829 / 1001-1031 / 1178 / 1621 / 2714 / 2956 / 3132 / 3425） ----
+def _obj(oSkill, sKey):
+    return oSkill.m_Game.GetObject(oSkill.m_Base.get(sKey))
+
+
+def CrtArgSelfPos(oSkill):
+    o = _obj(oSkill, 'AID')
+    if o is None:
+        return oSkill.m_Base['vStart']
+    v = o.GetPos()
+    return (v[0], v[1] + 0.1, v[2])
+
+
+def CrtArgTargetPos(oSkill, notContainDying=False):
+    o = _obj(oSkill, 'VID')
+    return o.GetPos() if o is not None else oSkill.m_Base['vEnd']
+
+
+def CrtArgMissingPos(oSkill, fYRatio, *args):
+    # 真代码按 AccuracyProb 随机偏差；假的只给胸口高度（ModelHeight × 0.85）
+    o = _obj(oSkill, 'VID')
+    if o is None:
+        return oSkill.m_Base['vEnd']
+    v = o.GetPos()
+    return (v[0], v[1] + getattr(o, 'm_ModelHeight', 2.0) * 0.85, v[2])
+
+
+def CrtArgSkillEndPos(oSkill):
+    return oSkill.m_Base['vEnd']
+
+
+def CrtArgTargetGroundPos(oSkill):
+    v = CrtArgTargetPos(oSkill)
+    return (v[0], 0.0, v[2])
+
+
+def GetMonsterMuzzlePos(oSkill, vOffset):
+    # 同真代码：朝向 (0, 0, -1) 时不旋转，按朝向与 (0, 0, -1) 的夹角（整度）在水平面上旋转偏移
+    import math
+    o = _obj(oSkill, 'AID')
+    vPos = o.GetPos()
+    tFacing = o.GetFacing()
+    l = math.sqrt(tFacing[0] ** 2 + tFacing[2] ** 2)
+    c = max(-1.0, min(1.0, -tFacing[2] / l))
+    fAngle = int(math.acos(c) * 180 / math.pi)
+    if tFacing[0] < 0:
+        fAngle = -fAngle
+    fDis = math.sqrt(vOffset[0] ** 2 + vOffset[2] ** 2)
+    a = math.radians(int(fAngle))
+    dx = vOffset[0] * math.cos(a) - vOffset[2] * math.sin(a)
+    dz = vOffset[0] * math.sin(a) + vOffset[2] * math.cos(a)
+    n = math.sqrt(dx * dx + dz * dz)
+    if n:
+        dx, dz = dx / n * fDis, dz / n * fDis
+    return (vPos[0] + dx, vPos[1] + vOffset[1], vPos[2] + dz)
+
+
+def CrtArgMonsterMuzzlePos(oSkill, dCartoon, vOffset):
+    vTar = GetMonsterMuzzlePos(oSkill, vOffset)
+    dCartoon['MuzzlePos'] = vTar
+    g_Calls.append(('CrtArgMonsterMuzzlePos', tuple(vOffset)))
+    return vTar
+
+
+def CrtArgSetParabolaSpeed(oSkill, dCartoon, vStart, vEnd, fHorizontalSpeed, fVerticalAccelerate, fHeight=0):
+    import math
+    fSecond = math.sqrt((vEnd[0] - vStart[0]) ** 2 + (vEnd[2] - vStart[2]) ** 2) / fHorizontalSpeed
+    fVy = (vEnd[1] - vStart[1] + fHeight) / fSecond + -fVerticalAccelerate / 2 * fSecond
+    d = math.sqrt((vEnd[0] - vStart[0]) ** 2 + (vEnd[2] - vStart[2]) ** 2)
+    dCartoon['SpeedVector'] = ((vEnd[0] - vStart[0]) / d * fHorizontalSpeed, fVy, (vEnd[2] - vStart[2]) / d * fHorizontalSpeed)
+    g_Calls.append(('CrtArgSetParabolaSpeed', fHorizontalSpeed, fVerticalAccelerate))
+    return dCartoon['SpeedVector']
+
+
+def GetEndPositionInCrt(oSkill, sid):
+    # 真代码从当前节点沿 Parent 找这个 m_SID 的节点数据，读 Final / CurPos（Timer / MonsterDash 没有这两个键：KeyError）
+    for d in reversed(oSkill.m_Stack):
+        if d['cls'].m_SID == sid:
+            return d['Final'] if 'Final' in d else d['CurPos']
+    raise KeyError(sid)
+
+
+def GetSkillCacheData(oSkill, iIndex):
+    return getattr(oSkill, 'm_SkillCache', {}).get(iIndex, 0)
+
+
+def AddLogicKey(oSkill, iLogickey):
+    g_Calls.append(('AddLogicKey', iLogickey))
+
+
+def RemoveLogicKey(oSkill, iLogickey):
+    g_Calls.append(('RemoveLogicKey', iLogickey))
+
+
+def StartBackSwing(oSkill, iTime):
+    g_Calls.append(('StartBackSwing', iTime))
+
+
+def AddClientEffect(oSkill, iShape, tPos, time=0, vFace=None, vScale=None):
+    g_Calls.append(('AddClientEffect', iShape, tuple(tPos), time, vFace, vScale))
+
+
+def PushHeroVictim(oSkill, vStart, fSpeed, fMaxDis, iPushProbability, downSpeed=0, fGravaty=9.8, angle=0, bDirectRotation=False):
+    o = oSkill.m_Game.GetObject(oSkill.m_Update['CurVID'])
+    vTar = o.GetSkillPos(oSkill)
+    vDir = (vTar[0] - vStart[0], vTar[1] - vStart[1], vTar[2] - vStart[2])
+    g_Calls.append(('PushHeroVictim', oSkill.m_Update['CurVID'], vDir, fSpeed, fMaxDis, iPushProbability, downSpeed, fGravaty))
+
+
+def TargetAddState(oSkill, iState, iTime, iWithPF, dArgs, iTarget):
+    g_Calls.append(('TargetAddState', iState, iTime, iWithPF, iTarget))
+
+
+def VictimAddState(oSkill, iState, iTime, iWithPF, dArgs):
+    TargetAddState(oSkill, iState, iTime, iWithPF, dArgs, oSkill.m_Update.get('CurVID', oSkill.m_Base.get('VID')))

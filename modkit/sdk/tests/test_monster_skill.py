@@ -86,6 +86,12 @@ def test_extract_monster_skill(tmp_path):
     assert shake["for"] == "near" and shake["range"] == 12.0 and eff["for"] == "all" and eff["at"] == "end"
 
 
+def test_monster_damage_skill_base_allowed(tmp_path):
+    src = GRENADE.replace("        explosion = True\n", '        explosion = True\n        damage = {"base": "skill", "scale": 1.5}\n')
+    d = read_declarations(w(tmp_path, src))[0]
+    assert d["nodes"][2]["params"]["damage"] == {"kind": "weapon", "base": "skill", "scale": 1.5, "fallback": 1.0}
+
+
 def test_extract_projectile_dash_and_defaults(tmp_path):
     d = read_declarations(w(tmp_path, GRENADE))[0]
     aim, toss, boom, dash = d["nodes"]
@@ -144,6 +150,8 @@ def test_monster_bad_declarations(tmp_path, old, new, msg):
     ("        at = \"prev_end\"\n", "        at = \"prev_end\"\n        charge = {\"radius\": [1, 2]}\n", "不能写 charge"),
     ("    class Aim(node.Timer):\n        time = 0.5\n", "    class Aim(node.Timer):\n        time = 0.5\n        at = \"prev_end\"\n", "第一个节点"),
     ('repeat_from="Toss"', 'repeat_from="Nope"', "repeat_from"),
+    ("        explosion = True\n", '        explosion = True\n        damage = W("DPS", scale=1.0)\n', "不能按主武器的输出定量"),
+    ("        explosion = True\n", '        explosion = True\n        damage = {"base": "att"}\n', "不能按主武器的输出定量"),
     ("        speed = 20.0\n", "        speed = 20.0\n        at = \"target\"\n", 'at 只能是 "self"'),
 ])
 def test_monster_bad_nodes(tmp_path, old, new, msg):

@@ -498,7 +498,7 @@ def test_launch_relaunch_restarts_timer_and_explicit_victim(game):
 
 @pytest.mark.parametrize('kw,why', [
     ({'dead': True}, 'dead'),
-    ({'fight': 1}, 'not-monster'),
+    ({'fight': 4}, 'not-monster'),          # 既不是怪也不是英雄（英雄走 fx 的英雄分支，见 test_monster_skill）
     ({'fight': 134217728 | 16384}, 'boss'),
     ({'keys': 2048}, 'immune-immobilize'),
     ({'keys': 8}, 'super-armor'),
@@ -587,7 +587,7 @@ def test_knockback_falloff(game):
 
 
 @pytest.mark.parametrize('kw,why', [
-    ({'dead': True}, 'dead'), ({'fight': 1}, 'not-monster'), ({'fight': 134217728 | 16384}, 'boss'),
+    ({'dead': True}, 'dead'), ({'fight': 4}, 'not-monster'), ({'fight': 134217728 | 16384}, 'boss'),
     ({'keys': 16}, 'immune-knockback'), ({'move': 4}, 'jump-or-fly'),
 ])
 def test_knockback_immune(game, kw, why):

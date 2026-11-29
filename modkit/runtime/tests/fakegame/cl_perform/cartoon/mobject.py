@@ -13,6 +13,7 @@ class CBaseCartoon(object):
             iID = (cls.m_SID << 8) + skill.GetCartoonIndex(cls.m_SID)
             cartoon['ID'] = iID
             cartoon['cls'] = cls
+            cartoon['Casting'] = casting
             skill.m_Stack.append(cartoon)
             skill.m_TempInitCrt = cartoon
             cls.InitSuccess(skill, index, cartoon)

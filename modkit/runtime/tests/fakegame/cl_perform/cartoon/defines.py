@@ -40,3 +40,7 @@ class ChargeCartoon(CBaseCartoon):
 
 class CastingRayCartoon(CBaseCartoon):
     pass
+
+
+class MonsterDashCartoon(CBaseCartoon):
+    pass

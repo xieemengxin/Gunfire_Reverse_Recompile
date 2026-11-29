@@ -112,7 +112,8 @@ node = _skill.NodeApi()
 
 
 def skill(sid, key=None, name=None, cooldown=None, desc=None, icon=None, hold=False, charge_time=1.0, charges=1, interval=0.0, cost=None, aim=None,
-          blocking=True, cancel_by=None, hold_move_scale=1.0, kind='active', category='skill'):
+          blocking=True, cancel_by=None, hold_move_scale=1.0, kind='active', category='skill', host='hero', range=None, interruptible=True,
+          backswing=0.0, repeat_from=None):
     # 从零实现的主动技能（不克隆原版技能）。sid 取 9001–9999 的空号（与 @attack 共用号段）；key：作为额外技能时的按键（Unity KeyCode 名，不能用 W/A/S/D/E/Q/R/F；
     # 只经 @mode / @hero(keys=...) 绑定的技能可以不写）；name、cooldown 必填；
     # cooldown：冷却秒数（换算成 m_BaseAttrData['ColdTime']，类体可覆盖）；hold=True：按住蓄力、松开释放，charge_time 秒蓄满；
@@ -128,11 +129,16 @@ def skill(sid, key=None, name=None, cooldown=None, desc=None, icon=None, hold=Fa
     #   不能写 key / cooldown / hold / aim 等；类体可写 per_trajectory = True 按武器弹丸数建多条节点链；节点参数可写 W("属性")）。见 docs/weapon_fire.md
     # category：skill（缺省：普通英雄技能，吃"技能伤害"类加成）/ career（算作英雄的主要技能（职业技能、E）：秘卷 / 祝福里改"主要技能"次数、冷却、
     #   "使用主要技能时"触发的效果对它生效；见 docs/skill_category.md）。只用于 kind="active"
+    # host：hero（缺省，英雄施放、客户端校验）/ monster（怪物 AI 施放、服务器校验；sid 取 46000–49999，见 docs/skill_from_scratch.md「怪物技能」）。
+    #   怪物技能只写 sid / name / cooldown / charges / desc / icon 与下面四个（key / hold / aim / cost / blocking / cancel_by / category / kind 不能写）：
+    #   range：米或 (最近, 最远)，AI 在这个距离内才放（m_BaseAttrData['AttDistance'] = 最远），必填；interruptible=False：施放期间免重击 / 免眩晕；
+    #   backswing：节点链走完后的后摇（秒）；repeat_from：节点类名，按 AI 给的连发次数（BallisticType）从这个节点再走几遍
     def deco(cls):
         _registry.declare('skill', _mod_id_of(cls), sid, None, cls,
                           {'key': key, 'name': name, 'desc': desc, 'icon': icon, 'cooldown': cooldown, 'hold': hold, 'charge_time': charge_time,
                            'charges': charges, 'interval': interval, 'cost': cost, 'aim': aim, 'blocking': blocking, 'cancel_by': cancel_by,
-                           'hold_move_scale': hold_move_scale, 'kind': kind, 'category': category})
+                           'hold_move_scale': hold_move_scale, 'kind': kind, 'category': category, 'host': host, 'range': range,
+                           'interruptible': interruptible, 'backswing': backswing, 'repeat_from': repeat_from})
         return cls
     return deco
 

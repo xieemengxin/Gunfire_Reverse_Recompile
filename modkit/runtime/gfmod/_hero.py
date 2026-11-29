@@ -153,6 +153,7 @@ def _check_scratch(oPkg, decl):
     for sSlot in SLOT_NAMES:
         if not _is_int(dSlots[sSlot]) or _skill.find_decl(dSlots[sSlot]) is None:
             raise ValueError('hero %d: slots[%r] = %r must be a @skill sid' % (sid, sSlot, dSlots[sSlot]))
+        _skill.reject_monster_skill('hero %d slots[%r]' % (sid, sSlot), dSlots[sSlot])
     dAttrs = dMeta.get('attrs') or {}
     if not isinstance(dAttrs, dict) or any(not isinstance(k, str) or isinstance(v, bool) or not isinstance(v, (int, float))
                                            for k, v in dAttrs.items()):
@@ -162,6 +163,8 @@ def _check_scratch(oPkg, decl):
     lCareerSkills = dMeta.get('career_skills') or []
     if not isinstance(lCareerSkills, (list, tuple)) or any(not _is_int(x) or _skill.find_decl(x) is None for x in lCareerSkills):
         raise ValueError('hero %d: career_skills must be a list of @skill sids' % sid)
+    for x in lCareerSkills:
+        _skill.reject_monster_skill('hero %d career_skills' % sid, x)
     if 'm_BaseAttr' in decl['cls'].__dict__:
         raise ValueError('hero %d: a hero without base sets its attributes with attrs=, not m_BaseAttr' % sid)
 
@@ -364,6 +367,7 @@ def build(decl):
             if dSkill is None:
                 raise ValueError('hero %d: extra skill %r must be declared with @skill (extra skills are non-career skills driven by the loader; '
                                  '@attack-derived or original skills belong in skills= slots)' % (sid, iSkill))
+            _skill.reject_monster_skill('hero %d extra_skills' % sid, iSkill)
             if sKey is None:
                 sKey = dSkill['meta'].get('key')
             if sKey is None:
@@ -411,6 +415,7 @@ def build(decl):
             lAdd.append(dBind['skill'])
         dKeysOut[sKey] = dBind
     for iSkill in lAdd:
+        _skill.reject_monster_skill('hero %d modes / keys' % sid, iSkill)
         if iSkill not in lList:
             lList = tuple(lList) + (iSkill,) if isinstance(lList, tuple) else list(lList) + [iSkill]
     if lAdd:

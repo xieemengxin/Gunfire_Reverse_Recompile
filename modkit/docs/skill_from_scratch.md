@@ -659,6 +659,127 @@ interop 程序集是按 Unity 的完整托管库生成的，游戏打包时裁�
   - 失败现象：冲刺穿过敌人却没有命中。可以改成 `shape = "line"` 对照。
 - **FOV**：如果游戏每帧自己写 FOV（冲刺、开镜），会和补间互相覆盖。结束时恢复的是开始时记下的值。
 
+## 怪物技能（`@skill(host="monster")`）
+
+同一套节点声明，由**怪物 AI 施放、逻辑层服务器校验**。怪物用 SID 引用它（`@monster` 的技能表 / PFAI 由那边负责）。
+
+```python
+from gfmod import fx, node, skill
+
+@skill(sid=46001, name="横扫", host="monster", cooldown=3.0, range=(0, 4.5), interruptible=False, backswing=0.85)
+class Sweep:
+    show = {"start": [{"do": "monster_anim", "trigger": "Attack"}]}
+
+    class WindUp(node.Timer):                  # 前摇：怪物处于施法中，地上画扇形警示
+        time = 0.6
+        at, toward = "self", "target"          # 给了位置：节点数据发 Start / End，客户端的 telegraph 按它定位
+        show = {"start": [{"do": "telegraph", "shape": "sector", "radius": 4.5, "angle": 150}]}
+
+    class Slash(node.DirectPos):               # 缺省 at="self"、toward="target"
+        shape, radius, angle = "sector", 4.5, 150
+
+        @classmethod
+        def Hit(cls, skill):                   # m_Update['CurVID'] = 被打的英雄
+            fx.weapon_damage(skill, 100)       # 怪物自己 Att 的 100%（原版 435 个怪物技能都这样结算）
+            fx.knockback(skill, distance=5, time=0.5, lift=0.8)
+```
+
+### 规则
+
+- **SID**：46000–49999（原版没用到；网络里技能号 2 字节）。英雄技能仍是 9001–9999，两边互相不能用对方的号段（SDK、运行时都查）。
+- **参数**：`sid / name / cooldown / charges / desc / icon` 与四个怪物专用参数：
+  - `range`（必填）：米或 `(最近, 最远)`；`m_BaseAttrData['AttDistance']` = 最远（AI 与行为树按它选技能，`CalAttr` 直接下标取，缺了 KeyError）；最近距离放在生成类的 `_gf_range`，由 PFAI 读。
+  - `interruptible=False`：Action 里 `AddLogicKey(FIGHT3_KEY_IGNORETHUMP)` 与 `IGNOREVERTIGO`（免重击 / 免眩晕），技能 End / Halt 时 `RemoveLogicKey`（原版 p21821；`AddLogicKey` 本身也挂了技能结束时清）。
+  - `backswing`（秒）：节点链走完（最后一个节点结束，或 `after_hit` 没命中而停）时 `cl_action.StartBackSwing(skill, 秒 × 100)`（参数是 1/100 秒，原版 p21211 写 85）。被打断（Halt）不进后摇。
+  - `repeat_from="节点名"`：链走完时，按 AI 给的连发次数（`CAgent.Attack` 的 `Custom['BallisticType']`，技能缓存 `SKILLCACHE_BALLISTICTYPE`）从这个节点再走一遍，共走这么多遍，最后才进后摇。同号节点的序号递增（节点号 `(m_SID << 8) + 序号`），`after_hit` 按这一遍的命中算。
+  - 不能写：`key / hold / charge_time / interval / cost / aim / blocking / cancel_by / hold_move_scale / category / kind`（没有按键、蓄力、资源与技能之间的阻塞）。英雄技能也不能写这四个怪物专用参数。
+- **引用**：英雄的额外技能 / 按键 / 技能位 / 职业技能、形态、武器槽、觉醒修正都不能引用怪物技能（`gfmod build` 查；运行时 `_hero` 的技能位 / 职业技能 / 额外技能 / 形态与按键经 `_skill.reject_monster_skill` 查，武器槽本来就只收武器技能）。
+- **伤害**：节点的 `damage` 可用字符串或声明式写法，但声明式的 `base` 只能是 `"skill"`（怪物自己的 Att；怪物没有主武器，`att / shot / dps` 与 `W("DPS")` 报错）。常用的还是在 Hit 里 `fx.weapon_damage(skill, 百分比)`。
+- **回调**：节点类多了 `HitStatic`（打到景物）；其余同英雄技能。
+
+### 逻辑层（运行时 `_skill.py`）
+
+- `CPerform` 继承 `cl_perform.monsterpf.CPerform`：`m_PFType = PF_TYPE_MONSTERACT`（`CAgent.Attack` 只放这种，`monsteragent.py:4225`）、`m_CheckForbid = FORBID_MONSTERPF`（1018）。
+  `m_BaseAttrData = {ColdTime: 冷却 × 100, AttDistance: 最远, ChargeTime: 0, DebuffProb: 0, MaxCover: charges}`（原版每个怪物技能都有这五个），`m_CacheAttr = ['DebuffProb']`（键必须在 `m_BaseAttrData` 里），`m_ForbidRule = 0`；类体可覆盖。不装英雄技能的 `CanUse`（形态 / 资源 / 阻塞），不进技能之间的阻塞表。
+- `GetSkillCacheIndex()` 返回 `[SKILLCACHE_BALLISTICTYPE]`（同 p21011）：AI 的连发次数进技能缓存、随包下发给客户端。
+- 施放：`CAgent.Attack` 传 `dData = {VID: 锁定的英雄, vEnd: 目标点, Custom: {BallisticType, FromAI}}` → `cl_war.UsePerform` → `CSkill.Init`：没有 `Net` → `m_CheckType = CRT_CHECK_SERVER`（`skill.py:111-121`）→ Action（免打断键、作者 `Start`、建第一个节点）。
+- 节点的 `InitSuccess`：服务器校验且 host 是怪物时，按 `at / toward / offset` 取位置，**当场 `EnableCtrl`**（→ 原语的 `InitTraceServer`，原版 monsterpf 同一写法）；英雄技能的服务器校验施放仍然 `Halt('gfmod-no-client')`。没有觉醒修正、没有蓄力。
+- 单位：时间 1/100 秒，速度 米/秒，角度 整度，逻辑层 25 帧/秒。
+
+### 位置词（`at` 起点 / 中心、`toward` 终点 / 方向）
+
+| 词 | 取法（`cl_action/ac_pfative.py`） |
+|---|---|
+| `self` | `CrtArgSelfPos`：怪物脚下 + 0.1 米（:779） |
+| `target` | `CrtArgTargetPos`：目标英雄脚下，没有时 `m_Base['vEnd']`（:742） |
+| `aim` | `CrtArgMissingPos(skill, 0)`：目标胸口（ModelHeight × 0.8–0.85）+ 按 `AccuracyProb` 掷的偏差（:668），弹道用它 |
+| `cast_target` | `CrtArgSkillEndPos`：AI 施放时记下的目标点 `m_Base['vEnd']`（:829） |
+| `target_ground` | `CrtArgTargetGroundPos`：目标正下方的地面（:757） |
+| `muzzle` / `front` | `CrtArgMonsterMuzzlePos(skill, cartoon, 偏移)`：脚下 + 按怪物朝向旋转的偏移，乘怪物 `Scale`（:1001-1031）；**不是模型骨骼**。`offset = (右, 上, 前)` 米，缺省 muzzle `(0, 1.2, 0.8)`（出手点）、front `(0, 0, 1.5)`（身前地面）。换成原版偏移 `(-右, 上, -前)`：朝向 `(0, 0, -1)` 时不旋转，所以前 = -Z；Unity 左手系面朝 -Z 时右手边是 -X（**推导，左右未实机核对**） |
+| `prev_end` | 上一个节点的终点：`GetEndPositionInCrt(skill, 上一个节点的 m_SID)`（:1621，读 `Final` / `CurPos`；下一个节点在上一个的 End 里建，那时它还在节点栈里）。Timer 与 MonsterDash 的节点数据没有这两个键：Timer 取它自己 `toward`（没有则 `at`）定下的点，MonsterDash 取怪物冲完后此刻的位置；前一个节点是没写 `at / toward` 的 Timer 时构建期报错 |
+
+`offset` 只能配 `muzzle / front`；第一个节点不能用 `prev_end`。
+
+### 原语与服务器参数
+
+| 原语 | 缺省 at → toward | casting | `EnableCtrl` 参数 |
+|---|---|---|---|
+| `Timer` | 无 → 无 | 1 | `(time × 100, times)`（`crt_timer.py:16`）。写了 `at` / `toward` 时先 `skill.Send(节点号, {Start, End})`（只用节点数据协议 `netdata.g_Proto` 里有的键），客户端的 telegraph 按它定位 |
+| `DirectPos` | self → target | 1 | `(Start, End, 参数, attshape, targettype, pierceStatic, explosion, multipleExplode[, explosionDelay])`（`crt_directpos.py:142`）。球心 = Start（End 被游戏改成 Start）；扇形 `[半径, 高度, 全角]`，方向 End - Start；两点水平重合时游戏会直接 Over，退到怪物朝向（日志 `facing-fallback=1`）。`at` 与 `toward` 同一个词时构建期报错 |
+| `RayCast` | muzzle → aim | 0 | `(Start, ShowStart = Start, End, pierce, distance, speed, targettype, effect=0, radius, flyover=0, passid=0)`（`crt_raycast.py:150`）。`ShowStart == MuzzlePos` 时游戏不另发 Start，客户端收 `CheckStart` 与 `End` |
+| `Projectile` | muzzle → aim | 0 | `(Start, 方向, speed, radius, vAccelerate, (bounce, bounce), fuse × 100, hit_over, bounces == 0, innerRadius, pierce, ignoreMonster=True, hitUnitBounciness=(0, 0), targettype)`（`crt_throwbypower.py:212`）。`lob=True`：`CrtArgSetParabolaSpeed(skill, cartoon, Start, toward, speed, -gravity)` 算出落在 toward 的速度（原版 p7107），speed 是水平速度 |
+| `MonsterDash` | self（固定）→ target | 1 | `(End, TotalTime, slide × 100, speed, push, Herobreak=stop_on_hit, bWaitOverTime=full_time, start=怪物位置, staticbreak=stop_on_wall, targettype, Collision=True)`（`crt_monsterdash.py:62`）。`time > 0` → `(time × 100, 速度 0)`，否则 `(0, speed)`，另一个由游戏推出。End：`distance > 0` 沿方向冲这么远，否则冲到 toward 再冲过 `overshoot`，夹到 `max_distance`，高度取起点。另发 `{Start, End}`（客户端画冲锋路径）。`Collision=True` 总挂路径检测体（不停在英雄身上时也报命中），同一次冲锋每个英雄只算一次 |
+
+`casting` 可在节点里改（`casting = False`）；1 = 节点期间怪物处于施法中，行为树等它（原版 p7107：计时 / 范围 1，飞行物 0）。
+节点参数里只对英雄本机有意义的（`DirectPos.center / facing`、`Timer.hover / mark / view…`、`RayCast.pellets`…）在怪物技能里报错。
+`node.JumpCrash` 没有服务器分支，报错；`WinkPos / JumpAttack / Charge / Beam` 这一轮不支持（怪物冲锋用 `MonsterDash`）。
+
+### 物理弹（`Projectile`）的服务器行为
+
+- 逻辑层场景重力 `GAME_GRAVITY = -18`（`cl_only.py:16`），刚体净加速度 = `(0, -18, 0) + vAccelerate`，所以作者的 `gravity`（净下落加速度）→ `vAccelerate = (0, 18 - gravity, 0)`；直飞（gravity 0）= `(0, 18, 0)`，同原版 p7138。`_skill.PROJECTILE_G` 同改为 18（英雄技能逻辑层只记下这个数）。
+- 引信：`fuse` 从**第一次落地**开始计（`HitTargetServer` 在碰撞法线 y ≤ -0.7 时记下 `TriggerStartFrame`），没落地时 15 秒硬上限；到点 Trigger + Over。客户端校验的弹体是从发射开始计，两者不同。
+- 直接命中（`hit_over`、穿透次数用完）与 `bounces = 0` 的第一次碰景物都直接 Over、**不经 Trigger** 走 End，所以爆炸写成下一个节点（`DirectPos(at="prev_end")`），不要写在 Trigger 里。
+- 与别的怪物的接触是 `INVALID`（只反弹不命中），所以 `ignoreMonster=True`（刚体层 `PXLAYER_RBULLET_NOMONS`，不碰怪物）。
+- 反弹次数：服务器不数（只有"第一次就结束"）。生成的 `HitStatic` 数每次碰景物，`bounces = N > 0` 时第 N+1 次 Trigger 并在节点数据写 `Over`（`ThrowByPowerCartoon.IsOver` 认它，同 HitStaticOver 的写法），另发 `{Trigger: 1}`；`-1` 一直弹到引信。
+
+### 表现步骤
+
+怪物技能的步骤**每个客户端都执行**，`for` 缺省 `all`（只能是 `all`）。可用：`effect` / `sound`（`at` 只能 `self` / `end`）、`camera_shake`（`for` 固定 `near`：离怪物 `range` 米内（缺省 12）的英雄震屏）、两个新步骤：
+
+| 步骤 | 参数 | 含义（加载器实现） |
+|---|---|---|
+| `monster_anim` | `trigger`（SetTrigger 名）**或** `state`（Animator 状态名）+ `fade`（0.1 秒） | 施放怪物的 Animator；名字由 `@monster` 的骨架词表核对（那边负责） |
+| `telegraph` | `shape`（`circle` / `sector` / `rect`）、`radius`（3）、`angle`（90，全角）、`length`（6）、`width`（2）、`at`（`node` / `self`）、`time`（秒；`None` = 节点时长，只用于 Timer 节点）、`color`（`#ff3b2f`） | 地面警示。`at="node"`：节点的 Start，朝 End（只用于 Timer / DirectPos / MonsterDash 节点）；`self`：怪物脚下，朝怪物朝向 |
+
+`hand_anim / fov / weapon_down / weapon_up / weapon_anim / hitstop / jump / tracer` 只作用于施放者本机的英雄，怪物技能里报错；`monster_anim / telegraph` 在英雄技能里报错。
+
+**零客户端代码的退路**：`fx.warn(skill, at="target", radius=None, time=None)` → `cl_action.AddClientEffect(skill, 1001, 位置, 时长 × 100, None, 缩放)`（`ac_pfative.py:3425`；mapeffect 1001 = `Res/Effects/Prefabs/monster_new/Monster_warning/warningground`，原版 7107 / 7138 / 7159 用它；技能结束时自动删）。`at` 是位置词或 `(x, y, z)`。
+缩放：客户端 `EffectManager.AddEffect` 在缩放不为零时把预制体的 `localScale` **直接设成**它（IDA 核对）；原版用 1001 时都不缩放、范围是 3 / 3 / 6 米，按预制体半径 3 米换算 `(r / 3, 1, r / 3)`——这个 3 米是推断，没实机量过。
+
+### 平台效果打英雄（`fx.knockback / launch / stun`）
+
+怪物技能的 `Hit` 里受击者是英雄：
+- `knockback`：`cl_action.PushHeroVictim(skill, vStart, 距离 / 时长, 距离, 10000, downSpeed=4h/t, fGravaty=8h/t²)`（`ac_pfative.py:2714`，客户端执行推动）：方向按 `dir` → `away_from` → 本次施放最近节点的方向 → 怪物指向英雄；`lift = h` 时低弧线在 `time` 秒落地，`lift = 0` 时 `(0, 9.8)`。免击退 `FIGHT3_KEY_IGNOREKNOCKBACK`、死亡、没有移动控制时返回 False。英雄没有 `stun / wall_* / falloff / airborne_scale`。原版 `fGravaty` 用过 9.8 / 0 / 12 / 18，客户端按传的值算。
+- `launch`：同一个函数竖直上抛（`time` 秒落地、最高 `height`），水平只背离怪物 0.3 米。
+- `stun`：原版定身状态 7916（禁止规则 1047，原版 p21436）`TargetAddState(skill, 7916, 时长 × 100, 0, {}, 英雄)`；英雄没有"落地后再晕"的排队，`delay` 不用。
+- 打怪物的分支不变。`fx.state` 对英雄本来就能用。
+
+### `client.json` 的技能行
+
+英雄技能的行**完全不变**。怪物技能的行保留全部原有字段（`key: null`、`hold: false`、`forbid_rule: 0`……），另加：
+- `host: "monster"`、`range: [最近, 最远]`、`interruptible`、`backswing`（秒）、`repeat_from`（节点名或 null）；
+- 每个节点 `params` 里：`at`、`toward`（位置词；Timer 可为 null）、`offset`（三个数）、`casting`（true / false），Projectile 另有 `lob`；
+- 步骤：每步都有 `for`（`all`；camera_shake 是 `near` 并带 `range`）；`monster_anim` 是 `{do, trigger, delay, for}` 或 `{do, state, fade, delay, for}`；`telegraph` 是 `{do, shape, radius, angle, length, width, at, time, color, delay, for}`。
+
+### 诊断（`runtime.log`，`GFDIAG mskill`）
+
+`action sid= check= vid= interruptible=`、每个节点 `init sid= node= kind= id= at=<词>:<坐标> toward=<词>:<坐标>`（Projectile 另带速度 / 加速度 / 引信，MonsterDash 带长度 / 时长 / 速度，扇形退到朝向时 `facing-fallback=1`）、`telegraph-send`、`projectile create / bounce n= / detonate reason=bounces / end reason=bounces|fuse|hit|static|static-or-timeout`、`repeat sid= from= pass=`、`backswing sid= time=`、`warn effect=1001 …`、`knockback-hero / launch-hero / stun-hero`（含 `skip … reason=`）、`no-server`（MonsterDash 在客户端校验施放里出现时 Halt）。
+
+### 没做 / 没核对的
+
+- 实机没跑过：服务器分支各原语的参数次序、位置与单位按反编译与原版写法核对，`MonsterDash` 的 `Collision=True` 路径检测体在不停下时每帧报不报同一个英雄（已去重）、`muzzle` 偏移的左右、`fx.warn` 的 3 米换算都没有实测。
+- 加载器（客户端）的怪物技能表现（节点 EnableShow、`monster_anim`、`telegraph`、`camera_shake near`）由加载器那边实现。
+
 ## 没做的部分
 
 - 自有英雄壳和自有 Career：见 `hero_from_scratch.md`（`example_brawler` 已改成无 base 的英雄）。

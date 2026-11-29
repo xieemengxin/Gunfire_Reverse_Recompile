@@ -220,7 +220,7 @@ def test_projectile_logic_args(game):
     sk = FakeSkill(net={0: {'SpeedVector': (0.0, 0.0, 40.0)}})
     module(game, 9701).CCartoon0.Init(sk, {}, 0, 0)
     cls, args, kw = sk.m_Shown[0]
-    assert args == (0.3, (0.0, 8.0, 0.0), (0.5, 0.5), 250, True, False)
+    assert args == (0.3, (0.0, 6.0, 0.0), (0.5, 0.5), 250, True, False)      # vAccelerate = (0, 18 - gravity, 0)：逻辑层场景重力 GAME_GRAVITY = -18
     assert kw['pierce'] == 0 and kw['innerRadius'] == 0.0 and kw['hitUnitBounciness'] == (0, 0)
 
 

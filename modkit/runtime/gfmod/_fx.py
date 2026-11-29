@@ -167,9 +167,12 @@ def immune_reason(oVictim):
 
 
 def launch(skill_or_attacker, victim=None, height=3.0, time=0.9, stun=None, anim=True):
-    """击飞：在 @skill 节点的 Hit 里调用（victim 缺省为当前命中的目标）。生效返回 True，免疫返回 False；参数不合法抛 ValueError。"""
+    """击飞：在 @skill 节点的 Hit 里调用（victim 缺省为当前命中的目标）。生效返回 True，免疫返回 False；参数不合法抛 ValueError。
+    受击者是英雄（怪物技能打英雄）时走 _launch_hero：原版 PushHeroVictim 竖直上抛，客户端执行位移。"""
     fHeight, fTime, fStun = check_args(height, time, stun)
     oGame, iAttack, oVictim = _resolve(skill_or_attacker, victim)
+    if is_hero(oVictim):
+        return _launch_hero(skill_or_attacker, oVictim, fHeight, fTime)
     sWhy = immune_reason(oVictim)
     iVid = getattr(oVictim, 'm_ID', victim)
     if sWhy is not None:
@@ -277,6 +280,8 @@ def knockback(skill_or_attacker, victim=None, dir=None, distance=6.0, time=0.4, 
     if not _num(airborne_scale) or not 0.1 <= airborne_scale <= 5:
         raise ValueError('gfmod.fx.knockback: airborne_scale must be in [0.1, 5], got %r' % (airborne_scale,))
     oGame, iAttack, oVictim = _resolve(skill_or_attacker, victim)
+    if is_hero(oVictim):
+        return _knock_hero(skill_or_attacker, oVictim, iAttack, dir, float(distance), float(time), float(lift), away_from)
     iVid = getattr(oVictim, 'm_ID', victim)
     iNow = _now(oGame)
     dCur = ctrl_of(oVictim, iNow) if oVictim is not None else None
@@ -445,6 +450,159 @@ def _collide(skill_or_attacker, oSkill, oVictim, vStart, vDir, iFrames, dOthers)
     oVictim.Call_Out(Step, COLLIDE_STEP, COLLIDE_TIMER)
 
 
+# ---- 怪物技能打英雄：击退 / 击飞 / 定身（原版怪物技能的做法，客户端执行英雄的位移） ----
+HERO_STUN_STATE = 7916          # 原版"定身状态"（st7916：禁止规则 1047，原版怪物技能 p21436 VictimAddState(skill, 7916, 时长, 0, …)）
+HERO_GRAVITY = 9.8              # PushHeroVictim 的 fGravaty 缺省值（原版 161 处用 9.8；也有 0 / 12 / 18，客户端按传的值算）
+HERO_LAUNCH_DRIFT = 0.3         # 英雄击飞时水平方向的微小位移（米，PushHeroVictim 要求速度 > 0：时长 = 距离 / 速度）
+
+
+def is_hero(oVictim):
+    if oVictim is None:
+        return False
+    D = _game('cl_commondefines')
+    return getattr(oVictim, 'm_FightType', 0) & D.WARRIOR_HERO == D.WARRIOR_HERO
+
+
+def hero_immune_reason(oVictim, knock=True):
+    D = _game('cl_commondefines')
+    if oVictim is None:
+        return 'no-victim'
+    if oVictim.IsDead():
+        return 'dead'
+    if knock:
+        if not getattr(oVictim, 'm_MoveCtrl', None):
+            return 'no-move-ctrl'
+        try:
+            if oVictim.QueryBitAttr('LogicKey') & D.FIGHT3_KEY_IGNOREKNOCKBACK:
+                return 'immune-knockback'
+        except Exception:
+            pass
+    return None
+
+
+def _skill_of(skill_or_attacker):
+    return skill_or_attacker if hasattr(skill_or_attacker, 'm_Update') and hasattr(skill_or_attacker, 'm_Base') else None
+
+
+def arc(height, time):
+    """在 time 秒内起落、最高 height 米的抛物线：(竖直初速, 重力) = (4h / t, 8h / t²)。height = 0 时 (0, HERO_GRAVITY)。"""
+    if height <= 0:
+        return 0.0, HERO_GRAVITY
+    return 4.0 * height / time, 8.0 * height / (time * time)
+
+
+def _push_hero(oSkill, oHero, vDir, fDistance, fTime, fUp, fGravity):
+    """cl_action.PushHeroVictim(skill, vStart, 速度, 距离, 概率, downSpeed=竖直初速, fGravaty=重力)：方向 = 英雄位置 - vStart，
+    所以 vStart 取在英雄身后 vDir 方向的一米处；它读 m_Update['CurVID']，临时换成这个英雄。"""
+    vTar = oHero.GetSkillPos(oSkill) if hasattr(oHero, 'GetSkillPos') else oHero.GetPos()
+    vStart = (vTar[0] - vDir[0], vTar[1], vTar[2] - vDir[2])
+    oOld = oSkill.m_Update.get('CurVID')
+    oSkill.m_Update['CurVID'] = oHero.m_ID
+    try:
+        _game('cl_action').PushHeroVictim(oSkill, vStart, fDistance / fTime, fDistance, 10000, downSpeed=fUp, fGravaty=fGravity)
+    finally:
+        if oOld is None:
+            oSkill.m_Update.pop('CurVID', None)
+        else:
+            oSkill.m_Update['CurVID'] = oOld
+
+
+def _hero_dir(oSkill, oGame, iAttack, oHero, dir=None, away_from=None):
+    vPos = oHero.GetPos()
+    vDir = _flat(dir)
+    if vDir is None and away_from is not None:
+        vDir = _flat((vPos[0] - away_from[0], 0, vPos[2] - away_from[2]))
+    if vDir is None and oSkill is not None:
+        from . import _skill
+        vDir = _flat(_skill.direction_of(oSkill))
+    if vDir is None:
+        oAttack = oGame.GetObject(iAttack) if iAttack else None
+        if oAttack is not None:
+            vA = oAttack.GetPos()
+            vDir = _flat((vPos[0] - vA[0], 0, vPos[2] - vA[2]))
+    return vDir
+
+
+def _knock_hero(skill_or_attacker, oHero, iAttack, dir, fDist, fTime, fLift, away_from):
+    """击退英雄：原版 PushHeroVictim（客户端执行推动；免击退 FIGHT3_KEY_IGNOREKNOCKBACK 不吃）。lift > 0 时低弧线，time 秒落地。
+    英雄没有硬直 / 撞墙追加：stun / wall_att / wall_stun / falloff / airborne_scale 只对怪物有效。"""
+    oSkill = _skill_of(skill_or_attacker)
+    iVid = oHero.m_ID
+    sWhy = hero_immune_reason(oHero) or (None if oSkill is not None else 'needs-skill')
+    if sWhy is not None:
+        _log.write('GFDIAG mskill knockback-hero skip victim=%s reason=%s' % (iVid, sWhy))
+        return False
+    vDir = _hero_dir(oSkill, oSkill.m_Game, iAttack, oHero, dir, away_from)
+    if vDir is None:
+        _log.write('GFDIAG mskill knockback-hero skip victim=%s reason=no-direction' % iVid)
+        return False
+    fUp, fG = arc(fLift, fTime)
+    _push_hero(oSkill, oHero, vDir, fDist, fTime, fUp, fG)
+    _log.write('GFDIAG mskill knockback-hero victim=%s dir=(%.2f,%.2f) dist=%.2f time=%.2f speed=%.1f up=%.2f gravity=%.2f'
+               % (iVid, vDir[0], vDir[2], fDist, fTime, fDist / fTime, fUp, fG))
+    return True
+
+
+def _launch_hero(skill_or_attacker, oHero, fHeight, fTime):
+    """击飞英雄：PushHeroVictim 竖直上抛（初速 / 重力按 height、time 定，time 秒落地），水平只有 HERO_LAUNCH_DRIFT 米（背离施放者）。"""
+    oSkill = _skill_of(skill_or_attacker)
+    iVid = oHero.m_ID
+    sWhy = hero_immune_reason(oHero) or (None if oSkill is not None else 'needs-skill')
+    if sWhy is not None:
+        _log.write('GFDIAG mskill launch-hero skip victim=%s reason=%s' % (iVid, sWhy))
+        return False
+    iAttack = oSkill.m_Base.get('AID') if isinstance(getattr(oSkill, 'm_Base', None), dict) else None
+    vDir = _hero_dir(oSkill, oSkill.m_Game, iAttack, oHero) or (0.0, 0.0, 1.0)
+    fUp, fG = arc(fHeight, fTime)
+    _push_hero(oSkill, oHero, vDir, HERO_LAUNCH_DRIFT, fTime, fUp, fG)
+    _log.write('GFDIAG mskill launch-hero victim=%s height=%.2f time=%.2f up=%.2f gravity=%.2f' % (iVid, fHeight, fTime, fUp, fG))
+    return True
+
+
+def _stun_hero(skill, oHero, fTime, delay):
+    """定身英雄：原版状态 7916（定身，禁止规则 1047），cl_action.TargetAddState(skill, 7916, 时长 1/100 秒, 0, {}, 英雄)。
+    英雄没有"落地后再晕"的排队：delay 不用（立刻生效）。"""
+    oSkill = _skill_of(skill)
+    iVid = oHero.m_ID
+    sWhy = hero_immune_reason(oHero, knock=False) or (None if oSkill is not None else 'needs-skill')
+    if sWhy is not None:
+        _log.write('GFDIAG mskill stun-hero skip victim=%s reason=%s' % (iVid, sWhy))
+        return False
+    _game('cl_action').TargetAddState(oSkill, HERO_STUN_STATE, int(round(fTime * 100)), 0, {}, iVid)
+    _log.write('GFDIAG mskill stun-hero victim=%s state=%d time=%.2f delay=%s' % (iVid, HERO_STUN_STATE, fTime, 'ignored' if delay else '-'))
+    return True
+
+
+# ---- 怪物技能的地面警示（零客户端代码的退路） ----
+def warn(skill, at='target', radius=None, time=None):
+    """在地面放原版警示圈（mapeffect 1001 warningground，原版 p7107 / p7138 / p7159 同一个）：cl_action.AddClientEffect(skill, 1001, 位置, 时长, None, 缩放)。
+    at：位置词（target / self / aim / cast_target / target_ground / front / muzzle）或 (x, y, z)；time：秒，None = 到技能结束（AddClientEffect 在技能结束时自动删）；
+    radius：米，None = 预制体原样大小。客户端 EffectManager.AddEffect 在缩放不为零时把预制体的 localScale 直接设成它（IDA 核对），
+    这里按预制体半径 WARN_NATIVE_RADIUS 换算（推断值，未实机核对）。返回 True 表示发出。"""
+    from . import _skill, _skillspec as S
+    if radius is not None and (not _num(radius) or not 0.1 <= radius <= 40):
+        raise ValueError('fx.warn: radius must be meters in [0.1, 40], got %r' % (radius,))
+    if time is not None and (not _num(time) or not 0.04 <= time <= 30):
+        raise ValueError('fx.warn: time must be seconds in [0.04, 30], got %r' % (time,))
+    try:
+        if isinstance(at, str):
+            vPos = _skill.resolve_position(skill, at)
+        else:
+            vPos = (float(at[0]), float(at[1]), float(at[2]))
+        vScale = None
+        if radius is not None:
+            k = float(radius) / S.WARN_NATIVE_RADIUS
+            vScale = (k, 1.0, k)
+        iTime = int(round(time * 100)) if time else 0
+        _game('cl_action').AddClientEffect(skill, S.WARN_EFFECT, vPos, time=iTime, vFace=None, vScale=vScale)
+    except Exception:
+        _log.write('GFDIAG mskill warn-error\n%s' % traceback.format_exc())
+        return False
+    _log.write('GFDIAG mskill warn effect=%d at=%s pos=(%.2f, %.2f, %.2f) radius=%s scale=%s time=%d'
+               % (S.WARN_EFFECT, at if isinstance(at, str) else 'pos', vPos[0], vPos[1], vPos[2], radius, vScale, iTime))
+    return True
+
+
 # ---- 击晕 ----
 def stun_immune_reason(oVictim):
     D = _game('cl_commondefines')
@@ -476,6 +634,8 @@ def stun(skill, victim=None, time=0.9, delay=None, style='dizzy', anim=True):
     if delay is not None and (not _num(delay) or not 0 <= delay <= 5):
         raise ValueError('gfmod.fx.stun: delay must be seconds in [0, 5], got %r' % (delay,))
     oGame, iAttack, oVictim = _resolve(skill, victim)
+    if is_hero(oVictim):
+        return _stun_hero(skill, oVictim, float(time), delay)
     iVid = getattr(oVictim, 'm_ID', victim)
     sWhy = stun_immune_reason(oVictim)
     if sWhy is not None:
