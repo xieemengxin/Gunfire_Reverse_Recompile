@@ -6,9 +6,10 @@ game_map(id=8000201, dir="maps/temple")
 
 # 关卡：线路 levels/temple.json 由 tools/make_level.py 生成（四波：中庭 + 偏院 -> 广场（玩家背后）-> 台基 -> 精英 + 近战）。
 # 怪物混用 example_stage 的"试作兵"（40011，所以 mod.json 里 requires example_stage）与第 1 幕原版的近战 / 远程 / 精英。
-# 关 id 8100103：8 开头，第 2 位 = 幕（1），百位 = 游戏类型（1 = 歼灭）。like 用第 1 幕第 1 个关序的原版关 1101177，权重 5000：新开一局第一关几乎必定进这张图
-# （与 example_stage 的 8100102 同权重，同时装两个 mod 时两张图各约一半）。
+# 关 id 8100103：8 开头，第 2 位 = 幕（1），百位 = 游戏类型（1 = 歼灭）。like 用第 1 幕第 1 个关序的原版关 1101177。
+# insert_before=1：在第 1 幕原第 1 关之前插入一个只含这一关的新关序。example_stage 的试炼房间（8100102）也是 insert_before=1，
+# 本 mod 依赖它、加载在后，所以顺序是：试炼房间 -> 古寺庭院 -> 原版第 1 关……（同一个 k 按声明 / 加载顺序紧挨着排）。
 level(id=8100103, map=8000201,
       rooms=[(1, "levels/temple.json")],
-      layer=1, slot=1, weight=5000, like=1101177,
+      layer=1, insert_before=1, weight=100, like=1101177,
       name={"SimpleCN": "古寺庭院", "English": "Temple Courtyard"})
