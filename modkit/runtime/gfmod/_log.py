@@ -14,7 +14,7 @@ def write(msg):
     if not g_Path:
         return
     try:
-        with open(g_Path, 'a') as f:
+        with open(g_Path, 'a', encoding='utf-8') as f:      # 显式 UTF-8（缺省是系统区域编码，中文 Windows 上是 GBK）
             f.write('%s %s\n' % (time.strftime('%Y-%m-%d %H:%M:%S'), msg))
     except Exception:
         pass

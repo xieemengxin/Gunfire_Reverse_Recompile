@@ -56,6 +56,18 @@ def deliver(game_dir, source, name=None):
     return name
 
 
+def decode_result(data):
+    """结果文件按 UTF-8 解（运行时与开发控制台都写 UTF-8）；解不了时按 GBK 解——旧版运行时用游戏内 Python 的缺省编码（中文 Windows = GBK）写。"""
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        pass
+    try:
+        return data.decode("gbk")
+    except UnicodeDecodeError:
+        return data.decode("utf-8", errors="replace")
+
+
 def wait_result(game_dir, name, timeout=30.0, interval=0.3, sleep=time.sleep, clock=time.time):
     """等 exec/out/<名字>.txt；返回文本或 None（超时）。用目录列表判断存在（比直接 stat 更不受网络盘缓存影响）。"""
     out_dir = os.path.join(exec_dir(game_dir), "out")
@@ -64,8 +76,8 @@ def wait_result(game_dir, name, timeout=30.0, interval=0.3, sleep=time.sleep, cl
     while True:
         try:
             if target in os.listdir(out_dir):
-                with open(os.path.join(out_dir, target), encoding="utf-8", errors="replace") as f:
-                    return f.read()
+                with open(os.path.join(out_dir, target), "rb") as f:
+                    return decode_result(f.read())
         except OSError:
             pass
         if clock() >= end:

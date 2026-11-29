@@ -109,3 +109,34 @@ def test_no_exec_dir_without_log_path(game, monkeypatch):
     monkeypatch.setattr(c, 'g_Dir', None)
     monkeypatch.setattr(importlib.import_module('gfmod._log'), 'g_Path', None)
     assert c.remote_exec('', 'file', 'x') is None
+
+
+def test_result_file_is_utf8_whatever_the_locale(console, monkeypatch):
+    # 游戏内 Python 的缺省编码是系统区域（中文 Windows = GBK）：结果文件必须显式按 UTF-8 写，SDK 按 UTF-8 读
+    import _locale
+    monkeypatch.setattr(_locale, 'getpreferredencoding', lambda *a: 'gbk', raising=False)
+    import locale
+    monkeypatch.setattr(locale, 'getpreferredencoding', lambda *a: 'gbk')
+    enable(console)
+    text = console.run('print("已在英雄脚下掉落武器 1952")\n')
+    assert text == '已在英雄脚下掉落武器 1952\n=== gfmod exec done: ok ===\n'
+    assert (console.dir / 'out' / 't1.txt').read_bytes().decode('utf-8') == text
+
+
+def test_every_text_open_in_runtime_names_utf8():
+    # 静态检查：运行时（游戏内 Python）里所有文本方式的 open 都写 encoding（缺省编码随系统区域，中文 Windows 上是 GBK）
+    import ast
+    import os
+    root = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'gfmod')
+    bad = []
+    for name in sorted(os.listdir(root)):
+        if not name.endswith('.py'):
+            continue
+        tree = ast.parse(open(os.path.join(root, name), encoding='utf-8').read())
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == 'open':
+                mode = n.args[1].value if len(n.args) > 1 and isinstance(n.args[1], ast.Constant) else next(
+                    (k.value.value for k in n.keywords if k.arg == 'mode' and isinstance(k.value, ast.Constant)), 'r')
+                if 'b' not in mode and not any(k.arg == 'encoding' for k in n.keywords):
+                    bad.append('%s:%d' % (name, n.lineno))
+    assert bad == []

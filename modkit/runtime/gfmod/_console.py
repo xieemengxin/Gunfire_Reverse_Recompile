@@ -111,7 +111,7 @@ def _write_result(sDir, sName, bOk, sText):
     sTmp = sFinal + '.tmp'
     if sText and not sText.endswith('\n'):
         sText += '\n'
-    with open(sTmp, 'w') as f:
+    with open(sTmp, 'w', encoding='utf-8') as f:     # 显式 UTF-8：游戏内 Python 的缺省编码是系统区域（中文 Windows = GBK），SDK 按 UTF-8 读
         f.write(sText + DONE_MARK % ('ok' if bOk else 'error') + '\n')
     os.replace(sTmp, sFinal)
     return sFinal
@@ -132,5 +132,5 @@ def remote_exec(sPayload, sMode='file', sName='console'):
         bOk, sText = False, 'cannot load the payload:\n' + traceback.format_exc()
     sPath = _write_result(sDir, sName + '.txt', bOk, sText)
     _log.write('console: %s %s' % (sName, 'ok' if bOk else 'error'))
-    with open(sPath, 'r') as f:
+    with open(sPath, 'r', encoding='utf-8') as f:
         return f.read()

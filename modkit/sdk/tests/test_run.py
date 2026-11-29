@@ -18,9 +18,10 @@ def game_dir(tmp_path):
 class FakeRuntime(object):
     """游戏侧：看到 exec/*.pyc 就写 out/<名字>.txt 并把文件移到 done/。"""
 
-    def __init__(self, game_dir, reply="hi\n=== gfmod exec done: ok ===\n"):
+    def __init__(self, game_dir, reply="hi\n=== gfmod exec done: ok ===\n", encoding="utf-8"):
         self.dir = game_dir / "BepInEx" / "gfmod" / "exec"
         self.reply = reply
+        self.encoding = encoding
         self.seen = []
         self.stop = False
         self.t = threading.Thread(target=self.loop, daemon=True)
@@ -31,7 +32,7 @@ class FakeRuntime(object):
                 for p in sorted(self.dir.glob("*.py")):
                     self.seen.append((p.name, p.read_text()))
                     (self.dir / "out").mkdir(exist_ok=True)
-                    (self.dir / "out" / (p.stem + ".txt")).write_text(self.reply)
+                    (self.dir / "out" / (p.stem + ".txt")).write_bytes(self.reply.encode(self.encoding))
                     (self.dir / "done").mkdir(exist_ok=True)
                     p.replace(self.dir / "done" / p.name)
             time.sleep(0.02)
@@ -112,3 +113,17 @@ def test_enabled_hint(game_dir, capsys):
     with FakeRuntime(game_dir):
         cli.main(["run", "-c", "1", "--game", str(game_dir), "--timeout", "5"])
     assert "exec/enabled" not in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "gbk"])
+def test_run_prints_chinese(game_dir, capsys, encoding):
+    # 实机：中文 Windows 上游戏内 Python 缺省按 GBK 写结果文件，Mac 终端回显成乱码。运行时改成 UTF-8 写；SDK 按 UTF-8 读，旧版运行时的 GBK 文件也能认
+    with FakeRuntime(game_dir, reply="已在英雄脚下掉落武器 1952\n=== gfmod exec done: ok ===\n", encoding=encoding):
+        assert cli.main(["run", "-c", "print(1)", "--game", str(game_dir), "--timeout", "5"]) == 0
+    assert capsys.readouterr().out == "已在英雄脚下掉落武器 1952\n"
+
+
+def test_decode_result():
+    assert devrun.decode_result("中文".encode("utf-8")) == "中文"
+    assert devrun.decode_result("中文".encode("gbk")) == "中文"
+    assert devrun.decode_result(b"\xff\xfe\xfa") == "\ufffd" * 3
