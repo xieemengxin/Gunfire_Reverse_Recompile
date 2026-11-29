@@ -33,7 +33,7 @@ class Bloodlust:
     @classmethod
     def on_gain(cls, hero, level): ...                          # 与 @awaken 同名同签名；另有 on_lose
 
-@hero(sid=502, base=205, name="余烬", passives=[18601])          # 挂法 1：英雄常驻（两种 @hero 形态都行）
+@hero(sid=540, name="拳师", ..., passives=[18601])                 # 挂法 1：英雄常驻（进英雄的技能列表）
 # 挂法 2：代码授予 / 移除：gfmod.grant(英雄, 18601, level=1) / gfmod.revoke(英雄, 18601)
 ```
 

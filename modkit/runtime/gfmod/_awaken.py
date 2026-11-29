@@ -349,7 +349,7 @@ def _hero_decl(iHero):
 
 
 def prepare(decls):
-    """全部 @awaken / @grade 先校验（英雄是没有 base 的 mod 英雄、号不与 @skill / @attack / 游戏撞、等级被动每级只有一个）。"""
+    """全部 @awaken / @grade 先校验（英雄是 mod 英雄、号不与 @skill / @attack / 游戏撞、等级被动每级只有一个）。"""
     lSkill = set(d['sid'] for d in decls if d['kind'] in ('skill', 'attack'))
     dSeen = {}
     dGradeLv = {}

@@ -24,7 +24,7 @@ static class HandAnim
         Plugin.L.LogMessage($"GFDIAG hand-anim {text}");
     }
 
-    static HeroModelSpec Model => HeroWar.Active != null && HeroWar.Active.Scratch ? HeroWar.Active.Model : null;
+    static HeroModelSpec Model => HeroWar.Active?.Model;
 
     static Animator Find()
     {

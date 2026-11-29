@@ -9,6 +9,17 @@ class G%d:
 '''
 
 
+# 最小的英雄声明参数：展示位（别的 mod 的技能号，构建期不核对）与模型目录（hero_model_files；资源包核对在测试里换成桩或 None）
+HERO_ARGS = 'slots={"Career": 9998, "Throw": 9997}, model="assets/p"'
+
+
+def hero_model_files():
+    model = {"format": 1, "kind": "hero", "bundles": [{"file": "arms.bundle", "prefabs": {"hand": "p_hand"}},
+                                                        {"file": "body.bundle", "prefabs": {"teammate": "p_tm"}}],
+             "hand": {"states": ["Hidden"], "default": "Hidden"}}
+    return {"assets/p/model.json": json.dumps(model), "assets/p/arms.bundle": "A", "assets/p/body.bundle": "B"}
+
+
 def fake_compile(py, pyc, dfile):
     os.makedirs(os.path.dirname(pyc), exist_ok=True)
     with open(pyc, "w") as f:

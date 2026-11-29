@@ -35,7 +35,7 @@ class CollapsingFist:
             k = cls.charge(skill)             # 0..1；cls.param(skill, "distance") 取插值后的参数
             cl_action.PerformDamage(skill, {"Att": int(skill.m_Cache["Att"] * (0.6 + 0.8 * k))})
 
-@hero(sid=540, base=205, name="拳师", extra_skills=[9081, {"skill": 9082, "key": "X"}])
+@hero(sid=540, name="拳师", model="assets/pugilist", slots={"Career": 9090, "Throw": 9084}, extra_skills=[9081, {"skill": 9082, "key": "X"}])
 class Pugilist:
     pass
 ```
@@ -219,7 +219,7 @@ class Shot(node.RayCast):
 | `jump` | `height`（2 米） | `HMMJS.SetJumperHeight(h)` + `CharacterMotionManager.OnStartJump(true, 0, …)`，按普通跳跃上报（JUMP 状态），逻辑层不校验速度。1.2 秒后 `ReSetJumperHeight` |
 | `hand_anim` | `state`（必填，Animator 状态名）、`fade`（0.08 秒） | 从零英雄自带的技能手（`HeroHandSkinCtrl.HeroHandTrans`）上的 Animator `CrossFade(state, fade / 当前状态长度, 0)`（游戏没保留 `CrossFadeInFixedTime`）。状态名必须在英雄模型 `model.json` 的 `hand.states` 里（`gfmod build` 核对）；没有自带技能手的英雄上记一条 `GFDIAG hand-anim skip` 后跳过。形态进出的时间线也能用。复位规则见 `hero_from_scratch.md`「技能手」 |
 
-音效别名（事件所在的音效包按 `StreamingAssets/wwise/*.pck` 解析核对过）：`sound_hit` = `commoneffect/WeaponHit_Common_Body_1p`、`sound_hit_rock` = `…RockBody_1p`、`sound_headshot` = `commoneffect/HitHeadSound1`、`sound_shotgun` = `ShotgunCasterSound1`（war 包）、`sound_explosion` = `HeroSkill_1302_Explode_1p`（外壳英雄 205 的职业技，hero 包）、`sound_slam` = `HeroSkill_1410_Explode`（205 的投掷）、`sound_shot` = `Weapon_1202_1p_Shot`（205 的初始枪；它的 AkEvent 只有 `Restart` 触发，不会自己响，靠上面的保底 Post）。
+音效别名（事件所在的音效包按 `StreamingAssets/wwise/*.pck` 解析核对过）：`sound_hit` = `commoneffect/WeaponHit_Common_Body_1p`、`sound_hit_rock` = `…RockBody_1p`、`sound_headshot` = `commoneffect/HitHeadSound1`、`sound_shotgun` = `ShotgunCasterSound1`（war 包）、`sound_explosion` = `HeroSkill_1302_Explode_1p`（太子 205 的职业技，hero 包）、`sound_slam` = `HeroSkill_1410_Explode`（205 的投掷）、`sound_shot` = `Weapon_1202_1p_Shot`（205 的初始枪；它的 AkEvent 只有 `Restart` 触发，不会自己响，靠上面的保底 Post）。
 原来的 `ExploseSound1` 是手雷表 `grenadeeffectsdata` 1–4 号（旧手雷）的 `BoomSound`，事件在 war 包里也存在；实机无声的原因静态没能完全定下来，最可能的两条：① `CreateObjectAsync` 第一次加载某个资源走异步，先返回一个没有 `AkEvent` 的空占位物体；② 从对象池克隆出来的物体 `Start()` 早已跑过，"Start" 触发不会再来（`AkTriggerHandler.Start` → `SoundEffectManager.AddTrigger` → LateUpdate 里 `ExecTrigger`）。保底 Post 两种都覆盖，`sound result` 那行会说明是哪一种。节点的 `hit` 时间线每个节点只执行一次（第一次命中时），一拳打中五只怪也只震一次屏。
 
 技能结束、被打断或超时（20 秒）时，加载器会恢复现场：
@@ -388,7 +388,7 @@ class FistStance:
 - `keys`：形态内的按键 → 技能。键可以是原版已占用的 `Mouse0 / Mouse1 / E / Q / LeftShift / F / R`（按玩家当前键位设置，`SettingManager.GetMySettingVal`），也可以是普通额外键。
   值是 SID，或 `{"skill": SID, "fallback": "swallow" | "vanilla"}`：技能此刻不能放（冷却、被禁止、别的 mod 技能在放）时，`swallow` 仍吃掉这个键，`vanilla` 交还原版（冲天拳冷却时 Shift 照常冲刺）。
 - `forbid`：形态内禁止的原版操作：`fire / reload / switch_weapon / aim / weapon_skill / grenade / dash / jump / drop_weapon`。
-- 英雄 `keys`：形态外的按键覆盖；值为 `None` 表示只吃掉这个原版键（克隆英雄借外壳时，外壳的原版 Q 投掷在这个英雄身上不可用；从零的英雄本来就没有原版 E / Q）。形态内只有形态的按键表与退出键生效，额外技能键（`extra_skills`）只在形态外生效。
+- 英雄 `keys`：形态外的按键覆盖；值为 `None` 表示只吃掉这个原版键（mod 英雄本来就没有原版 E / Q）。形态内只有形态的按键表与退出键生效，额外技能键（`extra_skills`）只在形态外生效。
 - 形态的 enter 技能、按键里的技能、英雄 `keys` 里的技能自动加进英雄的技能列表。`@skill` 的 `key` 可以不写（只经形态 / 按键覆盖绑定）。
 - 退出键 F 与原版"交互"冲突：**面前有可交互对象（`TriggerManager.instance.CheckOP()` 为假，即会出现交互提示）时 F 照常交互，否则 F 退出形态**。退出键可在 `@mode(exit_key=...)` 改。
 
@@ -616,12 +616,6 @@ class FistStance:
 
 **落地效果**：落地震屏和尘土特效留了位置（`LaunchFx` 的 `land` 分支），还没有实现。
 
-## 外壳英雄的原版 E / Q（不可释放）
-
-克隆英雄借外壳（例如以太子 205 为 base）时，外壳的原版 E / Q（`m_HeroPerform` 的 Career / Throw，太子是 1302 / 1410）在英雄声明 `keys` 占了这个键时任何时候都不能放；只挂了形态、没占键时在形态里不能放。三道：
-- 原版按键入口：`InputGate` 按这次按下的决定拦 `PCWarPanelManager.OnStartActiveSkills` / `OnButtonUpActiveSkills`（日志 `mode gate action=career down/up blocked by=…`；Q 是 `action=throw`）。
-- 客户端发起：`SkillManager.InitSkill` 的前缀——技能号是输入位 `PlayerSkillAttInfo` / `ThrowAttInfo` 上的技能时直接返回 null（与 `IsCanUseSkill` 拒绝同一个结果），兜住别的入口（手部状态机缓存的按键操作在 `FireHS.Exit` / `NormalHS.op` 里补发 `OnStartActiveSkills` + `OnButtonUpActiveSkills`，不经过本帧的按下决定）。日志 `mode gate action=career down blocked sid=1302 key=E via=InitSkill`。
-- 逻辑层：包 `cl_war.UsePerform`（`UseCachePerform` 经它），外壳的 Career / Throw 被占时返回 `SKILLRET_FAIL`（`_hero.shell_blocked`）。日志 `GFDIAG logic refuse shell-skill sid=1302 hero=540 key=E`。
 
 ## 被裁剪方法（开发检查）
 

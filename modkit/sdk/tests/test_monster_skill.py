@@ -207,7 +207,7 @@ def test_monster_sid_range(tmp_path):
 
 
 @pytest.mark.parametrize("ref", [
-    '''from gfmod import hero\n@hero(sid=540, base=205, name="h", extra_skills=[{"skill": 46001, "key": "Z"}])\nclass H:\n    pass\n''',
+    '''from gfmod import hero\n@hero(sid=540, name="h", slots={"Career": 9998, "Throw": 9997}, model="assets/p", extra_skills=[{"skill": 46001, "key": "Z"}])\nclass H:\n    pass\n''',
     '''from gfmod import mode\n@mode(id="m", enter=46001)\nclass M:\n    pass\n''',
     '''from gfmod import weapon\n@weapon(sid=1901, base=1002, name="g", skills={0: {"skill": 46001, "trigger": "TRIGGER_AUTO"}})\nclass G:\n    pass\n''',
 ])

@@ -1,7 +1,8 @@
-# 从零的英雄（`@hero` 不写 base）
+# 从零的英雄（`@hero`）
 
 来源：对 `decompiled_data1_full/clientlogic`（CL）、`decompiled_data3_full/scriptclient`（SC）与客户端二进制（IDA，`reverse_bin/GameAssembly.dll`；地址是 IDA 里的地址）的阅读，2026-11-29。
-标【未实机】的是没进过游戏的结论，汇总在最后一节。克隆形态（`@hero(base=…)`）见 `hero_tables.md`，`@skill` / `@mode` / `@resource` 见 `skill_from_scratch.md`。
+标【未实机】的是没进过游戏的结论，汇总在最后一节。所有 mod 英雄共用的登记表、Career 使用点与存档处理见 `hero_tables.md`，`@skill` / `@mode` / `@resource` 见 `skill_from_scratch.md`。
+mod 英雄只有这一种：克隆形态（`@hero(base=…)`，以原版英雄为底、顶替原版英雄的号）已删除，写了在构建与运行时都报错（`hero_tables.md`「克隆形态已删除」）。
 
 ## 1. 是什么
 
@@ -26,15 +27,15 @@ class Pugilist:
     pass
 ```
 
-- 号段：SID 500–999（网络 2 字节，与克隆形态共用）；Career ≥ 500，不能与原版（101–150、201）和其它 mod 英雄重复（Career 不进网络包）；
+- 号段：SID 500–999（网络 2 字节）；Career ≥ 500，不能与原版（101–150、201）和其它 mod 英雄重复（Career 不进网络包）；
   模型号 8000–49999（原版 modeldata 最大 7065，怪物 mod 模型号 50010 起，网络 2 字节），不能被游戏或别的英雄占用。
-- `skills=` / `replace=` 是“换 base 的技能位”，无 base 时报错；类体里不能写 `m_SID / m_Shape / m_Career / m_BaseAttr`（用 `career= / shape= / attrs=`）。
+- 类体里不能写 `m_SID / m_Shape / m_Career / m_BaseAttr`（用 `career= / shape= / attrs=`）。
 - `slots` 的两个技能只用于展示与逻辑层 `m_HeroPerform['Career']`；按键由 `keys / modes / extra_skills` 决定。
 - 常量三处同值（测试断言）：SDK `gfmod_sdk.build`（`HERO_SHAPE_*`、`SCRATCH_BASE_ATTR` …）、运行时 `gfmod._hero`（`SHAPE_OFFSET`、`SCRATCH_*`）、加载器 `ModScanner`（`HeroShape*`）。
 
 ## 3. 逻辑层（运行时 `gfmod/_hero.py`）
 
-**登记**（`apply_hero`）：`g_Hero / g_PutHero / g_InternalPutHero / g_FormalPutHero` 照克隆形态；`g_HeroCareer2Hero[career] = [sid]`；
+**登记**（`apply_hero`）：`g_Hero / g_PutHero / g_InternalPutHero / g_FormalPutHero`（`hero_tables.md`）；`g_HeroCareer2Hero[career] = [sid]`；
 另外显式写 ——
 - `g_Hero2HeroCareer[sid] = career_skills`（有 `@skill(category="career")` 或 `career_skills` 时 = Career 槽 + 它们，见 `skill_category.md`）、`g_Hero2HeroThrow[sid] = []`：缺键直接 KeyError（`cl_action` CommonChange*PerformAttr :979/1004/1017、UpdatePerformCD 定时器 :7244、`bulletchange/action.py:526`）；
   `career_skills` 非空时同样写进 `g_Hero2SpecialCareer[sid]`（`CheckMainPerform`，`cl_evcon:397`）。
@@ -49,9 +50,9 @@ class Pugilist:
 - Throw 位不给：遗物 5762 的 `ev_passive.PassiveCBChangeBulletWieldType` 要 `GetThrowPerform().CalAttr('BulletSID')`，@skill 没有这个属性。
 - 这三处另加了判空包装（`_hero.NULL_GUARDS`）：对任何没有该技能的英雄，CheckFromCareerPerform 返回 False、子弹银行跳过；幸存者模式选奖励（`survivorelement.py:840-842、873-875` 取 `m_SID` 后 `PauseColdDown / ReStartColdDown`）**跳过暂停 / 恢复职业技能冷却**——这一次调用里 `GetCareerPerform` 给出 `m_SID` 为 `None` 的空结果、英雄技能容器的这两个方法收到 `None` 就跳过，其余步骤照原版（不拿 1310 冲刺之类的原版技能当替身）。诊断 `GFDIAG hero-scratch-guard`。
 
-**局内**：`_init_hero` 不换 SID，但在调用原函数**之前**设 `m_ModHero = sid`（`_init_weapon_sid`、战报、资源都靠它认出 mod 英雄）。外壳拦截（`shell_blocked`）与技能别名层对它不适用。
+**局内**：`_init_hero` 不换 SID，但在调用原函数**之前**设 `m_ModHero = sid`（局内存档点、资源、觉醒都靠它认出 mod 英雄）。
 
-**存档 / 战绩**：容器加入与剥离、空统计、图鉴剥离、DLC 不登记沿用克隆形态。近期战绩**不写**（以前记成 205，属于拿原版英雄号顶替，已删）：
+**存档 / 战绩**：容器加入与剥离、空统计、图鉴剥离、DLC 不登记见 `hero_tables.md`。近期战绩**不写**（以前记成 205，属于拿原版英雄号顶替，已删）：
 一条战绩的 `HE` 是必填（`warresultcon.py:1514` 直接 `dInfo['Hero']`，`GetClientData` 直接 `m_Data['HE']`，`:1615`），不能空也不能换号，所以自己是 mod 英雄的那一局整条不建
 （包 `CRecentWarContainer.LevelReport / WarReport`）；队友是 mod 英雄时只去掉 `TM` 里那一项（`:1476-1505` 逐项建、`GetClientData` 逐项读 `:1630`，缺一项即少一个队友）。
 成就按 `CheckHero(…, 205)` 这类写死号判断，自己的号不会算到任何原版英雄头上。
@@ -76,10 +77,9 @@ class Pugilist:
 
 ## 5. 加载器里对它关掉的路径
 
-- 编号别名：`SidScope`（创建期把 SID 临时换成 base）只认克隆英雄（`HeroAlias.FindClone`）。无 base 时 base = 0，换进去会让 `HeroHandSkinCtrl.Init` 落进 `SID 0 -> hero_fpp_101_A` 的分支；`HeroAlias.BaseOf` 对它返回自己。
 - 原版 E / Q / 单位技能的按键入口：`InputGate` 对它一律拦下（`PCWarPanelManager.OnStartActiveSkills / OnButtonUpActiveSkills / OnThrowGrenadeDown / OnThrowGrenadeUP / OnStartUnitSkills / OnEndUnitSkills`；键盘、手柄、缓存操作、测试机器人都经过这一层）。诊断 `GFDIAG hero-scratch gate-…`。
 - 原版 E / Q 的 HUD（`hero_skill_1`、`button_grenade`）一律隐藏（不管声明里有没有占 E / Q）。
-- `SetHeroCtrl` 抛异常时同克隆英雄一样记日志并吞掉（`GFDIAG hero-scratch SetHeroCtrl-exception`）。
+- `SetHeroCtrl` 抛异常时记日志并吞掉（`SetHeroCtrlGuardPatch`，`GFDIAG hero-scratch SetHeroCtrl-exception`）。
 
 ## 6. E / Q 输入位为空
 
@@ -316,7 +316,7 @@ SDK 的静态占用清单 `game_skill_sids.json` 来自 `g_PerformPath` + `p*.py
 `{attr_addN}` 按面板数显示（这三个属性是 add ÷ 100），`{attr_rawN}` 是写下的原数；SDK 对这三个属性不到面板 1 点（|add| < 100）的写法报错。
 `pct` 是百分比，不涉及单位。效果函数（`fx.shield` / `fx.overshield` / `ctx.heal` / `ctx.damage`）的数值都是面板数。
 
-**构建期校验**：hero 必须是本 mod 里没有 base 的英雄；每个英雄至少 3 个觉醒（金杯一次给 3 个，`mg_talent.py:137-141`）、每棵树最多 6 个（树面板的格子；多出的不显示）；修正项对照 `@skill / @resource`。
+**构建期校验**：hero 必须是本 mod 的英雄；每个英雄至少 3 个觉醒（金杯一次给 3 个，`mg_talent.py:137-141`）、每棵树最多 6 个（树面板的格子；多出的不显示）；修正项对照 `@skill / @resource`。
 
 **觉醒树面板的格子**（`AwakenPanels.cs`）：选人界面"觉醒"、局内觉醒树、交换 / S4 禁用 / S4 重抽 / 大任务选择五个面板的 `ShowInfo` 是同一段：对树 1–3 取
 `TalentData.GetTalentsByType(Career, 树)`，`j < 个数` 且 `j < 格子数` 时激活第 j 格并 `InitTalentView`。每棵树的格子在预制体里是 6 个（2 列 × 3 行），

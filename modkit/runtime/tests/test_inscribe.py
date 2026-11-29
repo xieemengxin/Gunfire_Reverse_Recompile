@@ -431,7 +431,7 @@ def test_hero_can_start_with_it(game):
     declare_base(game, inscribable=True)
     declare_hero(game, start_weapon=1950)
     apply(game)
-    assert game.cl_hero.GetHeroData(501).m_InitWeapon == 1950
+    assert game.cl_hero.GetHeroData(540).m_InitWeapon == 1950
 
 
 def test_inspect_reports_inscribable(game):

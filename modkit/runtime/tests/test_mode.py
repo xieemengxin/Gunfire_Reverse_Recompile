@@ -20,7 +20,7 @@ def setup_fist(game, hero_keys=None):
     declare_skill(game, sid=9081, key='Z')
     declare_skill(game, sid=9083, key='V')
     declare_mode(game)
-    declare_hero(game, sid=540, base=205, attrs=None)
+    declare_hero(game, sid=540)
     game.gfmod._registry.g_Decls[-1]['meta'].update({'modes': ['fist'], 'keys': hero_keys if hero_keys is not None else {'E': 9090, 'Q': None}})
 
 
@@ -145,31 +145,6 @@ def test_reapply_does_not_mistake_own_forbid_rule_for_the_games(game):
     decl = [d for d in game.gfmod._registry.declarations('mode')][0]
     mode.apply_mode(decl)
     assert mode.g_Rules['fist'] == rule
-
-
-def test_shell_career_and_throw_refused_in_logic(game):
-    setup_fist(game, hero_keys={'E': 9090})                 # 占了 E，没占 Q
-    install(game)
-    apply(game)
-    war = importlib.import_module('cl_war')
-    del war.calls[:]
-    oHero = hero_obj()
-    oHero.m_ModHero = 540
-    oHero.m_HeroPerform = {'Career': 1302, 'Throw': 1410}
-
-    class Pf:
-        def __init__(self, sid):
-            self.m_SID = sid
-
-    assert war.UsePerform(oHero, Pf(1302), {}) == 0          # 外壳的原版 E：拒绝
-    assert war.UsePerform(oHero, Pf(1410), {}) == 1          # Q 没被占：照常
-    cast(game, 9090, oHero)                                  # 进形态：形态内 E / Q 都归 mod
-    assert war.UsePerform(oHero, Pf(1410), {}) == 0
-    assert war.UsePerform(oHero, Pf(9081), {}) == 1          # mod 自己的技能不受影响
-    plain = hero_obj(8)                                      # 原版英雄不受影响
-    plain.m_HeroPerform = {'Career': 1302}
-    assert war.UsePerform(plain, Pf(1302), {}) == 1
-    assert [c[1].m_SID for c in war.calls] == [1410, 9081, 1302]
 
 
 def test_mode_crosshair_is_client_only(game):

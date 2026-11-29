@@ -625,7 +625,7 @@ def prepare(decls):
         _state.prepare(decls)
         _passive.prepare(decls)   # 先于英雄：@hero(passives=) 只能引用 @passive
         _hero.prepare(decls)
-        _awaken.prepare(decls)    # 后于英雄：觉醒 / 等级被动要查英雄是不是没有 base
+        _awaken.prepare(decls)    # 后于英雄：觉醒 / 等级被动要查英雄是不是本轮的 mod 英雄
         _monster.prepare(decls)
         _map.prepare(decls)       # 先于关卡：关卡要查 mod 地图
         _level.prepare(decls)

@@ -7,7 +7,7 @@ import pytest
 from gfmod_sdk import skillspec as S
 from gfmod_sdk.build import BuildError, build
 from gfmod_sdk.extract import DeclarationError, read_declarations
-from helpers import fake_compile, make_mod
+from helpers import HERO_ARGS, fake_compile, hero_model_files, make_mod
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MODKIT = os.path.dirname(os.path.dirname(HERE))
@@ -147,13 +147,14 @@ def test_needs_nodes(tmp_path):
 
 
 def build_mod(tmp_path, files, mod_id="example_brawler"):
+    files = dict(hero_model_files(), **files)          # 声明英雄的源码要有模型目录（HERO_ARGS）
     src = make_mod(tmp_path / "src", mod_id, files=files)
-    build(src, tmp_path / "out", fake_compile)
+    build(src, tmp_path / "out", fake_compile, hero_check=lambda *a: [])
     return json.loads((tmp_path / "out" / mod_id / "client.json").read_text(encoding="utf-8"))
 
 
 HERO = '''from gfmod import hero
-@hero(sid=540, base=205, name="拳师", extra_skills=%s)
+@hero(sid=540, name="拳师", ''' + HERO_ARGS + ''', extra_skills=%s)
 class H:
     pass
 '''
@@ -220,7 +221,7 @@ def test_example_brawler_builds(tmp_path):
     assert [n["kind"] for n in c["skills"][0]["nodes"]] == ["WinkPos", "DirectPos", "Timer"]
     assert c["skills"][2]["forbid_rule"] == 0
     h = c["heroes"][0]
-    assert h["sid"] == 540 and h["base"] is None and h["modes"] == ["fist"]        # 从零的英雄（不借外壳）
+    assert h["sid"] == 540 and "base" not in h and h["modes"] == ["fist"]        # 从零的英雄（不借外壳）
     assert (h["career"], h["shape"], h["slots"]) == (540, 10540, {"Career": 9090, "Throw": 9084, "": 1310})
     assert [b["file"] for b in h["model"]["bundles"]][:2] == ["assets/pugilist/pugilist_arms.bundle", "assets/pugilist/pugilist_body_basic.bundle"]
     assert "Punch" in h["model"]["hand"]["states"] and h["model"]["hand"]["default"] == "Hidden"
@@ -280,7 +281,7 @@ class Fist:
 class FistMode:
     pass
 
-@hero(sid=540, base=205, name="拳师", modes=["fist"], keys={"E": 9090, "Q": None})
+@hero(sid=540, name="拳师", slots={"Career": 9998, "Throw": 9997}, model="assets/p", modes=["fist"], keys={"E": 9090, "Q": None})
 class H:
     pass
 '''
@@ -345,7 +346,7 @@ class Cannon:
     assert "interval" in err(tmp_path, src.replace("interval=0.33", "interval=-1"))
     assert "prev_end" in err(tmp_path, src.replace("    class Shot(node.RayCast):\n        distance = 60\n", ""))
     assert "没有按键" in str(pytest.raises(DeclarationError, build_mod, tmp_path / "c",
-                                          {"logic/c.py": src + '\nfrom gfmod import hero\n@hero(sid=540, base=205, name="x", extra_skills=[9091])\nclass H:\n    pass\n'}).value)
+                                          {"logic/c.py": src + '\nfrom gfmod import hero\n@hero(sid=540, name="x", slots={"Career": 9998, "Throw": 9997}, model="assets/p", extra_skills=[9091])\nclass H:\n    pass\n'}).value)
 
 
 RES_SRC = MODE_SRC.replace("from gfmod import hero, mode, node, skill", "from gfmod import hero, mode, node, resource, skill") + '''

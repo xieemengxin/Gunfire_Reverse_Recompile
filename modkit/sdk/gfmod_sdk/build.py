@@ -38,7 +38,7 @@ LEVEL_ID_RANGE = (8000000, 8999999)
 MAP_ID_RANGE = (8000000, 8999999)
 ID_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 
-# ---- 从零的英雄（@hero 不写 base），依据见 modkit/docs/hero_from_scratch.md；下列值与运行时 gfmod._hero 同值（测试断言） ----
+# ---- 英雄（从零：@hero 不写 base），依据见 modkit/docs/hero_from_scratch.md；下列值与运行时 gfmod._hero 同值（测试断言） ----
 HERO_SHAPE_OFFSET = 10000            # 模型号缺省 = SID + 10000
 HERO_SHAPE_RANGE = (8000, 49999)
 HERO_CAREER_RANGE = (500, 65535)
@@ -225,7 +225,6 @@ def _check_monster_skills(decls):
             refs += [(d, "keys", b["skill"]) for b in (d.get("keys") or {}).values() if b.get("skill") is not None]
             refs += [(d, "slots", v) for v in (d.get("slots") or {}).values()]
             refs += [(d, "career_skills", v) for v in d.get("career_skills") or []]
-            refs += [(d, "skills", v) for v in (d.get("skills") or {}).values()]
         elif d["kind"] == "mode":
             refs.append((d, "enter", d["enter"]))
             refs += [(d, "keys", b["skill"]) for b in (d.get("keys") or {}).values() if isinstance(b, dict) and b.get("skill") is not None]
@@ -385,11 +384,11 @@ def hero_shape(d):
 
 
 def _check_scratch_heroes(decls):
-    """没有 base 的英雄：Career / 模型号的区间与唯一性；slots / career_skills 引用本 mod 的技能时必须是 @skill；attrs 的属性名必须认识。"""
+    """英雄：Career / 模型号的区间与唯一性；slots / career_skills 引用本 mod 的技能时必须是 @skill；attrs 的属性名必须认识。"""
     attacks = {d["sid"] for d in decls if d["kind"] == "attack"}
     careers, shapes = {}, {}
     for d in decls:
-        if d["kind"] != "hero" or d["base"] is not None:
+        if d["kind"] != "hero":
             continue
         c, sh = hero_career(d), hero_shape(d)
         if not HERO_CAREER_RANGE[0] <= c <= HERO_CAREER_RANGE[1]:
@@ -412,18 +411,15 @@ def _check_scratch_heroes(decls):
         if d["start_weapon"] is None:
             d["start_weapon"] = HERO_START_WEAPON
         if d.get("model") is None:
-            raise DeclarationError(d["path"], d["lineno"], "hero %d 没有 base，必须写 model=（英雄模型目录：技能手、第三人称身体；见 docs/hero_from_scratch.md）" % d["sid"])
+            raise DeclarationError(d["path"], d["lineno"], "hero %d 必须写 model=（英雄模型目录：技能手、第三人称身体；见 docs/hero_from_scratch.md）" % d["sid"])
 
 
 def _hero_client(d):
-    """client.json 里一个英雄的条目。没有 base 的英雄带上客户端从零构造 herodata / modeldata 行所需的全部字段。"""
-    out = {"sid": d["sid"], "base": d["base"], "name": d["name"], "desc": d["desc"],
-           "skills": {k: d["skills"][k] for k in sorted(d["skills"])}, "start_weapon": d["start_weapon"],
-           "extra_skills": d["extra_skills"], **({"modes": d["modes"]} if d["modes"] else {}), **({"keys": d["keys"]} if d["keys"] else {})}
-    if d["base"] is None:
-        attrs = dict(SCRATCH_BASE_ATTR)
-        attrs.update(d["attrs"])
-        out.update({
+    """client.json 里一个英雄的条目：客户端从零构造 herodata / modeldata 行所需的全部字段。"""
+    attrs = dict(SCRATCH_BASE_ATTR)
+    attrs.update(d["attrs"])
+    return {"sid": d["sid"], "name": d["name"], "desc": d["desc"], "start_weapon": d["start_weapon"],
+            "extra_skills": d["extra_skills"], **({"modes": d["modes"]} if d["modes"] else {}), **({"keys": d["keys"]} if d["keys"] else {}),
             "career": hero_career(d), "shape": hero_shape(d),
             "slots": {"Career": d["slots"]["Career"], "Throw": d["slots"]["Throw"], "": HERO_DASH_SKILL},
             "base_attr": {k: attrs[v] for k, v in CLIENT_BASE_ATTR},
@@ -431,9 +427,7 @@ def _hero_client(d):
             "career_skills": list(d["career_skills"]),
             "model": d.get("hero_model"),
             "trees": d.get("trees") or [],
-            "grades": [_grade_client(g) for g in sorted(d.get("grade_decls") or [], key=lambda g: g["level"])],
-        })
-    return out
+            "grades": [_grade_client(g) for g in sorted(d.get("grade_decls") or [], key=lambda g: g["level"])]}
 
 
 AWAKEN_TREE_MAX = 6          # 原版每棵树 6 个普通觉醒（树面板按格子摆）
@@ -757,7 +751,7 @@ def _monster_client(d):
 
 
 def _check_awakens(decls):
-    """觉醒 / 等级被动：hero 必须是本 mod 里没有 base 的英雄（按它自己的 Career 归属）；修正表对照本 mod 的 @skill / @resource 规范化；
+    """觉醒 / 等级被动：hero 必须是本 mod 的英雄（按它自己的 Career 归属）；修正表对照本 mod 的 @skill / @resource 规范化；
     每个英雄至少 3 个觉醒（金杯抽不满）、每棵树最多 6 个（树面板的格子）、每个等级只有一条等级被动。desc 的占位符按每级数值渲染。"""
     heroes = {d["sid"]: d for d in decls if d["kind"] == "hero"}
     skills = {d["sid"]: d for d in decls if d["kind"] == "skill"}
@@ -772,8 +766,8 @@ def _check_awakens(decls):
         if d["kind"] not in ("awaken", "grade"):
             continue
         h = heroes.get(d["hero"])
-        if h is None or h["base"] is not None:
-            raise DeclarationError(d["path"], d["lineno"], "%s %d 的 hero %d 必须是本 mod 里没有 base 的 @hero（按英雄自己的 Career 归属）" % (d["kind"], d["sid"], d["hero"]))
+        if h is None:
+            raise DeclarationError(d["path"], d["lineno"], "%s %d 的 hero %d 必须是本 mod 的 @hero（按英雄自己的 Career 归属）" % (d["kind"], d["sid"], d["hero"]))
         d["mods"] = _spec_call_decl(d, S.check_mods, "%s %d" % (d["kind"], d["sid"]), d["mods_raw"], d["max_level"], kinds_of, res)
         d["attrs"] = _check_attrs_decl(d)
         d["vals"] = _check_vals(d)
@@ -1486,7 +1480,7 @@ def _load_hero_model(src_dir, model_rel, career, hero_check, mod_id=None, shader
 def _collect_hero_models(src_dir, decls, hero_check, mod_id=None, shader_check=_default_shader_check):
     out = set()
     for d in decls:
-        if d["kind"] != "hero" or d["base"] is not None:
+        if d["kind"] != "hero":
             continue
         try:
             d["hero_model"], files = _load_hero_model(src_dir, d["model"], hero_career(d), hero_check, mod_id, shader_check)
@@ -1504,11 +1498,11 @@ def _hand_steps(show):
 
 
 def _check_hand_states(decls):
-    """无 base 英雄用到的技能 / 形态里的 hand_anim 状态，必须在它的模型 hand.states 里（加载器只认这些状态名）。"""
+    """英雄用到的技能 / 形态里的 hand_anim 状态，必须在它的模型 hand.states 里（加载器只认这些状态名）。"""
     skills = {d["sid"]: d for d in decls if d["kind"] == "skill"}
     modes = {d["sid"]: d for d in decls if d["kind"] == "mode"}
     for h in decls:
-        if h["kind"] != "hero" or h["base"] is not None or not h.get("hero_model"):
+        if h["kind"] != "hero" or not h.get("hero_model"):
             continue
         states = set(h["hero_model"]["hand"]["states"])
         used = []                                    # (哪里, 状态)
@@ -1553,7 +1547,7 @@ def _collect_models(src_dir, decls):
 
 
 def build(src_dir, out_dir, compile_file=None, hero_check=_default_hero_check, shader_check=_default_shader_check):
-    """hero_check：无 base 英雄的资源包离线核对（缺省用 gfassets.herocheck；测试可换成桩，None 表示不核对）。
+    """hero_check：英雄的资源包离线核对（缺省用 gfassets.herocheck；测试可换成桩，None 表示不核对）。
     shader_check：英雄模型注册的 mod shader 的匹配检查（缺省读包比对 gfmod_sdk.shaders 的接口；None 表示不查）。"""
     if compile_file is None:
         compile_file = _default_compile

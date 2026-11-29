@@ -98,7 +98,7 @@ def test_client_entry(tmp_path):
     ('desc="冲刺 {mul0}%', 'desc="冲刺 {mul7}%', "占位符"),
     ('attrs = [{"attr": "HPMax", "add": [500, 1000, 1500]}]', 'attrs = [{"attr": "Hp", "add": [500, 1000, 1500]}]', "attrs"),
     ('@awaken(sid=18503, hero=540, name="c", tree=3)\nclass C:\n    pass\n', '', "至少要 3 个"),
-    ('sid=18501, hero=540', 'sid=18501, hero=541', "没有 base 的 @hero"),
+    ('sid=18501, hero=540', 'sid=18501, hero=541', "必须是本 mod 的 @hero"),
     ('max_level=3, weight=12', 'max_level=2, weight=12', "只能是 1 或 3"),
     ('weight=12', 'weight=0', "weight"),
     ('tree=1', 'tree=4', "tree"),

@@ -1,4 +1,4 @@
-"""SDK：从零的英雄（@hero 不写 base）的提取、校验与 client.json。"""
+"""SDK：从零的英雄（mod 英雄只有这一种）的提取、校验与 client.json。"""
 import importlib.util
 import json
 import os
@@ -53,10 +53,10 @@ def build_src(tmp_path, extra="", mod_id="example_brawler", model=None, ybot=Fal
 
 def test_scratch_client_entry_defaults(tmp_path):
     h = build_src(tmp_path)["heroes"][0]
-    assert h["base"] is None and h["career"] == 540 and h["shape"] == 10540 and h["start_weapon"] == 1202
+    assert "base" not in h and h["career"] == 540 and h["shape"] == 10540 and h["start_weapon"] == 1202
     assert h["slots"] == {"Career": 9090, "Throw": 9084, "": 1310}
     assert h["base_attr"] == {"Hp": 6500, "Shield": 6500, "ShieldRate": 10, "ShieldInterval": 300, "MoveSpeed": 500, "Armor": 0}
-    assert h["defend"] == 1 and h["career_skills"] == [] and h["skills"] == {}
+    assert h["defend"] == 1 and h["career_skills"] == [] and "skills" not in h
     assert h["model"] == {"bundles": [{"file": "assets/p/arms.bundle", "prefabs": {"hand": "p_hand"}},
                                       {"file": "assets/p/body.bundle", "prefabs": {"show": "p_show", "teammate": "p_tm"}}],
                           "hand": {"states": ["Hidden", "FormIdle", "Punch"], "default": "Hidden", "form_idle": "FormIdle"}, "icons": {},
@@ -130,7 +130,6 @@ def test_scratch_custom_fields(tmp_path):
 
 
 @pytest.mark.parametrize("extra,msg", [
-    (', skills={"Career": 9090}', "skills= / replace="),
     (', career="a"', "career 必须是整数"),
     (', attrs={"HPMax": "x"}', "attrs 必须是"),
     (', defend="magic"', "defend 必须是"),
@@ -172,13 +171,6 @@ def test_scratch_class_body_restrictions(tmp_path):
         read_declarations(str(p))
     p.write_text((SRC % "").replace("class H:\n    pass", "class H:\n    m_Career = 5"), encoding="utf-8")
     with pytest.raises(DeclarationError, match="career= / shape="):
-        read_declarations(str(p))
-
-
-def test_base_hero_rejects_scratch_only_fields(tmp_path):
-    p = tmp_path / "a.py"
-    p.write_text('from gfmod import hero\n@hero(sid=501, base=205, name="x", career=600)\nclass A:\n    pass\n', encoding="utf-8")
-    with pytest.raises(DeclarationError, match="career 只对没有 base"):
         read_declarations(str(p))
 
 

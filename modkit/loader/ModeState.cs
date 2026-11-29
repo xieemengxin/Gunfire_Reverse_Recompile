@@ -256,7 +256,7 @@ static class InputGate
             }
         }
 
-        var label = action == "active" ? "career" : action == "grenade" ? "throw" : action;      // E 位是外壳的职业技（career），Q 位是投掷（throw）
+        var label = action == "active" ? "career" : action == "grenade" ? "throw" : action;      // E 位是原版的职业技（career），Q 位是投掷（throw）
         if (!allow) SkillDiag.Log($"mode-gate-{action}-{isUp}-{src}", $"mode gate action={label} {(isUp ? "up" : "down")} blocked by={src} mode={ModeState.Current ?? "-"}", 20);
         return allow;
     }
@@ -327,9 +327,9 @@ static class ModeOnRelife { static void Postfix() => ModeState.Clear("relife"); 
 static class ModeOnLevel { static void Postfix() => ModeState.Clear("level"); }
 
 /// <summary>
-///     原版 E / Q 的 HUD：英雄（形态外的按键覆盖或任一形态的按键表 / 退出键）占用了 E / Q 时隐藏，换成 mod 技能栏。
+///     原版 E / Q 的 HUD：mod 英雄没有原版 E / Q（输入对象为空），一律隐藏，换成 mod 技能栏。
 ///     E 组是 HeroCtrlMgr.heroSkillTran（PC_Panel_war/hero_skill_1），Q 组是 PC_Panel_war/lay_skill/lay_grenade/button_grenade（只关按钮、保留槽位，排版不动）。
-///     原版没有代码会重新打开它们（面板动画只写 localPosition）；面板每局重建，所以每帧检查一次。不是这个英雄时还原。
+///     原版没有代码会重新打开它们（面板动画只写 localPosition）；面板每局重建，所以每帧检查一次。不是 mod 英雄时还原。
 /// </summary>
 static class HudHide
 {
@@ -337,25 +337,12 @@ static class HudHide
     static Transform hiddenE, hiddenQ;
     static bool errorLogged;
 
-    static bool Uses(HeroRow hero, string key)
-    {
-        if (hero.Scratch) return true;                  // 从零的英雄没有原版 E / Q（输入对象为空），原版 HUD 一律隐藏
-        if (hero.Keys.ContainsKey(key)) return true;
-        foreach (var m in hero.Modes)
-        {
-            var r = ModeState.Row(m);
-            if (r != null && (r.Keys.ContainsKey(key) || r.ExitKey == key)) return true;
-        }
-
-        return false;
-    }
-
     public static void Tick(HeroRow hero)
     {
         try
         {
             var inWar = hero != null && HeroCtrlMgr.HeroObj != null;
-            if (inWar && Uses(hero, "E"))
+            if (inWar)
             {
                 var t = HeroCtrlMgr.heroSkillTran;
                 if (t != null && t.gameObject.activeSelf)
@@ -367,7 +354,7 @@ static class HudHide
             }
             else Restore(ref hiddenE, "E");
 
-            if (inWar && Uses(hero, "Q"))
+            if (inWar)
             {
                 var panel = WarPanelManager.instance?.warPanelInstance;
                 var q = panel != null ? panel.transform.Find(QPath) : null;
@@ -399,43 +386,5 @@ static class HudHide
         catch { }
 
         t = null;
-    }
-}
-
-/// <summary>
-///     外壳英雄原版 E / Q（输入位 PlayerSkillAttInfo / ThrowAttInfo 上的技能，太子是 1302 / 1410）的保底拦截：英雄声明 keys 占了这个键，
-///     或者正处在形态里（形态内 E / Q 总归 mod）时，客户端发起这个技能（SkillManager.InitSkill）直接返回 null——与 IsCanUseSkill 拒绝时同一个结果。
-///     原版按键入口已经由 InputGate 按本次按下的决定拦着；这里兜住别的入口（手部状态机缓存的按键操作在 FireHS.Exit / NormalHS.op 里补发等）。
-///     逻辑层另有一道（_hero.shell_blocked：cl_war.UsePerform 拒绝）。
-/// </summary>
-static class ShellGate
-{
-    public static string BlockedKey(int sid)
-    {
-        var hero = HeroWar.Active;
-        if (hero == null) return null;
-        var p = HeroCtrlMgr.HeroObj?.PlayerCom;
-        if (p == null) return null;
-        var inMode = hero.Modes.Count > 0 && ModeState.Current != null;
-        var e = p.PlayerSkillAttInfo;
-        if (e != null && e.PerformSID == sid && (hero.Keys.ContainsKey("E") || inMode)) return "E";
-        var q = p.ThrowAttInfo;
-        if (q != null && q.PerformSID == sid && (hero.Keys.ContainsKey("Q") || inMode)) return "Q";
-        return null;
-    }
-}
-
-[HarmonyPatch(typeof(SkillBolt.SkillManager), nameof(SkillBolt.SkillManager.InitSkill))]
-static class ShellSkillInitGate
-{
-    static bool Prefix(int __2, ref SkillBolt.CSkillBase __result)
-    {
-        string key;
-        try { key = ShellGate.BlockedKey(__2); }
-        catch { key = null; }
-        if (key == null) return true;
-        __result = null;
-        SkillDiag.Log($"mode-gate-career-{__2}", $"mode gate action={(key == "E" ? "career" : "throw")} down blocked sid={__2} key={key} via=InitSkill mode={ModeState.Current ?? "-"}", 20);
-        return false;
     }
 }

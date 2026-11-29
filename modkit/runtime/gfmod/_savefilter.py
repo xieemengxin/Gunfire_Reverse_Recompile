@@ -64,7 +64,7 @@ def scrub_weapon_desc(desc):
 
 
 def scrub_hero_ana(mapping):
-    # {武器: {'HeroSID': 英雄, ...}}：mod 英雄名下的条目去掉（战报里 mod 英雄的 HeroSID 已换成它自己的 SID，见 _hero._fix_report）
+    # {武器: {'HeroSID': 英雄, ...}}：mod 英雄名下的条目去掉（局内 mod 英雄的 m_SID 就是它自己的号，战报里的 HeroSID 也是）
     if not isinstance(mapping, dict):
         return mapping
     return dict((k, v) for k, v in mapping.items() if not (isinstance(v, dict) and _hero.is_mod_hero(v.get('HeroSID'))))

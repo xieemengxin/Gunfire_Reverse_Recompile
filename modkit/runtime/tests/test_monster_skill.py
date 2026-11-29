@@ -181,7 +181,7 @@ def test_monster_sid_range(game):
 def test_hero_cannot_use_monster_skill(game):
     from test_hero import declare_hero
     declare_mskill(game)
-    declare_hero(game, sid=501, base=220, extra=[{'skill': 46001, 'key': 'Z'}])
+    declare_hero(game, extra=[{'skill': 46001, 'key': 'Z'}])
     assert 'monster skill' in apply_err(game)
 
 

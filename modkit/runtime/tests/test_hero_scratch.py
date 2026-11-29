@@ -1,4 +1,4 @@
-"""从零的英雄（@hero 不写 base）：逻辑层登记、数据类缺省值、局内对象、存档 / 战绩、空 Career / Throw 的三处保护。"""
+"""从零的英雄（mod 英雄只有这一种）：逻辑层登记、数据类缺省值、局内对象、空 Career / Throw 的三处保护。公共行为见 test_hero.py。"""
 import importlib
 import sys
 
@@ -9,12 +9,12 @@ from test_skill import declare_skill
 
 
 def declare_scratch(game, sid=540, mod='alpha', name='Pugilist', slots=None, attrs=None, start_weapon=None, career=None, shape=None,
-                    body=None, extra=None, modes=None, keys=None, career_skills=None, defend='shield', skills=None, replace=None):
+                    body=None, extra=None, modes=None, keys=None, career_skills=None, defend='shield'):
     cls_body = {'__module__': 'gfmods.%s.x' % mod}
     cls_body.update(body or {})
     cls = type('Hero%s' % sid, (object,), cls_body)
     game.gfmod._registry.declare('hero', mod, sid, None, cls, {
-        'name': name, 'desc': None, 'skills': skills, 'start_weapon': start_weapon, 'extra_skills': extra, 'replace': replace,
+        'name': name, 'desc': None, 'start_weapon': start_weapon, 'extra_skills': extra,
         'modes': modes, 'keys': keys, 'career': career, 'shape': shape, 'model': None,
         'slots': slots if slots is not None else {'Career': 9090, 'Throw': 9084}, 'attrs': attrs, 'defend': defend,
         'career_skills': career_skills})
@@ -80,8 +80,6 @@ def test_custom_career_shape_weapon_and_career_skills(game):
 @pytest.mark.parametrize('kw,msg', [
     ({'slots': {'Career': 9090}}, 'slots='),
     ({'slots': {'Career': 9090, 'Throw': 1410}}, '@skill'),
-    ({'skills': {'Career': 9090}}, 'skills= / replace='),
-    ({'replace': {1302: 9090}}, 'skills= / replace='),
     ({'career': 118}, 'out of range'),
     ({'shape': 2101}, 'out of range'),
     ({'shape': 9000, 'career': 600}, None),
@@ -137,20 +135,15 @@ def test_in_war_hero_keeps_its_own_sid(game):
     assert hero.m_SID == 540 and hero.m_ModHero == 540 and hero.m_ModHeroSeen == 540   # InitHero 里就能认出 mod 英雄
     assert hero.m_Career == 540 and hero.m_Shape == 10540 and hero.m_Given == 1202
     assert hero.m_HeroPerform == {'Career': 9090}
-    assert H().skill_map_of(hero) == {}
 
 
-def test_record_and_shell_rules(game):
+def test_mod_hero_helpers(game):
     skills(game)
     declare_scratch(game)
     apply(game)
     h = H()
-    assert h.is_scratch(540) and not h.is_scratch(205) and h.base_of(540) is None
-    assert not hasattr(h, 'RECORD_HERO')                          # 近期战绩不再记成 205：整条不写（test_hero）
-    hero = new_hero_obj(game, 205)
-    hero.m_ModHero = 540
-    hero.m_HeroPerform = {'Career': 9090}
-    assert h.shell_blocked(hero, 9090) is None                    # 没有外壳：Career 位是它自己的技能，不拦
+    assert h.is_mod_hero(540) and not h.is_mod_hero(205) and h.is_scratch_decl(h.decl_of(540))
+    assert not hasattr(h, 'RECORD_HERO')                          # 近期战绩不记成任何原版号：整条不写（test_hero）
 
 
 def test_inspect_reports_scratch(game):
@@ -158,7 +151,7 @@ def test_inspect_reports_scratch(game):
     declare_scratch(game)
     apply(game)
     info = H().inspect_hero(540)
-    assert info['scratch'] is True and info['base'] is None and info['career'] == 540 and info['shape'] == 10540
+    assert 'scratch' not in info and 'base' not in info and info['career'] == 540 and info['shape'] == 10540
     assert info['career_list'] == [] and info['throw_list'] == [] and info['model_define'] is True and info['loaded'] and info['put']
 
 

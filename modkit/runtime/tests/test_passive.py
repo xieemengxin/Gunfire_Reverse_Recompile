@@ -66,8 +66,9 @@ def test_reapply_idempotent_and_reregistered_each_round(game):
 
 def test_failed_round_rolls_back(game):
     declare_passive(game)
-    game.gfmod._registry.declare('hero', 'alpha', 501, 220, type('H', (object,), {'__module__': 'gfmods.alpha.x'}),
-                                 {'name': 'h', 'passives': [18699]})    # 引用了不存在的被动：整轮失败
+    from test_hero import declare_hero
+    declare_hero(game)
+    game.gfmod._registry.declarations('hero')[0]['meta']['passives'] = [18699]     # 引用了不存在的被动：整轮失败
     with pytest.raises(ValueError, match='18699'):
         apply(game)
     assert 18601 not in game.cl_perform.g_PerformModule and not P().g_Specs
@@ -123,8 +124,8 @@ def test_hero_passives_go_into_perform_list(game):
     d = game.gfmod._registry.declarations('hero')[0]
     d['meta']['passives'] = [18601]
     apply(game)
-    assert 18601 in game.cl_hero.GetHeroData(501).m_PerformList
-    assert P().inspect_passive(18601)['heroes'] == [501]
+    assert 18601 in game.cl_hero.GetHeroData(540).m_PerformList
+    assert P().inspect_passive(18601)['heroes'] == [540]
 
 
 def test_grant_and_revoke_apply_and_undo_attrs(game):

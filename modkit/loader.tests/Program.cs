@@ -470,48 +470,7 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
         File.WriteAllText(Path.Combine(d, "client.json"), skills == null ? $"{{\"heroes\":[{heroes}]}}" : $"{{\"heroes\":[{heroes}],\"skills\":[{skills}]}}");
         File.WriteAllText(Path.Combine(d, "logic", "h.pyc"), "x");
     }
-    string H(int sid, string extra = "") => $"{{\"sid\":{sid},\"base\":220,\"name\":{{\"SimpleCN\":\"拳师\"}},\"desc\":{{\"SimpleCN\":\"简介\"}}{extra}}}";
-    var root = NewRoot();
-    HeroMod(root, "a", "a", H(501, ",\"skills\":{\"Reload\":9051,\"Space\":9052,\"\":1334},\"start_weapon\":1950"));
-    var r = ModScanner.Scan(root);
-    var h = r.Ok && r.Mods[0].Heroes.Count == 1 ? r.Mods[0].Heroes[0] : null;
-    Check("英雄：解析 sid / base / 名字 / 简介 / 技能槽 / 开局武器", h != null && h.Sid == 501 && h.Base == 220 && h.Name["SimpleCN"] == "拳师" && h.Desc["SimpleCN"] == "简介" &&
-          h.Skills.Count == 3 && h.Skills["Reload"] == 9051 && h.Skills[""] == 1334 && h.StartWeapon == 1950, r.Error);
-    root = NewRoot(); HeroMod(root, "a", "a", H(502));
-    var h2 = ModScanner.Scan(root).Mods[0].Heroes[0];
-    Check("英雄：缺省技能与开局武器", h2.Skills.Count == 0 && h2.StartWeapon == 0);
-    foreach (var sid in new[] { 499, 1000, 220, 0 })
-    {
-        root = NewRoot(); HeroMod(root, "a", "a", H(sid));
-        var bad = ModScanner.Scan(root);
-        Check($"英雄：SID {sid} 超出 500-999 -> 整套不启用", !bad.Ok && bad.Error.Contains("500-999") && bad.Mods.Count == 0, bad.Error);
-    }
-    foreach (var sid in new[] { 500, 999 })
-    {
-        root = NewRoot(); HeroMod(root, "a", "a", H(sid));
-        Check($"英雄：边界 {sid} 可用", ModScanner.Scan(root).Ok);
-    }
-    root = NewRoot(); HeroMod(root, "a", "a", H(501)); HeroMod(root, "b", "b", H(501));
-    var dup = ModScanner.Scan(root);
-    Check("英雄：跨 mod SID 冲突", !dup.Ok && dup.Error.Contains("501") && dup.Error.Contains("'a'") && dup.Error.Contains("'b'"), dup.Error);
-    root = NewRoot(); HeroMod(root, "a", "a", H(501) + "," + H(501));
-    Check("英雄：同一 mod 内 SID 冲突", !ModScanner.Scan(root).Ok);
-    root = NewRoot(); HeroMod(root, "a", "a", H(501, ",\"extra_skills\":[{\"key\":\"Z\",\"skill\":9061},{\"key\":\"F5\",\"skill\":9062}]"), SkillJson(9061, "X") + "," + SkillJson(9062, "Y"));
-    var ex = ModScanner.Scan(root);
-    Check("英雄：额外技能键解析", ex.Ok && ex.Mods[0].Heroes[0].ExtraSkills.Count == 2 && ex.Mods[0].Heroes[0].ExtraSkills[0] == ("Z", 9061) && ex.Mods[0].Heroes[0].ExtraSkills[1] == ("F5", 9062), ex.Error);
-    foreach (var key in new[] { "E", "W", "z", "Space", "F13", "" })
-    {
-        root = NewRoot(); HeroMod(root, "a", "a", H(501, $",\"extra_skills\":[{{\"key\":\"{key}\",\"skill\":9061}}]"), SkillJson(9061, "X"));
-        Check($"英雄：额外技能键 '{key}' 不可用", !ModScanner.Scan(root).Ok);
-    }
-    root = NewRoot(); HeroMod(root, "a", "a", H(501, ",\"extra_skills\":[{\"key\":\"Z\",\"skill\":9061},{\"key\":\"Z\",\"skill\":9062}]"), SkillJson(9061, "X") + "," + SkillJson(9062, "Y"));
-    var dupKey = ModScanner.Scan(root);
-    Check("英雄：额外技能键重复", !dupKey.Ok && dupKey.Error.Contains("重复"), dupKey.Error);
-    Check("英雄：额外技能键判定", ModScanner.ExtraKeyOk("Z") && ModScanner.ExtraKeyOk("Mouse4") && ModScanner.ExtraKeyOk("Alpha5") && !ModScanner.ExtraKeyOk("Alpha1") && !ModScanner.ExtraKeyOk("R") && !ModScanner.ExtraKeyOk(null));
-    root = NewRoot(); Mod(root, "a", "a");
-    Check("英雄：没有 heroes 的 mod 英雄列表为空", ModScanner.Scan(root).Mods[0].Heroes.Count == 0);
-
-    // ---- 从零的英雄（没有 base） ----
+    // ---- 英雄的行（只有从零的一种：client.json 不带 base / skills） ----
     const string model = ",\"model\":{\"bundles\":[{\"file\":\"assets/p/arms.bundle\",\"prefabs\":{\"hand\":\"p_hand\"}}," +
                          "{\"file\":\"assets/p/body.bundle\",\"prefabs\":{\"teammate\":\"p_tm\",\"show\":\"p_show\"}}," +
                          "{\"file\":\"assets/p/body/ybot.bundle\",\"optional\":true,\"prefabs\":{\"teammate\":\"y_tm\"}}]," +
@@ -519,15 +478,62 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
                          "\"icons\":{\"head\":\"assets/p/icons/head.png\",\"talent\":[\"a.png\",\"b.png\",\"c.png\"]}}";
     const string slots0 = "{\"Career\":9090,\"Throw\":9084,\"\":1310}";
     const string attr0 = "{\"Hp\":6500,\"Shield\":6500,\"ShieldRate\":10,\"ShieldInterval\":300,\"MoveSpeed\":500,\"Armor\":0}";
-    string S(int sid, string mdl = model, int career = 0, int shape = 0, string slots = slots0, string cs = "[9090]", string attr = attr0) =>
-        $"{{\"sid\":{sid},\"base\":null,\"name\":{{\"SimpleCN\":\"拳师\"}},\"desc\":{{}},\"skills\":{{}},\"start_weapon\":1202,\"extra_skills\":[]," +
+    string S(int sid, string mdl = model, int career = 0, int shape = 0, string slots = slots0, string cs = "[9090]", string attr = attr0, string extra = "[]") =>
+        $"{{\"sid\":{sid},\"name\":{{\"SimpleCN\":\"拳师\"}},\"desc\":{{\"SimpleCN\":\"简介\"}},\"start_weapon\":1202,\"extra_skills\":{extra}," +
         $"\"career\":{(career == 0 ? sid : career)},\"shape\":{(shape == 0 ? sid + 10000 : shape)},\"slots\":{slots}," +
         $"\"base_attr\":{attr},\"defend\":1,\"career_skills\":{cs}{mdl}}}";
     var scratchSkills = SkillJson(9090, "X") + "," + SkillJson(9084, "V");
+    var root = NewRoot();
+    HeroMod(root, "a", "a", S(540), scratchSkills);
+    var r = ModScanner.Scan(root);
+    var h = r.Ok && r.Mods[0].Heroes.Count == 1 ? r.Mods[0].Heroes[0] : null;
+    Check("英雄：解析 sid / 名字 / 简介 / 开局武器", h != null && h.Sid == 540 && h.Scratch && h.Name["SimpleCN"] == "拳师" && h.Desc["SimpleCN"] == "简介" &&
+          h.StartWeapon == 1202, r.Error);
+    foreach (var legacy in new[] { "\"base\":220,", "\"base\":205,\"skills\":{\"Reload\":9051}," })
+    {
+        root = NewRoot(); HeroMod(root, "a", "a", S(540).Replace("\"name\":", legacy + "\"name\":"), scratchSkills);
+        var old = ModScanner.Scan(root);
+        Check($"英雄：旧版本 SDK 的克隆形态（{legacy.TrimEnd(',')}）-> 整套不启用，指向从零的写法", !old.Ok && old.Mods.Count == 0 && old.Error.Contains("克隆形态") &&
+              old.Error.Contains("hero_from_scratch.md") && old.Error.Contains("base=" + (legacy.Contains("220") ? "220" : "205")), old.Error);
+    }
+    root = NewRoot(); HeroMod(root, "a", "a", S(540).Replace("\"name\":", "\"base\":null,\"name\":"), scratchSkills);
+    Check("英雄：base 为 null（旧版本 SDK 的从零英雄）照常读", ModScanner.Scan(root).Ok);
+    foreach (var sid in new[] { 499, 1000, 220, 0 })
+    {
+        root = NewRoot(); HeroMod(root, "a", "a", S(sid, career: 600, shape: 10600), scratchSkills);
+        var bad = ModScanner.Scan(root);
+        Check($"英雄：SID {sid} 超出 500-999 -> 整套不启用", !bad.Ok && bad.Error.Contains("500-999") && bad.Mods.Count == 0, bad.Error);
+    }
+    foreach (var sid in new[] { 500, 999 })
+    {
+        root = NewRoot(); HeroMod(root, "a", "a", S(sid), scratchSkills);
+        Check($"英雄：边界 {sid} 可用", ModScanner.Scan(root).Ok);
+    }
+    root = NewRoot(); HeroMod(root, "a", "a", S(540), scratchSkills); HeroMod(root, "b", "b", S(540, career: 541, shape: 10541));
+    var dup = ModScanner.Scan(root);
+    Check("英雄：跨 mod SID 冲突", !dup.Ok && dup.Error.Contains("540") && dup.Error.Contains("'a'") && dup.Error.Contains("'b'"), dup.Error);
+    root = NewRoot(); HeroMod(root, "a", "a", S(540) + "," + S(540, career: 541, shape: 10541), scratchSkills);
+    Check("英雄：同一 mod 内 SID 冲突", !ModScanner.Scan(root).Ok);
+    var extraSkills = scratchSkills + "," + SkillJson(9061, "X") + "," + SkillJson(9062, "Y");
+    root = NewRoot(); HeroMod(root, "a", "a", S(540, extra: "[{\"key\":\"Z\",\"skill\":9061},{\"key\":\"F5\",\"skill\":9062}]"), extraSkills);
+    var ex = ModScanner.Scan(root);
+    Check("英雄：额外技能键解析", ex.Ok && ex.Mods[0].Heroes[0].ExtraSkills.Count == 2 && ex.Mods[0].Heroes[0].ExtraSkills[0] == ("Z", 9061) && ex.Mods[0].Heroes[0].ExtraSkills[1] == ("F5", 9062), ex.Error);
+    foreach (var key in new[] { "E", "W", "z", "Space", "F13", "" })
+    {
+        root = NewRoot(); HeroMod(root, "a", "a", S(540, extra: $"[{{\"key\":\"{key}\",\"skill\":9061}}]"), extraSkills);
+        Check($"英雄：额外技能键 '{key}' 不可用", !ModScanner.Scan(root).Ok);
+    }
+    root = NewRoot(); HeroMod(root, "a", "a", S(540, extra: "[{\"key\":\"Z\",\"skill\":9061},{\"key\":\"Z\",\"skill\":9062}]"), extraSkills);
+    var dupKey = ModScanner.Scan(root);
+    Check("英雄：额外技能键重复", !dupKey.Ok && dupKey.Error.Contains("重复"), dupKey.Error);
+    Check("英雄：额外技能键判定", ModScanner.ExtraKeyOk("Z") && ModScanner.ExtraKeyOk("Mouse4") && ModScanner.ExtraKeyOk("Alpha5") && !ModScanner.ExtraKeyOk("Alpha1") && !ModScanner.ExtraKeyOk("R") && !ModScanner.ExtraKeyOk(null));
+    root = NewRoot(); Mod(root, "a", "a");
+    Check("英雄：没有 heroes 的 mod 英雄列表为空", ModScanner.Scan(root).Mods[0].Heroes.Count == 0);
+
     root = NewRoot(); HeroMod(root, "a", "a", S(540), scratchSkills);
     var sc = ModScanner.Scan(root);
     var sh = sc.Ok ? sc.Mods[0].Heroes[0] : null;
-    Check("从零英雄：解析 base=null / career / shape / slots / base_attr / defend / career_skills", sh != null && sh.Scratch && sh.Base == 0 && sh.Career == 540 &&
+    Check("从零英雄：解析 career / shape / slots / base_attr / defend / career_skills", sh != null && sh.Scratch && sh.Career == 540 &&
           sh.Shape == 10540 && sh.Slots.Count == 3 && sh.Slots["Throw"] == 9084 && sh.Slots[""] == 1310 && sh.BaseAttr["MoveSpeed"] == 500f && sh.Defend == 1 &&
           sh.CareerSkills.Count == 1 && sh.StartWeapon == 1202, sc.Error);
     Check("从零英雄：模型目录解析", sh?.Model != null && sh.Model.Bundles.Count == 3 && sh.Model.Bundles[2].Optional && sh.Model.HandStates.Count == 3 &&
@@ -648,7 +654,7 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
                  (Awk(9111), "SID 不在"),
                  (Awk(18501, max: 2), "只能是 1 或 3"),
                  (Awk(18501, tree: 4), "tree"),
-                 (Awk(18501, hero: 541), "不是没有 base"),
+                 (Awk(18501, hero: 541), "不是 mod 英雄"),
                  (Awk(9090 + 0), "SID 不在"),
                  (Awk(18501, mods: distMod.Replace("9090", "9999")), "不是 @skill"),
                  (Awk(18501) + "," + Awk(18501), "冲突"),
@@ -813,7 +819,9 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
     }
     string Skill(int sid, string key, string nodes, bool hold = false, string show = "{}") =>
         $"{{\"sid\":{sid},\"key\":\"{key}\",\"name\":{{\"SimpleCN\":\"崩拳\",\"English\":\"Fist\"}},\"desc\":{{\"SimpleCN\":\"d\"}},\"icon\":\"icons/a.png\",\"cooldown\":6.0,\"hold\":{(hold ? "true" : "false")},\"charge_time\":0.8,\"forbid_rule\":0,\"show\":{show},\"nodes\":[{nodes}]}}";
-    string HeroJ(int sid, string extra) => $"{{\"sid\":{sid},\"base\":205,\"name\":{{\"SimpleCN\":\"拳师\"}},\"desc\":{{}},\"extra_skills\":[{extra}]}}";
+    string HeroJ(int sid, string extra) => $"{{\"sid\":{sid},\"name\":{{\"SimpleCN\":\"拳师\"}},\"desc\":{{}},\"extra_skills\":[{extra}]," +
+        $"\"career\":{sid},\"shape\":{sid + 10000},\"slots\":{{\"Career\":9081,\"Throw\":9081,\"\":1310}},\"base_attr\":{{\"MoveSpeed\":500}},\"defend\":1,\"career_skills\":[]," +
+        "\"model\":{\"bundles\":[{\"file\":\"p/a.bundle\",\"prefabs\":{\"hand\":\"h\",\"teammate\":\"t\"}}],\"hand\":{\"states\":[]}}}";
 
     var wink = Node(0, "WinkPos", "{\"radius\":1.4,\"shape\":\"sphere\",\"target\":\"enemy\",\"stop_on_hit\":false,\"acceleration\":1.0,\"decrease\":2.0,\"up_speed\":0.0}",
                     "{\"distance\":[4.0,12.0],\"speed\":[22.0,32.0]}", "{\"hit\":[{\"do\":\"camera_shake\",\"amp\":[0.0,0.0,3.0],\"speed\":12.0,\"time\":0.15,\"delay\":0.0}]}");
@@ -957,7 +965,9 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
     string Sk(int sid, string key) => $"{{\"sid\":{sid},\"key\":\"{key}\",\"name\":{{}},\"desc\":{{}},\"icon\":null,\"cooldown\":1.0,\"hold\":false,\"charge_time\":1.0,\"forbid_rule\":0,\"show\":{{}},\"nodes\":[{{\"index\":0,\"name\":\"W\",\"kind\":\"Timer\",\"params\":{{\"time\":0.2}},\"charge\":{{}},\"show\":{{}}}}]}}";
     string ModeJ(string extra = "") => "{\"id\":\"fist\",\"enter\":9090,\"exit_key\":\"F\",\"keys\":{\"Mouse1\":{\"skill\":9081,\"fallback\":\"swallow\"},\"LeftShift\":{\"skill\":9083,\"fallback\":\"vanilla\"}},\"forbid\":[\"fire\",\"aim\",\"switch_weapon\"],\"show\":{\"enter\":[{\"do\":\"weapon_down\",\"time\":0.1,\"delay\":0.0}]}" + extra + "}";
     string HeroM(string keys = "{\"E\":{\"skill\":9090,\"fallback\":\"swallow\"},\"Q\":{\"skill\":null,\"fallback\":\"swallow\"}}") =>
-        $"{{\"sid\":540,\"base\":205,\"name\":{{}},\"desc\":{{}},\"extra_skills\":[],\"modes\":[\"fist\"],\"keys\":{keys}}}";
+        $"{{\"sid\":540,\"name\":{{}},\"desc\":{{}},\"extra_skills\":[],\"modes\":[\"fist\"],\"keys\":{keys}," +
+        "\"career\":540,\"shape\":10540,\"slots\":{\"Career\":9090,\"Throw\":9081,\"\":1310},\"base_attr\":{\"MoveSpeed\":500},\"defend\":1,\"career_skills\":[]," +
+        "\"model\":{\"bundles\":[{\"file\":\"p/a.bundle\",\"prefabs\":{\"hand\":\"h\",\"teammate\":\"t\"}}],\"hand\":{\"states\":[]}}}";
     string Write(string root, string modes, string heroes)
     {
         var d = Path.Combine(root, "a");

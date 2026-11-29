@@ -311,10 +311,10 @@ def test_hero_extra_skills_take_skill_keys(game):
     declare_skill(game, sid=9082, key='G')
     declare_hero(game, extra=[9081, {'skill': 9082, 'key': 'X'}])
     apply(game)
-    new, base = game.cl_hero.GetHeroData(501), game.cl_hero.GetHeroData(220)
-    assert new.m_PerformList == base.m_PerformList + (9081, 9082)
-    assert new.m_HeroPerform == base.m_HeroPerform
-    assert importlib.import_module('gfmod._hero').decl_of(501)['extra_resolved'] == [{'key': 'Z', 'skill': 9081}, {'key': 'X', 'skill': 9082}]
+    new = game.cl_hero.GetHeroData(540)
+    assert new.m_PerformList == (1310, 4249, 9090, 9084, 9081, 9082)      # 冲刺、通用被动、两个展示位，再加额外技能
+    assert new.m_HeroPerform == {'Career': 9090}
+    assert importlib.import_module('gfmod._hero').decl_of(540)['extra_resolved'] == [{'key': 'Z', 'skill': 9081}, {'key': 'X', 'skill': 9082}]
 
 
 @pytest.mark.parametrize('extra,msg', [
@@ -335,7 +335,7 @@ def test_hero_extra_skills_invalid(game, extra, msg):
     declare_hero(game, extra=extra)
     with pytest.raises(ValueError, match=msg):
         apply(game)
-    assert game.cl_hero.GetHeroData(501) is None
+    assert game.cl_hero.GetHeroData(540) is None
 
 
 # ---- 示例 mod：源码原样执行，SDK 提取的节点图与运行时生成的一致 ----

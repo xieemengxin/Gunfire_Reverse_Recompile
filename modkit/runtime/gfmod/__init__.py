@@ -72,36 +72,31 @@ def attack(sid, base, name=None):
     return deco
 
 
-def hero(sid, base=None, name=None, desc=None, skills=None, start_weapon=None, extra_skills=None, replace=None, modes=None, keys=None,
+def hero(sid, base=None, name=None, desc=None, start_weapon=None, extra_skills=None, modes=None, keys=None,
          career=None, shape=None, model=None, slots=None, attrs=None, defend='shield', career_skills=None, trees=None, passives=None):
-    # 新增英雄。两种形态：
-    # * 写 base：base 英雄的变体。sid 取 500–999；Shape / Career 沿用 base；类体覆盖英雄数据类（m_BaseAttr 等，dict 与 base 递归合并）。
-    # * 不写 base：从零的英雄（不借任何原版英雄，见 modkit/docs/hero_from_scratch.md）。career 缺省 = sid、shape（模型号）缺省 = sid + 10000；
-    #   slots={"Career": @skill, "Throw": @skill} 必填（客户端选人 / 技能面板按这两个键取表行；逻辑层 m_HeroPerform['Career'] 指向前者）；
-    #   attrs={属性: 值} 覆盖 205 同款的属性模板（HPMax / ShieldMax / MoveSpeed …）；defend = shield / armor / none；
-    #   start_weapon 缺省熔炉 1202；model = 英雄模型目录（kind: hero 的 model.json，只有客户端用）；career_skills = 算作"职业技能"的 @skill
-    #   （遗物 / 天赋"全部职业技能"类加成与"使用职业技能时"触发会认它们）。skills= / replace= 只对 base 形态有意义。
-    #   trees=[{"name": …, "desc": …}, …]：觉醒树 1–3 的名字与说明（只有客户端用；觉醒用 @awaken(tree=) 归到某棵树）。
-    # skills：{技能槽: 技能 SID}，槽是 base 的 m_HeroPerform 里有的键（Career / Throw / Left / Right / Space / Reload / ''）；值是原版或 @attack 派生的技能
-    # replace：{base 的技能 SID: 自己的派生技能 SID}，把 base 技能列表里不占技能位的技能（如变身后的 1334 / 1435）也换成自己的；技能别名层据此让
-    # 游戏里按 base 技能 SID 写死的判断 / 查表（状态 33604 的 'Career' 切换、遗物 / 天赋对 1330 的加成……）落在派生技能上
+    # 新增英雄：从零的英雄（自己的 SID / Career / 模型号，不借任何原版英雄，见 modkit/docs/hero_from_scratch.md）。sid 取 500–999；
+    # career 缺省 = sid、shape（模型号）缺省 = sid + 10000；
+    # slots={"Career": @skill, "Throw": @skill} 必填（客户端选人 / 技能面板按这两个键取表行；逻辑层 m_HeroPerform['Career'] 指向前者）；
+    # attrs={属性: 值} 覆盖 205 同款的属性模板（HPMax / ShieldMax / MoveSpeed …）；defend = shield / armor / none；
+    # start_weapon：开局武器，缺省熔炉 1202，必须是基础武器类型（原版 1202 或基础武器类型的 @weapon）；
+    # model = 英雄模型目录（kind: hero 的 model.json，只有客户端用）；career_skills = 算作"职业技能"的 @skill
+    # （遗物 / 天赋"全部职业技能"类加成与"使用职业技能时"触发会认它们）；
+    # trees=[{"name": …, "desc": …}, …]：觉醒树 1–3 的名字与说明（只有客户端用；觉醒用 @awaken(tree=) 归到某棵树）。
     # extra_skills：额外的主动技能，只能是 @skill 声明的技能：[9081, {"skill": 9082}, {"key": "Z", "skill": 9083}]。键缺省取 @skill 的 key，写了就按这个英雄改键；
-    # 逻辑层把技能加进英雄的技能列表（不占 base 的技能位），按键、技能栏由加载器负责（见 docs/skill_from_scratch.md）
-    # modes：挂上的形态（@mode 的 id）；keys：形态外的按键覆盖（{键: @skill SID 或 None}，None 表示只吃掉这个原版键，如外壳英雄的 Q）。
-    # 形态的 enter 技能、形态内按键的技能、keys 里的技能都自动加进英雄的技能列表。
-    # start_weapon：开局武器（顶替熔炉），必须是基础武器类型（以 1202 为 base 的 @weapon）；缺省沿用 base 的。desc 只有客户端用（选人界面的简介）
-    # passives：英雄常驻的 @passive（进英雄的 m_PerformList，建英雄时由游戏 AddPerform 并启用；两种形态都可以用）
+    # 逻辑层把技能加进英雄的技能列表，按键、技能栏由加载器负责（见 docs/skill_from_scratch.md）
+    # modes：挂上的形态（@mode 的 id）；keys：形态外的按键覆盖（{键: @skill SID 或 None}，None 表示只吃掉这个原版键，如 Q）。
+    # 形态的 enter 技能、形态内按键的技能、keys 里的技能都自动加进英雄的技能列表。desc 只有客户端用（选人界面的简介）
+    # passives：英雄常驻的 @passive（进英雄的 m_PerformList，建英雄时由游戏 AddPerform 并启用）
+    # base=：克隆原版英雄的写法（顶替原版英雄的号）已删除，写了就报错并指向从零的写法。
+    _hero.check_no_base(sid, base)
+
     def deco(cls):
         if name is None:
             raise ValueError('hero %r: name is required' % (sid,))
-        dMeta = {'name': name, 'desc': desc, 'skills': skills, 'start_weapon': start_weapon, 'extra_skills': extra_skills, 'replace': replace,
-                 'modes': modes, 'keys': keys, 'passives': passives}
-        if base is None:
-            dMeta.update({'career': career, 'shape': shape, 'model': model, 'slots': slots, 'attrs': attrs, 'defend': defend,
-                          'career_skills': career_skills, 'trees': trees})
-        elif any(v is not None for v in (career, shape, slots, attrs, career_skills, trees)) or defend != 'shield':
-            raise ValueError('hero %r: career / shape / slots / attrs / defend / career_skills / trees are for a hero without base' % (sid,))
-        _registry.declare('hero', _mod_id_of(cls), sid, base, cls, dMeta)
+        dMeta = {'name': name, 'desc': desc, 'start_weapon': start_weapon, 'extra_skills': extra_skills, 'modes': modes, 'keys': keys,
+                 'passives': passives, 'career': career, 'shape': shape, 'model': model, 'slots': slots, 'attrs': attrs, 'defend': defend,
+                 'career_skills': career_skills, 'trees': trees}
+        _registry.declare('hero', _mod_id_of(cls), sid, None, cls, dMeta)
         return cls
     return deco
 
@@ -170,7 +165,7 @@ def resource(id, max, gain=None, only_in_mode=None, decay=0.0, decay_delay=3.0, 
 
 def awaken(sid, hero, name=None, desc=None, icon=None, max_level=1, weight=10, tree=1, desc_max=None):
     # 英雄专属觉醒（局内拿金杯时三选一的升级）。从零生成觉醒模块（CTalent），不克隆原版觉醒。sid 取 9001–9999 的空号（与 @skill / @attack 共用号段）；
-    # hero：没有 base 的 @hero（觉醒按它的 Career 归属）；max_level：最多几级（1–5，再次抽到同一个就升一级）；weight：金杯三选一里的相对权重；
+    # hero：本 mod 的 @hero（觉醒按它的 Career 归属）；max_level：最多几级（1–5，再次抽到同一个就升一级）；weight：金杯三选一里的相对权重；
     # tree：归到英雄 trees= 的第几棵树（1–3）；name / desc / icon 只有客户端用（desc 可写 {语言: [每级一条]}）。
     # 类体：mods = [{"skill": SID, "param": "节点名.参数" | cooldown | charges | charge_time | hold_move_scale | aim.<参数>,
     #                "mul": 每级倍数 | [..], "add": 每级加量 | [..]}, {"resource": id, "param": "gain", "mul": …}]

@@ -112,32 +112,6 @@ class AcidJuggernaut:
 ## 新增英雄
 
 ```python
-from gfmod import hero, attack, weapon, node
-
-@attack(sid=9060, base=1331, name={"SimpleCN": "崩山拳"})          # 英雄技能与武器技能同一套：@attack 直接以 careerpf / throw 目录的技能为 base
-class ChargePunch:
-    m_BaseAttrData = {'Att': 36000}
-
-@weapon(sid=1950, base=1202, name={"SimpleCN": "震地手炮"}, skills={0: {"skill": 9063, "trigger": "TRIGGER_SINGLE"}})   # base=1202：基础武器类型（开局武器位）
-class QuakeCannon:
-    m_ComponentAttr = {'Bullet': {'MaxBullet': 4}}
-
-@hero(sid=501, base=220, name={"SimpleCN": "拳师", "English": "Brawler"}, desc={"SimpleCN": "简介"},
-      skills={"Reload": 9060, "Space": 9061, "Left": 9062},        # 覆盖 base 的技能槽（Career / Throw / Left / Right / Space / Reload / ''）
-      start_weapon=1950)                                            # 开局武器（顶替熔炉），必须是基础武器类型；省略则沿用 base 的
-class Brawler:
-    m_BaseAttr = {'HPMax': 10000}                                   # 覆盖英雄数据类的属性，dict 与 base 递归合并
-```
-
-- 英雄 `sid`：**500–999**（逻辑层英雄 SID 在网络里是 2 字节）。`base` 必须是原版英雄；新英雄是 base 的变体：模型（Shape）、职业（Career，觉醒 / 祝福 / 升华按它归属）、专属机制都沿用，不能在类体里改 `m_SID / m_Shape / m_Career`。
-- mod 英雄默认可选，不受 DLC 锁限制（以 DLC 英雄为 base 也一样），登录时自动放进英雄容器并满级；英雄等级与统计不写进存档，卸载 mod 后读档当前英雄回退默认英雄。局内存档点不为 mod 英雄保存。
-- 额外技能：`extra_skills=[9081, {"skill": 9082, "key": "X"}]`，只接受 `@skill` 声明的技能（见下节；键缺省取 `@skill` 的 key，键名为 Unity KeyCode，除 W A S D E Q R F 外的大写字母 / F1–F12 / Mouse3–6 / Keypad0–9 / Alpha5–9）。`@attack` 派生的英雄技能放进来会在客户端抢走 E 位，所以报错，它们应放在 `skills=` 的槽里。
-- 新英雄在逻辑层和客户端都是自己的编号（501）；技能 `skills=`（技能位）与 `replace={base 技能: 自己的技能}`（不占位的技能）都用自己派生的技能 SID，游戏里按 base 技能 / 英雄编号写死的地方走别名层（见 `modkit/docs/hero_tables.md` 的清单）。Left / Right / Space / Reload 位仍需先 E 变身（客户端要求状态 33604）。
-- 节点方法里要取同一技能的另一个节点类用 `gfmod.node(cls, 节点号)`。登记点、Career 使用点、客户端限制、存档处理与依据见 `modkit/docs/hero_tables.md`。
-
-### 从零的英雄（不写 base）
-
-```python
 @hero(sid=540, name={"SimpleCN": "拳师"}, model="assets/pugilist",         # 英雄模型目录：model.json（kind: hero）+ 技能手 / 身体资源包 + 图标
       slots={"Career": 9090, "Throw": 9084},                               # 选人 / 技能页展示的两个 @skill
       attrs={"HPMax": 7500, "MoveSpeed": 520}, modes=["fist"], keys={"E": 9090, "Q": None})
@@ -145,12 +119,16 @@ class Pugilist:
     pass
 ```
 
-- 自己的 Career（缺省 = sid）与模型号（缺省 = sid + 10000），不借任何原版英雄；没有原版 E / Q（技能全是 `@skill`），原版 E / Q / 单位技能的入口与 HUD 一律关掉。
+- 英雄 `sid`：**500–999**（逻辑层英雄 SID 在网络里是 2 字节）。自己的 Career（缺省 = sid）与模型号（缺省 = sid + 10000），不借任何原版英雄；没有原版 E / Q（技能全是 `@skill`），原版 E / Q / 单位技能的入口与 HUD 一律关掉。
+- mod 英雄默认可选，不受 DLC 锁限制，登录时自动放进英雄容器并满级；英雄等级与统计不写进存档，卸载 mod 后读档当前英雄回退默认英雄。局内存档点不为 mod 英雄保存。
+- 额外技能：`extra_skills=[9081, {"skill": 9082, "key": "X"}]`，只接受 `@skill` 声明的技能（见下节；键缺省取 `@skill` 的 key，键名为 Unity KeyCode，除 W A S D E Q R F 外的大写字母 / F1–F12 / Mouse3–6 / Keypad0–9 / Alpha5–9）。
 - 技能手动作用表现步骤 `{"do": "hand_anim", "state": "Punch"}`（状态名来自 `model.json` 的 `hand.states`）；`gfmod build` 会离线核对资源包（需要 UnityPy），不过就构建失败。
-- 资源管线：`gfmod export hand 101`（技能手骨架参考）、示例的 `tools/build_arms.sh` / `build_body.sh`。示例 `modkit/examples/example_brawler`；表、E/Q 输入位为空的处理、资源路径与依据见 `modkit/docs/hero_from_scratch.md`。
-- 选人界面：加载器给从零英雄在酒馆空桌上建座位与镜头目标（`_Selecthome` 预制体根为单位变换、脚底在原点、脸朝 +Z）。
+- 资源管线：`gfmod export hand 101`（技能手骨架参考）、示例的 `tools/build_arms.sh` / `build_body.sh`。示例 `modkit/examples/example_brawler`；表、E/Q 输入位为空的处理、资源路径与依据见 `modkit/docs/hero_from_scratch.md`，
+  登记点、Career 使用点、存档处理见 `modkit/docs/hero_tables.md`。
+- 选人界面：加载器给 mod 英雄在酒馆空桌上建座位与镜头目标（`_Selecthome` 预制体根为单位变换、脚底在原点、脸朝 +Z）。
+- 以原版英雄为底的克隆写法 `@hero(base=…)` 已删除（它让 mod 英雄顶替原版英雄的号）：写了构建与运行时都报错，指向上面的写法。
 
-### 觉醒与英雄等级被动（`@awaken` / `@grade`，只用于没有 base 的英雄）
+### 觉醒与英雄等级被动（`@awaken` / `@grade`）
 
 ```python
 @hero(sid=540, ..., trees=[{"name": "拳劲"}, {"name": "炮火"}, {"name": "怒意"}])           # 觉醒树 1–3 的名字 / 说明
@@ -264,8 +242,8 @@ class Bloodlust:
     def spark(cls, ctx):
         ctx.add_state(ctx.victim, 51001)
 
-@hero(sid=502, base=205, name="余烬", passives=[18601])    # 或代码里 gfmod.grant(英雄, 18601) / gfmod.revoke(...)
-class Ember:
+@hero(sid=540, name="拳师", ..., passives=[18601])        # 或代码里 gfmod.grant(英雄, 18601) / gfmod.revoke(...)
+class Pugilist:
     pass
 ```
 

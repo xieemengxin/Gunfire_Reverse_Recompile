@@ -119,7 +119,7 @@ static partial class MonsterSkillTests
               SkillMath.Check(MonRow(Step("monster_anim", ("trigger", "Attack"), ("state", "Idle"))))?.Contains("monster_anim") == true &&
               SkillMath.Check(MonRow(Step("monster_anim", ("state", "Idle"), ("fade", 0.2)))) == null);
 
-        const string Extra = @"{""sid"": 510, ""base"": 201, ""name"": {}, ""desc"": {}, ""extra_skills"": [{""key"": ""G"", ""skill"": 9871}]}";
+        const string Extra = @"{""sid"": 510, ""name"": {}, ""desc"": {}, ""extra_skills"": [{""key"": ""G"", ""skill"": 9871}]}";
         var bound = ScanWith(newRoot, Skills, Monsters, Extra);
         Check("英雄不能把怪物技能绑到键上", !bound.Ok && bound.Error.Contains("9871") && bound.Error.Contains("怪物技能"), bound.Error);
         var heroSkillOnMonster = ScanWith(newRoot, Skills, @"{""sid"": 880004, ""skeleton"": 2101, ""name"": {}, ""skills"": [9001]}");

@@ -38,7 +38,7 @@ def begin_round(lCareerSkills):
 
 
 def register_hero(iHero, iSlot, lPerforms, lExtra=()):
-    """无 base 英雄：职业技能集合 = Career 槽 + 技能列表里 category="career" 的 @skill + career_skills。返回集合（写表由调用方做）。"""
+    """mod 英雄：职业技能集合 = Career 槽 + 技能列表里 category="career" 的 @skill + career_skills。返回集合（写表由调用方做）。"""
     lOut = [iSlot] if iSlot else []
     for iSid in list(lPerforms) + list(lExtra):
         if (iSid in g_ModCareer or iSid in lExtra) and iSid not in lOut:

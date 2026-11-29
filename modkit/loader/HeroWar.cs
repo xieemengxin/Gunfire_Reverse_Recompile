@@ -1,6 +1,5 @@
-// 局内的 mod 英雄。新英雄在客户端有自己的编号（局内英雄 SID = mod 编号，herodata / herorelevancedata / 技能位都按它查，不冒充 base）。
-// 客户端里按英雄编号写死的比较靠"别名"处理：mod 英雄 -> base 英雄（HeroAlias.BaseOf）。目前覆盖的入口：HeroCtrlMgr.IsLion / IsOwl。
-// 其余写死点（见 docs/hero_tables.md 的清单）靠下面的诊断日志（关键字 GFDIAG）在实机里定位后再补入口。
+// 局内的 mod 英雄（只有从零的一种）：客户端里也是自己的编号（局内英雄 SID = mod 编号，herodata / 技能位都按它查），不冒充任何原版英雄，
+// 按英雄编号写死的比较全不命中（= 普通英雄）。这里只记"本局是不是 mod 英雄"（诊断日志、各模块的开关）与创建期的兜底，不换任何编号。
 using System;
 using System.Collections.Generic;
 using HarmonyLib;
@@ -11,25 +10,8 @@ using SkillBolt;
 
 namespace GFMod.Loader;
 
-static class HeroAlias
+static class HeroWar
 {
-    /// <summary>克隆英雄 -> base；从零的英雄（Base = 0）没有可以冒充的原版英雄，返回自己（按英雄号写死的比较全不命中 = 普通英雄）。</summary>
-    public static int BaseOf(int sid)
-    {
-        if (!Plugin.Active || sid == 0) return sid;
-        foreach (var mod in Plugin.Scan.Mods)
-        foreach (var h in mod.Heroes)
-            if (h.Sid == sid) return h.Scratch ? sid : h.Base;
-        return sid;
-    }
-
-    /// <summary>有 base 的 mod 英雄（只有它们需要编号别名）。</summary>
-    public static HeroRow FindClone(int sid)
-    {
-        var h = FindMod(sid);
-        return h != null && !h.Scratch ? h : null;
-    }
-
     public static HeroRow FindMod(int sid)
     {
         if (!Plugin.Active || sid == 0) return null;
@@ -38,10 +20,7 @@ static class HeroAlias
             if (h.Sid == sid) return h;
         return null;
     }
-}
 
-static class HeroWar
-{
     /// <summary>本局本地玩家用的 mod 英雄；null 表示不是。只用来决定诊断日志与"E 位不被技能位技能占用"的保护，不换任何表行。</summary>
     public static HeroRow Active;
 
@@ -63,11 +42,10 @@ static class HeroWar
         {
             diagCount.Clear();
             HandAnim.Forget();
-            Active = HeroAlias.FindMod(CharaterData.CurFightheroSID);
+            Active = FindMod(CharaterData.CurFightheroSID);
             AwakenState.Recompute("war-begin");      // 等级被动（本局英雄的）与觉醒等级（TalentManager）
             if (Active != null)
-                Plugin.L.LogMessage($"GFDIAG war-begin hero={Active.Sid} base={Active.Base} ({where})" +
-                                    (Active.Scratch ? $" GFDIAG hero-scratch war-begin career={Active.Career} shape={Active.Shape}" : ""));
+                Plugin.L.LogMessage($"GFDIAG war-begin hero={Active.Sid} ({where}) GFDIAG hero-scratch war-begin career={Active.Career} shape={Active.Shape}");
         }
         catch (Exception e)
         {
@@ -135,25 +113,6 @@ static class HeroWarClearPatch
 static class HeroWarOutPatch
 {
     static void Postfix() => HeroWar.End("OutWarClear");
-}
-
-// 客户端按英雄编号写死的判断：mod 英雄视同 base
-[HarmonyPatch(typeof(HeroCtrlMgr), nameof(HeroCtrlMgr.IsLion))]
-static class IsLionPatch
-{
-    static void Postfix(ref bool __result)
-    {
-        if (!__result && HeroAlias.BaseOf(HeroCtrlMgr.CurWarHeroSID) == 220) __result = true;
-    }
-}
-
-[HarmonyPatch(typeof(HeroCtrlMgr), nameof(HeroCtrlMgr.IsOwl))]
-static class IsOwlPatch
-{
-    static void Postfix(ref bool __result)
-    {
-        if (!__result && HeroAlias.BaseOf(HeroCtrlMgr.CurWarHeroSID) == 219) __result = true;
-    }
 }
 
 // 按技能 SID 常量选输入类的地方（CreateCareerAttInfo：1329 -> ASFormShift、1334 -> ASHulkStrengthen、1342 -> ASXianYinNormal……）：
@@ -326,110 +285,25 @@ static class CareerSpaceStatePatch
     static void Postfix(ASCareerSpace __instance) => SkillState.Alias(__instance.skillsid2state);
 }
 
-
-// ---- 创建期的英雄编号别名 ----
-// 客户端创建本地英雄的各个子系统时，有不少地方内联读 PlayerProp 的 SID 做写死的比较 / 取名（例如 HeroHandSkinCtrl.Init：201 -> 手部节点名 hero_fpp_102_A、205 -> hero_fpp_101_A，
-// 其它英雄按 herodata 的 Career 拼 hero_fpp_<Career>_A；Career 102 恰是 201 的名字，所以以 205 为底的 mod 英雄找不到手部节点，ChangeHandSkin 抛 NRE，SetHeroCtrl 中断）。
-// 这些读取是内联字段访问，没法逐处别名；统一做法：在这些创建函数执行期间，本地英雄的 PlayerProp.SID 临时是 base 的，返回（或抛异常）后还原成 mod 的。
-// 创建完成后的稳态（按 herodata 取技能位、开局武器、名字）仍用 mod 编号。CurWarHeroSID 同样在 SetHeroCtrl 之后还原成 mod 编号。
-static class SidScope
-{
-    /// <summary>临时换过 SID 的对象：PlayerProp（服务端属性包里的 SID）与本地英雄的各个组件（LuaComBase.SID，构造函数参数存下来的编号）。</summary>
-    public sealed class State
-    {
-        public PlayerProp Prop;
-        public int Own;
-        public readonly List<LuaComBase> Coms = new();
-    }
-
-    static void SwapCom(State st, LuaComBase c, int baseSid)
-    {
-        if (c == null || c.SID != st.Own) return;
-        c.SID = baseSid;
-        st.Coms.Add(c);
-    }
-
-    /// <summary>
-    ///     实机反汇编（IDA：HeroHandSkinCtrl.Init）：手部节点名读的是 HeroHandSkinCtrl.playerCom（OCPlayerBase）的 SID 字段——LuaComBase.SID，OCHero 等组件的构造函数存下的英雄号——
-    ///     不是 PlayerProp.SID，所以只换 PlayerProp 不够。两处都换：PlayerProp、本地英雄的组件列表（NewPlayerObject.ComLst）、以及传入的 playerCom。
-    /// </summary>
-    public static State Enter(PlayerProp prop, NewPlayerObject obj, LuaComBase com, string where)
-    {
-        try
-        {
-            var own = prop != null ? prop.SID : com != null ? com.SID : 0;
-            // 从零的英雄不进：它没有 base，换成 0 会让手部节点名落进 101 分支（HeroHandSkinCtrl.Init：SID 0 -> hero_fpp_101_A）
-            var h = HeroAlias.FindClone(own);
-            if (h == null) return null;
-            var st = new State { Prop = prop, Own = own };
-            if (prop != null && prop.SID == own) prop.SID = h.Base;
-            else st.Prop = null;
-            SwapCom(st, com, h.Base);
-            var lst = obj?.ComLst;
-            if (lst != null)
-                for (var i = 0; i < lst.Count; i++) SwapCom(st, lst[i], h.Base);
-            HeroWar.Diag("sid-scope", $"{where}: hero SID {own} -> {h.Base} (PlayerProp={(st.Prop != null)}, components={st.Coms.Count}; only while it runs)", 40);
-            return st;
-        }
-        catch (Exception e)
-        {
-            Plugin.L.LogError($"GFDIAG sid-scope enter 失败（{where}）: {e.Message}");
-            return null;
-        }
-    }
-
-    public static void Leave(State s)
-    {
-        if (s == null) return;
-        try
-        {
-            if (s.Prop != null) s.Prop.SID = s.Own;
-            foreach (var c in s.Coms) c.SID = s.Own;
-        }
-        catch (Exception e)
-        {
-            Plugin.L.LogError($"GFDIAG sid-scope leave 失败: {e.Message}");
-        }
-    }
-}
-
+// 兜底：创建本地英雄时抛异常会让后面的初始化全部跳过，玩家卡在局内（鼠标焦点、Esc 菜单都坏）。mod 英雄时记下异常并吞掉，让调用方继续往下走。
 [HarmonyPatch(typeof(HeroCtrlMgr), nameof(HeroCtrlMgr.SetHeroCtrl))]
-static class SetHeroCtrlScopePatch
+static class SetHeroCtrlGuardPatch
 {
-    [HarmonyPriority(Priority.First)]
-    static void Prefix(NewPlayerObject playerobj, out SidScope.State __state) =>
-        __state = SidScope.Enter(playerobj?.playerProp, playerobj, null, "SetHeroCtrl");
-
-    // 兜底：创建本地英雄时抛异常会让后面的初始化全部跳过，玩家卡在局内（鼠标焦点、Esc 菜单都坏）。mod 英雄时记下异常并吞掉，让调用方继续往下走。
-    static Exception Finalizer(Exception __exception, SidScope.State __state, NewPlayerObject playerobj)
+    static Exception Finalizer(Exception __exception, NewPlayerObject playerobj)
     {
-        SidScope.Leave(__state);
-        if (__state != null)
-        {
-            HeroCtrlMgr.CurWarHeroSID = __state.Own;
-            if (__exception != null)
-            {
-                Plugin.L.LogError($"GFDIAG SetHeroCtrl-exception（mod 英雄 {__state.Own}，已吞掉，后续初始化可能不完整）: {__exception}");
-                return null;
-            }
-        }
-        else if (__exception != null)
-        {
-            int sid = 0;
-            try { sid = playerobj?.playerProp?.SID ?? 0; } catch { }
-            if (HeroScratch.Find(sid) != null)
-            {
-                Plugin.L.LogError($"GFDIAG hero-scratch SetHeroCtrl-exception（mod 英雄 {sid}，已吞掉，后续初始化可能不完整）: {__exception}");
-                return null;
-            }
-        }
-
-        return __exception;
+        if (__exception == null) return null;
+        int sid = 0;
+        try { sid = playerobj?.playerProp?.SID ?? 0; } catch { }
+        if (HeroScratch.Find(sid) == null) return __exception;
+        Plugin.L.LogError($"GFDIAG hero-scratch SetHeroCtrl-exception（mod 英雄 {sid}，已吞掉，后续初始化可能不完整）: {__exception}");
+        return null;
     }
 }
 
+// 每次换手 / 换武器的诊断：手部节点名由 HeroHandSkinCtrl.Init 按英雄号决定（201 -> hero_fpp_102_A，205 / 0 -> hero_fpp_101_A，其它 hero_fpp_<Career>_A），
+// mod 英雄是自己的号 -> 自带技能手里的 hero_fpp_<Career>_A_L/R
 [HarmonyPatch]
-static class HandSkinScopePatch
+static class HandSkinDiagPatch
 {
     static System.Collections.Generic.IEnumerable<System.Reflection.MethodBase> TargetMethods()
     {
@@ -437,16 +311,12 @@ static class HandSkinScopePatch
             yield return AccessTools.Method(typeof(HeroHandSkinCtrl), name);
     }
 
-    static void Prefix(out SidScope.State __state) =>
-        __state = SidScope.Enter(HeroHandSkinCtrl.playerProp, null, HeroHandSkinCtrl.playerCom, "HeroHandSkinCtrl");
-
-    // 每次换手 / 换武器的诊断：这时 SID 仍是 base 的（Finalizer 才还原）；手部节点名由 Init 按 SID 决定（201 -> hero_fpp_102_A，205 / 0 -> hero_fpp_101_A，其它 hero_fpp_<Career>_A）
-    static void Postfix(System.Reflection.MethodBase __originalMethod, SidScope.State __state)
+    static void Postfix(System.Reflection.MethodBase __originalMethod)
     {
         if (HeroWar.Active == null) return;
         try
         {
-            HeroWar.Diag("hand", $"{__originalMethod.Name}: heroSID(during)={HeroHandSkinCtrl.playerCom?.SID} scoped={(__state != null)} " +
+            HeroWar.Diag("hand", $"{__originalMethod.Name}: heroSID={HeroHandSkinCtrl.playerCom?.SID} " +
                                  $"leftSmr={(HeroHandSkinCtrl.herohandleftsmr != null)} rightSmr={(HeroHandSkinCtrl.herohandrightsmr != null)} " +
                                  $"handTrans={(HeroHandSkinCtrl.HeroHandTrans != null ? HeroHandSkinCtrl.HeroHandTrans.name : "-")}", 60);
         }
@@ -455,43 +325,4 @@ static class HandSkinScopePatch
             Plugin.L.LogError($"GFDIAG hand 记录失败: {e.Message}");
         }
     }
-
-    static Exception Finalizer(Exception __exception, SidScope.State __state)
-    {
-        SidScope.Leave(__state);
-        return __exception;
-    }
-}
-
-
-// ---- E 位（ASFormShift）与第三人称相机的诊断 ----
-// ASFormShift.OnDown / CheckCanUse 先查 OCTransformation 的 Normal 形态的 IsCanShiftForm：需要 HeroCtrlMgr 控制器下有 TPSCamBoom（CameraBoom 组件）、
-// 场景里有 tag 为 TPSCamera 的物体（CameraManager.TpsCameraCom），再做头顶 / 周围的空间检测；任何一项不满足都是静默返回 false（没有 DoAction、没有报错）。
-static class FormDiag
-{
-    public static void Log(string where, bool result)
-    {
-        if (HeroWar.Active == null) return;
-        try
-        {
-            var tag = UnityEngine.GameObject.FindGameObjectWithTag("TPSCamera") != null;
-            HeroWar.Diag("form-shift", $"{where}={result} map={GameSceneManager.GetMapId()} tag(TPSCamera)={tag} TpsCameraCom={(CameraManager.TpsCameraCom != null)}", 30);
-        }
-        catch (Exception e)
-        {
-            HeroWar.Diag("form-shift", $"{where}={result} （读相机状态失败 {e.Message}）", 30);
-        }
-    }
-}
-
-[HarmonyPatch(typeof(ASFormShift), nameof(ASFormShift.OnDown))]
-static class FormShiftOnDownDiag { static void Postfix(bool __result) => FormDiag.Log("ASFormShift.OnDown", __result); }
-
-[HarmonyPatch(typeof(ASFormShift), nameof(ASFormShift.CheckCanUse))]
-static class FormShiftCanUseDiag { static void Postfix(bool __result) => FormDiag.Log("ASFormShift.CheckCanUse", __result); }
-
-[HarmonyPatch(typeof(HeroCtrlMgr), nameof(HeroCtrlMgr.SetHeroCtrl))]
-static class HeroWarCameraDiag
-{
-    static void Postfix() => FormDiag.Log("after SetHeroCtrl", true);
 }

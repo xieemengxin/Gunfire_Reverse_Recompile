@@ -9,7 +9,7 @@ from gfmod_sdk import effects as E
 from gfmod_sdk import game_ids
 from gfmod_sdk.build import build
 from gfmod_sdk.extract import DeclarationError, read_declarations
-from helpers import fake_compile, make_mod
+from helpers import fake_compile, hero_model_files, make_mod
 
 MODKIT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 RUNTIME = os.path.join(MODKIT, "runtime", "gfmod")
@@ -44,14 +44,14 @@ class Bloodlust:
     def on_gain(cls, hero, level):
         pass
 
-@hero(sid=501, base=220, name="x", passives=[18601])
+@hero(sid=540, name="x", slots={"Career": 9998, "Throw": 9997}, model="assets/p", passives=[18601])
 class H:
     pass
 '''
 
 
 def _build(tmp_path, src=SRC, icons=("icons/burn.png",)):
-    files = {"logic/fx.py": src}
+    files = dict(hero_model_files(), **{"logic/fx.py": src})
     root = make_mod(tmp_path / "m", files=files)
     for rel in icons:
         p = root / rel
@@ -73,7 +73,7 @@ def test_extract(tmp_path):
     assert pa["max_level"] == 2 and pa["events"] == ["kill", "MSG_WAR_PICK"]
     assert pa["attrs"] == [{"attr": "HPMax", "add": [800.0, 1600.0], "pct": [0.0, 0.0]}, {"attr": "MoveSpeed", "add": [0.0, 0.0], "pct": [5.0, 5.0]},
                            {"attr": "RShield", "add": [0.0, 0.0], "pct": [50.0, 50.0]}]
-    assert ds["hero501"]["passives"] == [18601] and ds["state51002"]["attrs"][0]["attr"] == "damage_dealt"
+    assert ds["hero540"]["passives"] == [18601] and ds["state51002"]["attrs"][0]["attr"] == "damage_dealt"
 
 
 def test_build_client_states_and_icon(tmp_path):
@@ -111,7 +111,7 @@ BAD = [
     ('@state(sid=51001, name="x", effect="fx/burn")\nclass S:\n    pass\n', "Res/"),
     ('@state(sid=51001, name="x", icon="burn.jpg")\nclass S:\n    pass\n', "PNG"),
     ('@state(sid=51001, name="x")\nclass S:\n    pass\n@state(sid=51001, name="y")\nclass T:\n    pass\n', "重复"),
-    ('@hero(sid=501, base=220, name="x", passives=[18609])\nclass H:\n    pass\n', "不是本 mod 的 @passive"),
+    ('@hero(sid=540, name="x", slots={"Career": 9998, "Throw": 9997}, model="assets/p", passives=[18609])\nclass H:\n    pass\n', "不是本 mod 的 @passive"),
     ('@skill(9081, "Z", "x", 6.0)\nclass K:\n    class W(node.Timer):\n        time = 0.2\n@passive(sid=18601)\nclass P:\n    pass\n', None),
 ]
 

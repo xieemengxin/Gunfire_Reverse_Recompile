@@ -85,13 +85,12 @@ public sealed class AttackRow
     public Dictionary<string, string> Name = new();
 }
 
-/// <summary>新增英雄（客户端一侧）：herodata 行克隆自 Base（Shape / Career 沿用），改名字、简介、技能槽、开局武器。</summary>
+/// <summary>新增英雄（客户端一侧，只有从零的一种，docs/hero_from_scratch.md）：herodata / modeldata 等行从无参构造开始填（HeroScratch），不借任何原版英雄的行。</summary>
 public sealed class HeroRow
 {
     public int Sid;
-    public int Base;                                                              // 0：从零的英雄（不借任何原版英雄，docs/hero_from_scratch.md）
-    public bool Scratch => Base == 0;
-    // ---- 只对从零的英雄有值（client.json 由 SDK 填好缺省值） ----
+    public bool Scratch => true;                                                  // 克隆形态（base=）已删除，mod 英雄都是从零的（HeroScratch 仍按它筛选）
+    // ---- client.json 由 SDK 填好缺省值 ----
     public int Career;                                                            // 缺省 = SID
     public int Shape;                                                             // 模型号，缺省 = SID + 10000（modeldata 的键）
     public SortedDictionary<string, int> Slots = new(StringComparer.Ordinal);    // herodata.Skill："Career" / "Throw" / ""（冲刺 1310）
@@ -103,8 +102,7 @@ public sealed class HeroRow
     public HeroModelSpec Model;                                                   // 英雄模型目录（kind: hero），null 表示没有
     public Dictionary<string, string> Name = new();
     public Dictionary<string, string> Desc = new();
-    public SortedDictionary<string, int> Skills = new(StringComparer.Ordinal);   // 技能槽（Career / Throw / Left / Right / Space / Reload / ""）-> 技能 SID
-    public int StartWeapon;                                                       // 0 表示沿用 base 的
+    public int StartWeapon;                                                       // herodata.StartGun（SDK 缺省填 1202）
     public List<(string Key, int Skill)> ExtraSkills = new();                     // 额外的主动技能：按键（Unity KeyCode 名）-> 技能 SID
     public List<string> Modes = new();                                            // 挂上的形态（@mode id）
     public SortedDictionary<string, KeyBind> Keys = new(StringComparer.Ordinal);  // 形态外的按键覆盖（可占用原版键；Skill 为 null 表示只吃掉）
@@ -442,19 +440,19 @@ public static class ModScanner
                     var row = new HeroRow
                     {
                         Sid = h.GetProperty("sid").GetInt32(),
-                        Base = h.TryGetProperty("base", out var hb) && hb.ValueKind == JsonValueKind.Number ? hb.GetInt32() : 0,
                         Name = StrMap(h, "name"),
                         Desc = StrMap(h, "desc"),
                         StartWeapon = h.TryGetProperty("start_weapon", out var sw) && sw.ValueKind == JsonValueKind.Number ? sw.GetInt32() : 0
                     };
-                    if (h.TryGetProperty("skills", out var hs) && hs.ValueKind == JsonValueKind.Object)
-                        foreach (var slot in hs.EnumerateObject()) row.Skills[slot.Name] = slot.Value.GetInt32();
+                    // 旧版本 SDK 打出的克隆英雄（"base": 原版英雄号）：克隆形态已删除，整个 mod 不启用（不在这里把它当成从零的英雄）
+                    if (h.TryGetProperty("base", out var hb) && hb.ValueKind == JsonValueKind.Number)
+                        throw new InvalidDataException(HeroBaseRemoved(mod.Id, row.Sid, hb.GetInt32()));
                     if (h.TryGetProperty("extra_skills", out var es) && es.ValueKind == JsonValueKind.Array)
                         foreach (var e in es.EnumerateArray())
                             row.ExtraSkills.Add((e.GetProperty("key").GetString(), e.GetProperty("skill").GetInt32()));
                     row.Modes = StrList(h, "modes");
                     ReadKeyBinds(h, "keys", row.Keys);
-                    if (row.Scratch) ReadScratchHero(h, row, mod.Dir);
+                    ReadScratchHero(h, row, mod.Dir);
                     mod.Heroes.Add(row);
                 }
 
@@ -535,6 +533,9 @@ public static class ModScanner
 
         return mod;
     }
+
+    public static string HeroBaseRemoved(string mod, int sid, int baseSid) =>
+        $"mod '{mod}' 英雄 {sid}: client.json 里是克隆形态（base={baseSid}），这种写法已删除；请用从零的 @hero（不写 base，见 docs/hero_from_scratch.md）重新构建";
 
     /// <summary>template 武器的 fire / ammo / fly（SDK _weapon_client）。</summary>
     static void ReadTemplate(JsonElement w, WeaponRow row)
@@ -766,7 +767,7 @@ public static class ModScanner
             };
     }
 
-    /// <summary>觉醒：号段同 @skill、英雄是没有 base 的 mod 英雄、等级 / 树 / 修正项合法（SDK 已校验，这里防产物被改坏或版本不匹配）。</summary>
+    /// <summary>觉醒：号段同 @skill、英雄是 mod 英雄、等级 / 树 / 修正项合法（SDK 已校验，这里防产物被改坏或版本不匹配）。</summary>
     public static string CheckAwaken(AwakenRow row, IEnumerable<ModInfo> mods, IReadOnlyDictionary<int, SkillRow> skillRows)
     {
         if (row.Sid < AwakenMath.SidMin || row.Sid > AwakenMath.SidMax) return $"SID 不在 {AwakenMath.SidMin}-{AwakenMath.SidMax} 内";
@@ -774,7 +775,7 @@ public static class ModScanner
         foreach (var m in mods)
         foreach (var h in m.Heroes)
             if (h.Sid == row.Hero) hero = h;
-        if (hero == null || !hero.Scratch) return $"英雄 {row.Hero} 不是没有 base 的 mod 英雄";
+        if (hero == null) return $"英雄 {row.Hero} 不是 mod 英雄";
         if (row.MaxLevel != 1 && row.MaxLevel != 3) return $"max_level {row.MaxLevel} 只能是 1 或 3";
         if (row.Tree < 1 || row.Tree > 3) return $"tree {row.Tree} 不在 1-3 内";
         foreach (var kv in row.Desc)
@@ -789,7 +790,7 @@ public static class ModScanner
         return null;
     }
 
-    /// <summary>从零的英雄：区间、展示技能位（Career / Throw 必须是 @skill，"" 是冲刺）、BaseAttr.MoveSpeed &gt; 0（移动速度换算的除数）、模型号与怪物模型不冲突。</summary>
+    /// <summary>英雄：区间、展示技能位（Career / Throw 必须是 @skill，"" 是冲刺）、BaseAttr.MoveSpeed &gt; 0（移动速度换算的除数）、模型号与怪物模型不冲突。</summary>
     public static string CheckScratchHero(HeroRow row, IReadOnlyDictionary<int, SkillRow> skillRows)
     {
         if (row.Career < HeroCareerMin) return $"Career {row.Career} 小于 {HeroCareerMin}（原版 Career 是 101–150 与 201）";
@@ -808,7 +809,7 @@ public static class ModScanner
         }
         if (!row.BaseAttr.TryGetValue("MoveSpeed", out var ms) || ms <= 0) return "base_attr.MoveSpeed 必须大于 0";
         // 没有模型就没有技能手（手部节点 hero_fpp_<Career>_A_L/R 找不到，换武器时 ChangeHandSkin 空引用）与队友模型
-        if (row.Model == null) return "没有 model（无 base 的英雄要自带模型目录：技能手、第三人称身体）";
+        if (row.Model == null) return "没有 model（英雄要自带模型目录：技能手、第三人称身体）";
         return row.Model.Check();
     }
 
@@ -929,15 +930,12 @@ public static class ModScanner
                 if (!keys.Add(key)) return $"mod '{mod.Id}' 英雄 {row.Sid} 的额外技能键 '{key}' 重复";
             }
 
-            if (row.Scratch)
-            {
-                var bad = CheckScratchHero(row, skillRows);
-                if (bad != null) return $"mod '{mod.Id}' 英雄 {row.Sid}（无 base）: {bad}";
-                if (scratchCareer.TryGetValue(row.Career, out var oc)) return $"英雄 {row.Sid} 的 Career {row.Career} 与英雄 {oc} 重复";
-                if (scratchShape.TryGetValue(row.Shape, out var os)) return $"英雄 {row.Sid} 的模型号 {row.Shape} 与英雄 {os} 重复";
-                scratchCareer[row.Career] = row.Sid;
-                scratchShape[row.Shape] = row.Sid;
-            }
+            var bad = CheckScratchHero(row, skillRows);
+            if (bad != null) return $"mod '{mod.Id}' 英雄 {row.Sid}: {bad}";
+            if (scratchCareer.TryGetValue(row.Career, out var oc)) return $"英雄 {row.Sid} 的 Career {row.Career} 与英雄 {oc} 重复";
+            if (scratchShape.TryGetValue(row.Shape, out var os)) return $"英雄 {row.Sid} 的模型号 {row.Shape} 与英雄 {os} 重复";
+            scratchCareer[row.Career] = row.Sid;
+            scratchShape[row.Shape] = row.Sid;
         }
 
         var awakenOwner = new Dictionary<int, string>();
