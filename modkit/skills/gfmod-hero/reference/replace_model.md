@@ -1,6 +1,12 @@
 <!-- 从仓库根 AGENTS.md 移来（单一来源：替换英雄模型的流程只写在这里）。路径相对仓库根。 -->
 # 替换英雄模型（以示例拳师为例）
 
+## 边界（先看）
+
+- 替换模型**只改模型资源与模型目录**：用户自己的素材、`modkit/dev/build/` 下的产物、`assets/pugilist/` 下的可选包、本地 `model.json` 里登记可选包的条目（不提交）。
+- **不改平台代码**：`modkit/loader/`、`modkit/runtime/`、`modkit/sdk/`、`modkit/unity/` 的构建入口、`modkit/assets/` 的工具。遇到看起来是平台的问题（加载失败、shader、骨架核对过不了、构建入口报错），**停下来报告现象与日志**，交给平台维护者修，不要自己绕。
+- 材质的 shader 不需要在材质上做任何标记：加载器按 `model.json` 包条目的 `shader` / `materials` 换（缺省角色 shader）。`Material.GetTag` 在游戏里被裁剪了，用材质 tag 带信息的方案不可行。
+
 ## 0. 先读这些
 
 | 文件 | 内容 |
