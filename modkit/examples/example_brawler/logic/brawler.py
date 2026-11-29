@@ -193,7 +193,7 @@ class Rage:
     pass
 
 
-@skill(sid=9093, cooldown=1.0, cost={"rage": "full"},
+@skill(sid=9084, cooldown=1.0, cost={"rage": "full"},
        name={"SimpleCN": "毁天灭地", "TraditionCN": "毀天滅地", "English": "Cataclysm"},
        desc={"SimpleCN": "拳意满时可用：腾空而起，悬停选定落点（地面圆圈，左键确认或超时），俯冲砸下，摧毁一大片敌人。空中免伤。",
              "English": "Needs full Fury: soar up, pick a landing spot (ground ring; LMB to confirm), then dive and smash a wide area. Immune to damage while airborne."})
@@ -252,7 +252,7 @@ class FistStanceToggle:                               # 形态的 enter 切换�
 
 @mode(id="fist", enter=9090, exit_key="F",
       forbid=["fire", "reload", "switch_weapon", "aim", "weapon_skill", "grenade", "drop_weapon"],
-      keys={"Mouse0": 9091, "Mouse1": 9081, "LeftShift": {"skill": 9083, "fallback": "vanilla"}, "E": 9082, "Q": 9093},
+      keys={"Mouse0": 9091, "Mouse1": 9081, "LeftShift": {"skill": 9083, "fallback": "vanilla"}, "E": 9082, "Q": 9084},
       show={"enter": [{"do": "weapon_down", "time": 0.15}, {"do": "fov", "delta": -4.0, "time": 0.15, "back": 0.2}],
             "exit": [{"do": "weapon_up", "time": 0.25}]})
 class FistStance:

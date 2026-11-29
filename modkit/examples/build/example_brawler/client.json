@@ -297,115 +297,7 @@
       ]
     },
     {
-      "sid": 9090,
-      "key": null,
-      "name": {
-        "SimpleCN": "拳法形态",
-        "TraditionCN": "拳法形態",
-        "English": "Fist Stance"
-      },
-      "desc": {
-        "SimpleCN": "收起枪械，进入拳法形态：左键手炮、右键崩拳、Shift 冲天拳、E 砸地、Q 毁天灭地（拳意满时）。再按 F（面前没有可交互对象时）退出。",
-        "English": "Holster your guns and enter Fist Stance: RMB Collapsing Fist, Shift Skyward Fist, E Ground Slam. Press F (with nothing to interact with) to leave."
-      },
-      "icon": null,
-      "cooldown": 0.8,
-      "hold": false,
-      "charge_time": 1.0,
-      "charges": 1,
-      "interval": 0.0,
-      "forbid_rule": 1044,
-      "show": {},
-      "nodes": [
-        {
-          "index": 0,
-          "name": "Settle",
-          "kind": "Timer",
-          "params": {
-            "time": 0.25,
-            "confirm": "none",
-            "hover": false,
-            "mark": 0.0,
-            "mark_range": 30.0,
-            "times": 1,
-            "when": "after"
-          },
-          "charge": {},
-          "show": {}
-        }
-      ]
-    },
-    {
-      "sid": 9091,
-      "key": null,
-      "name": {
-        "SimpleCN": "手炮",
-        "TraditionCN": "手炮",
-        "English": "Hand Cannon"
-      },
-      "desc": {
-        "SimpleCN": "拳法形态下的左键：瞬发一炮，命中点爆炸，炸开周围的敌人。4 发充能，逐发恢复。",
-        "English": "Fist Stance LMB: an instant shot that explodes at the impact point and blows nearby enemies away. 4 charges, refilled one by one."
-      },
-      "icon": null,
-      "cooldown": 0.8,
-      "hold": false,
-      "charge_time": 1.0,
-      "charges": 4,
-      "interval": 0.33,
-      "forbid_rule": 1044,
-      "show": {
-        "start": [
-          {
-            "do": "camera_shake",
-            "amp": [
-              0.0,
-              0.0,
-              1.5
-            ],
-            "speed": 20.0,
-            "time": 0.08,
-            "delay": 0.0
-          }
-        ]
-      },
-      "nodes": [
-        {
-          "index": 0,
-          "name": "Shot",
-          "kind": "RayCast",
-          "params": {
-            "distance": 60.0,
-            "target": "enemy",
-            "pierce": 0,
-            "radius": 0.0,
-            "when": "after"
-          },
-          "charge": {},
-          "show": {}
-        },
-        {
-          "index": 1,
-          "name": "Blast",
-          "kind": "DirectPos",
-          "params": {
-            "center": "prev_end",
-            "radius": 3.0,
-            "target": "enemy",
-            "angle": 90.0,
-            "height": 2.0,
-            "offset": 0.0,
-            "pierce_static": false,
-            "shape": "sphere",
-            "when": "after"
-          },
-          "charge": {},
-          "show": {}
-        }
-      ]
-    },
-    {
-      "sid": 9093,
+      "sid": 9084,
       "key": null,
       "name": {
         "SimpleCN": "毁天灭地",
@@ -546,6 +438,114 @@
           "show": {}
         }
       ]
+    },
+    {
+      "sid": 9090,
+      "key": null,
+      "name": {
+        "SimpleCN": "拳法形态",
+        "TraditionCN": "拳法形態",
+        "English": "Fist Stance"
+      },
+      "desc": {
+        "SimpleCN": "收起枪械，进入拳法形态：左键手炮、右键崩拳、Shift 冲天拳、E 砸地、Q 毁天灭地（拳意满时）。再按 F（面前没有可交互对象时）退出。",
+        "English": "Holster your guns and enter Fist Stance: RMB Collapsing Fist, Shift Skyward Fist, E Ground Slam. Press F (with nothing to interact with) to leave."
+      },
+      "icon": null,
+      "cooldown": 0.8,
+      "hold": false,
+      "charge_time": 1.0,
+      "charges": 1,
+      "interval": 0.0,
+      "forbid_rule": 1044,
+      "show": {},
+      "nodes": [
+        {
+          "index": 0,
+          "name": "Settle",
+          "kind": "Timer",
+          "params": {
+            "time": 0.25,
+            "confirm": "none",
+            "hover": false,
+            "mark": 0.0,
+            "mark_range": 30.0,
+            "times": 1,
+            "when": "after"
+          },
+          "charge": {},
+          "show": {}
+        }
+      ]
+    },
+    {
+      "sid": 9091,
+      "key": null,
+      "name": {
+        "SimpleCN": "手炮",
+        "TraditionCN": "手炮",
+        "English": "Hand Cannon"
+      },
+      "desc": {
+        "SimpleCN": "拳法形态下的左键：瞬发一炮，命中点爆炸，炸开周围的敌人。4 发充能，逐发恢复。",
+        "English": "Fist Stance LMB: an instant shot that explodes at the impact point and blows nearby enemies away. 4 charges, refilled one by one."
+      },
+      "icon": null,
+      "cooldown": 0.8,
+      "hold": false,
+      "charge_time": 1.0,
+      "charges": 4,
+      "interval": 0.33,
+      "forbid_rule": 1044,
+      "show": {
+        "start": [
+          {
+            "do": "camera_shake",
+            "amp": [
+              0.0,
+              0.0,
+              1.5
+            ],
+            "speed": 20.0,
+            "time": 0.08,
+            "delay": 0.0
+          }
+        ]
+      },
+      "nodes": [
+        {
+          "index": 0,
+          "name": "Shot",
+          "kind": "RayCast",
+          "params": {
+            "distance": 60.0,
+            "target": "enemy",
+            "pierce": 0,
+            "radius": 0.0,
+            "when": "after"
+          },
+          "charge": {},
+          "show": {}
+        },
+        {
+          "index": 1,
+          "name": "Blast",
+          "kind": "DirectPos",
+          "params": {
+            "center": "prev_end",
+            "radius": 3.0,
+            "target": "enemy",
+            "angle": 90.0,
+            "height": 2.0,
+            "offset": 0.0,
+            "pierce_static": false,
+            "shape": "sphere",
+            "when": "after"
+          },
+          "charge": {},
+          "show": {}
+        }
+      ]
     }
   ],
   "modes": [
@@ -571,7 +571,7 @@
           "fallback": "swallow"
         },
         "Q": {
-          "skill": 9093,
+          "skill": 9084,
           "fallback": "swallow"
         }
       },
