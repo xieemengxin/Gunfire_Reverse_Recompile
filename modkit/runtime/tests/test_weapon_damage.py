@@ -20,7 +20,7 @@ def S():
 
 # ---- 规格：推导量的公式（两层同一份 _skillspec.weapon_output） ----
 
-def test_weapon_output_burst_rifle():
+def test_weapon_output_burst_rifle(game):                 # game 夹具把运行时放上导入路径
     # 原版 1002 铁骑：Att 12800、AttSpeed 300、三连发 RepeatCold 200（AttPerform (9002, 3, 200, 0)）
     o = S().weapon_output(12800, 100, 300, 3, 200)
     # 连发外 100 × (10000 // 1200) = 800（8 帧）；一轮 = 800 + 2 × 200 = 1200（12 帧）打 3 发 -> 6.25 发 / 秒
@@ -28,7 +28,7 @@ def test_weapon_output_burst_rifle():
     assert o['ShotDamage'] == 12800 and o['DPS'] == pytest.approx(80000.0)
 
 
-def test_weapon_output_shotgun_and_fraction():
+def test_weapon_output_shotgun_and_fraction(game):                 # game 夹具把运行时放上导入路径
     # 原版 1201 双菱裂：Att 6500、Trajectory 900（9 发）、AttSpeed 210、单发
     o = S().weapon_output(6500, 900, 210, 1, 0)
     assert o['Trajectory'] == 9.0 and o['ShotDamage'] == 58500
@@ -37,7 +37,7 @@ def test_weapon_output_shotgun_and_fraction():
     assert S().weapon_output(1000, 150, 100)['Trajectory'] == 1.5    # 小数部分是"额外一发"的概率（CalTrajectory）：取期望
 
 
-def test_weapon_output_no_damage_and_cap():
+def test_weapon_output_no_damage_and_cap(game):                 # game 夹具把运行时放上导入路径
     assert S().weapon_output(0, 100, 300) is None                    # 不造成伤害的武器
     assert S().weapon_output(12800, 100, 0) is None
     assert S().weapon_output(1000, 100, 5000)['ShotsPerSecond'] == 25.0    # 10000 // 20000 = 0：按一帧一发封顶
@@ -45,7 +45,7 @@ def test_weapon_output_no_damage_and_cap():
 
 # ---- 规格：damage 的写法 ----
 
-def test_check_damage_forms():
+def test_check_damage_forms(game):                 # game 夹具把运行时放上导入路径
     c = S().check_damage
     assert c('x', 'skill') == 'skill' and c('x', 'weapon') == 'weapon'          # 原有的两种字符串写法不变
     assert c('x', {'base': 'dps', 'scale': 0.7}) == {'kind': 'weapon', 'base': 'dps', 'scale': 0.7, 'fallback': 1.0}
@@ -59,12 +59,12 @@ def test_check_damage_forms():
     ({'base': 'dps', 'foo': 1}, 'foo'), ({'kind': 'magic', 'base': 'dps'}, 'kind'), ({'base': 'dps', 'fallback': -1}, 'fallback'),
     ({'w': 'DPS', 'add': 5}, 'add'), ({'w': 'DPS', 'default': 5}, 'default'), ({'w': 'Pierce'}, 'ShotDamage'), (3, 'damage'),
 ])
-def test_check_damage_errors(value, msg):
+def test_check_damage_errors(game, value, msg):
     with pytest.raises(S().SpecError, match=msg):
         S().check_damage('skill 1 的节点 Shot', value)
 
 
-def test_check_node_damage_and_derived_w_only_in_damage():
+def test_check_node_damage_and_derived_w_only_in_damage(game):                 # game 夹具把运行时放上导入路径
     fixed, _ = S().check_node('n', 'RayCast', {'damage': {'base': 'dps', 'scale': 0.7, 'fallback': 3.0}}, None)
     assert fixed['damage'] == {'kind': 'weapon', 'base': 'dps', 'scale': 0.7, 'fallback': 3.0}
     assert S().check_node('n', 'RayCast', {}, None)[0]['damage'] == 'skill'
