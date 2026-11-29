@@ -385,6 +385,7 @@ static class BagUiView
             Set(comp, "m_WeaponName", nameText, problems);
             Set(comp, "btn", btn, problems);
             if (problems.Count > 0) throw new InvalidOperationException("克隆卡字段补不上：" + string.Join("; ", problems));
+            clone = copy;                                  // 先记下：激活时的 OnEnable -> RefreshInscription 的补丁要认得它
             copy.transform.SetParent(list, false);
             copy.SetActive(true);
             Plugin.L.LogInfo("背包[武器页] 新建第 3 张卡（克隆二号位卡，名 3 -> 装备位 10403；已补 m_WeaponInfo/m_NoInfo/m_Weaponlogo/m_WeaponName/btn）");
@@ -425,6 +426,48 @@ static class BagUiView
         if (a == null || b == null || c == null) { Skip($"nav-DYSelect-missing 1={a != null} 2={b != null} 3={c != null}"); return; }
         a.AutoSetRight(b); b.AutoSetLeft(a); b.AutoSetRight(c); c.AutoSetLeft(b);
         Plugin.L.LogInfo("背包[武器页] 导航已连接：1 <-> 2 <-> 3");
+    }
+
+    // ---- 补齐原脚本对位 3 跳过的刷新 ----
+
+    static bool filling;
+    static string lastThird = "";
+
+    /// <summary>
+    /// 反编译 RefreshInscription：对所有位都调 ShowDetailedInfo（属性行），但只有 m_SelfPos != 3 才调 ShowInfo（名称 / 图标 / 序号徽标）、ShowInscription（铭刻列表）并写弹匣文字
+    /// （位 3 原本由另一个类 PCPackageBaseWeapon_Logic 负责）。所以克隆卡在每次 RefreshInscription 之后由我们补这三步，参数与原版 1、2 位的调用一致：
+    /// ShowInfo(SID, null, null, null, ItemID)；ShowInscription(ItemID, PCPopDefine.m_Package, false, false, false, "PCPackageWeaponHead_Logic")；弹匣 "当前-上限"。
+    /// 铭刻行由原卡自己的铭刻条目模板实例化，样式与位 1 一致；"使用中"由原 SetCurUse 按 CurPos == 10403 显示，不用补。
+    /// </summary>
+    public static void FillThird(UIScript.PCPackageWeaponHead_Logic inst)
+    {
+        if (filling) return;
+        filling = true;
+        try
+        {
+            var item = BagData.FindItem(BagData.WeaponPos(3));
+            if (item == null) return;
+            inst.ShowInfo(item.SID, (WarShopObject)null, (NewItemProp)null, (MythWeaponObj)null, item.ItemID);
+            inst.ShowInscription(item.ItemID, PCPopDefine.m_Package, false, false, false, "PCPackageWeaponHead_Logic");
+            var prop = ItemPropCache.GetPropByItem(item.ItemID);
+            var t = inst.transform;
+            var bullet = t.Find("BackGround/title_info/bullet_type/txt_bulletnum")?.GetComponent<TextMeshProUGUI>();
+            if (bullet != null && prop != null) bullet.text = $"{prop.CurBullet}-{prop.MaxBullet}";
+            var badge = t.Find("BackGround/lay_packageinfo/bg_weaponnum/txt_weaponnum")?.GetComponent<TextMeshProUGUI>();
+            if (badge != null && badge.text != "3") badge.text = "3";
+            var name = inst.m_WeaponName != null ? inst.m_WeaponName.text : "<null>";
+            var level = inst.m_Level != null ? inst.m_Level.text : "<null>";
+            var ins = inst.m_InscriptionList != null ? inst.m_InscriptionList.childCount : -1;
+            var icon = inst.m_Weaponlogo != null && inst.m_Weaponlogo.sprite != null ? inst.m_Weaponlogo.sprite.name : "<none>";
+            var line = $"sid={item.SID} item={item.ItemID} name='{name}' badge='{badge?.text}' level='{level}' insChildren={ins} icon={icon} bullet='{bullet?.text}'";
+            if (line != lastThird)
+            {
+                lastThird = line;
+                Plugin.L.LogMessage($"GFDIAG bag-page third-card {line}");
+            }
+        }
+        catch (Exception e) { Plugin.L.LogError($"背包[武器页] 补第 3 张卡失败: {e}"); }
+        finally { filling = false; }
     }
 
     // ---- 屏蔽 / 排版 ----
@@ -557,6 +600,20 @@ static class BagUiBulletEventPatch { static void Postfix() => BagUiView.MarkDirt
 
 [HarmonyPatch(typeof(UIScript.PC_Package_MythWeapon_Logic), "RefreshWeapon", new[] { typeof(Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<Il2CppSystem.Object>) })]
 static class BagUiMythEventPatch { static void Postfix() => BagUiView.MarkDirty(); }
+
+[HarmonyPatch(typeof(UIScript.PCPackageWeaponHead_Logic), "RefreshInscription")]
+static class BagUiThirdFill { static void Postfix(UIScript.PCPackageWeaponHead_Logic __instance) { if (BagUiView.IsThirdClone(__instance)) BagUiView.FillThird(__instance); } }
+
+// 备用武器槽为空时悬停也会弹出详情（原版对空槽显示预制体占位文字"武器名称_t +999"）：槽空就不弹。槽节点名 = 槽号 + 11100 = 装备位。
+[HarmonyPatch(typeof(UIScript.PC_Package_MythWeapon_Logic), "OnEnterMythWeapon")]
+static class BagUiNoEmptyMythHover
+{
+    static bool Prefix(Transform tran)
+    {
+        try { return !(int.TryParse(tran.name, out var pos) && BagData.FindItem(pos) == null); }
+        catch { return true; }
+    }
+}
 
 // 克隆的第 3 张卡（初始武器）不能丢弃：原版卡悬停时注册"长按丢弃"（OnEnterInfo -> SetRemoveState / DeleteItem），按下发 C2GSItemContainerOp。
 // 初始武器不可丢（逻辑层 CFundamentalWeapon.ValidDrop 为 0），客户端这里直接不注册、不发包，也就不会出现丢弃提示。一、二号位卡不受影响。

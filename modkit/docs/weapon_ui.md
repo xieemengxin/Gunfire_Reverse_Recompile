@@ -38,6 +38,11 @@
     但 `m_SelfPos == 3` 时不去取 `m_WeaponInfo / m_NoInfo / m_Weaponlogo / m_WeaponName / btn`（只给 1、2 取），`setCurWeapon` 里要对它们 `SetActive` / `set_enabled`，会空引用。
     所以激活前用反射把这五个字段补上（`BackGround`、`HasNull`、`BackGround/base_info/bg_logo/icon_logo` 的 Image、`BackGround/lay_packageinfo/txt_weaponname` 的 TMP、根上的 `M1Button`）；补不上就放弃克隆、保持原版并记日志。
   * 标题：克隆卡的 `BackGround/title_info/img_title/txt`（"武器 II"）换成原版短卡同一节点的文字（"初始武器"），同字体同花纹。
+* **第 3 张卡的内容补齐**（IDA 反编译 `RefreshInscription`）：原脚本对所有位调 `ShowDetailedInfo`（属性行），但**只有 `m_SelfPos != 3` 才调 `ShowInfo`（名称 / 图标 / 序号徽标）和 `ShowInscription`（铭刻列表）并写弹匣文字**——位 3 原本由 `PCPackageBaseWeapon_Logic` 负责。
+  所以克隆卡的第一版只有属性行是对的，名称 / 图标 / 铭刻是预制体占位。现在在 `RefreshInscription` 的 Postfix 里（只对克隆卡）补这三步，参数与位 1、2 一致：
+  `ShowInfo(SID, null, null, null, ItemID)`、`ShowInscription(ItemID, PCPopDefine.m_Package, false, false, false, "PCPackageWeaponHead_Logic")`、弹匣 `当前-上限`，并把序号徽标 `txt_weaponnum` 写成 3。
+  铭刻行由原卡自己的条目模板实例化，样式与位 1 一致。"使用中"由原 `SetCurUse`（`HeroEquipWeapon.CurPos == m_PackPos`）显示，位 3 同样适用。
+  日志 `GFDIAG bag-page third-card sid= item= name='…' badge='…' level='…' insChildren=N icon=… bullet='…'`（内容变化时记）。
 * 原版短卡 `PCPackageBaseWeapon_Logic`（节点 `3`）用 `CanvasGroup`（alpha 0、不挡射线、不可交互）屏蔽，不销毁、不停用。
 * 排布（`BagArrange`，离线测试覆盖 1280x720 … 3840x2160、4:3、21:9）：三张卡等宽等高，宽高以原版卡 530x660 为准，放不下时**整张卡等比缩放**（`localScale`，枢轴在上缘中点，上缘固定在原版 y=315 处）；
   换枪按钮 `weapon_exchang` 放在 1、2 两卡之间原来的相对位置（卡上缘下 300）；`tips_1/tips_2` 跟着卡走。
@@ -69,6 +74,8 @@
 | 第 3 张：丢弃 | 同上会注册并发包 | **不支持（有意）**：Harmony 前缀让克隆卡的 `OnEnterInfo` / `SetRemoveState` / `DeleteItem` 直接返回，不注册热键、不出丢弃提示、不发包（逻辑层 `CFundamentalWeapon.ValidDrop`=0 本来也会拒绝）；原版短卡本来就没有丢弃 |
 | 弹药块（弹种图标悬停提示、满弹提示） | `PackageBulletInfo_Logic`、各 `bullet_item` 的 `UIEventEmitter` / `M1Button` | **保持**（只缩放 / 移动；缩放后悬停区域跟随） |
 | 备用武器槽（点击交换、悬停详情） | `PC_Package_MythWeapon_Logic.OnClickMythWeapon / OnEnterMythWeapon`（槽 `M1Button`） | **保持**；悬浮详情位置由我们在每次核对时移到槽上方（原脚本悬停时可能先摆回原位，最多 0.25 秒后被改正——看图确认） |
+| 备用武器槽为空时悬停弹出的详情（占位文字"武器名称_t +999"、`强化解释_t`、"丢弃（长按）"） | `PC_Package_MythWeapon_Logic.OnEnterMythWeapon` 对空槽也弹出详情（原版行为，只是原版里鼠标通常不在空槽上；重排后空槽正好落在鼠标下才暴露） | **调整**：对空槽（槽节点名 = 11100 + 槽号，`ItemManager.GetItemByPos` 为空）前缀返回，不弹；有武器的槽照常 |
+| 空二号位卡下方的黑底标签（图标 + 武器名） | 原版空位卡自带的元素（原版截图里同位置也有，显示当前手持武器名） | **保持** |
 | "灵气连接"按钮、页签切换、Esc / Tab 关闭 | 面板其它节点 | **不动**；我们不加任何全屏对象，被屏蔽的短卡不挡射线 |
 
 ## 2. 工匠（铭刻商店）
