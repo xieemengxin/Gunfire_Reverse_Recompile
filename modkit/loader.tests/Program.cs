@@ -523,5 +523,19 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
     Check("读取武器的 inscribable 标记（缺省为假）", scan.Ok && scan.Mods[0].Weapons[0].Inscribable && !scan.Mods[0].Weapons[1].Inscribable, scan.Error);
 }
 
+// ---- 工匠界面第 3 个枪位（SmithThirdModel）----
+{
+    var opts = new[] { (0, 1, 300, 1), (1, 1, 100, 1), (2, 1, 600, 3), (3, 1, 450, 2) };
+    var b = SmithThird.Buttons(opts, true);
+    Check("按钮：重铸（双子）不画、隐藏的不画、灰的画成不可点", b.Count == 2 && b[0].Option == SmithOption.Upgrade && b[0].Enabled && b[0].Cost == 300 && b[1].Option == SmithOption.Etch && !b[1].Enabled && b[1].Label == "蚀刻");
+    Check("按钮标签按语言", SmithThird.Buttons(new[] { (3, 1, 10, 1) }, false)[0].Label == "Reroll" && SmithThird.Label(SmithOption.Upgrade, true) == "升级");
+    Check("按钮：按选项号排序、未知选项号忽略", string.Join(",", SmithThird.Buttons(new[] { (3, 1, 1, 1), (9, 1, 1, 1), (0, 1, 1, 1) }, true).Select(x => (int)x.Option)) == "0,3");
+    Check("没有选项 / 空输入", SmithThird.Buttons(null, true).Count == 0 && SmithThird.Buttons(new (int, int, int, int)[0], true).Count == 0);
+    Check("面板贴右缘且不出屏", SmithThird.PanelX() + SmithThird.PanelWidth / 2f <= SmithThird.RefWidth / 2f && SmithThird.PanelX() > 0);
+    Check("按钮自下而上排，不越出面板", SmithThird.ButtonY(0) < SmithThird.ButtonY(1) && SmithThird.ButtonY(2) + SmithThird.ButtonHeight / 2f <= SmithThird.PanelHeight / 2f && SmithThird.ButtonsTop(3) < SmithThird.PanelHeight / 2f);
+    Check("标题", SmithThird.Title("铭刻手炮", 5, true) == "铭刻手炮  等级5" && SmithThird.Title(null, 0, false) == "Starting weapon");
+    Check("日志写清各按钮", SmithThird.Describe(9, 1960, 5, new[] { "A", "B" }, b).Contains("升级:300") && SmithThird.Describe(9, 1960, 5, null, b).Contains("蚀刻:600(灰)"));
+}
+
 Console.WriteLine(failures == 0 ? "ALL PASSED" : $"{failures} FAILED");
 return failures == 0 ? 0 : 1;
