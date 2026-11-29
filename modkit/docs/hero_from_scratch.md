@@ -47,12 +47,14 @@ class Pugilist:
 `m_HeroPerform` 只给 Career 位：
 - 不判空就读 `GetCareerPerform().m_SID` 的地方有遗物 5865（`cl_evcon.CheckFromCareerPerform`）、幸存者模式选奖励（`survivorelement.Open/CloseChooseReward`）；
 - Throw 位不给：遗物 5762 的 `ev_passive.PassiveCBChangeBulletWieldType` 要 `GetThrowPerform().CalAttr('BulletSID')`，@skill 没有这个属性。
-- 这三处另加了判空包装（`_hero.NULL_GUARDS`）：对任何没有该技能的英雄，CheckFromCareerPerform 返回 False、子弹银行跳过、幸存者模式用 1310 作替身暂停 / 恢复冷却。诊断 `GFDIAG hero-scratch-guard`。
+- 这三处另加了判空包装（`_hero.NULL_GUARDS`）：对任何没有该技能的英雄，CheckFromCareerPerform 返回 False、子弹银行跳过；幸存者模式选奖励（`survivorelement.py:840-842、873-875` 取 `m_SID` 后 `PauseColdDown / ReStartColdDown`）**跳过暂停 / 恢复职业技能冷却**——这一次调用里 `GetCareerPerform` 给出 `m_SID` 为 `None` 的空结果、英雄技能容器的这两个方法收到 `None` 就跳过，其余步骤照原版（不拿 1310 冲刺之类的原版技能当替身）。诊断 `GFDIAG hero-scratch-guard`。
 
 **局内**：`_init_hero` 不换 SID，但在调用原函数**之前**设 `m_ModHero = sid`（`_init_weapon_sid`、战报、资源都靠它认出 mod 英雄）。外壳拦截（`shell_blocked`）与技能别名层对它不适用。
 
-**存档 / 战绩**：容器加入与剥离、空统计、图鉴剥离、DLC 不登记沿用克隆形态。近期战绩（`hero_for_record`）里**记成 205**（`RECORD_HERO`）：
-不丢这条记录（战绩页条数不变），卸载 mod 后客户端按英雄号查表也不会出错。成就按 `CheckHero(…, 205)` 这类写死号判断，自己的号不会算到任何原版英雄头上。
+**存档 / 战绩**：容器加入与剥离、空统计、图鉴剥离、DLC 不登记沿用克隆形态。近期战绩**不写**（以前记成 205，属于拿原版英雄号顶替，已删）：
+一条战绩的 `HE` 是必填（`warresultcon.py:1514` 直接 `dInfo['Hero']`，`GetClientData` 直接 `m_Data['HE']`，`:1615`），不能空也不能换号，所以自己是 mod 英雄的那一局整条不建
+（包 `CRecentWarContainer.LevelReport / WarReport`）；队友是 mod 英雄时只去掉 `TM` 里那一项（`:1476-1505` 逐项建、`GetClientData` 逐项读 `:1630`，缺一项即少一个队友）。
+成就按 `CheckHero(…, 205)` 这类写死号判断，自己的号不会算到任何原版英雄头上。
 
 ## 4. 客户端表（加载器 `HeroScratch.cs`、`ModIcons.cs`）
 

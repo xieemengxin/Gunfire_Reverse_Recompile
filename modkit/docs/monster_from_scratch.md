@@ -49,7 +49,7 @@ class AcidJuggernaut:
 **借的**（`runtime/gfmod/_monster.py` 文件头）：
 - 模型 / 动画：`m_Shape` = 骨架模板的（声明了 `model` 时 = sid + 10000，动作沿用 `model.json` 的 `motion`）。
 - 种类号 `m_DataSID` = 骨架的：破绽 / 弱点（`m_FlawSID`）、客户端 `monsterconfig_16`（预加载）与 `monsterflawdata`、词条 / 遗物的限定与排除、属性分类、
-  按种类的事件 / 被动条件、击杀统计 / 图鉴 / 解锁进度——这些都把它当骨架那种怪（清单见 `monster_tables.md`）。
+  按种类的事件 / 被动条件——这些都把它当骨架那种怪（清单见 `monster_tables.md`）。击杀统计 / 图鉴 / 解锁进度不算它（逻辑层按 SID 认出后在记账前跳过）。
 - 实例类的 `m_RunSpeedUpMul / m_SprintSpeedUpMul / m_SpecialMHP / m_NormalMonster / m_SurvivorGSCash / m_Side`；
   模板的 `m_AttrPlusPF / m_DefendTrend / m_CombatForce / m_BornActionInfo / m_AccuracyFactor / m_MissingDisType / m_CreateDelayFrame / m_CreateEffect /
   m_DodgeCDTime / m_BanPF / m_SurvivorAttrPlus / m_SurvivorBanPF`。`m_BanPF` 是**超级化词条的黑名单**（`monsterspelement.py:162` 从候选词条里去掉），不是技能。

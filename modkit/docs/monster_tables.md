@@ -40,8 +40,8 @@
 | `cl_monster/monsterattradjust.py:71` `g_MonsterAttrClassify` | 周目 / 幕的属性加成按分类 | 自动一致 |
 | `cl_container/flawcon.py`（`m_FlawSID` = `m_DataSID`，`resdata.py:113`）与 `pc.g_MonsterFlaw`、`g_MonsterFlawRange`、`g_WeaknessFlawMonster`、`g_ShareFlawCountMonster`、`g_ImmuneExecuteMonster` | 破绽 / 弱点 | 自动一致 |
 | `cl_evcon/__init__.py:874,889`、`cl_condition/con_aiperform.py:68`、`cl_action/ac_pfative.py:6212`、`pc/passive/p4205.py`、`pc/state/st32591,32600,33712.py`、`custom/*/customaction.py` | 条件 / 被动 / 状态里"目标是不是某种怪"，参数是 DataSID 列表 | 自动一致 |
-| `cl_progressunlock/trigger.py:55` | 击杀解锁进度按 DataSID | 变体的击杀算在 base 种类上（可接受） |
-| `cl_warmgr/warreport.py:487,532` `KillMonster` / `UnlockMonster`，SC 的 `CMonsterIllustration.UpdateWarBackData`、`CUnlockProgressContainer.LevelReport2` | 击杀统计、图鉴、解锁进度 | 变体的击杀算在 base 种类上（可接受；**不再过滤**，过滤会把 base 的击杀一起丢掉） |
+| `cl_progressunlock/trigger.py:55` | 击杀解锁进度按 DataSID | **mod 怪物跳过**：包 `CKillTrigger.OnKill`，按被杀者的 SID 认出 mod 怪物就不进按 DataSID 的匹配（不算成 base 那一种） |
+| `cl_warmgr/warreport.py:487,532` `KillMonster` / `UnlockMonster`，下游 SC 的 `CMonsterIllustration.UpdateWarBackData`（图鉴）、`CUnlockProgressContainer.LevelReport2`（按种类的击杀方式统计） | 击杀统计、图鉴、解锁进度 | **mod 怪物在记账前跳过**：包 `CWarReportElement.OnKill`，被杀的是 mod 怪物（按 SID）时 `SummaryLevelInfo` 不记 `KillMonster`；包 `RecordKillMonsterInfo` 不记 `UnlockMonster`。到了 SC 只剩 DataSID、分不出来，所以必须在逻辑层拦 |
 | `cl_roomchallenge/mobject.py:1347-1363`、`precollect.py:80`、`cl_resmgr.GetMonsterPower`、`baselevelnode.py:169`、`survivormonsterctrl.py:59,238`、`linemonsterctrl.py` / `linenewmonsterctrl.py` 的 BaseSID | 房间挑战的怪物强度、预加载分类、生存模式 AI 配置 | 自动一致；预加载发的是 DataSID（`dn_cl_scene.py:55`），沿用 base 的所以客户端有现成的 `monsterconfig_16` 行 |
 | `cl_monster/__init__.py:27` `g_DataSIDToMonsterClass` | 特殊怪物类（火龙、海怪分身、石碑） | 自动一致 |
 | `cl_betree/monsteragent.py:5216,5259` `GetMonsterConfig(oOwner.m_DataSID).m_AttackCost` | 生存模式攻击消耗 | **按 base 的模板取**（带 `Config` 的怪物改了 `m_AttackCost` 在这里不生效；其余属性都经 `InitBaseData` 生效） |
@@ -140,8 +140,11 @@ ModelFile 不符合时不换（该怪物显示模板模型并在日志里警告�
 
 ## 存档过滤（`_savefilter.py`）
 
-只剩 SC 的 `container.warresultcon.CPlayerInfo.AddKillBossDetail`（按 SID，`warresultcon.py:1039`）：传下去的是去掉 mod SID 的副本，原战报不动。
-击杀统计 / 图鉴 / 解锁进度按 DataSID 记，变体的击杀算在 base 种类上——它就是那种怪的变体。不带怪物 ID 的通用计数（总击杀、精英击杀）同样照常计入。
+- SC 的 `container.warresultcon.CPlayerInfo.AddKillBossDetail`（按 SID，`warresultcon.py:1039`）：传下去的是去掉 mod SID 的副本，原战报不动。
+- 按 DataSID 记的击杀统计 `KillMonster`、图鉴 / 解锁进度的 `UnlockMonster`、`cl_progressunlock` 的击杀进度：mod 怪物（按 SID 认）在逻辑层记账**之前**跳过
+  （`CWarReportElement.OnKill` / `RecordKillMonsterInfo`、`CKillTrigger.OnKill` 的包装），不算成 base / 骨架那一种怪——DataSID 是原版种类号，不能让 mod 怪物顶着它进存档。
+- 不带怪物 ID 的通用计数（总击杀、精英击杀、Boss 击杀数）照常计入。
+- 未处理：`cl_newunlockprogress` 里按种类的击杀条件（如 `u16015` 的 `CheckTargetPointBaseMonster(…, 2003)`）走的是与玩法共用的 `cl_evcon` 判断，这里不拦，随"mod 怪物自己的 DataSID"一起处理。
 
 ## 运行时行为
 

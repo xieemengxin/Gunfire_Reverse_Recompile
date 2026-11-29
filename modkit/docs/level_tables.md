@@ -80,11 +80,14 @@
 | `roomsub.playerop.WarLevelReport`（`:25`）→ `warresultcon.RecordHistoryLevel`（`warresultcon.py:307`） | "已玩关卡"记录 `LR`、`Li` / `HI` 最近两关 | 只当集合 / 标记用，不会据此创建关卡 |
 | `roomsub.playerop.WarEndReport`（`:84`）→ `warresultcon.py:1521` | 近期战绩的 `CurLv` | 发给客户端显示 |
 
-**选定：写入存档之前把 mod 关 id 换成它的 like 关（原版关）的 id**（`_savefilter.save_level_id`），三处都包一层，原战报不动。理由：
-(1) 读档流程对"关不存在"是出错，不是回退；(2) 换成 like 关后，不论 mod 还在不在，存档都指向一个永远存在的关，
-mod 在时读档回到同幕同关序的 like 关（原版内容）而不是 mod 关——可以接受的降级，比"那一局不写存档点"好：
-不写的话玩家在 mod 关里退出会丢这一关的存档点，而且部分更新（`UPDATE_RECORD_DROP`）会把 mod 关 id 带进旧存档点。
-like 关与当前池可以不同（like 取同地图的原版关），读档时按 id 的第 2 位、百位判断类型，原版关总是可建。
+**选定：mod 关 id 不写进存档，也不换成任何原版关 id**（以前换成 like 关，属于拿原版号顶替 mod 内容，已删）：
+- 存档点（`DealRecordReport` 包装）：`Level.LevelID` 或 `Drop.LEVEL` 是 mod 关时**不写这个存档点**，上一个存档点保留；之后同一局只带 `Hero` / `Drop` 的部分更新
+  （`UPDATE_RECORD_HERO / DROP`，`saveelement.py:456,485,567,644`）是对那个没写的存档点的增量，也不写，否则会把后来的英雄 / 掉落拼进旧存档点。
+  读档只读写进去的存档点（`levelctrl.py:146-156`），旧存档点里全是原版关，卸不卸 mod 都能读。代价：在 mod 关上退出会回到上一个存档点。
+- 已玩关卡（`RecordHistoryLevel`，`warresultcon.py:307-331`）、最远到达（`UpdateVisit`，`:383-416`，存档列表显示它的关 id，`steamlogin/archive.py:246-257`）：mod 关的条目不记。
+  这两处只当集合 / 标记 / 显示用，缺条目就是"没玩过 / 没到过"；关卡结束战报本身不改，按关累计的时长、伤害、击杀照常。
+- 近期战绩的 `CurLv`（`warresultcon.py:1521` 直接 `dReport['CurLv']`，`GetClientData` 直接取 `m_Data['CL']`，`:1611`）是必填，结束在 mod 关上时**整条战绩不写**
+  （连同局中已建的那条未完成记录，`RemoveWarByIndex`，与游戏自己删无效战绩同形）。结算界面看到的是真实的 mod 关（客户端有它的 `levelconfigdata` 行）。
 
 ## 运行时行为
 

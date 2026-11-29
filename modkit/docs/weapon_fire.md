@@ -124,7 +124,7 @@ class RicochetCannon:
 - `effect` 的 `path` 可以是 `mod:<相对路径>.bundle#<资源名>`（mod 自带的资源包，Unity 2018.4 / Windows，材质着色器换成游戏里同名的）；`gfmod build` 检查包在 mod 目录里并带进产物。
 - `for`（`effect` / `sound` / `weapon_anim`）：`self` / `all` / `others`。不写时武器技能按 `all`（队友客户端也播枪口火光、爆炸、声音），英雄技能按 `self`（与以前相同）；其它步骤始终只在施放者自己的客户端。
 - 开火声：射击方式类开枪时按武器行的 `WeaponMusic.WeaponFireSound` 播，template 武器沿用模板的。
-- 命中特效：`@weapon(effects=原版武器号)`，缺省沿用模板 / base 的（`commoneffectdata` 按 AttID 查）。
+- 命中特效：`@weapon(effects=原版武器号)`，缺省沿用模板 / base 的。加载器给 mod 武器在 `commoneffectdata`（按 AttID 查）与投掷物命中表 `ThrowHitData`（按 AttID → 元素查）里补**自己号的行**，内容照抄借用的那把、`AttID` 写成自己的号（`HitEffectTables.cs`），不在查表时把自己的号换成别人的。
 
 ## `@weapon(template=...)` 与 `base=`
 

@@ -50,10 +50,15 @@ act(id="trial", after=1, like=1, hall=1100001,
 
 存档里层号出现的地方（SC）：存档点 `SaveLevelInfo`（`saveelement.py:488-498`，`LayerNum`）、结束战报里的 `Layer` / `LayerLv` / `CurLv`（`warresultcon.py:395-416`、`:1521`，进"最高通关层 `MaxRoundInfo`"、各幕通关次数、近期战绩）、
 `InitMaxLayer` 读 `MaxRoundInfo` 决定下一局最大层数（`mobject.py:838`）。
-- **存档点**：写入前把层号换回原版（顺延的原版幕：层号 − 幕数；`DealRecordReport` 包装）；**正在 mod 幕里不写存档点**（上一个存档点保留）。读档（`CLevelCtrlElement.Load` 包装）把原版层号换成这一局的。卸掉 mod 后旧存档只含原版层号，不会崩。
-- **结束战报**（`WarEndReport` 包装）：原版幕的 `Layer` / `LayerLv` 换回原版层号；mod 幕算"它前面那一幕的 Boss 位"`(after, CtrlSize + 1)`。所以打通 mod 追加的幕**不会**算成"通关第 N 幕"，也不会提前解锁第 4 层 / 周目进度（`InitMaxLayer` 的 `iLayer >= 3` 判断读的是换算后的值）。
+- **存档点**：写入前把层号换回原版（顺延的原版幕：层号 − 幕数；`DealRecordReport` 包装）；**正在 mod 幕里不写存档点**（不论这一关是 mod 关还是原版关，上一个存档点保留），
+  之后同一局只带 `Hero` / `Drop` 的部分更新（`UPDATE_RECORD_HERO / DROP`，`saveelement.py:456,485,567,644`）也不写，直到下一个写进去的完整存档点。读档（`CLevelCtrlElement.Load` 包装）把原版层号换成这一局的。卸掉 mod 后旧存档只含原版层号，不会崩。
+- **结束战报**（`WarEndReport` 包装）：原版幕的 `Layer` / `LayerLv` 换回原版层号。mod 幕在原版里没有编号，不写成任何原版幕的位置（以前记成"前一幕的 Boss 位"，已删）：
+  `Report` 的 `Layer` / `Level` 是必填（`ParserReport` `warresultcon.py:280-282`、`CheckInvalidWar` `:249`、赛季解锁 `season/mobject.py:1176-1178,2766` 直接取），删字段会抛 KeyError，
+  所以改写成每一局都到过的起点 `(1, 0)`（`LayerLv` 同）：过关层数算 0（`UpGradeRound` 不加进度）、按层解锁不触发、`CheckInvalidWar` 当作无效局。近期战绩那一条整条不写（见 `hero_tables.md` 存档表）。
+  所以打通 mod 追加的幕**不会**算成"通关第 N 幕"，也不会提前解锁第 4 层 / 周目进度；代价是结束在 mod 幕里的那一局不计它之前原版幕的通关进度（整局通关 `SETTLE_FINISHWAR` 的周目提升照常）。
   通关判定本身（`CheckFinishWar`）在逻辑层按实际最大层数走，通关结算的 `Type` 照原样上报。
-- 成就 / 图鉴 / 解锁进度按层统计的地方（`SC/achievement`、`unlockprogresscon` 的 `KMI`）没有按层号取值的写入点；与怪物的关系同"怪物变体"：按 DataSID 记，算在 base 种类上。
+- 已玩关卡 / 最远到达（`RecordHistoryLevel` / `UpdateVisit`，`warresultcon.py:307-331,383-416`）：mod 幕里打的关（含原版关）不记——游戏会按 `GetBaseLayer` 把它记在 like 幕的位置上。
+- 成就 / 图鉴 / 解锁进度按层统计的地方（`SC/achievement`、`unlockprogresscon` 的 `KMI`）没有按层号取值的写入点；mod 怪物的击杀在按 DataSID 记账前跳过（见 `monster_tables.md`）。
 
 ## 客户端（2026-11-28，已实现；未进游戏验证）
 
@@ -91,7 +96,7 @@ act(id="trial", after=1, like=1, hall=1100001,
 - 开局的准备关是实际第 1 层的 `HallInfo`（`InitLevelNode`，`levelctrl.py:166-168`），即 mod 幕的 `hall`。开局流程（出生、初始武器、引导判断）读的是大厅关本身与 `CheckFirstHall`（`m_LayerNum == min(m_LevelCtrlConf) and m_LevelNum == 0`，`levelctrl.py:760`），
   不依赖"第 1 层的大厅必须是 1100001"；但 mod 幕换一个别的大厅关时，大厅里的 NPC / 引导以那个关的线路为准。示例沿用 1100001，开局与原版相同。
 - 存档：开局就在 mod 幕里时"在 mod 幕不写存档点"没有可丢的旧存档点，`DealRecordReport` 直接丢弃，不出错；换算后的原版幕层号照常。
-- 结束战报：mod 幕在最前时没有前一幕，层号记成 `(1, 0)`（第 1 幕的准备关，每一局都满足，不触发任何通关 / 最高层 / 解锁）；`after=k` 时仍是 `(k, CtrlSize+1)`。
+- 结束战报：与其它位置的 mod 幕相同，记成起点 `(1, 0)`（第 1 幕的准备关，每一局都满足，不触发任何通关 / 最高层 / 解锁）。
 - 回报 `act_layers` / `report()`：实际第 1 层是 mod 幕（`like` 仍是原版层号），原版第 1 幕是实际第 2 层，`orig` 记原版层号。
 - 与 `insert_before` 并存：`insert_before` 按原版层号先登记再随层顺延，互不影响（有测试）。
 - `like` 与 `after=0` 无关：新幕仍按 `like` 取配置；`grade_offset=0` 时与 like 幕同强度。

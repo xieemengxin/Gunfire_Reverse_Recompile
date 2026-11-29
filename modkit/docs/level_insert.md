@@ -64,7 +64,10 @@
 
 存档点 `SaveLevelInfo`（`saveelement.py:488-498`）写 `{LevelID, LayerNum, LevelNum}` 加 `LevelCtrl.Save()`（`levelctrl.py:98-103`：各类 `{关序: 数量}`，键 `layerhide`、`layerele`、`layerchallenge`、`layershop` 等）。
 读档时 `InitLevelNode`（`levelctrl.py:145-156`）直接用存档里的 `LevelNum` 调 `GetLevelInfo` / `CreateMainLevel`。如果插了关序的局写进去的是平移后的关序，卸掉 mod 后读档，`LevelNum`（如 5）会被当成 Boss 位（`== CtrlSize+1`），类型与 `LevelID` 对不上，关卡创建出错。
-**处理**：写入存档点之前（`warrecordcon.DealRecordReport` 的包装）把 `LevelNum` 与各类数量字典的键换回**原版关序**（插入的关序没有原版对应：`LevelNum` 取它沿用的原第 `k` 关，数量字典里去掉它；`LevelID` 沿用已有的"换成 like 关"）；读档时（`levelctrl.CLevelCtrlElement.Load` 的包装）再按当前这一局的平移换回去。
+**处理**：写入存档点之前（`warrecordcon.DealRecordReport` 的包装）把 `LevelNum` 与各类数量字典的键换回**原版关序**；插入的关序在原版里没有位置（`_insert.level_to_orig` 返回 `None`）：
+数量字典里去掉它，存档点本身落在插入的关序上时**不写这个存档点**（上一个存档点保留，之后同一局的部分更新也不写），不记成它沿用的原第 `k` 关；
+mod 关的 `LevelID` 同样不写（存档点在 mod 关上就不写，见 `level_tables.md`）。读档时（`levelctrl.CLevelCtrlElement.Load` 的包装）再按当前这一局的平移换回去。
+取配置 / 客户端显示用的"照抄哪个原关序"（回报里的 `to_orig`、`m_LayerAndLevelMap`）是 `_insert.slot_template`，与存档无关。
 所以存档里永远是原版编号：装着 mod 存、不装读，读到的是原版里对应的位置；不装存、装着读，也能读回。结算 / 战绩里的 `Level`（第几关）只是显示用的数字，不用它取表（`warreport.py:623、924`、`warresultcon.py`），不处理。
 组队存档（`teamsaveelement.py:176`）写同样的字段，本次没有包装（联机本来要求双方 mod 一致）。
 

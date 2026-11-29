@@ -219,9 +219,9 @@ Career 号（如 118）与英雄 SID（220）、模型号 Shape（1018）是三�
 | 英雄容器 `Item`（含等级） | 包 `CHeroContainer.Save` 去掉 mod 英雄项；登录 / 读档重新加入，满级 | SC `herocon.py:66-72`、`CListContainer.Save` |
 | 当前英雄 `Hero` | 照常存；卸载后 `OnLoad` 发现不在 `g_Hero` 就重置为 `DEFAULT_HERO`（205） | `herocon.py:128-131` |
 | 英雄统计 `CPlayerInfo.m_HeroData` | 包 `GetHeroData`：mod 英雄返回用完即弃的空记录 | `warresultcon.py:924`，`LevelReport / WarReport / AddPlayTimes` 都经它 |
-| 战报里的英雄 | 包 `CWarManager.CreateWar/Phase/LevelEndReport`：`Hero` 与 `WeaponAna[*].HeroSID` 换成 mod 的 SID（局内英雄的 `m_SID` 是 base 的，不换会算到 base 英雄头上） | `cl_warmgr/mobject.py:1543,1797,1947` |
+| 战报里的英雄 | 包 `CWarManager.CreateWar/Phase/LevelEndReport`：`Hero`、`WeaponAna[*].HeroSID` 与关卡战报队伍表里每个队友的 `Hero` 换成各自 mod 英雄的 SID（局内英雄的 `m_SID` 是 base 的，不换会算到 base 英雄头上） | `cl_warmgr/mobject.py:1543,1797,1914,1947` |
 | 武器图鉴 `CWeaponIllustration` | 去掉 mod 英雄名下的 `WeaponAna` 条目 | `illustration.py` `UpdateWarData` |
-| 近期战绩 `HE`（自己与队友） | 换成 base 英雄 SID（卸载后客户端按英雄号查表不会出错） | `warresultcon.py:1484,1514` |
+| 近期战绩 `HE`（自己与队友） | **不写，不换号**：自己是 mod 英雄的那一局整条不建（`HE` 必填，`GetClientData` 直接取）；队友是 mod 英雄时去掉 `TM` 里那一项 | `warresultcon.py:1484,1514,1615` |
 | 局内存档点 | 包 `CWarManager.HandleRecordReport`：mod 英雄不写（读档会还原成 base 英雄且数据对不上） | `cl_warmgr/saveelement.py:435-449`、`mobject.py:2279` |
 | 成就 / 解锁进度 | **不处理**：局内英雄是 base 的，按英雄的成就 / 解锁进度（`m_Achievement`、`m_UnlockProgressCon`）会把 mod 英雄的对局算在 base 头上 | 已知限制 |
 
