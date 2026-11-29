@@ -70,10 +70,14 @@ class Pugilist:
 |---|---|---|---|
 | `WinkPos` 冲刺 | `distance`\*（必填，0.5–30 米）、`speed`\*（20）、`radius`\*（1.2）、`shape`（`sphere` / `line`）、`target`（`enemy` / `all`）、`stop_on_hit`（False：True 时撞到第一个敌人就停在它面前）、`up_speed`（0）、`acceleration`（1）、`decrease`（2） | `(0, speed, [radius], [], dashshape, acceleration, decrease, targettype, hitOver, False, upSpeed)`：读客户端的 `End`，登记冲刺校验 `DashCtrlCheck`，沿路径的 `Ray` 每个受击者调一次 `Hit` | `(skill, 自身 + 准星水平方向 × distance, 0, speed, [radius], [], shape, acc, dec, target, hitOver, False, upSpeed, False, 0)` |
 | `DirectPos` 球形检测 | `radius`\*（3）、`center`（`self` / `front`）、`offset`\*（0，`front` 时在准星水平方向前方多远）、`target`、`pierce_static`（False） | `([radius], attshape=SPHERE, targettype, pierceStatic, explosion=False, multipleExplode=False)`：读 `Start / End / Ray` | `(skill, 球心, 球心 + 方向, [radius], SPHERE, target, pierce, False, EXT_NONE, False, 0)`，当场检测、当场结束 |
-| `Timer` 计时 | `time`（必填，秒）、`times`（1） | `(time × 100, times)`，不等客户端数据 | `(skill, time × 100, times)` |
+| `Timer` 计时 | `time`（必填，秒）、`times`（1）、`hover`（False）、`mark`（0）、`mark_range`（30）、`confirm`（`none`） | `(time × 100, times)`，不等客户端数据；客户端报 `Over` 时提前结束（`TimerCartoon.IsOver` 认客户端的 `Over`） | `(skill, time × 100, times)`；`hover`：节点期间本机重力置 0、速度清零（`HMMJS.SetGravity(0)` / `SetVelocity(0)`，结束还原 `ReturnCurrentGravity()` 读到的值）；`mark`：落点圈（见下）；`confirm`：`SetEnableManualEnd()` + `ShootEnd = false`，按下确认键时 `ShootEnd = true`，`IsOverCtrl` 随即报 `Over` |
+| `JumpAttack` 三维冲刺 | `toward`（`aim` / `up` / `down` / `mark`）、`speed`\*（30）、`time`\*（0.5 秒）、`radius`（0.6）、`stop_on_hit`（True） | `(0, 0, time × 100, 最短时长, speed, 1)`：读客户端的 `Direction`，登记冲刺检查（finalSpeed 非零 → 不限时长）；客户端报 `End` 后 `Final = End` | `(skill, 方向, 0, 0, time × 100, 最短时长, speed, 1, radius, stop_on_hit, 0.9, 1.4, False)`：不受重力；碰到敌人 / 地形（stop_on_hit）且过了最短时长（0.05 秒；不停时 = 总时长）或到时间结束。原版 1341 天袭冲锋同一个节点 |
 | `RayCast` 瞬发射线 | `distance`\*（60 米）、`radius`（0）、`pierce`（0）、`target` | `(pierce, distance, 500, targettype=, effect=0, radius=, flyover=0, passid=0)`：读客户端的 `Start / End / Ray`；命中敌人调 `Hit`，打到地形是 `HitStatic` | `(skill, 镜头中心, 镜头中心, 准星点, pierce, distance, 500, target, null, 0, null, 0, radius, 0, 0, CRT_EXTCHECK_ONE_DISTANCE)`：命中扫描，第一帧打完（原版 1331 是同一个节点但用飞行速度） |
 
 | `JumpCrash` 起跳下砸 | `up_speed`\*（9）、`h_speed`\*（10）、`down_speed`（12）、`aim`（False） | `(h_speed, up_speed, down_speed)`：只记速度并登记冲刺检查（`UpSpeed` 非零 → 不限冲刺时长）；客户端过最高点报 `Trigger`、落地报 `Over` | `(skill, h_speed, up_speed, down_speed)` → `CharacterMotionManager.JumpCrashState`：沿英雄朝向抛物线起跳，过最高点加 `down_speed` 下落，落地结束。`aim=True` 时按准星落点（`GetGroundPos(GetSceneCenterPosition)`）与本机重力估算飞行时间，水平速度 = 水平距离 / 飞行时间（不超过 `h_speed`） |
+
+**落点圈**（Timer `mark > 0`）：LineRenderer 画的地面圆（着色器 `Sprites/Default`，找不到依次退到 `UI/Default`、`Unlit/Color`），每帧跟着准星落点：`GetSceneCenterPosition` 离自己水平超过 `mark_range` 时拉回，再 `GetGroundPos` 贴地；节点结束时定下，后面的 `JumpAttack(toward="mark")` 朝它冲刺（两层都校验：前面必须有 `mark > 0` 的 Timer）。
+确认键（`confirm`）按下的那一下不交给原版、也不触发这个键上绑的技能（终结技悬停时左键是确认，不是手炮）。
 
 落地冲击接一个 `DirectPos(center="self")`：它在 JumpCrash 结束（落地）时才建，此刻自己的位置就是落点（原版 1332 同样在落地后取自身位置建范围检测）。
 
@@ -192,6 +196,33 @@ class Pugilist:
 ### 数值放在文件顶部
 
 声明里的参数可以引用**文件顶层**定义的常量：字面量、常量表达式（`+ - * /`、取负）、对常量字典 / 列表的下标。示例把手感参数集中在 `FIST = {...}` 里，节点写 `charge = {"distance": FIST["dash_distance"]}`、`time = FIST["knock_time"] + 0.1`。函数调用等非常量表达式仍然报"必须是字面量"。
+
+## 资源（`@resource`）与花费（`@skill(cost=)`）
+
+```python
+@resource(id="rage", max=100, gain={"damage": 0.002, "kill": 3.0}, only_in_mode="fist", name={"SimpleCN": "拳意"})
+class Rage:
+    pass
+
+@skill(sid=9093, cooldown=1.0, cost={"rage": "full"}, name="毁天灭地")
+```
+
+- 逻辑层权威：数值记在英雄对象上。造成伤害 / 击杀时增长：包 `cl_msgcenter.SendMsg`，认 `MSG_WAR_DEALTOTALDAM` / `MSG_WAR_KILL`（`cl_warrior` 发出，发送方是攻击者；伤害量 = `cl_formula.CalDealTotalDam(消息) / 100`，即飘字的数）。
+  `only_in_mode`：只在该形态内增长。`decay`：最后一次增长 `decay_delay` 秒后每秒减少（英雄对象的 `Call_Out`，0.5 秒一步）。`reset_on_death`（缺省 True）：死亡清零。
+- 哪些英雄有：英雄的形态里有 `only_in_mode`，或英雄的技能（额外技能 / 形态按键 / 按键覆盖）里有花费它的。
+- 花费：`cost={id: "full" | 数量}`。生成的 `CanUse` 不够就失败（日志 `GFDIAG skill logic refuse sid=… reason=resource rage 37.0 < 100.0`），Action 开头扣除（full = 扣到 0）。客户端按同步来的值本地预判（不够时这一下按 fallback 处理）。
+- 同步：数值取整后变化时广播 `GS2CMonsterActionSM(英雄, 1, "gfmod:res:<id>:<值>:<上限>", 0)`（与形态、击飞同一条通道）。客户端技能栏上方画资源条（形态限定的只在形态内显示），满时变金色并提示"就绪"。
+- 无敌：`fx.invulnerable(skill, time, full=False, until_skill_end=True)` → `cl_action.AttackerAddState(skill, 33060 | 1009, time × 100, 1 | 0, {})`。33060 只免伤害、不影响仇恨；1009 通用无敌但怪物会丢仇恨。两者没有图标 / 特效，被打时飘"免疫"；只拦经 `ReceiveDamage` 的伤害。`until_skill_end` 时技能结束（含打断）即移除。
+- 日志：逻辑层 `GFDIAG res register id=rage max=100 … heroes=[540]`、`GFDIAG res change hero=… id=rage 99.2 -> 100.0 / 100 why=damage`（满、清零、花费、死亡时记）、`GFDIAG fx invulnerable hero=… state=33060 time=5.00`；客户端 `GFDIAG res sync id=rage value=100/100`。
+
+## 原版 E / Q 的 HUD
+
+英雄（形态外的按键覆盖，或任一形态的按键表 / 退出键）占用了 E / Q 时，隐藏原版 HUD，换成 mod 技能栏：
+
+- E 组：`HeroCtrlMgr.heroSkillTran`（`PC_Panel_war/hero_skill_1`）。
+- Q 组：`PC_Panel_war/lay_skill/lay_grenade/button_grenade`（`WarPanelManager.instance.warPanelInstance.transform.Find`），只关按钮、保留槽位，同排的武器副技能 / 冲刺图标不挪位。
+- 原版没有代码会重新打开它们（面板动画只写 localPosition）；面板每局重建，所以每帧检查一次，不是这个英雄时还原。日志 `GFDIAG mode hud-hide E (hero_skill_1) hero=540`、`hud-hide Q`。
+- mod 技能栏：形态外只显示 E（变身），形态内显示形态的按键技能与资源条（退出键与"只吃掉"的绑定不画）。
 
 ## 形态与按键覆盖（`@mode`、`@hero(modes=, keys=)`）
 
@@ -376,7 +407,8 @@ class FistStance:
 
 - 自有英雄壳和自有 Career：示例英雄借的是 205 的模型和职业。
 - 第一人称手臂动画（`hand_anim`）、特效（`effect`）、音效（`sound`）三种表现步骤。
-- 原语 `JumpCrash`（空中下砸）、`JumpAttack`，以及 `DirectPos` 的扇形 / 圆柱等形状。
+- 原语 `PowerJump`、`EventTrigger`，以及 `DirectPos` 的圆柱等形状。
+- 技能栏用的是自绘格子，没有复用原版 E / Q 的图标控件（冷却转圈、动画状态机）；原版 HUD 只是隐藏。
 - 循环节点：同一个节点建多次、序号大于 0。
 - 落地震屏和尘土特效。
 - 手柄输入，以及读取玩家在设置里改过的键位冲突。

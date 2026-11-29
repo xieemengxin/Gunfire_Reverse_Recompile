@@ -133,6 +133,8 @@ class CollapsingFist:
 
 - 不以任何原版技能为底：逻辑层从零生成模块（非生涯类型 `PF_TYPE_COMMON`，不进原版输入体系），客户端由加载器按 `client.json` 的同一份节点图建同号节点、读键（按下 / 按住蓄力 / 松开）、画技能栏。
 - 形态：`@mode(id, enter, exit_key, forbid, keys, show)` 声明一个形态（形态内的按键可以占用原版键 Mouse0 / Mouse1 / E / Q / LeftShift / F / R，可声明技能不可用时交还原版），`@hero(modes=["fist"], keys={"E": 9090, "Q": None})` 挂上并覆盖形态外的原版键。
+- 资源条：`@resource(id, max, gain={"damage": …, "kill": …}, only_in_mode=…)`，技能用 `@skill(cost={"rage": "full"})` 花费；`fx.invulnerable(skill, 秒)` 给施放者免伤。
+- 节点原语：`WinkPos`（冲刺）、`DirectPos`（球 / 扇形检测）、`RayCast`（命中扫描）、`JumpCrash`（起跳下砸）、`JumpAttack`（三维冲刺）、`Timer`（计时；可悬停、落点圈、确认键）；`@skill(charges=, interval=)` 充能。
 - 挂到英雄上用 `@hero(extra_skills=[9081, ...])`（独立按键）或形态 / 按键覆盖。示例 `modkit/examples/example_brawler`（崩拳 / 震击 / 冲天拳）；原语参数、表现步骤、链路、击飞的做法与限制、实机日志判据见 `modkit/docs/skill_from_scratch.md`。
 
 ## 初始武器带铭刻（基础武器 `inscribable=True`）

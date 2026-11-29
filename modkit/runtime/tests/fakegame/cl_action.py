@@ -33,3 +33,7 @@ def PushMoveVictim(oSkill, vStart, fSpeed, fMaxDis, *args, **kw):
 
 def PerformThumpMonster(oSkill, iProp, iTime, iClient, *args):
     g_Calls.append(('PerformThumpMonster', oSkill.m_Update.get('CurVID'), iProp, iTime))
+
+
+def AttackerAddState(oSkill, iState, iTime, iWithPF, dArgs):
+    g_Calls.append(('AttackerAddState', iState, iTime, iWithPF))

@@ -58,6 +58,8 @@ def cmd_build(args):
         sids = [w["sid"] for w in client["weapons"]]
         skill_sids = [a["sid"] for a in client["attacks"]]
         new_skills = [k["sid"] for k in client.get("skills", [])]
+        modes = [m["id"] for m in client.get("modes", [])]
+        resources = [r["id"] for r in client.get("resources", [])]
         patched = sorted({p["sid"] for p in client["patches"]})
         heroes = [h["sid"] for h in client.get("heroes", [])]
         monsters = [m["sid"] for m in client.get("monsters", [])]
@@ -71,6 +73,10 @@ def cmd_build(args):
         print("技能 sid: %s" % ", ".join(str(s) for s in skill_sids))
     if new_skills:
         print("主动技能 sid: %s" % ", ".join(str(s) for s in new_skills))
+    if modes:
+        print("形态: %s" % ", ".join(modes))
+    if resources:
+        print("资源: %s" % ", ".join(resources))
     if patched:
         print("修改武器 sid: %s" % ", ".join(str(s) for s in patched))
     if heroes:

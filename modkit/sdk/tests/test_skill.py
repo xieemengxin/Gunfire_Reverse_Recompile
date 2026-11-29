@@ -70,7 +70,7 @@ def test_extract_skill(tmp_path):
                             "acceleration": 1.0, "decrease": 2.0, "when": "after"}
     assert n0["callbacks"] == ["Hit"]
     assert n0["show"] == {"hit": [{"do": "camera_shake", "amp": [0.0, 0.0, 2.0], "speed": 9.0, "time": 0.2, "delay": 0.0}]}
-    assert n1["params"] == {"time": 0.3, "times": 1, "when": "after"} and n1["charge"] == {}
+    assert n1["params"] == {"time": 0.3, "times": 1, "when": "after", "hover": False, "mark": 0.0, "mark_range": 30.0, "confirm": "none"} and n1["charge"] == {}
 
 
 def test_cold_time_override_and_forbid(tmp_path):
@@ -205,7 +205,7 @@ def test_build_icon_missing(tmp_path):
 def test_example_brawler_builds(tmp_path):
     build(os.path.join(MODKIT, "examples", "example_brawler"), tmp_path / "out", fake_compile)
     c = json.loads((tmp_path / "out" / "example_brawler" / "client.json").read_text(encoding="utf-8"))
-    assert [s["sid"] for s in c["skills"]] == [9081, 9082, 9083, 9090, 9091]
+    assert [s["sid"] for s in c["skills"]] == [9081, 9082, 9083, 9090, 9091, 9093] and c["resources"][0]["id"] == "rage"
     assert c["skills"][0]["hold"] and not c["skills"][1]["hold"]
     assert [n["kind"] for n in c["skills"][0]["nodes"]] == ["WinkPos", "DirectPos", "Timer"]
     assert c["skills"][2]["forbid_rule"] == 0
@@ -330,3 +330,53 @@ class Cannon:
     assert "prev_end" in err(tmp_path, src.replace("    class Shot(node.RayCast):\n        distance = 60\n", ""))
     assert "没有按键" in str(pytest.raises(DeclarationError, build_mod, tmp_path / "c",
                                           {"logic/c.py": src + '\nfrom gfmod import hero\n@hero(sid=540, base=205, name="x", extra_skills=[9091])\nclass H:\n    pass\n'}).value)
+
+
+RES_SRC = MODE_SRC.replace("from gfmod import hero, mode, node, skill", "from gfmod import hero, mode, node, resource, skill") + '''
+@resource(id="rage", max=100, gain={"damage": 0.002, "kill": 3}, only_in_mode="fist", name="拳意")
+class Rage:
+    pass
+
+@skill(9093, name="终结", cooldown=1, cost={"rage": "full"})
+class Fin:
+    class Rise(node.JumpAttack):
+        toward = "up"
+        stop_on_hit = False
+    class Aim(node.Timer):
+        time = 1.5
+        hover = True
+        mark = 6
+        confirm = "Mouse0"
+    class Dive(node.JumpAttack):
+        toward = "mark"
+'''
+
+
+def test_resource_and_finisher(tmp_path):
+    decls = read_declarations(w(tmp_path, RES_SRC))
+    r = [d for d in decls if d["kind"] == "resource"][0]
+    assert r["sid"] == "rage" and r["max"] == 100 and r["gain"] == {"damage": 0.002, "kill": 3.0} and r["name"] == {"SimpleCN": "拳意"}
+    fin = [d for d in decls if d["kind"] == "skill" and d["sid"] == 9093][0]
+    assert fin["cost"] == {"rage": "full"} and fin["nodes"][2]["params"]["toward"] == "mark" and fin["nodes"][1]["params"]["confirm"] == "Mouse0"
+    c = build_mod(tmp_path / "b", {"logic/m.py": RES_SRC})
+    assert c["resources"] == [{"id": "rage", "max": 100, "name": {"SimpleCN": "拳意"}, "only_in_mode": "fist"}]
+    assert [s for s in c["skills"] if s["sid"] == 9093][0]["cost"] == {"rage": -1}
+
+
+@pytest.mark.parametrize("old,new,msg", [
+    ('max=100', 'max=0', "max"),
+    ('gain={"damage": 0.002, "kill": 3}', 'gain={"heal": 1}', "gain"),
+    ('cost={"rage": "full"}', 'cost={"rage": 0}', "cost"),
+    ('        mark = 6\n', '', "落点圈"),
+    ('confirm = "Mouse0"', 'confirm = "Space"', "之一"),
+])
+def test_resource_bad(tmp_path, old, new, msg):
+    assert old in RES_SRC
+    assert msg in err(tmp_path, RES_SRC.replace(old, new))
+
+
+def test_resource_build_checks(tmp_path):
+    with pytest.raises(DeclarationError, match="没有在本 mod 里用 @mode 声明"):
+        build_mod(tmp_path / "a", {"logic/m.py": RES_SRC.replace('only_in_mode="fist"', 'only_in_mode="palm"')})
+    with pytest.raises(DeclarationError, match="没有在本 mod 里用 @resource 声明"):
+        build_mod(tmp_path / "b", {"logic/m.py": RES_SRC.replace('cost={"rage": "full"}', 'cost={"mana": 5}')})

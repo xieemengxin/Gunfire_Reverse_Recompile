@@ -21,7 +21,8 @@ _HERO_PARAMS = ("sid", "base", "name", "desc", "skills", "start_weapon", "extra_
 _MODE_PARAMS = ("id", "enter", "keys", "exit_key", "forbid", "show")   # 与运行时 gfmod.mode 的参数次序相同
 _LEVEL_PARAMS = ("id", "map", "rooms", "layer", "slot", "weight", "exclusive", "like", "info", "topology", "name", "insert_before")
 _GAME_MAP_PARAMS = ("id", "dir")
-_SKILL_PARAMS = ("sid", "key", "name", "cooldown", "desc", "icon", "hold", "charge_time", "charges", "interval")   # 与运行时 gfmod.skill 的参数次序相同
+_SKILL_PARAMS = ("sid", "key", "name", "cooldown", "desc", "icon", "hold", "charge_time", "charges", "interval", "cost")
+_RESOURCE_PARAMS = ("id", "max", "gain", "only_in_mode", "decay", "decay_delay", "reset_on_death", "name")   # 与运行时 gfmod.resource 的参数次序相同   # 与运行时 gfmod.skill 的参数次序相同
 _EXTRA_KEY_RESERVED = ("W", "A", "S", "D", "E", "Q", "R", "F")      # 与运行时 _hero.EXTRA_KEY_RESERVED / 加载器同值
 _EXTRA_KEY_RE = re.compile(r"^([A-Z]|F([1-9]|1[0-2])|Mouse[3-6]|Keypad[0-9]|Alpha[5-9])$")
 _NODE_RE = re.compile(r"^Node([0-9]+)$")
@@ -327,6 +328,64 @@ def _hero_keys(value, path, lineno):
     return {k: _spec_call(path, lineno, S.check_key_binding, "hero 的 keys", k, v, True) for k, v in sorted(value.items(), key=lambda kv: str(kv[0]))}
 
 
+def _cost(value, path, lineno):
+    if value is None:
+        return {}
+    if not isinstance(value, dict) or not value:
+        raise DeclarationError(path, lineno, "skill 的 cost 必须是 {资源 id: \"full\" 或正数}")
+    out = {}
+    for k, v in sorted(value.items(), key=lambda kv: str(kv[0])):
+        if not isinstance(k, str):
+            raise DeclarationError(path, lineno, "skill 的 cost 的键必须是 @resource 的 id")
+        if v == "full":
+            out[k] = "full"
+        elif isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0:
+            out[k] = float(v)
+        else:
+            raise DeclarationError(path, lineno, "skill 的 cost[%r] 必须是 \"full\" 或正数" % k)
+    return out
+
+
+def _resource(call, cls, path, lineno):
+    args = _parse_args("resource", _RESOURCE_PARAMS, ("id", "max"), call, path, lineno)
+    rid = args["id"]
+    if not isinstance(rid, str) or not re.match(r"^[a-z][a-z0-9_]{0,23}$", rid):
+        raise DeclarationError(path, lineno, "resource 的 id 必须是小写字母开头的小写字母 / 数字 / 下划线（1–24 个字符）")
+    mx = args["max"]
+    if not _is_int(mx) or not 1 <= mx <= 100000:
+        raise DeclarationError(path, lineno, "resource 的 max 必须是 [1, 100000] 内的整数")
+    gain = args.get("gain") or {}
+    num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)
+    if not isinstance(gain, dict) or any(k not in ("damage", "kill") for k in gain) or any(not num(v) or v < 0 for v in gain.values()):
+        raise DeclarationError(path, lineno, "resource 的 gain 必须是 {\"damage\": 每点伤害加多少, \"kill\": 每次击杀加多少}（非负数）")
+    decay, delay = args.get("decay", 0.0), args.get("decay_delay", 3.0)
+    if not num(decay) or decay < 0 or not num(delay) or delay < 0:
+        raise DeclarationError(path, lineno, "resource 的 decay / decay_delay 必须是非负数")
+    mode = args.get("only_in_mode")
+    if mode is not None and not isinstance(mode, str):
+        raise DeclarationError(path, lineno, "resource 的 only_in_mode 必须是 @mode 的 id")
+    reset = args.get("reset_on_death", True)
+    if not isinstance(reset, bool):
+        raise DeclarationError(path, lineno, "resource 的 reset_on_death 必须是 True / False")
+    name = args.get("name")
+    if name is not None and not isinstance(name, (str, dict)):
+        raise DeclarationError(path, lineno, "resource 的 name 必须是字符串或 {语言: 文本}")
+    return {
+        "kind": "resource",
+        "sid": rid,
+        "base": None,
+        "max": mx,
+        "gain": {k: float(v) for k, v in sorted(gain.items())},
+        "only_in_mode": mode,
+        "decay": float(decay),
+        "decay_delay": float(delay),
+        "reset_on_death": reset,
+        "name": ({"SimpleCN": name} if isinstance(name, str) else name) or {},
+        "class_name": cls.name,
+        "lineno": lineno,
+    }
+
+
 def _mode(call, cls, path, lineno):
     args = _parse_args("mode", _MODE_PARAMS, ("id", "enter"), call, path, lineno)
     mid = args["id"]
@@ -443,6 +502,7 @@ def _skill(call, cls, path, lineno):
     interval = args.get("interval", 0.0)
     if isinstance(interval, bool) or not isinstance(interval, (int, float)) or not 0 <= interval <= 10:
         raise DeclarationError(path, lineno, "skill 的 interval 必须是 [0, 10] 内的秒数（两次使用的最小间隔）")
+    cost = _cost(args.get("cost"), path, lineno)
     icon = args.get("icon")
     if icon is not None and (not isinstance(icon, str) or not icon.lower().endswith(".png")):
         raise DeclarationError(path, lineno, "skill 的 icon 必须是 mod 目录里的 PNG 路径（相对 mod 根目录）")
@@ -474,6 +534,10 @@ def _skill(call, cls, path, lineno):
         raise DeclarationError(path, lineno, "skill %d 最多 %d 个节点" % (sid, S.MAX_NODES))
     if nodes[0]["params"].get("center") == "prev_end":
         raise DeclarationError(path, nodes[0]["lineno"], "skill %d 的第一个节点不能写 center=\"prev_end\"（它前面没有节点）" % sid)
+    for i, n in enumerate(nodes):
+        if n["kind"] == "JumpAttack" and n["params"].get("toward") == "mark" and \
+                not any(m["kind"] == "Timer" and m["params"].get("mark", 0) > 0 for m in nodes[:i]):
+            raise DeclarationError(path, n["lineno"], "skill %d 的节点 %s 写了 toward=\"mark\"，但前面没有 mark > 0 的 Timer 节点（落点圈）" % (sid, n["name"]))
     if nodes[0]["params"].get("when") == "after_hit":
         raise DeclarationError(path, nodes[0]["lineno"], "skill %d 的第一个节点不能写 when=\"after_hit\"（它前面没有节点）" % sid)
     if not hold:
@@ -501,6 +565,7 @@ def _skill(call, cls, path, lineno):
         "charge_time": float(charge_time),
         "charges": charges,
         "interval": float(interval),
+        "cost": cost,
         "forbid_rule": forbid,
         "show": show,
         "nodes": nodes,
@@ -701,6 +766,8 @@ def read_declarations(py_path):
                 result.append(_attack(deco, node, py_path, deco.lineno))
             elif isinstance(deco, ast.Call) and _deco_name(deco.func) == "hero":
                 result.append(_hero(deco, node, py_path, deco.lineno))
+            elif isinstance(deco, ast.Call) and _deco_name(deco.func) == "resource":
+                result.append(_resource(deco, node, py_path, deco.lineno))
             elif isinstance(deco, ast.Call) and _deco_name(deco.func) == "mode":
                 result.append(_mode(deco, node, py_path, deco.lineno))
             elif isinstance(deco, ast.Call) and _deco_name(deco.func) == "skill":

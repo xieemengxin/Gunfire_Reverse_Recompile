@@ -790,6 +790,39 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
     Check("重力：读不到时按 20", SkillMath.Gravity(0) == 20 && SkillMath.Gravity(-30) == 30 && SkillMath.Gravity(double.NaN) == 20);
 }
 
+// ---- 第④批：资源够不够、落点圈拉回、朝落点圈冲刺的校验、资源与花费的解析 ----
+{
+    var cost = new Dictionary<string, double> { ["rage"] = -1 };
+    (int, int) Have(int v, int m) => (v, m);
+    Check("资源：要求满 -> 满才行；没同步过按表里上限（值 0）", SkillMath.CanPay(cost, _ => Have(100, 100), _ => 100, out _) && !SkillMath.CanPay(cost, _ => Have(99, 100), _ => 100, out var why) && why.Contains("rage") &&
+          !SkillMath.CanPay(cost, _ => Have(0, 0), _ => 100, out _));
+    Check("资源：按数量", SkillMath.CanPay(new Dictionary<string, double> { ["rage"] = 30 }, _ => Have(30, 100), _ => 100, out _) &&
+          !SkillMath.CanPay(new Dictionary<string, double> { ["rage"] = 30 }, _ => Have(29, 100), _ => 100, out _));
+    var (cx, cz) = SkillMath.ClampHorizontal(0, 0, 30, 40, 25);
+    Check("落点圈：太远时水平拉回 range 以内", Math.Abs(cx - 15) < 1e-9 && Math.Abs(cz - 20) < 1e-9 && SkillMath.ClampHorizontal(0, 0, 3, 4, 25) == (3, 4));
+    var row = new SkillRow { Sid = 9093, Nodes = { new SkillNodeRow { Index = 0, Kind = "Timer", Num = { ["time"] = 1, ["mark"] = 6 } },
+                                                   new SkillNodeRow { Index = 1, Kind = "JumpAttack", Str = { ["toward"] = "mark" } } } };
+    Check("朝落点圈冲刺：前面有 mark > 0 的 Timer", SkillMath.Check(row) == null, SkillMath.Check(row));
+    row.Nodes[0].Num["mark"] = 0;
+    Check("朝落点圈冲刺：前面没有落点圈时拒绝", SkillMath.Check(row)?.Contains("落点圈") == true);
+    Check("资源满的提示字", SkillMath.ReadyText("SimpleCN") == "就绪" && SkillMath.ReadyText("English") == "READY");
+
+    var root = NewRoot();
+    var d = Path.Combine(root, "a");
+    Directory.CreateDirectory(Path.Combine(d, "logic"));
+    File.WriteAllText(Path.Combine(d, "mod.json"), "{\"id\":\"a\",\"version\":\"1\",\"requires\":[],\"modules\":[\"m\"]}");
+    File.WriteAllText(Path.Combine(d, "logic", "m.pyc"), "x");
+    string Client(string res, string cost) => "{\"skills\":[{\"sid\":9093,\"key\":null,\"name\":{},\"desc\":{},\"icon\":null,\"cooldown\":1.0,\"hold\":false,\"charge_time\":1.0," + cost +
+        "\"forbid_rule\":0,\"show\":{},\"nodes\":[{\"index\":0,\"name\":\"W\",\"kind\":\"Timer\",\"params\":{\"time\":0.2},\"charge\":{},\"show\":{}}]}],\"resources\":[" + res + "]}";
+    File.WriteAllText(Path.Combine(d, "client.json"), Client("{\"id\":\"rage\",\"max\":100,\"name\":{\"SimpleCN\":\"拳意\"},\"only_in_mode\":null}", "\"cost\":{\"rage\":-1},"));
+    var r = ModScanner.Scan(root);
+    Check("资源与花费：解析", r.Ok && r.Mods[0].ResourceRows[0].Max == 100 && r.Mods[0].Skills[0].Cost["rage"] == -1, r.Error);
+    File.WriteAllText(Path.Combine(d, "client.json"), Client("", "\"cost\":{\"rage\":-1},"));
+    Check("花费：资源没声明", !ModScanner.Scan(root).Ok);
+    File.WriteAllText(Path.Combine(d, "client.json"), Client("{\"id\":\"rage\",\"max\":100,\"name\":{},\"only_in_mode\":\"palm\"}", ""));
+    Check("资源：形态没声明", !ModScanner.Scan(root).Ok);
+}
+
 void CopyDir(string from, string to)
 {
     Directory.CreateDirectory(to);

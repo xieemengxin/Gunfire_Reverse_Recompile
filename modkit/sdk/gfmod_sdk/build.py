@@ -87,6 +87,11 @@ def _validate(decls):
     acts = {}
     modes = {}
     for d in decls:
+        if d["kind"] == "resource":
+            if d["sid"] in modes:
+                raise DeclarationError(d["path"], d["lineno"], "id %r 与另一处的形态 / 资源重复（%s）" % (d["sid"], modes[d["sid"]]))
+            modes[d["sid"]] = "%s:%s" % (d["path"], d["lineno"])
+            continue
         if d["kind"] == "mode":
             if d["sid"] in modes:
                 raise DeclarationError(d["path"], d["lineno"], "mode id %r 重复，另一处在 %s" % (d["sid"], modes[d["sid"]]))
@@ -152,6 +157,7 @@ def _validate(decls):
                                        "weapon %d 声明了 inscribable，但它的 base 链没有通到 %d（只有基础武器能这样用）" % (d["sid"], BASE_WEAPON_SID))
     _check_extra_skills(decls)
     _check_modes(decls)
+    _check_resources(decls)
     for d in decls:
         if d["kind"] == "patch_weapon" and d["sid"] in seen["weapon"]:
             raise DeclarationError(d["path"], d["lineno"],
@@ -182,6 +188,19 @@ def _check_extra_skills(decls):
                 if key in keys:
                     raise DeclarationError(d["path"], d["lineno"], "extra_skills 的键 %r 重复（技能 %d 与 %d）" % (key, keys[key], sid))
                 keys[key] = sid
+
+
+def _check_resources(decls):
+    """资源的 only_in_mode 必须是本 mod 的形态；技能的 cost 必须引用本 mod 的资源。"""
+    modes = {d["sid"] for d in decls if d["kind"] == "mode"}
+    res = {d["sid"] for d in decls if d["kind"] == "resource"}
+    for d in decls:
+        if d["kind"] == "resource" and d["only_in_mode"] is not None and d["only_in_mode"] not in modes:
+            raise DeclarationError(d["path"], d["lineno"], "resource %s 的 only_in_mode %r 没有在本 mod 里用 @mode 声明" % (d["sid"], d["only_in_mode"]))
+        if d["kind"] == "skill":
+            for r in d["cost"]:
+                if r not in res:
+                    raise DeclarationError(d["path"], d["lineno"], "skill %d 的 cost 用到的资源 %r 没有在本 mod 里用 @resource 声明" % (d["sid"], r))
 
 
 def _check_modes(decls):
@@ -742,6 +761,7 @@ def build(src_dir, out_dir, compile_file=None):
         # 客户端那一半：节点图（种类、固定参数、蓄力区间、表现）、按键、冷却、图标。逻辑层回调（Hit 等）不进 client.json
         {"sid": d["sid"], "key": d["key"], "name": d["name"], "desc": d["desc"], "icon": d["icon"], "cooldown": d["cooldown"],
          "hold": d["hold"], "charge_time": d["charge_time"], "charges": d["charges"], "interval": d["interval"],
+         **({"cost": {k: (-1 if v == "full" else v) for k, v in d["cost"].items()}} if d["cost"] else {}),
          "forbid_rule": d["forbid_rule"], "show": d["show"],
          "nodes": [{"index": n["index"], "name": n["name"], "kind": n["kind"], "params": n["params"], "charge": n["charge"], "show": n["show"]}
                    for n in d["nodes"]]}
@@ -753,6 +773,10 @@ def build(src_dir, out_dir, compile_file=None):
              for d in sorted((d for d in decls if d["kind"] == "mode"), key=lambda d: d["sid"])]
     if modes:
         client["modes"] = modes
+    resources = [{"id": d["sid"], "max": d["max"], "name": d["name"], "only_in_mode": d["only_in_mode"]}
+                 for d in sorted((d for d in decls if d["kind"] == "resource"), key=lambda d: d["sid"])]
+    if resources:
+        client["resources"] = resources
     if heroes:                             # 没有英雄的 mod 的 client.json 保持不变
         client["heroes"] = heroes
     if map_products:                       # 没有地图的 mod 的 client.json 保持不变

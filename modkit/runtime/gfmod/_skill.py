@@ -15,11 +15,12 @@ from . import _tables
 SKILL_PKG = 'gfmods_gen.skill'
 OURS = '_gfmod'
 LOGIC_BASE = {'WinkPos': 'WinkPosCartoon', 'DirectPos': 'DirectPosCartoon', 'Timer': 'TimerCartoon', 'RayCast': 'RayCastCartoon',
-              'JumpCrash': 'JumpCrashCartoon'}
+              'JumpCrash': 'JumpCrashCartoon', 'JumpAttack': 'JumpAttackCartoon'}
 # 不许在技能类里覆盖的 CPerform 属性：类型、动作表由生成器决定
 FIXED_ATTRS = ('m_SID', 'm_PFType', 'm_ActionInfo', 'm_HaltActionInfo', 'm_EndActionInfo', 'm_ExtPerform', 'm_Name')
 SKIP_ATTRS = ('__dict__', '__weakref__', '__qualname__', '__module__', '__doc__')
 CACHE_KEY = '_gfmod'
+JUMPATTACK_FINAL = 1.0      # JumpAttack 的 finalSpeed：两层取同一个值；逻辑层把它当 UpSpeed（非零 -> 冲刺检查不限时长）
 RAY_SPEED = 500.0            # 射线速度（客户端用命中扫描 CRT_EXTCHECK_ONE_DISTANCE，一帧打完；两层取同一个值）
 DIAG_MAX = 20
 
@@ -65,7 +66,7 @@ class JumpCrash(Primitive):
     _gf_kind = 'JumpCrash'
 
 
-class JumpAttack(Primitive):     # 预留
+class JumpAttack(Primitive):
     _gf_kind = 'JumpAttack'
 
 
@@ -161,6 +162,8 @@ def collect(decl):
     fInterval = dMeta.get('interval', 0.0)
     if isinstance(fInterval, bool) or not isinstance(fInterval, (int, float)) or not 0 <= fInterval <= 10:
         raise ValueError('skill %d: interval must be seconds in [0, 10], got %r' % (iSID, fInterval))
+    from . import _resource
+    dCost = _resource.check_cost('skill %d' % iSID, dMeta.get('cost'))
     fChargeTime = dMeta.get('charge_time', 1.0)
     if isinstance(fChargeTime, bool) or not isinstance(fChargeTime, (int, float)) or not 0.1 <= fChargeTime <= 10:
         raise ValueError('skill %d: charge_time must be seconds in [0.1, 10], got %r' % (iSID, fChargeTime))
@@ -192,6 +195,10 @@ def collect(decl):
         raise ValueError('skill %d: the first node cannot use when="after_hit"' % iSID)
     if lNodes[0]['fixed'].get('center') == 'prev_end':
         raise ValueError('skill %d: the first node cannot use center="prev_end"' % iSID)
+    for i, dNode in enumerate(lNodes):
+        if dNode['kind'] == 'JumpAttack' and dNode['fixed'].get('toward') == 'mark' and \
+                not any(d['kind'] == 'Timer' and d['fixed'].get('mark', 0) > 0 for d in lNodes[:i]):
+            raise ValueError('skill %d: node %s uses toward="mark" but no earlier Timer node has mark > 0' % (iSID, dNode['name']))
     if not bHold:
         for dNode in lNodes:
             if dNode['charge']:
@@ -205,7 +212,7 @@ def collect(decl):
         raise ValueError('skill %d: m_BaseAttrData must be a dict' % iSID)
     decl['spec'] = {'nodes': lNodes, 'attrs': dAttrs, 'callbacks': dCallbacks, 'show': dShow,
                     'cooldown': float(fCool), 'hold': bHold, 'charge_time': float(fChargeTime),
-                    'charges': iCharges, 'interval': float(fInterval)}
+                    'charges': iCharges, 'interval': float(fInterval), 'cost': dCost}
     return decl['spec']
 
 
@@ -309,6 +316,11 @@ def _logic_args(sKind, dVals):
     if sKind == 'RayCast':
         return (dVals['pierce'], dVals['distance'], RAY_SPEED), {'targettype': iTarget, 'effect': 0, 'radius': dVals['radius'],
                                                                 'flyover': 0.0, 'passid': 0}
+    if sKind == 'JumpAttack':
+        # (加速, 减速, 总时长, 最短时长, 最大速度, finalSpeed)，时间单位 1/100 秒；不停在命中上时最短时长 = 总时长
+        iTotal = int(round(dVals['time'] * 100))
+        iMin = min(5, iTotal) if dVals['stop_on_hit'] else iTotal
+        return (0, 0, iTotal, iMin, dVals['speed'], JUMPATTACK_FINAL), {}
     if sKind == 'JumpCrash':
         # 逻辑层只记下速度、登记冲刺检查（UpSpeed 非零 -> 不限冲刺时长）；落点由客户端物理决定，Over 时结束
         return (dVals['h_speed'], dVals['up_speed'], dVals['down_speed']), {}
@@ -455,6 +467,12 @@ def build(decl):
                 _mode.toggle(oSkill, iSID)          # 形态的 enter 技能：进入 / 退出
             except Exception:
                 _log.write('GFDIAG mode toggle-error sid=%d\n%s' % (iSID, traceback.format_exc()))
+        if dSpec['cost']:
+            from . import _resource
+            try:
+                _resource.pay(oSkill.GetAttack(), dSpec['cost'])      # 花费资源（CanUse 已查过够不够）
+            except Exception:
+                _log.write('GFDIAG res pay-error sid=%d\n%s' % (iSID, traceback.format_exc()))
         _call_author(iSID, '-', 'Start', dCb.get('Start'), oAuthor, oSkill)
         oRoot.Init(oSkill, {}, 1, 0)
 
@@ -495,12 +513,16 @@ def build(decl):
         'm_PassRule': {},
         'm_ExtSynAttr': dExtSyn,
     }
-    if iSID in g_ModeHooks['required']:
+    bModeOnly = iSID in g_ModeHooks['required']
+    dCost = dSpec['cost']
+    if bModeOnly or dCost:
         def CanUse(self, oWarrior, dInfo, *args, **kwargs):
-            from . import _mode
-            sWhy = _mode.allowed(oWarrior, iSID)
+            from . import _mode, _resource
+            sWhy = _mode.allowed(oWarrior, iSID) if bModeOnly else None
+            if sWhy is None and dCost:
+                sWhy = _resource.can_pay(oWarrior, dCost)
             if sWhy is not None:
-                diag('mode-refuse-%d' % iSID, 'logic refuse sid=%d reason=%s' % (iSID, sWhy))
+                diag('refuse-%d-%s' % (iSID, sWhy.split(' ')[0]), 'logic refuse sid=%d reason=%s' % (iSID, sWhy))
                 return getattr(D, 'SKILLRET_FAIL', 0)
             return oPerformBase.CanUse(self, oWarrior, dInfo, *args, **kwargs)
         dBody['CanUse'] = CanUse

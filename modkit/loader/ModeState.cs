@@ -298,3 +298,78 @@ static class ModeOnRelife { static void Postfix() => ModeState.Clear("relife"); 
 
 [HarmonyPatch(typeof(HeroCtrlMgr), nameof(HeroCtrlMgr.WarLevelLoadOKView))]
 static class ModeOnLevel { static void Postfix() => ModeState.Clear("level"); }
+
+/// <summary>
+///     原版 E / Q 的 HUD：英雄（形态外的按键覆盖或任一形态的按键表 / 退出键）占用了 E / Q 时隐藏，换成 mod 技能栏。
+///     E 组是 HeroCtrlMgr.heroSkillTran（PC_Panel_war/hero_skill_1），Q 组是 PC_Panel_war/lay_skill/lay_grenade/button_grenade（只关按钮、保留槽位，排版不动）。
+///     原版没有代码会重新打开它们（面板动画只写 localPosition）；面板每局重建，所以每帧检查一次。不是这个英雄时还原。
+/// </summary>
+static class HudHide
+{
+    const string QPath = "lay_skill/lay_grenade/button_grenade";
+    static Transform hiddenE, hiddenQ;
+    static bool errorLogged;
+
+    static bool Uses(HeroRow hero, string key)
+    {
+        if (hero.Keys.ContainsKey(key)) return true;
+        foreach (var m in hero.Modes)
+        {
+            var r = ModeState.Row(m);
+            if (r != null && (r.Keys.ContainsKey(key) || r.ExitKey == key)) return true;
+        }
+
+        return false;
+    }
+
+    public static void Tick(HeroRow hero)
+    {
+        try
+        {
+            var inWar = hero != null && HeroCtrlMgr.HeroObj != null;
+            if (inWar && Uses(hero, "E"))
+            {
+                var t = HeroCtrlMgr.heroSkillTran;
+                if (t != null && t.gameObject.activeSelf)
+                {
+                    t.gameObject.SetActive(false);
+                    hiddenE = t;
+                    SkillDiag.Log("hud-hide-e", $"mode hud-hide E (hero_skill_1) hero={hero.Sid}", 10);
+                }
+            }
+            else Restore(ref hiddenE, "E");
+
+            if (inWar && Uses(hero, "Q"))
+            {
+                var panel = WarPanelManager.instance?.warPanelInstance;
+                var q = panel != null ? panel.transform.Find(QPath) : null;
+                if (q != null && q.gameObject.activeSelf)
+                {
+                    q.gameObject.SetActive(false);
+                    hiddenQ = q;
+                    SkillDiag.Log("hud-hide-q", $"mode hud-hide Q ({QPath}) hero={hero.Sid}", 10);
+                }
+            }
+            else Restore(ref hiddenQ, "Q");
+        }
+        catch (Exception e)
+        {
+            if (errorLogged) return;
+            errorLogged = true;
+            SkillDiag.Error("hud hide", e);
+        }
+    }
+
+    static void Restore(ref Transform t, string which)
+    {
+        if (t == null) return;
+        try
+        {
+            t.gameObject.SetActive(true);
+            SkillDiag.Log("hud-restore-" + which, $"mode hud-restore {which}", 10);
+        }
+        catch { }
+
+        t = null;
+    }
+}

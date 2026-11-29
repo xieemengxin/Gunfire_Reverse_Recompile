@@ -111,16 +111,27 @@ PRIMITIVES = {
         'down_speed': ('float', 12.0, False, (0.0, 60.0)),    # 过最高点后额外的下落速度（砸地的"砸"）
         'aim': ('bool', False, False, None),                  # True：按准星落点算水平速度（落在准星处，不超过 h_speed）
     },
+    'JumpAttack': {                                # 三维冲刺（不受重力）：朝上 / 朝下 / 朝准星 / 朝落点圈选定的点；碰到地形或敌人（stop_on_hit）或到时间结束
+        'toward': ('enum', 'aim', False, ('aim', 'up', 'down', 'mark')),   # mark：前面带落点圈（Timer mark>0）的节点选定的点
+        'speed': ('float', 30.0, True, (5.0, 80.0)),          # 米/秒（原版上限约 50）
+        'time': ('float', 0.5, True, (0.05, 3.0)),            # 最长时间（秒）
+        'radius': ('float', 0.6, False, (0.1, 3.0)),
+        'stop_on_hit': ('bool', True, False, None),
+    },
     'Timer': {                                     # 计时：每 time 秒调一次 Trigger，共 times 次；用来延时、维持技能
         'time': ('float', None, False, (0.04, 30.0)),
         'times': ('int', 1, False, (1, 100)),
+        'hover': ('bool', False, False, None),                # 本机悬停：节点期间重力为 0、竖直速度清零（只在施放者自己的客户端）
+        'mark': ('float', 0.0, False, (0.0, 20.0)),           # >0：显示这么大半径的落点圈，跟着准星落在地面上，节点结束时定下（JumpAttack toward="mark" 朝它）
+        'mark_range': ('float', 30.0, False, (1.0, 100.0)),   # 落点圈离自己的最远水平距离
+        'confirm': ('enum', 'none', False, ('none', 'Mouse0', 'Mouse1', 'E', 'Q', 'LeftShift', 'F', 'R')),   # 按这个键提前结束本节点（这一下不交给原版、也不放别的技能）
     },
 }
 # 所有节点都有的参数
 NODE_COMMON = {
     'when': ('enum', 'after', False, ('after', 'after_hit')),   # after：上一个节点结束就建；after_hit：上一个节点命中过敌人才建（否则技能到此结束）
 }
-RESERVED_PRIMITIVES = ('JumpAttack', 'PowerJump', 'EventTrigger')   # 留给以后的原语
+RESERVED_PRIMITIVES = ('PowerJump', 'EventTrigger')   # 留给以后的原语
 NODE_CALLBACKS = ('Hit', 'End', 'Trigger', 'Active')    # 节点类里作者可写的逻辑层回调（classmethod，参数 (cls, skill)）
 SKILL_CALLBACKS = ('Start', 'End', 'Halt')              # 技能类里作者可写的逻辑层回调（classmethod，参数 (cls, skill)）
 SHOW_EVENTS_SKILL = ('start', 'end')

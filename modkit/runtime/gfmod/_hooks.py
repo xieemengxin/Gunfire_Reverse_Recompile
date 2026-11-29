@@ -117,6 +117,7 @@ def install_game_hooks():
     _hero.install()
     _inscribe.install()
     _mode.install()
+    _resource.install()
     wrap('cl_interface', 'CreateLogicGame')(_on_create)
     wrap('cl_interface', 'ReleaseLogicGame')(_on_release)
     reinstall()
@@ -127,3 +128,4 @@ from . import _savefilter  # noqa: E402
 from . import _hero  # noqa: E402
 from . import _inscribe  # noqa: E402
 from . import _mode  # noqa: E402
+from . import _resource  # noqa: E402

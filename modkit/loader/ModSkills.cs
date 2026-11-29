@@ -49,6 +49,14 @@ static class ModSkills
 
     public static SkillRow Find(int sid) => Rows.TryGetValue(sid, out var r) ? r : null;
 
+    /// <summary>本机正在放的、不是 sid 的 mod 技能（sid 为 0 时任何技能都算）。</summary>
+    public static bool BusyLocalOther(int sid)
+    {
+        foreach (var r in runs.Values)
+            if (r.Ctrl && !r.Finished && r.Row.Sid != sid) return true;
+        return false;
+    }
+
     /// <summary>本机正在放的 mod 技能（一次只放一个）。</summary>
     public static bool BusyLocal
     {
@@ -265,6 +273,8 @@ sealed class SkillRun
     readonly List<(float At, SkillStep Step, string Where)> later = new();
     readonly Dictionary<int, int> hits = new();
     bool weaponDown, fovUsed, jumpUsed;
+    float? savedGravity;           // 悬停节点（Timer hover）改过本机重力：节点结束 / 技能结束时还原
+    public Vector3? MarkPoint;     // 落点圈（Timer mark>0）定下的点：JumpAttack toward="mark" 朝它
 
     public SkillRun(SkillRow row, CSkillBase skill, bool ctrl, double charge)
     {
@@ -316,6 +326,13 @@ sealed class SkillRun
                 j.m_InitSuccessAct = (Il2CppSystem.Action<int>)(Action<int>)(_ => Guard("InitSuccess", i, () => EnableJumpCrash(i, n, j)));
                 j.m_TriggerAct = (Il2CppSystem.Action)(Action)(() => SkillDiag.Log($"skill-trigger-{Row.Sid}-{i}", $"skill node trigger sid={Row.Sid} node={i} kind=JumpCrash (past apex)", 5));
                 c = j;
+                break;
+            }
+            case "JumpAttack":
+            {
+                var ja = new JumpAttackCartoon();
+                ja.m_InitSuccessAct = (Il2CppSystem.Action<int>)(Action<int>)(_ => Guard("InitSuccess", i, () => EnableJumpAttack(i, n, ja)));
+                c = ja;
                 break;
             }
             case "Timer":
@@ -477,6 +494,40 @@ sealed class SkillRun
         }
     }
 
+    const float JumpAttackFinal = 1f;      // 与逻辑层 _skill.JUMPATTACK_FINAL 同值
+
+    void EnableJumpAttack(int i, SkillNodeRow n, JumpAttackCartoon ja)
+    {
+        var total = (float)Math.Round(V(n, "time", 0.5) * 100);
+        var stop = Flag(n, "stop_on_hit");
+        var min = stop ? Math.Min(5f, total) : total;
+        var speed = (float)V(n, "speed", 30);
+        if (Ctrl)
+        {
+            MarkCharge(ja);
+            n.Str.TryGetValue("toward", out var toward);
+            var self = CArgBase.CrtArgSelfPos(Skill);
+            Vector3 dir;
+            switch (toward)
+            {
+                case "up": dir = Vector3.up; break;
+                case "down": dir = Vector3.down; break;
+                case "mark" when MarkPoint is Vector3 mp: dir = (mp - self).normalized; break;
+                default: dir = (CArgBase.GetSceneCenterPosition(Skill, ja, false) - self).normalized; break;
+            }
+
+            if (dir.sqrMagnitude < 0.5f) dir = Vector3.down;
+            Steps(n.Show, "start", $"node{i}");
+            ja.EnableCtrl(Skill, dir, 0f, 0f, total, min, speed, JumpAttackFinal, (float)V(n, "radius", 0.6), stop, 0.9f, 1.4f, false);
+            SkillDiag.Log($"skill-init-{Row.Sid}-{i}", $"skill node InitSuccess sid={Row.Sid} node={i} kind=JumpAttack ctrl=True toward={toward ?? "aim"} dir={dir} speed={speed:0.0} time={total / 100:0.00} mark={(MarkPoint?.ToString() ?? "-")}", 10);
+        }
+        else
+        {
+            Steps(n.Show, "start", $"node{i}");
+            ja.EnableShow(Skill, 0f, 0f, total, min, speed, JumpAttackFinal);
+        }
+    }
+
     void EnableTimer(int i, SkillNodeRow n, TimerCartoon t)
     {
         var wait = (int)Math.Round(V(n, "time", 0.1) * 100);
@@ -485,6 +536,16 @@ sealed class SkillRun
         {
             MarkCharge(t);
             t.EnableCtrl(Skill, wait, times);
+            if (n.Str.TryGetValue("confirm", out var key) && key != "none")
+            {
+                // 提前结束：TimerCartoon.IsOverCtrl 在 m_enableManualEnd 且技能的 ShootEnd 为真时报 Over（逻辑层 TimerCartoon.IsOver 认客户端的 Over）
+                t.SetEnableManualEnd();
+                Skill.ShootEnd = false;
+                SkillConfirm.Arm(this, i, key);
+            }
+
+            if (Flag(n, "hover")) Hover(true, i);
+            if (V(n, "mark", 0) > 0) MarkRing.Show(this, t, (float)V(n, "mark", 0), (float)V(n, "mark_range", 30));
         }
         else t.EnableShow(Skill, wait, times);
 
@@ -503,8 +564,62 @@ sealed class SkillRun
         if (count == 0) Steps(n.Show, "hit", $"node{i}");     // hit 时间线每个节点只执行一次（第一次命中）
     }
 
+    /// <summary>悬停：本机重力置 0、速度清零；还原为进入时读到的重力。只改施放者自己的客户端（逻辑层不校验 JUMP 包的速度与滞空时长）。</summary>
+    void Hover(bool on, int i)
+    {
+        try
+        {
+            var motor = CharacterMotionManager.HMMJS;
+            if (motor == null) return;
+            if (on)
+            {
+                savedGravity ??= CharacterMotionManager.ReturnCurrentGravity();
+                motor.SetGravity(0f);
+                motor.SetVelocity(Vector3.zero);
+                SkillDiag.Log($"skill-hover-{Row.Sid}-{i}", $"skill hover sid={Row.Sid} node={i} on gravity-was={savedGravity:0.00}", 10);
+            }
+            else if (savedGravity is float g)
+            {
+                motor.SetGravity(g);
+                savedGravity = null;
+                SkillDiag.Log($"skill-hover-off-{Row.Sid}", $"skill hover sid={Row.Sid} off gravity={g:0.00}", 10);
+            }
+        }
+        catch (Exception e)
+        {
+            SkillDiag.Error($"sid={Row.Sid} hover", e);
+        }
+    }
+
+    /// <summary>落点圈的确认键：让悬停的 Timer 提前结束。</summary>
+    public void Confirm(int node)
+    {
+        try
+        {
+            Skill.ShootEnd = true;
+            SkillDiag.Log($"skill-confirm-{Row.Sid}-{node}", $"skill confirm sid={Row.Sid} node={node}", 10);
+        }
+        catch (Exception e)
+        {
+            SkillDiag.Error($"sid={Row.Sid} confirm", e);
+        }
+    }
+
     void OnNodeEnd(int i, SkillNodeRow n)
     {
+        if (Ctrl)
+        {
+            if (Flag(n, "hover")) Hover(false, i);
+            if (V(n, "mark", 0) > 0 && MarkRing.Owner == this)
+            {
+                MarkPoint = MarkRing.Point;
+                MarkRing.Hide("node-end");
+                SkillDiag.Log($"skill-mark-{Row.Sid}-{i}", $"skill mark sid={Row.Sid} node={i} point={MarkPoint}", 10);
+            }
+
+            SkillConfirm.Disarm(this);
+        }
+
         hits.TryGetValue(i, out var count);
         SkillDiag.Log($"skill-end-{Row.Sid}-{i}", $"skill node end sid={Row.Sid} node={i} hits={count}", 40);
         Steps(n.Show, "end", $"node{i}");
@@ -617,6 +732,9 @@ sealed class SkillRun
             if (Ctrl && weaponDown && !ModeState.Holstered) CActionBase.AllWeaponUp(Skill, 20f, false);
             if (fovUsed) FovTween.Release(0.15f);
             if (jumpUsed) SkillTicker.Later(0.6f, ResetJump);
+            if (savedGravity != null) Hover(false, -1);
+            if (MarkRing.Owner == this) MarkRing.Hide("skill-" + why);
+            SkillConfirm.Disarm(this);
         }
         catch (Exception e)
         {

@@ -267,3 +267,25 @@ def knockback(skill_or_attacker, victim=None, dir=None, distance=6.0, time=0.4, 
     oVictim.Remove_Call_Out(KNOCK_TIMER)
     oVictim.Call_Out(Check, _frames(time) + 1, KNOCK_TIMER)
     return True
+
+
+# ---- 无敌 ----
+INVULN_DAMAGE = 33060      # 只免伤害（原版"墨灵出击退出变身后免疫伤害"：FIGHT_KEY_IGNOREDAMAGE），不影响怪物仇恨
+INVULN_FULL = 1009         # 通用无敌（免伤 + 免 debuff），但会让怪物丢失仇恨（PY_FLAG_EXCLUDEHATE）
+
+
+def invulnerable(skill, time=3.0, full=False, until_skill_end=True):
+    """给施放者加无敌状态：full=False 只免伤害（33060），full=True 通用无敌（1009，怪物会丢仇恨）。两者都没有图标 / 特效，被打时飘"免疫"。
+    time：最长秒数；until_skill_end=True 时技能结束（含被打断）就移除（cl_action.AttackerAddState 的 iWithPF=1）。
+    只拦经 ReceiveDamage 的伤害，直接改血的不拦。"""
+    if not _num(time) or not 0.04 <= time <= 60:
+        raise ValueError('fx.invulnerable: time must be seconds in [0.04, 60], got %r' % (time,))
+    iState = INVULN_FULL if full else INVULN_DAMAGE
+    try:
+        _game('cl_action').AttackerAddState(skill, iState, int(round(time * 100)), 1 if until_skill_end else 0, {})
+    except Exception:
+        _log.write('GFDIAG fx invulnerable-error state=%d\n%s' % (iState, traceback.format_exc()))
+        return False
+    oAttack = skill.GetAttack() if hasattr(skill, 'GetAttack') else None
+    _log.write('GFDIAG fx invulnerable hero=%s state=%d time=%.2f until_skill_end=%s' % (getattr(oAttack, 'm_ID', '?'), iState, time, until_skill_end))
+    return True

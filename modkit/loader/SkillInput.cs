@@ -49,8 +49,10 @@ public class SkillTicker : MonoBehaviour
         {
             FovTween.LateTick();
             HitStop.Tick();
+            MarkRing.Tick();
             LaunchFx.LateTick();
             SkillBar.Tick();
+            HudHide.Tick(HeroWar.Active);
         }
         catch (Exception e)
         {
@@ -84,6 +86,7 @@ static class SkillInput
         boundMode = null;
         pendingCharge.Clear();
         InputGate.Clear();
+        ResourceState.Clear();
         SkillBar.Rebuild();
     }
 
@@ -96,7 +99,7 @@ static class SkillInput
     }
 
     /// <summary>原版键按玩家当前的键位设置（SettingManager.GetMySettingVal）；读不到或不是键盘 / 鼠标键时按名字。</summary>
-    static bool ResolveKey(string name, out KeyCode code)
+    internal static bool ResolveKey(string name, out KeyCode code)
     {
         var sid = ModeLogic.SettingSid(name);
         if (sid > 0)
@@ -218,8 +221,9 @@ static class SkillInput
         why = Blocked();
         if (why != null) return false;
         if (ChargesLeft(b.Row) <= 0) { why = "cooling"; return false; }
+        if (b.Row.Cost.Count > 0 && !SkillMath.CanPay(b.Row.Cost, ResourceState.Get, ResourceState.TableMax, out var poor)) { why = poor; return false; }
         if (b.Row.Interval > 0 && lastFire.TryGetValue(b.Row.Sid, out var t) && Time.time - t < b.Row.Interval) { why = "interval"; return false; }
-        if (ModSkills.BusyLocal && b.Row.Charges <= 1) { why = "busy"; return false; }       // 充能技能（手炮）可以连发，不等上一发结束
+        if (ModSkills.BusyLocalOther(b.Row.Charges > 1 ? b.Row.Sid : 0)) { why = "busy"; return false; }       // 充能技能（手炮）可以连发，不等自己的上一发结束
         return true;
     }
 
@@ -246,10 +250,23 @@ static class SkillInput
         if (boundHero != hero.Sid || boundMode != ModeState.Current) Rebind(hero, ModeState.Current);
         if (Bindings.Count == 0) return;
         var now = Time.time;
+        string confirmKey = null;
+        if (SkillConfirm.Run != null && !SkillConfirm.Run.Finished && ResolveKey(SkillConfirm.Key, out var ck))
+        {
+            confirmKey = SkillConfirm.Key;
+            if (Input.GetKeyDown(ck))
+            {
+                SkillConfirm.Run.Confirm(SkillConfirm.Node);
+                var act = ModeLogic.ActionOf(confirmKey);
+                if (act != null) InputGate.SetPress(act, PressDecision.Swallow);
+            }
+        }
+
         foreach (var b in Bindings)
         {
             var down = Input.GetKeyDown(b.Key);
             var up = Input.GetKeyUp(b.Key);
+            if (confirmKey != null && b.KeyName == confirmKey && (down || up)) continue;      // 这一下是确认键
             if (!down && !up && !b.State.Charging) continue;
             var can = CanFire(b, out var why);
             if (down && b.Action != null)
@@ -326,6 +343,18 @@ static class SkillBar
     const float Size = 64f, Gap = 10f;
     static Canvas canvas;
     static readonly List<Slot> slots = new();
+    static readonly List<ResBar> bars = new();
+
+    sealed class ResBar
+    {
+        public ResourceRow Row;
+        public RectTransform Fill;
+        public Image FillImage;
+        public Text Label;
+        public float Width;
+        public string Name;
+        public bool WasFull;
+    }
     public static float AnchorX = 0.5f, OffsetX = 330f, OffsetY = 110f;
 
     sealed class Slot
@@ -343,6 +372,7 @@ static class SkillBar
         {
             if (canvas != null) UiKit.Clear(canvas.transform);
             slots.Clear();
+            bars.Clear();
             if (SkillInput.Bindings.Count == 0)
             {
                 if (canvas != null) canvas.gameObject.SetActive(false);
@@ -351,7 +381,7 @@ static class SkillBar
 
             if (canvas == null) canvas = UiKit.NewOverlayCanvas("gfmod_skillbar", 5);
             var lang = ClientTables.CurrentLanguageCode();
-            var shown = SkillInput.Bindings.FindAll(x => x.Row != null);       // 只吃掉原版键的绑定（没有技能）不画
+            var shown = SkillInput.Bindings.FindAll(x => x.Row != null && !x.IsExit);       // 只吃掉原版键的绑定（没有技能）与退出键不画
             for (var i = 0; i < shown.Count; i++)
             {
                 var b = shown[i];
@@ -382,6 +412,26 @@ static class SkillBar
                 if (b.Row != null && b.Row.Charges > 1)
                     charges = UiKit.NewText(root, "charges", b.Row.Charges.ToString(), 16, new Color(0.6f, 0.95f, 1f), new Vector2(Size - 6, 18), new Vector2(0, -Size / 2 + 10), TextAnchor.LowerRight);
                 slots.Add(new Slot { B = b, Mask = mask, Count = count, Key = key, Charges = charges, Bar = bar, BarBack = barBack.gameObject });
+            }
+
+            // 资源条：技能格上方，一条一行（形态限定的只在形态内）
+            var width = Math.Max(200f, shown.Count * (Size + Gap) - Gap);
+            var resList = ResourceState.Shown(HeroWar.Active, ModeState.Current);
+            for (var r = 0; r < resList.Count; r++)
+            {
+                var res = resList[r];
+                var root = UiKit.NewRect(canvas.transform, "res_" + res.Id, new Vector2(width, 14), Vector2.zero);
+                root.anchorMin = root.anchorMax = new Vector2(AnchorX, 0f);
+                root.pivot = new Vector2(0f, 0f);
+                root.anchoredPosition = new Vector2(OffsetX, OffsetY + Size + 26 + r * 30);
+                UiKit.NewImage(root, "back", null, new Color(0f, 0f, 0f, 0.6f), new Vector2(width, 14), Vector2.zero);
+                var fillImg = UiKit.NewImage(root, "fill", null, new Color(0.95f, 0.35f, 0.15f, 0.95f), new Vector2(width, 14), Vector2.zero);
+                var fill = fillImg.rectTransform;
+                fill.pivot = new Vector2(0f, 0.5f);
+                fill.anchoredPosition = new Vector2(-width / 2, 0);
+                var name = ModSkills.Text(res.Name, lang) ?? res.Id;
+                var label = UiKit.NewText(root, "label", name, 14, Color.white, new Vector2(width, 18), new Vector2(0, 16), TextAnchor.LowerLeft);
+                bars.Add(new ResBar { Row = res, Fill = fill, FillImage = fillImg, Label = label, Width = width, Name = name });
             }
 
             canvas.gameObject.SetActive(false);
@@ -442,6 +492,21 @@ static class SkillBar
             var charging = s.B.State.Charging;
             if (s.BarBack.activeSelf != charging) s.BarBack.SetActive(charging);
             if (charging) s.Bar.sizeDelta = new Vector2(Size * (float)s.B.State.LastRatio, 6);
+        }
+
+        foreach (var b in bars)
+        {
+            var (v, max) = ResourceState.Get(b.Row.Id);
+            if (max <= 0) max = b.Row.Max;
+            var frac = max > 0 ? Mathf.Clamp01((float)v / max) : 0f;
+            b.Fill.sizeDelta = new Vector2(b.Width * frac, 14);
+            var full = max > 0 && v >= max;
+            b.Label.text = full ? $"{b.Name}  {v}/{max}  ★ {SkillMath.ReadyText(ClientTables.CurrentLanguageCode())}" : $"{b.Name}  {v}/{max}";
+            if (full != b.WasFull)
+            {
+                b.FillImage.color = full ? new Color(1f, 0.85f, 0.2f, 1f) : new Color(0.95f, 0.35f, 0.15f, 0.95f);
+                b.WasFull = full;
+            }
         }
     }
 }

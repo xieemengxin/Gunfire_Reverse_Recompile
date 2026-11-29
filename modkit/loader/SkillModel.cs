@@ -12,7 +12,7 @@ public static class SkillMath
     public const int MaxNodes = 16;
     public const int ChargeKey = 0x47460001;     // 节点数据 Dict 里的蓄力键（_skillspec.CHARGE_KEY）
     public const int ChargeScale = 1000;
-    public static readonly string[] Kinds = { "WinkPos", "DirectPos", "Timer", "RayCast", "JumpCrash" };
+    public static readonly string[] Kinds = { "WinkPos", "DirectPos", "Timer", "RayCast", "JumpCrash", "JumpAttack" };
     public static readonly string[] Steps = { "weapon_down", "weapon_up", "camera_shake", "fov", "jump", "hitstop" };
 
     /// <summary>节点要求上一个节点命中过才建（when = after_hit）。</summary>
@@ -53,6 +53,9 @@ public static class SkillMath
             if (n.Str.TryGetValue("when", out var when) && when != "after" && when != "after_hit") return $"节点 {i} 的 when '{when}' 不认识";
             if (i == 0 && NeedsHit(n)) return "第一个节点不能要求上一个节点命中";
             if (i == 0 && n.Str.TryGetValue("center", out var c0) && c0 == "prev_end") return "第一个节点不能以上一个节点的终点为中心";
+            if (n.Kind == "JumpAttack" && n.Str.TryGetValue("toward", out var tw) && tw == "mark" &&
+                !row.Nodes.GetRange(0, i).Exists(m => m.Kind == "Timer" && m.Num.TryGetValue("mark", out var mk) && mk > 0))
+                return $"节点 {i} 朝落点圈冲刺，但前面没有带落点圈（mark > 0）的 Timer 节点";
             foreach (var list in n.Show.Values)
             foreach (var st in list)
                 if (Array.IndexOf(Steps, st.Do) < 0) return $"表现步骤 '{st.Do}' 不认识";
@@ -65,6 +68,43 @@ public static class SkillMath
         if (row.Charges < 1 || row.Charges > 20) return $"charges {row.Charges} 不在 1-20 内";
         return null;
     }
+
+    /// <summary>资源够不够付这个技能：cost -1 = 要求满。没收到过逻辑层的同步时 max 为 0，按表里的上限算（值为 0）。</summary>
+    public static bool CanPay(Dictionary<string, double> cost, Func<string, (int Value, int Max)> get, Func<string, int> tableMax, out string why)
+    {
+        why = null;
+        foreach (var kv in cost)
+        {
+            var (v, max) = get(kv.Key);
+            if (max <= 0) max = tableMax(kv.Key);
+            var need = kv.Value < 0 ? max : kv.Value;
+            if (v + 1e-6 < need)
+            {
+                why = $"resource {kv.Key} {v}/{max} < {need}";
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>落点圈：准星落点离自己太远时，沿水平方向拉回到 range 以内（高度之后再贴地）。</summary>
+    public static (double X, double Z) ClampHorizontal(double sx, double sz, double px, double pz, double range)
+    {
+        var dx = px - sx;
+        var dz = pz - sz;
+        var d = Math.Sqrt(dx * dx + dz * dz);
+        if (d <= range || d < 1e-6) return (px, pz);
+        return (sx + dx / d * range, sz + dz / d * range);
+    }
+
+    /// <summary>资源满时的提示字。</summary>
+    public static string ReadyText(string lang) => lang switch
+    {
+        "SimpleCN" => "就绪",
+        "TraditionCN" => "就緒",
+        _ => "READY"
+    };
 
     /// <summary>本机重力（绝对值，米/秒²）；读不到或不合理时按 20。</summary>
     public static double Gravity(double raw)

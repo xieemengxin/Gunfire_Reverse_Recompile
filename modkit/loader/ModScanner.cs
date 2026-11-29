@@ -128,6 +128,7 @@ public sealed class SkillRow
     public bool Hold;                            // 按住蓄力、松开释放
     public double ChargeTime = 1.0;              // 蓄满的秒数
     public int Charges = 1;                      // 充能格数（MaxCover）
+    public Dictionary<string, double> Cost = new(StringComparer.Ordinal);   // 花费的资源：id -> 数量（-1 = 要求满、扣到 0）
     public double Interval;                      // 两次使用的最小间隔（秒）
     public int ForbidRule;                       // skillinfo.ForbidRule
     public Dictionary<string, List<SkillStep>> Show = new(StringComparer.Ordinal);   // start / end
@@ -140,6 +141,15 @@ public sealed class KeyBind
 {
     public int? Skill;
     public string Fallback = "swallow";
+}
+
+/// <summary>英雄的资源条（@resource）：逻辑层权威计数，客户端技能栏显示。</summary>
+public sealed class ResourceRow
+{
+    public string Id;
+    public int Max;
+    public Dictionary<string, string> Name = new(StringComparer.Ordinal);
+    public string OnlyInMode;
 }
 
 /// <summary>英雄的形态（@mode）：enter 技能切换进出；形态内的按键表、禁止的原版操作、进出时的表现。</summary>
@@ -185,6 +195,7 @@ public sealed class ModInfo
     public List<AttackRow> Attacks = new();
     public List<SkillRow> Skills = new();
     public List<ModeRow> ModeRows = new();
+    public List<ResourceRow> ResourceRows = new();
     public List<PatchRow> Patches = new();
     public List<HeroRow> Heroes = new();
     public List<MonsterRow> Monsters = new();
@@ -284,6 +295,16 @@ public static class ModScanner
             if (client.TryGetProperty("skills", out var skills) && skills.ValueKind == JsonValueKind.Array)
                 foreach (var k in skills.EnumerateArray())
                     mod.Skills.Add(ReadSkillRow(k, dir));
+
+            if (client.TryGetProperty("resources", out var res) && res.ValueKind == JsonValueKind.Array)
+                foreach (var r in res.EnumerateArray())
+                    mod.ResourceRows.Add(new ResourceRow
+                    {
+                        Id = Str(r, "id"),
+                        Max = r.TryGetProperty("max", out var mx) && mx.ValueKind == JsonValueKind.Number ? mx.GetInt32() : 0,
+                        Name = StrMap(r, "name"),
+                        OnlyInMode = Str(r, "only_in_mode")
+                    });
 
             if (client.TryGetProperty("modes", out var modes) && modes.ValueKind == JsonValueKind.Array)
                 foreach (var m in modes.EnumerateArray())
@@ -416,6 +437,9 @@ public static class ModScanner
             ModDir = dir
         };
         ReadShow(k, row.Show);
+        if (k.TryGetProperty("cost", out var cost) && cost.ValueKind == JsonValueKind.Object)
+            foreach (var c in cost.EnumerateObject())
+                if (c.Value.ValueKind == JsonValueKind.Number) row.Cost[c.Name] = c.Value.GetDouble();
         if (k.TryGetProperty("nodes", out var nodes) && nodes.ValueKind == JsonValueKind.Array)
             foreach (var n in nodes.EnumerateArray())
             {
@@ -588,6 +612,20 @@ public static class ModScanner
             var bad = ModeLogic.Check(row, skillRows);
             if (bad != null) return $"mod '{mod.Id}' 的形态 {row.Id}: {bad}";
         }
+
+        var resRows = new Dictionary<string, ResourceRow>(StringComparer.Ordinal);
+        foreach (var mod in mods)
+        foreach (var row in mod.ResourceRows)
+        {
+            if (string.IsNullOrEmpty(row.Id) || resRows.ContainsKey(row.Id)) return $"资源 id '{row.Id}' 缺失或重复（mod '{mod.Id}'）";
+            if (row.Max < 1) return $"mod '{mod.Id}' 的资源 {row.Id}: max 必须至少为 1";
+            if (row.OnlyInMode != null && !modeRows.ContainsKey(row.OnlyInMode)) return $"mod '{mod.Id}' 的资源 {row.Id}: 形态 '{row.OnlyInMode}' 没有声明";
+            resRows[row.Id] = row;
+        }
+
+        foreach (var row in skillRows.Values)
+        foreach (var r in row.Cost.Keys)
+            if (!resRows.ContainsKey(r)) return $"主动技能 {row.Sid} 的 cost 用到的资源 '{r}' 没有声明";
 
         var heroOwner = new Dictionary<int, string>();
         foreach (var mod in mods)

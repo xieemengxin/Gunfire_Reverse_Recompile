@@ -114,6 +114,10 @@
           "kind": "Timer",
           "params": {
             "time": 0.5,
+            "confirm": "none",
+            "hover": false,
+            "mark": 0.0,
+            "mark_range": 30.0,
             "times": 1,
             "when": "after"
           },
@@ -201,6 +205,10 @@
           "kind": "Timer",
           "params": {
             "time": 0.3,
+            "confirm": "none",
+            "hover": false,
+            "mark": 0.0,
+            "mark_range": 30.0,
             "times": 1,
             "when": "after"
           },
@@ -276,6 +284,10 @@
           "kind": "Timer",
           "params": {
             "time": 0.6,
+            "confirm": "none",
+            "hover": false,
+            "mark": 0.0,
+            "mark_range": 30.0,
             "times": 1,
             "when": "after"
           },
@@ -293,7 +305,7 @@
         "English": "Fist Stance"
       },
       "desc": {
-        "SimpleCN": "收起枪械，进入拳法形态：左键手炮、右键崩拳、Shift 冲天拳、E 砸地。再按 F（面前没有可交互对象时）退出。",
+        "SimpleCN": "收起枪械，进入拳法形态：左键手炮、右键崩拳、Shift 冲天拳、E 砸地、Q 毁天灭地（拳意满时）。再按 F（面前没有可交互对象时）退出。",
         "English": "Holster your guns and enter Fist Stance: RMB Collapsing Fist, Shift Skyward Fist, E Ground Slam. Press F (with nothing to interact with) to leave."
       },
       "icon": null,
@@ -311,6 +323,10 @@
           "kind": "Timer",
           "params": {
             "time": 0.25,
+            "confirm": "none",
+            "hover": false,
+            "mark": 0.0,
+            "mark_range": 30.0,
             "times": 1,
             "when": "after"
           },
@@ -387,6 +403,149 @@
           "show": {}
         }
       ]
+    },
+    {
+      "sid": 9093,
+      "key": null,
+      "name": {
+        "SimpleCN": "毁天灭地",
+        "TraditionCN": "毀天滅地",
+        "English": "Cataclysm"
+      },
+      "desc": {
+        "SimpleCN": "拳意满时可用：腾空而起，悬停选定落点（地面圆圈，左键确认或超时），俯冲砸下，摧毁一大片敌人。空中免伤。",
+        "English": "Needs full Fury: soar up, pick a landing spot (ground ring; LMB to confirm), then dive and smash a wide area. Immune to damage while airborne."
+      },
+      "icon": null,
+      "cooldown": 1.0,
+      "hold": false,
+      "charge_time": 1.0,
+      "charges": 1,
+      "interval": 0.0,
+      "cost": {
+        "rage": -1
+      },
+      "forbid_rule": 0,
+      "show": {},
+      "nodes": [
+        {
+          "index": 0,
+          "name": "Rise",
+          "kind": "JumpAttack",
+          "params": {
+            "speed": 22.0,
+            "stop_on_hit": false,
+            "time": 0.35,
+            "toward": "up",
+            "radius": 0.6,
+            "when": "after"
+          },
+          "charge": {},
+          "show": {}
+        },
+        {
+          "index": 1,
+          "name": "Aim",
+          "kind": "Timer",
+          "params": {
+            "confirm": "Mouse0",
+            "hover": true,
+            "mark": 6.0,
+            "mark_range": 28.0,
+            "time": 1.6,
+            "times": 1,
+            "when": "after"
+          },
+          "charge": {},
+          "show": {
+            "start": [
+              {
+                "do": "fov",
+                "delta": 10.0,
+                "time": 0.3,
+                "back": 0.0,
+                "delay": 0.0
+              }
+            ]
+          }
+        },
+        {
+          "index": 2,
+          "name": "Dive",
+          "kind": "JumpAttack",
+          "params": {
+            "speed": 48.0,
+            "time": 1.0,
+            "toward": "mark",
+            "radius": 0.6,
+            "stop_on_hit": true,
+            "when": "after"
+          },
+          "charge": {},
+          "show": {}
+        },
+        {
+          "index": 3,
+          "name": "Impact",
+          "kind": "DirectPos",
+          "params": {
+            "center": "self",
+            "radius": 7.0,
+            "target": "enemy",
+            "angle": 90.0,
+            "height": 2.0,
+            "offset": 0.0,
+            "pierce_static": false,
+            "shape": "sphere",
+            "when": "after"
+          },
+          "charge": {},
+          "show": {
+            "start": [
+              {
+                "do": "camera_shake",
+                "amp": [
+                  0.0,
+                  0.0,
+                  9.0
+                ],
+                "speed": 16.0,
+                "time": 0.5,
+                "delay": 0.0
+              },
+              {
+                "do": "hitstop",
+                "scale": 0.05,
+                "time": 0.08,
+                "delay": 0.0
+              },
+              {
+                "do": "fov",
+                "back": 0.25,
+                "delta": -8.0,
+                "time": 0.08,
+                "delay": 0.0
+              }
+            ]
+          }
+        },
+        {
+          "index": 4,
+          "name": "Recover",
+          "kind": "Timer",
+          "params": {
+            "time": 0.3,
+            "confirm": "none",
+            "hover": false,
+            "mark": 0.0,
+            "mark_range": 30.0,
+            "times": 1,
+            "when": "after"
+          },
+          "charge": {},
+          "show": {}
+        }
+      ]
     }
   ],
   "modes": [
@@ -409,6 +568,10 @@
         },
         "Mouse1": {
           "skill": 9081,
+          "fallback": "swallow"
+        },
+        "Q": {
+          "skill": 9093,
           "fallback": "swallow"
         }
       },
@@ -444,6 +607,18 @@
           }
         ]
       }
+    }
+  ],
+  "resources": [
+    {
+      "id": "rage",
+      "max": 100,
+      "name": {
+        "SimpleCN": "拳意",
+        "TraditionCN": "拳意",
+        "English": "Fury"
+      },
+      "only_in_mode": "fist"
     }
   ],
   "heroes": [

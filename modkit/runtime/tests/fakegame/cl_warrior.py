@@ -3,6 +3,18 @@ class CWarrior(object):
         self.m_ID = iID
         self.m_ForbidRuleInfo = {}
         self.died = 0
+        self.m_ModHero = 0
+        self.calls = {}
+
+    def Call_Out(self, func, iDelay, sFlag):
+        self.calls[sFlag] = (func, iDelay)
+
+    def Remove_Call_Out(self, sFlag):
+        self.calls.pop(sFlag, None)
+
+    def run_call(self, sFlag):
+        func, _ = self.calls.pop(sFlag)
+        func()
 
     def Die(self, iAttack, oReason):
         self.died += 1

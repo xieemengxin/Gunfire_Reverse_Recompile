@@ -19,3 +19,7 @@ class RayCastCartoon(CBaseCartoon):
 
 class JumpCrashCartoon(CBaseCartoon):
     pass
+
+
+class JumpAttackCartoon(CBaseCartoon):
+    pass

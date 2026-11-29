@@ -16,6 +16,7 @@ from . import _netcheck
 from . import _registry
 from . import _skill
 from . import _mode
+from . import _resource
 from . import _fx as fx
 from ._hooks import on_game_end, on_game_start, wrap
 
@@ -83,17 +84,18 @@ def hero(sid, base, name, desc=None, skills=None, start_weapon=None, extra_skill
 node = _skill.NodeApi()
 
 
-def skill(sid, key=None, name=None, cooldown=None, desc=None, icon=None, hold=False, charge_time=1.0, charges=1, interval=0.0):
+def skill(sid, key=None, name=None, cooldown=None, desc=None, icon=None, hold=False, charge_time=1.0, charges=1, interval=0.0, cost=None):
     # 从零实现的主动技能（不克隆原版技能）。sid 取 9001–9999 的空号（与 @attack 共用号段）；key：作为额外技能时的按键（Unity KeyCode 名，不能用 W/A/S/D/E/Q/R/F；
     # 只经 @mode / @hero(keys=...) 绑定的技能可以不写）；name、cooldown 必填；
     # cooldown：冷却秒数（换算成 m_BaseAttrData['ColdTime']，类体可覆盖）；hold=True：按住蓄力、松开释放，charge_time 秒蓄满；
     # charges：充能格数（MaxCover，一格冷却完接着下一格，每格 cooldown 秒）；interval：两次使用的最小间隔（UseInterval，秒）。
+    # cost：花费的资源 {"rage": "full" | 数量}（@resource；不够时放不出，放出时扣除，full = 要求满、扣到 0）。
     # icon：技能栏图标（mod 目录里的 PNG，只有客户端用）；desc 只有客户端用。
     # 类体：m_* 是 CPerform 属性（m_BaseAttrData 与缺省值合并）；内部类是节点（按声明顺序编号、依次运行）；show 是表现时间线（只有客户端用）。
     def deco(cls):
         _registry.declare('skill', _mod_id_of(cls), sid, None, cls,
                           {'key': key, 'name': name, 'desc': desc, 'icon': icon, 'cooldown': cooldown, 'hold': hold, 'charge_time': charge_time,
-                           'charges': charges, 'interval': interval})
+                           'charges': charges, 'interval': interval, 'cost': cost})
         return cls
     return deco
 
@@ -106,6 +108,18 @@ def mode(id, enter, keys=None, exit_key=None, forbid=None, show=None):
     def deco(cls):
         _registry.declare('mode', _mod_id_of(cls), id, None, cls,
                           {'enter': enter, 'keys': keys, 'exit_key': exit_key, 'forbid': forbid, 'show': show})
+        return cls
+    return deco
+
+
+def resource(id, max, gain=None, only_in_mode=None, decay=0.0, decay_delay=3.0, reset_on_death=True, name=None):
+    # 英雄的资源条（逻辑层权威，客户端技能栏显示）。gain：{"damage": 每点伤害加多少, "kill": 每次击杀加多少}；only_in_mode：只在这个形态内增长；
+    # decay：最后一次增长 decay_delay 秒后每秒减少多少；reset_on_death：死亡清零；name：显示名（只有客户端用）。
+    # 技能用 @skill(cost={id: "full" | 数量}) 花费。英雄的形态里有 only_in_mode、或英雄的技能里有花费它的，英雄就有这个资源。
+    def deco(cls):
+        _registry.declare('resource', _mod_id_of(cls), id, None, cls,
+                          {'max': max, 'gain': gain, 'only_in_mode': only_in_mode, 'decay': decay, 'decay_delay': decay_delay,
+                           'reset_on_death': reset_on_death, 'name': name})
         return cls
     return deco
 
@@ -271,6 +285,12 @@ def _result(session):
     try:
         for sId in dState['modes']:
             dState['inspect_modes'][sId] = _mode.inspect_mode(sId)
+    except Exception:
+        dState['inspect_error'] = traceback.format_exc()
+    dState['inspect_resources'] = {}
+    try:
+        for sId in dState['resources']:
+            dState['inspect_resources'][sId] = _resource.inspect_resource(sId)
     except Exception:
         dState['inspect_error'] = traceback.format_exc()
     dState['inspect_attacks'] = {}

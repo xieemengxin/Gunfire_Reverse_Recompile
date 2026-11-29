@@ -4,7 +4,8 @@
 #   Shift = 冲天拳（前方命中的敌人被击飞，自己跃起）；冲天拳冷却中时 Shift 交还原版冲刺
 #   E = 砸地（朝准星处跃起，落地冲击：伤害、向外推开、硬直）
 #   左键 = 手炮（瞬发命中扫描 + 命中点爆炸；4 发充能、逐发恢复，最小间隔 0.33 秒）
-#   Q = 终结技：后续批次加入（目前形态内 Q 只是不交给原版）
+#   Q = 毁天灭地（拳意满时：升空 -> 悬停选点（地面圆圈，左键确认或超时）-> 俯冲砸下；空中免伤）
+#   拳意：只在拳法形态内、按造成的伤害与击杀增长，死亡清零；技能栏上方显示，满时提示"就绪"
 # 形态外：E 只有"变身"，Q 被吃掉（外壳英雄 205 的原版 E / Q 不可用）。
 # 英雄借太子（205）的壳：模型、职业沿用 205（自有英雄壳与职业是后续步骤）。所有技能都是 @skill 从零写的，不以任何原版技能为底。
 #
@@ -12,7 +13,7 @@
 # 类属性是两层共用的参数；charge 给出"蓄力为 0 / 蓄满"时的取值，按蓄力比例插值；Hit 等回调在逻辑层执行，用 cl_action 自由写。
 # show 是客户端表现时间线（只在施放者自己的屏幕上执行；节点的 hit 时间线每个节点只执行一次）。
 import cl_action
-from gfmod import fx, hero, mode, node, skill
+from gfmod import fx, hero, mode, node, resource, skill
 
 # ---- 手感参数：集中在这里调（[a, b] 表示 蓄力为 0 时 a、蓄满时 b）----
 FIST = {
@@ -48,6 +49,15 @@ SLAM = {                            # 砸地（形态内 E）：朝准星跃起�
     "radius": 5.5, "att": 1.4,                                    # 冲击半径、伤害倍数
     "knock_distance": 6.0, "knock_time": 0.35, "knock_lift": 0.8, "stun": 0.9,
     "shake_amp": 7.0,
+}
+FINALE = {                          # 终结技"毁天灭地"（形态内 Q，拳意满时）
+    "rage_max": 100, "rage_per_damage": 0.002, "rage_per_kill": 3.0,   # 拳意上限；每点伤害 / 每次击杀加多少（只在拳法形态内增长，死亡清零）
+    "rise_speed": 22.0, "rise_time": 0.35,                             # 升空：速度、时长（约 7.7 米）
+    "hover_time": 1.6, "mark_radius": 6.0, "mark_range": 28.0,         # 悬停选点：最长时间（左键提前确认）、落点圈半径、最远水平距离
+    "dive_speed": 48.0, "dive_time": 1.0,                              # 俯冲：速度、最长时间
+    "radius": 7.0, "att": 4.0,                                         # 落地冲击半径、伤害倍数
+    "knock_distance": 9.0, "knock_lift": 1.6, "stun": 1.5,
+    "invulnerable": 5.0,                                               # 技能期间免伤（技能结束即移除）
 }
 SKYWARD = {"cooldown": 8.0, "radius": 2.2, "offset": 1.8, "jump_height": 2.5, "launch_height": 3.5, "launch_time": 1.0}
 
@@ -177,9 +187,63 @@ class HandCannon:
             fx.knockback(skill, away_from=cls.origin(skill), distance=CANNON["blast_knock"], time=0.25, stun=0.2, lift=0.4)
 
 
+@resource(id="rage", max=FINALE["rage_max"], gain={"damage": FINALE["rage_per_damage"], "kill": FINALE["rage_per_kill"]},
+          only_in_mode="fist", name={"SimpleCN": "拳意", "TraditionCN": "拳意", "English": "Fury"})
+class Rage:
+    pass
+
+
+@skill(sid=9093, cooldown=1.0, cost={"rage": "full"},
+       name={"SimpleCN": "毁天灭地", "TraditionCN": "毀天滅地", "English": "Cataclysm"},
+       desc={"SimpleCN": "拳意满时可用：腾空而起，悬停选定落点（地面圆圈，左键确认或超时），俯冲砸下，摧毁一大片敌人。空中免伤。",
+             "English": "Needs full Fury: soar up, pick a landing spot (ground ring; LMB to confirm), then dive and smash a wide area. Immune to damage while airborne."})
+class Cataclysm:
+    m_BaseAttrData = {"Att": 60000}
+    m_ForbidRule = 0
+
+    @classmethod
+    def Start(cls, skill):
+        fx.invulnerable(skill, FINALE["invulnerable"])     # 只免伤害（不丢仇恨）；技能结束（含被打断）即移除
+
+    class Rise(node.JumpAttack):                       # 直上升空
+        toward = "up"
+        speed = FINALE["rise_speed"]
+        time = FINALE["rise_time"]
+        stop_on_hit = False
+
+    class Aim(node.Timer):                             # 悬停选点：落点圈跟着准星，左键提前确认
+        time = FINALE["hover_time"]
+        hover = True
+        mark = FINALE["mark_radius"]
+        mark_range = FINALE["mark_range"]
+        confirm = "Mouse0"
+        show = {"start": [{"do": "fov", "delta": 10.0, "time": 0.3}]}
+
+    class Dive(node.JumpAttack):                       # 朝落点俯冲，碰到地面即停
+        toward = "mark"
+        speed = FINALE["dive_speed"]
+        time = FINALE["dive_time"]
+
+    class Impact(node.DirectPos):
+        radius = FINALE["radius"]
+        center = "self"
+        target = "enemy"
+        show = {"start": [{"do": "camera_shake", "time": 0.5, "speed": 16.0, "amp": [0.0, 0.0, 9.0]},
+                          {"do": "hitstop", "time": 0.08, "scale": 0.05}, {"do": "fov", "delta": -8.0, "time": 0.08, "back": 0.25}]}
+
+        @classmethod
+        def Hit(cls, skill):
+            cl_action.PerformDamage(skill, {"Att": int(skill.m_Cache["Att"] * FINALE["att"])})
+            vCenter = cls.origin(skill) or skill.GetAttack().GetPos()
+            fx.knockback(skill, away_from=vCenter, distance=FINALE["knock_distance"], time=0.4, lift=FINALE["knock_lift"], stun=FINALE["stun"])
+
+    class Recover(node.Timer):
+        time = 0.3
+
+
 @skill(sid=9090, cooldown=SHIFT["cooldown"],
        name={"SimpleCN": "拳法形态", "TraditionCN": "拳法形態", "English": "Fist Stance"},
-       desc={"SimpleCN": "收起枪械，进入拳法形态：左键手炮、右键崩拳、Shift 冲天拳、E 砸地。再按 F（面前没有可交互对象时）退出。",
+       desc={"SimpleCN": "收起枪械，进入拳法形态：左键手炮、右键崩拳、Shift 冲天拳、E 砸地、Q 毁天灭地（拳意满时）。再按 F（面前没有可交互对象时）退出。",
              "English": "Holster your guns and enter Fist Stance: RMB Collapsing Fist, Shift Skyward Fist, E Ground Slam. Press F (with nothing to interact with) to leave."})
 class FistStanceToggle:                               # 形态的 enter 切换技能：逻辑层按当前状态进入 / 退出
     class Settle(node.Timer):
@@ -188,7 +252,7 @@ class FistStanceToggle:                               # 形态的 enter 切换�
 
 @mode(id="fist", enter=9090, exit_key="F",
       forbid=["fire", "reload", "switch_weapon", "aim", "weapon_skill", "grenade", "drop_weapon"],
-      keys={"Mouse0": 9091, "Mouse1": 9081, "LeftShift": {"skill": 9083, "fallback": "vanilla"}, "E": 9082},
+      keys={"Mouse0": 9091, "Mouse1": 9081, "LeftShift": {"skill": 9083, "fallback": "vanilla"}, "E": 9082, "Q": 9093},
       show={"enter": [{"do": "weapon_down", "time": 0.15}, {"do": "fov", "delta": -4.0, "time": 0.15, "back": 0.2}],
             "exit": [{"do": "weapon_up", "time": 0.25}]})
 class FistStance:
