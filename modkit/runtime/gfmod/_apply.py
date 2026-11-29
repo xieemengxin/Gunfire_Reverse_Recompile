@@ -528,6 +528,7 @@ def begin_round():
     _awaken.begin_round()
     _passive.begin_round()
     _state.begin_round()
+    _monster._ai.begin_round()       # 撤掉上一轮登记的怪物 PFAI（本轮的在写表阶段重新登记）
     _movediag.begin_round()
     _skill.g_Active.clear()          # 新的一局：上一局正在放的技能都已不存在
     _level.begin_round()

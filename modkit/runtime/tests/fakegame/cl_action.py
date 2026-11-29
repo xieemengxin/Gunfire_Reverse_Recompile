@@ -138,6 +138,41 @@ def SendUseCareerPFMsg(oSkill):
     g_Calls.append(('SendUseCareerPFMsg', getattr(oSkill, 'm_SID', None)))
 
 
+# ---- 怪物阶段 / 体型（真代码 cl_action/__init__.py:430 CommonListenHPThreshold、1068 CommonChangePerformAttr、6546 CommonSetMonsterModelSize） ----
+def CommonListenHPThreshold(oTarget, oLifeCycle, iThreshold, iDirect, iGroup):
+    import cl_formula
+    dEvent = oLifeCycle.AttrCache()
+    dEvent['LifeCycle'] = oLifeCycle
+    iThreshold = cl_formula.GetResultByData(oTarget, iThreshold, dEvent)
+    sKey = oLifeCycle.Key()
+    oCB = oLifeCycle.GetObject().m_EventCB
+    oTarget.AddHPThreshold(iThreshold, iDirect, sKey, lambda oWho, dMsg: oCB.CBFuncAction(oWho, iGroup, dEvent, dMsg))
+    oLifeCycle.AddDisableFunc(lambda w, lc: w.ClearHPThreshold(iThreshold, iDirect, sKey))
+
+
+g_PerformAttr = []     # 测试读：[('set' | 'clear', 目标 ID, 技能号, 属性, 万分比, 加值, 生命周期键)]
+
+
+def CommonChangePerformAttr(oTarget, oLifeCycle, iPerform, sAttr, iRatio, iAdd):
+    oChangePerform = oTarget.GetPerform(iPerform)
+    if not oChangePerform:
+        return None
+    sKey = oLifeCycle.Key()
+    g_PerformAttr.append(('set', oTarget.m_ID, iPerform, sAttr, iRatio, iAdd, sKey))
+    # 真代码：oLifeCycle.m_PerformApply[...] = 1，生命周期停用时 AttrClear（cl_object/lifecycle.py:268）
+    oLifeCycle.AddDisableFunc(lambda w, lc: g_PerformAttr.append(('clear', oTarget.m_ID, iPerform, sAttr, iRatio, iAdd, sKey)))
+
+
+def CommonSetMonsterModelSize(oTarget, oLifeCycle, iScale, iChangeClientMode):
+    import cl_commondefines as D
+    import cl_formula
+    if not oTarget.m_FightType & D.WARRIOR_MONSTER:
+        return None
+    iScale = cl_formula.GetResultByData(oTarget, iScale, {'LifeCycle': oLifeCycle})
+    oTarget.SetModelScale(iScale, iChangeClientMode)
+    oLifeCycle.AddDisableFunc(lambda w, lc: w.SetModelScale(100, iChangeClientMode))
+
+
 def GetTrajectory(oSkill):
     # 真游戏：m_Cache['Trajectory'] // 100 + min(1, 客户端缓存的额外弹丸)
     if 'Trajectory' not in oSkill.m_Cache:

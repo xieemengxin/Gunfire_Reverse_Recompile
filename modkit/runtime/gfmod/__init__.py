@@ -249,11 +249,26 @@ def charge(skill_obj):
     return _skill.charge_of(skill_obj)
 
 
-def monster(sid, base, name=None, model=None):
-    # 新增怪物。sid 取 40010–49999；沿用 base 的 DataSID（种类编号）；类体覆盖实例层，嵌套类 Config 覆盖模板层（带一份私有模板）
+# ai：@monster(skeleton=) 的嵌套类 `class AI(ai.Brain)` 用的声明词汇——ai.use(技能, weight=, dist=(近, 远), repeat=(下限, 上限), when=fn(怪物, 目标))、
+# ai.phase(hp_below=0–1, add=[ai.use…], cooldown_scale=, on_enter=fn(怪物))；生成原版 PFAI 与阶段被动（_ai.py）
+from . import _ai  # noqa: E402
+ai = _ai.Api()
+__all__ += ['ai']
+
+
+def monster(sid, base=None, name=None, model=None, skeleton=None, attrs=None, elite=None, scale=None, exp=None, passives=None):
+    # 新增怪物。sid 取 40010–49999。两种形态（base 与 skeleton 二选一）：
+    # * base=<原版怪物 SID>：base 的变体，沿用 base 的 DataSID（种类编号）；类体覆盖实例层，嵌套类 Config 覆盖模板层（带一份私有模板）。
+    # * skeleton=<原版怪物 SID>：全新种类，只借骨架的模型 / 动画与 DataSID（破绽、预加载、词条规则按种类）；技能、AI、属性全是自己的：
+    #   嵌套类 `class AI(ai.Brain)` 必填（moves / phases / sense / keep_distance / tree，见 gfmod.ai）；attrs={属性: 值}（内部单位，
+    #   HPMax / ArmorMax / ShieldMax = 面板 × 100，其余键取骨架第一周目的值）；elite=True / False（精英 / 普通，缺省同骨架）；
+    #   scale=体型倍数（1.0 = 原大）；exp=击杀经验（奖励物品 101）。类体里的 m_* 最后覆盖实例层。
     # model：模型目录（外观），声明了就使用自己的模型号（= sid + 10000）；目录内容只有客户端用，逻辑层只读其 model.json 的 motion
+    # passives：怪物常驻的 @passive（进模板的 m_PerformList，建怪时游戏 AddPerform 并启用；两种形态都可以用）
     def deco(cls):
-        _registry.declare('monster', _mod_id_of(cls), sid, base, cls, {'name': name, 'model': model})
+        _registry.declare('monster', _mod_id_of(cls), sid, base, cls,
+                          {'name': name, 'model': model, 'skeleton': skeleton, 'attrs': attrs, 'elite': elite, 'scale': scale, 'exp': exp,
+                           'passives': passives})
         return cls
     return deco
 

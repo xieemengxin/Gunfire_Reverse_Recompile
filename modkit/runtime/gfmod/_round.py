@@ -23,6 +23,7 @@ STATE = (
     ('_resource', ('g_Specs', 'g_Hero')),
     ('_hero', ('g_Own',)),
     ('_monster', ('g_Models',)),
+    ('_ai', ('g_PFAI', 'g_Passives')),
     ('_passive', ('g_Specs',)),
     ('_state', ('g_Specs',)),
     ('_perform', ('g_Claims',)),
