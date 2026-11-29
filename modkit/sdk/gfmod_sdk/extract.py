@@ -34,11 +34,64 @@ def _deco_name(func):
     return None
 
 
+_CONSTS = {}       # 当前文件模块顶层的常量（NAME = 字面量 / 常量表达式），声明里可以引用：T["dash_speed"]、SPEED * 2
+
+
+class _NotConst(Exception):
+    pass
+
+
+def _const(node):
+    """受限的常量求值：字面量、模块顶层常量名、对常量的下标、+ - * / 与取负。"""
+    if isinstance(node, ast.Constant):
+        return node.value
+    if isinstance(node, ast.Name):
+        if node.id in _CONSTS:
+            return _CONSTS[node.id]
+        raise _NotConst()
+    if isinstance(node, (ast.List, ast.Tuple)):
+        items = [_const(e) for e in node.elts]
+        return items if isinstance(node, ast.List) else tuple(items)
+    if isinstance(node, ast.Dict):
+        if any(k is None for k in node.keys):
+            raise _NotConst()
+        return {_const(k): _const(v) for k, v in zip(node.keys, node.values)}
+    if isinstance(node, ast.Subscript):
+        index = node.slice.value if hasattr(ast, "Index") and isinstance(node.slice, ast.Index) else node.slice
+        try:
+            return _const(node.value)[_const(index)]
+        except (KeyError, IndexError, TypeError):
+            raise _NotConst()
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
+        v = _const(node.operand)
+        if isinstance(v, bool) or not isinstance(v, (int, float)):
+            raise _NotConst()
+        return -v if isinstance(node.op, ast.USub) else v
+    if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Sub, ast.Mult, ast.Div)):
+        a, b = _const(node.left), _const(node.right)
+        if any(isinstance(x, bool) or not isinstance(x, (int, float)) for x in (a, b)):
+            raise _NotConst()
+        if isinstance(node.op, ast.Add):
+            return a + b
+        if isinstance(node.op, ast.Sub):
+            return a - b
+        if isinstance(node.op, ast.Mult):
+            return a * b
+        if b == 0:
+            raise _NotConst()
+        return a / b
+    raise _NotConst()
+
+
 def _literal(node, path, lineno, what):
     try:
         return ast.literal_eval(node)
     except (ValueError, TypeError, SyntaxError, MemoryError, RecursionError):
-        raise DeclarationError(path, lineno, "参数 %s 必须是字面量" % what)
+        pass
+    try:
+        return _const(node)
+    except (_NotConst, RecursionError):
+        raise DeclarationError(path, lineno, "参数 %s 必须是字面量（或文件顶层定义的常量 / 常量表达式）" % what)
 
 
 def _text_map(value, path, lineno, what):
@@ -288,7 +341,8 @@ def _spec_call(path, lineno, fn, *args):
 def _skill_node(item, index, sid, path):
     kind = _node_kind(item, path)
     where = "skill %d 的节点 %s" % (sid, item.name)
-    spec = S.PRIMITIVES.get(kind, {})
+    spec = dict(S.PRIMITIVES.get(kind, {}))
+    spec.update(S.NODE_COMMON)
     params, charge, show, callbacks = {}, None, None, []
     for stmt in item.body:
         name = _assign_name(stmt)
@@ -348,9 +402,9 @@ def _skill(call, cls, path, lineno):
                 raise DeclarationError(path, item.lineno, "m_ForbidRule 必须是 >= 0 的整数（禁止规则号）")
         elif name == "m_BaseAttrData":
             try:
-                base_attr = ast.literal_eval(item.value)
-            except (ValueError, TypeError, SyntaxError):
-                base_attr = None          # 不是字面量：运行时照样合并，SDK 只是拿不到 ColdTime
+                base_attr = _const(item.value)
+            except (_NotConst, RecursionError):
+                base_attr = None          # 不是常量：运行时照样合并，SDK 只是拿不到 ColdTime
             if base_attr is not None and not isinstance(base_attr, dict):
                 raise DeclarationError(path, item.lineno, "m_BaseAttrData 必须是字典")
         elif isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and item.name in S.SKILL_CALLBACKS:
@@ -359,6 +413,8 @@ def _skill(call, cls, path, lineno):
         raise DeclarationError(path, lineno, "skill %d 至少要有一个节点（继承 node.WinkPos / node.DirectPos / node.Timer 的内部类）" % sid)
     if len(nodes) > S.MAX_NODES:
         raise DeclarationError(path, lineno, "skill %d 最多 %d 个节点" % (sid, S.MAX_NODES))
+    if nodes[0]["params"].get("when") == "after_hit":
+        raise DeclarationError(path, nodes[0]["lineno"], "skill %d 的第一个节点不能写 when=\"after_hit\"（它前面没有节点）" % sid)
     if not hold:
         for n in nodes:
             if n["charge"]:
@@ -554,6 +610,13 @@ def read_declarations(py_path):
     except ValueError as e:
         raise DeclarationError(py_path, 0, "无法解析: %s" % e)
     result = []
+    _CONSTS.clear()
+    for stmt in tree.body:                      # 模块顶层的常量（按顺序，后面的可以引用前面的）
+        if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name):
+            try:
+                _CONSTS[stmt.targets[0].id] = _const(stmt.value)
+            except (_NotConst, RecursionError):
+                pass
     for node in ast.walk(tree):
         if isinstance(node, ast.Expr) and _is_level_call(node.value):
             result.append(_level(node.value, py_path, node.lineno))

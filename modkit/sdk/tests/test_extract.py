@@ -34,7 +34,7 @@ def test_str_name_normalized(tmp_path):
 
 
 def test_non_literal_reports_decorator_line(tmp_path):
-    p = w(tmp_path, 'X = 1\n\n@weapon(sid=X, base=1, name="n")\nclass A: pass\n')
+    p = w(tmp_path, 'X = len("a")\n\n@weapon(sid=X, base=1, name="n")\nclass A: pass\n')
     with pytest.raises(DeclarationError) as e:
         read_declarations(p)
     assert e.value.lineno == 3 and e.value.path == p
@@ -63,3 +63,10 @@ def test_does_not_execute(tmp_path):
     p = w(tmp_path, 'open(%r, "w").write("x")\n' % str(marker))
     assert read_declarations(p) == []
     assert not marker.exists()
+
+
+def test_top_level_constants_allowed(tmp_path):
+    # 文件顶层的常量（字面量 / 常量表达式 / 对常量的下标）可以在声明里引用，便于把数值集中放在文件顶部
+    src = 'T = {"sid": 1901, "base": 1000 + 2}\nNAME = "n"\n@weapon(sid=T["sid"], base=T["base"], name=NAME)\nclass A: pass\n'
+    d = read_declarations(w(tmp_path, src))[0]
+    assert (d["sid"], d["base"], d["name"]) == (1901, 1002, {"default": "n"})

@@ -73,7 +73,7 @@ def test_extract_monster_shape_from_config(tmp_path):
 
 def test_extract_monster_errors(tmp_path):
     assert "缺少参数 base" in err(tmp_path, "from gfmod import monster\n@monster(sid=40011)\nclass A: pass\n").message
-    assert "字面量" in err(tmp_path, "from gfmod import monster\nS=40011\n@monster(sid=S, base=21013)\nclass A: pass\n").message
+    assert "字面量" in err(tmp_path, "from gfmod import monster\nS=int(40011)\n@monster(sid=S, base=21013)\nclass A: pass\n").message
     assert "没有参数" in err(tmp_path, "from gfmod import monster\n@monster(40011, 21013, look=1)\nclass A: pass\n").message
 
 
@@ -131,7 +131,7 @@ def test_extract_level_defaults_and_gfmod_dot(tmp_path):
     ("level(id=8100101, map=1, rooms=[(1, 'a')], layer=1, slot=1, topology=[1])", "topology"),
     ("level(id=8100101, map=1, rooms=[(1, 'a')], layer=1, slot=1, bogus=1)", "没有参数 bogus"),
     ("level(id=8100101, map=1, rooms=[(1, 'a')], layer=1, slot=1, *x)", "展开"),
-    ("n = 1\nlevel(id=n, map=1, rooms=[(1, 'a')], layer=1, slot=1)", "字面量"),
+    ("n = int(1)\nlevel(id=n, map=1, rooms=[(1, 'a')], layer=1, slot=1)", "字面量"),
 ])
 def test_extract_level_errors(tmp_path, call, msg):
     assert msg in err(tmp_path, "from gfmod import level\n" + call + "\n").message

@@ -68,9 +68,11 @@ class Pugilist:
 
 | 原语 | 参数（缺省值；带 \* 的可随蓄力插值） | 逻辑层 `EnableShow`（客户端数据驱动） | 客户端 `EnableCtrl`（本机施放） |
 |---|---|---|---|
-| `WinkPos` 冲刺 | `distance`\*（必填，0.5–30 米）、`speed`\*（20）、`radius`\*（1.2）、`shape`（`sphere` / `line`）、`target`（`enemy` / `all`）、`hit_over`（False）、`up_speed`（0）、`acceleration`（1）、`decrease`（2） | `(0, speed, [radius], [], dashshape, acceleration, decrease, targettype, hitOver, False, upSpeed)`：读客户端的 `End`，登记冲刺校验 `DashCtrlCheck`，沿路径的 `Ray` 每个受击者调一次 `Hit` | `(skill, 自身 + 准星水平方向 × distance, 0, speed, [radius], [], shape, acc, dec, target, hitOver, False, upSpeed, False, 0)` |
+| `WinkPos` 冲刺 | `distance`\*（必填，0.5–30 米）、`speed`\*（20）、`radius`\*（1.2）、`shape`（`sphere` / `line`）、`target`（`enemy` / `all`）、`stop_on_hit`（False：True 时撞到第一个敌人就停在它面前）、`up_speed`（0）、`acceleration`（1）、`decrease`（2） | `(0, speed, [radius], [], dashshape, acceleration, decrease, targettype, hitOver, False, upSpeed)`：读客户端的 `End`，登记冲刺校验 `DashCtrlCheck`，沿路径的 `Ray` 每个受击者调一次 `Hit` | `(skill, 自身 + 准星水平方向 × distance, 0, speed, [radius], [], shape, acc, dec, target, hitOver, False, upSpeed, False, 0)` |
 | `DirectPos` 球形检测 | `radius`\*（3）、`center`（`self` / `front`）、`offset`\*（0，`front` 时在准星水平方向前方多远）、`target`、`pierce_static`（False） | `([radius], attshape=SPHERE, targettype, pierceStatic, explosion=False, multipleExplode=False)`：读 `Start / End / Ray` | `(skill, 球心, 球心 + 方向, [radius], SPHERE, target, pierce, False, EXT_NONE, False, 0)`，当场检测、当场结束 |
 | `Timer` 计时 | `time`（必填，秒）、`times`（1） | `(time × 100, times)`，不等客户端数据 | `(skill, time × 100, times)` |
+
+所有节点还有一个公共参数 `when`：`after`（缺省，上一个节点结束就建）或 `after_hit`（上一个节点命中过敌人才建，否则技能到此结束；两层同一规则，第一个节点不能用）。
 
 形状枚举两层的取值不同，由生成器换算：
 
@@ -91,10 +93,11 @@ class Pugilist:
 | `weapon_down` | `time`（0.1） | `CActionBase.AllWeaponDown(skill, time × 100)` |
 | `weapon_up` | `time`（0.2） | `CActionBase.AllWeaponUp(skill, time × 100, false)` |
 | `camera_shake` | `time`（0.2）、`speed`（9）、`amp`（`[0, 0, 3]`） | `CActionBase.CustomCameraShake(skill, speed, time, amp, Attack)`。缺省值照原版 9314 的 `(9, 0.2, (0, 0, 4))` |
-| `fov` | `delta`（8 度）、`time`（0.1） | 加载器自己在 LateUpdate 里对主相机做补间，结束时 0.15 秒内缓回原值 |
+| `fov` | `delta`（8 度）、`time`（0.1）、`back`（0） | 加载器自己在 LateUpdate 里对主相机做补间；`back > 0` 时这么多秒后缓回（回弹），否则保持到技能结束、0.15 秒内缓回 |
+| `hitstop` | `time`（0.06 秒）、`scale`（0.05） | 顿帧：本机 `Time.timeScale` 临时降到 `scale`，按真实时间 `time` 秒后还原（期间别的代码改过就以它为准） |
 | `jump` | `height`（2 米） | `HMMJS.SetJumperHeight(h)` + `CharacterMotionManager.OnStartJump(true, 0, …)`，按普通跳跃上报（JUMP 状态），逻辑层不校验速度。1.2 秒后 `ReSetJumperHeight` |
 
-`hand_anim` / `effect` / `sound` 是预留的，声明了会报错。
+`hand_anim` / `effect` / `sound` 是预留的，声明了会报错。节点的 `hit` 时间线每个节点只执行一次（第一次命中时），一拳打中五只怪也只震一次屏。
 
 技能结束、被打断或超时（20 秒）时，加载器会恢复现场：
 
@@ -174,6 +177,31 @@ class Pugilist:
 - SDK：查本 mod 里的 `@attack`；
 - 运行时：查所有声明；
 - 加载器：检查技能是否在已安装 mod 的 `@skill` 里。
+
+### 数值放在文件顶部
+
+声明里的参数可以引用**文件顶层**定义的常量：字面量、常量表达式（`+ - * /`、取负）、对常量字典 / 列表的下标。示例把手感参数集中在 `FIST = {...}` 里，节点写 `charge = {"distance": FIST["dash_distance"]}`、`time = FIST["knock_time"] + 0.1`。函数调用等非常量表达式仍然报"必须是字面量"。
+
+## 平台效果：击退（`gfmod.fx.knockback`）
+
+**用法**：`fx.knockback(skill, victim=None, dir=None, distance=6.0, time=0.4, lift=0.0, stun=0.3, wall_att=0, wall_stun=0.6, falloff=None, anim=True)`，在节点的 `Hit` 里调用。
+
+- `dir`：水平方向；缺省取这次施放最近一个节点的方向（冲刺 / 出拳方向，生成的节点在 `InitSuccess` 里从客户端数据记下），再没有就从施放者指向目标。节点类上有 `cls.direction(skill)`、`cls.origin(skill)`（DirectPos 是球心）、`cls.hits(skill)`。
+- `distance / time`：推多远、用多久（速度 = 距离 / 时间）；`lift`：低弧线上抛高度（复用击飞的客户端表现，0 不抛）；`stun`：推完后再硬直多久。
+- `falloff=(中心, 半径, 边缘系数)`：离中心越远推得越近，主目标最远。
+- `wall_att / wall_stun`：途中撞墙追加的伤害（`PerformDamage` 的 Att）与硬直。
+- 参数范围：`0.5 ≤ distance ≤ 30`、`0.1 ≤ time ≤ 2`、`0 ≤ lift ≤ 4`、`0 ≤ stun / wall_stun ≤ 5`，越界抛 `ValueError`。
+- 免疫（返回 False）：Boss、免击退（`FIGHT3_KEY_IGNOREKNOCKBACK`）、跳跃 / 飞行中、没有移动控制、非怪物、已死亡；推动本身被拒（例如正在被击飞定身，定身禁止被推）也返回 False。
+
+**为什么原来的冲拳"打不出去"**：原写法是 `PushMoveVictim` 之后接 `PerformThumpMonster`。后者经 `GetThumped → monsteragent.Struck` 调 `StopMoving`，把刚开始的推动截断；
+推动速度 18、距离 2–4 米只有 0.1–0.2 秒；冲刺 `hit_over=False` 时玩家穿进怪堆。现在的做法：
+
+1. 先 `monsteragent.Struck(怪, 'gfmod_knock', 推动时长 + stun)`（AI 暂停、停下当前移动、打断怪的技能），再 `m_MoveCtrl.PushMove(怪, 方向, 速度, 时长)`，推动不会再被硬直截断。
+2. 推动时长后检查实际位移：不到期望距离的 60% 视为途中被挡（墙、障碍、导航边界），追加 `wall_att` 伤害与 `wall_stun` 硬直。追加伤害要用技能对象，技能已结束就跳过（日志写 `skipped(skill-ended)`），所以示例在拳击后接了一个比推动时长略长的 `Timer`。
+3. 冲刺 `stop_on_hit=True`：撞到第一个敌人就停；拳击是下一个节点（`when="after_hit"` 的 DirectPos，球心在角色前方），范围内的敌人都沿出拳方向被打飞。
+
+**日志**：每个目标一行 `GFDIAG knock start victim=… dir=(x,z) dist=… time=… speed=… lift=… stun=…`，或 `GFDIAG knock skip victim=… reason=…`；推完一行 `GFDIAG knock end victim=… moved=… expected=… wall=0/1 wall_damage=…`。
+每个节点结束时逻辑层写 `GFDIAG skill logic node-end sid=… node=… hits=…`，客户端写 `skill node end … hits=…`；后续节点因为没命中而不建时写 `chain-stop`。
 
 ## 平台效果：击飞（`gfmod.fx.launch`）
 

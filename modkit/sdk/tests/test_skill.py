@@ -66,11 +66,11 @@ def test_extract_skill(tmp_path):
     n0, n1 = d["nodes"]
     assert (n0["index"], n0["name"], n0["kind"], n1["index"], n1["kind"]) == (0, "Dash", "WinkPos", 1, "Timer")
     assert n0["charge"] == {"distance": [4.0, 12.0], "speed": [22.0, 32.0]}
-    assert n0["params"] == {"radius": 1.4, "shape": "sphere", "target": "enemy", "hit_over": False, "up_speed": 0.0,
-                            "acceleration": 1.0, "decrease": 2.0}
+    assert n0["params"] == {"radius": 1.4, "shape": "sphere", "target": "enemy", "stop_on_hit": False, "up_speed": 0.0,
+                            "acceleration": 1.0, "decrease": 2.0, "when": "after"}
     assert n0["callbacks"] == ["Hit"]
     assert n0["show"] == {"hit": [{"do": "camera_shake", "amp": [0.0, 0.0, 2.0], "speed": 9.0, "time": 0.2, "delay": 0.0}]}
-    assert n1["params"] == {"time": 0.3, "times": 1} and n1["charge"] == {}
+    assert n1["params"] == {"time": 0.3, "times": 1, "when": "after"} and n1["charge"] == {}
 
 
 def test_cold_time_override_and_forbid(tmp_path):
@@ -221,3 +221,25 @@ def test_interpolation_formula():
     assert S.node_values({}, {"distance": [4.0, 12.0]}, 2.0)["distance"] == 12.0
     assert S.node_values({}, {"distance": [4.0, 12.0]}, -1)["distance"] == 4.0
     assert S.charge_to_wire(0.4567) == 457 and S.charge_from_wire(457) == 0.457 and S.charge_from_wire(5000) == 1.0
+
+
+def test_when_after_hit_and_constants(tmp_path):
+    src = '''from gfmod import node, skill
+T = {"cd": 5.0, "r": [1.0, 2.0], "t": 0.4}
+@skill(9100, "X", "n", T["cd"], hold=True)
+class K:
+    class Dash(node.WinkPos):
+        distance = 5
+        stop_on_hit = True
+    class Punch(node.DirectPos):
+        when = "after_hit"
+        charge = {"radius": T["r"]}
+    class Wait(node.Timer):
+        time = T["t"] + 0.1
+'''
+    d = read_declarations(w(tmp_path, src))[0]
+    assert d["cooldown"] == 5.0
+    assert d["nodes"][0]["params"]["stop_on_hit"] is True and d["nodes"][1]["params"]["when"] == "after_hit"
+    assert d["nodes"][1]["charge"] == {"radius": [1.0, 2.0]} and abs(d["nodes"][2]["params"]["time"] - 0.5) < 1e-9
+    assert "第一个节点" in err(tmp_path, src.replace("    class Dash(node.WinkPos):\n        distance = 5\n        stop_on_hit = True\n", ""))
+    assert "之一" in err(tmp_path, src.replace('when = "after_hit"', 'when = "later"'))

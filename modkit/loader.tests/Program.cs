@@ -439,7 +439,7 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
     // 英雄：client.json 的 heroes 解析与校验
     string SkillJson(int sid, string key, string nodes = null, bool hold = false) =>
         $"{{\"sid\":{sid},\"key\":\"{key}\",\"name\":{{\"SimpleCN\":\"崩拳\"}},\"desc\":{{}},\"icon\":null,\"cooldown\":6.0,\"hold\":{(hold ? "true" : "false")},\"charge_time\":1.0,\"forbid_rule\":1044,\"show\":{{}}," +
-        $"\"nodes\":[{nodes ?? "{\"index\":0,\"name\":\"Dash\",\"kind\":\"WinkPos\",\"params\":{\"distance\":5.0,\"radius\":1.2,\"shape\":\"sphere\",\"target\":\"enemy\",\"hit_over\":false},\"charge\":{},\"show\":{}}"}]}}";
+        $"\"nodes\":[{nodes ?? "{\"index\":0,\"name\":\"Dash\",\"kind\":\"WinkPos\",\"params\":{\"distance\":5.0,\"radius\":1.2,\"shape\":\"sphere\",\"target\":\"enemy\",\"stop_on_hit\":false},\"charge\":{},\"show\":{}}"}]}}";
     void HeroMod(string root, string folder, string id, string heroes, string skills = null, string requires = "")
     {
         var d = Path.Combine(root, folder);
@@ -582,7 +582,7 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
         $"{{\"sid\":{sid},\"key\":\"{key}\",\"name\":{{\"SimpleCN\":\"崩拳\",\"English\":\"Fist\"}},\"desc\":{{\"SimpleCN\":\"d\"}},\"icon\":\"icons/a.png\",\"cooldown\":6.0,\"hold\":{(hold ? "true" : "false")},\"charge_time\":0.8,\"forbid_rule\":0,\"show\":{show},\"nodes\":[{nodes}]}}";
     string HeroJ(int sid, string extra) => $"{{\"sid\":{sid},\"base\":205,\"name\":{{\"SimpleCN\":\"拳师\"}},\"desc\":{{}},\"extra_skills\":[{extra}]}}";
 
-    var wink = Node(0, "WinkPos", "{\"radius\":1.4,\"shape\":\"sphere\",\"target\":\"enemy\",\"hit_over\":false,\"acceleration\":1.0,\"decrease\":2.0,\"up_speed\":0.0}",
+    var wink = Node(0, "WinkPos", "{\"radius\":1.4,\"shape\":\"sphere\",\"target\":\"enemy\",\"stop_on_hit\":false,\"acceleration\":1.0,\"decrease\":2.0,\"up_speed\":0.0}",
                     "{\"distance\":[4.0,12.0],\"speed\":[22.0,32.0]}", "{\"hit\":[{\"do\":\"camera_shake\",\"amp\":[0.0,0.0,3.0],\"speed\":12.0,\"time\":0.15,\"delay\":0.0}]}");
     var timer = Node(1, "Timer", "{\"time\":0.3,\"times\":2}");
     var showStart = "{\"start\":[{\"do\":\"weapon_down\",\"time\":0.1,\"delay\":0.0}],\"end\":[{\"do\":\"weapon_up\",\"time\":0.2,\"delay\":0.5}]}";
@@ -593,7 +593,7 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
     Check("@skill：解析 sid / 键 / 名字 / 冷却 / 蓄力 / 图标 / 禁止规则", k != null && k.Sid == 9081 && k.Key == "Z" && k.Name["English"] == "Fist" && k.Cooldown == 6.0 && k.Hold &&
           k.ChargeTime == 0.8 && k.Icon == "icons/a.png" && k.ForbidRule == 0 && k.ModDir == dir, scan.Error);
     Check("@skill：节点图（种类、固定参数、蓄力区间、字符串与布尔参数）", k != null && k.Nodes.Count == 2 && k.Nodes[0].Kind == "WinkPos" && k.Nodes[1].Kind == "Timer" &&
-          k.Nodes[0].Num["radius"] == 1.4 && k.Nodes[0].Str["shape"] == "sphere" && !k.Nodes[0].Flag["hit_over"] && k.Nodes[0].Charge["distance"] == (4.0, 12.0) &&
+          k.Nodes[0].Num["radius"] == 1.4 && k.Nodes[0].Str["shape"] == "sphere" && !k.Nodes[0].Flag["stop_on_hit"] && k.Nodes[0].Charge["distance"] == (4.0, 12.0) &&
           k.Nodes[1].Num["time"] == 0.3 && k.Nodes[1].Num["times"] == 2);
     Check("@skill：表现时间线（步骤名、参数、三元组、延时）", k != null && k.Show["start"][0].Do == "weapon_down" && k.Show["end"][0].Delay == 0.5 &&
           k.Nodes[0].Show["hit"][0].Do == "camera_shake" && k.Nodes[0].Show["hit"][0].Vec.Length == 3 && k.Nodes[0].Show["hit"][0].Vec[2] == 3.0 && k.Nodes[0].Show["hit"][0].Num["speed"] == 12.0);
@@ -630,6 +630,11 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
     SkillMod(root, "b", "b", Skill(9081, "Z", timer.Replace("\"index\":1", "\"index\":0")));
     var clash = ModScanner.Scan(root);
     Check("@skill 与 @attack 跨 mod 重号", !clash.Ok && clash.Error.Contains("9081") && clash.Error.Contains("'a'") && clash.Error.Contains("'b'"), clash.Error);
+
+    Bad("第一个节点要求命中", Skill(9081, "Z", Node(0, "DirectPos", "{\"radius\":2.0,\"when\":\"after_hit\"}")), contains: "第一个节点");
+    Bad("不认识的 when", Skill(9081, "Z", Node(0, "Timer", "{\"time\":0.2}") + "," + Node(1, "Timer", "{\"time\":0.2,\"when\":\"later\"}")), contains: "when");
+    Check("when=after_hit 判定", SkillMath.NeedsHit(new SkillNodeRow { Str = { ["when"] = "after_hit" } }) && !SkillMath.NeedsHit(new SkillNodeRow()) &&
+          !SkillMath.NeedsHit(new SkillNodeRow { Str = { ["when"] = "after" } }));
 
     // 节点号与插值：与逻辑层 _skillspec.node_id / node_values 用同样的数核对（SDK 测试 test_interpolation_formula）
     Check("节点号 = 声明序号 << 8", SkillMath.NodeId(0) == 0 && SkillMath.NodeId(1) == 256 && SkillMath.NodeId(2) == 512);

@@ -48,6 +48,7 @@ public class SkillTicker : MonoBehaviour
         try
         {
             FovTween.LateTick();
+            HitStop.Tick();
             LaunchFx.LateTick();
             SkillBar.Tick();
         }

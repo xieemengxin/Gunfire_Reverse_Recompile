@@ -263,6 +263,7 @@ sealed class SkillRun
     public bool Finished;
 
     readonly List<(float At, SkillStep Step, string Where)> later = new();
+    readonly Dictionary<int, int> hits = new();
     bool weaponDown, fovUsed, jumpUsed;
 
     public SkillRun(SkillRow row, CSkillBase skill, bool ctrl, double charge)
@@ -371,11 +372,11 @@ sealed class SkillRun
             var dist = V(n, "distance", 5);
             var end = CArgBase.CrtArgSelfPos(Skill) + AimFlat() * dist;
             w.EnableCtrl(Skill, end, 0f, speed, args, ignore, shape, V(n, "acceleration", 1), V(n, "decrease", 2), Target(n),
-                         Flag(n, "hit_over"), false, V(n, "up_speed"), false, 0f);
+                         Flag(n, "stop_on_hit"), false, V(n, "up_speed"), false, 0f);
             SkillDiag.Log($"skill-init-{Row.Sid}-{i}", $"skill node InitSuccess sid={Row.Sid} node={i} kind=WinkPos ctrl=True dist={dist:0.00} speed={speed:0.00} charge={Charge:0.000}", 10);
         }
         else
-            w.EnableShow(Skill, 0f, speed, args, ignore, shape, V(n, "acceleration", 1), V(n, "decrease", 2), Target(n), Flag(n, "hit_over"), false, V(n, "up_speed"));
+            w.EnableShow(Skill, 0f, speed, args, ignore, shape, V(n, "acceleration", 1), V(n, "decrease", 2), Target(n), Flag(n, "stop_on_hit"), false, V(n, "up_speed"));
 
         Steps(n.Show, "start", $"node{i}");
     }
@@ -421,14 +422,24 @@ sealed class SkillRun
         int victim = 0;
         try { victim = Skill.NowHitInfo?.victimID ?? 0; }
         catch { }
-        SkillDiag.Log($"skill-hit-{Row.Sid}-{i}", $"skill node hit sid={Row.Sid} node={i} victim={victim} ctrl={Ctrl}", 20);
-        Steps(n.Show, "hit", $"node{i}");
+        hits.TryGetValue(i, out var count);
+        hits[i] = count + 1;
+        SkillDiag.Log($"skill-hit-{Row.Sid}-{i}", $"skill node hit sid={Row.Sid} node={i} victim={victim} ctrl={Ctrl} n={count + 1}", 40);
+        if (count == 0) Steps(n.Show, "hit", $"node{i}");     // hit 时间线每个节点只执行一次（第一次命中）
     }
 
     void OnNodeEnd(int i, SkillNodeRow n)
     {
-        SkillDiag.Log($"skill-end-{Row.Sid}-{i}", $"skill node end sid={Row.Sid} node={i}", 10);
+        hits.TryGetValue(i, out var count);
+        SkillDiag.Log($"skill-end-{Row.Sid}-{i}", $"skill node end sid={Row.Sid} node={i} hits={count}", 40);
         Steps(n.Show, "end", $"node{i}");
+        if (i + 1 < Row.Nodes.Count && SkillMath.NeedsHit(Row.Nodes[i + 1]) && count == 0)
+        {
+            // 与逻辑层同一条规则：下一个节点要求上一个命中过，没命中就到此结束
+            SkillDiag.Log($"skill-chainstop-{Row.Sid}-{i}", $"skill chain-stop sid={Row.Sid} after node={i} (no hit)", 20);
+            return;
+        }
+
         StartNode(i + 1);
     }
 
@@ -477,6 +488,11 @@ sealed class SkillRun
                 case "fov":
                     FovTween.To((float)N(st, "delta", 8), (float)N(st, "time", 0.1));
                     fovUsed = true;
+                    var back = (float)N(st, "back", 0);
+                    if (back > 0) SkillTicker.Later((float)N(st, "time", 0.1) + back, () => FovTween.Release(0.15f));
+                    break;
+                case "hitstop":
+                    HitStop.Start((float)N(st, "time", 0.06), (float)N(st, "scale", 0.05));
                     break;
                 case "jump":
                     var motor = CharacterMotionManager.HMMJS;
@@ -525,6 +541,27 @@ sealed class SkillRun
         }
 
         SkillDiag.Log($"skill-finish-{Row.Sid}-{why}", $"skill finish sid={Row.Sid} why={why} ctrl={Ctrl} weaponRestored={weaponDown}", 10);
+    }
+}
+
+/// <summary>顿帧：把本机 Time.timeScale 临时降到 scale，按真实时间 time 秒后还原（期间别的代码改过 timeScale 就不还原，以它为准）。</summary>
+static class HitStop
+{
+    static float until = -1, saved = 1, applied = 1;
+
+    public static void Start(float time, float scale)
+    {
+        if (until < 0) saved = Time.timeScale;
+        applied = Mathf.Clamp01(scale);
+        Time.timeScale = applied;
+        until = Time.unscaledTime + Mathf.Max(0.01f, time);
+    }
+
+    public static void Tick()
+    {
+        if (until < 0 || Time.unscaledTime < until) return;
+        if (Mathf.Abs(Time.timeScale - applied) < 1e-4f) Time.timeScale = saved;
+        until = -1;
     }
 }
 

@@ -95,7 +95,7 @@ def test_attack_missing_param_message(tmp_path):
 
 
 def test_attack_non_literal_reports_decorator_line(tmp_path):
-    e = err(tmp_path, 'X = 9050\n\n@attack(sid=X, base=1)\nclass A: pass\n')
+    e = err(tmp_path, 'X = int("9050")\n\n@attack(sid=X, base=1)\nclass A: pass\n')
     assert e.lineno == 3 and "字面量" in e.message
 
 
@@ -153,12 +153,12 @@ def test_weapon_skills_error_names_slot(tmp_path):
 
 
 def test_weapon_skills_non_literal(tmp_path):
-    e = err(tmp_path, 'S = {}\n@weapon(1, 2, "n", skills=S)\nclass P: pass\n')
+    e = err(tmp_path, 'S = dict()\n@weapon(1, 2, "n", skills=S)\nclass P: pass\n')
     assert e.lineno == 2 and "字面量" in e.message
 
 
 def test_weapon_skills_value_non_literal(tmp_path):
-    e = err(tmp_path, 'X = 1\n@weapon(1, 2, "n", skills={0: {"skill": X}})\nclass P: pass\n')
+    e = err(tmp_path, 'X = len("a")\n@weapon(1, 2, "n", skills={0: {"skill": X}})\nclass P: pass\n')
     assert e.lineno == 2
 
 

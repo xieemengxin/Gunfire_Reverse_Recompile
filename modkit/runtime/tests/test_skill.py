@@ -347,19 +347,47 @@ def test_example_brawler_hits(game, finder_mod, tmp_path):
     assert game.gfmod._boot(session(mods))['ok']
     acts = importlib.import_module('cl_action')
     del acts.g_Calls[:]
-    skill = FakeSkill(net=charge_net(0, 1000))
+    g = FakeGame()
+    m = FakeMonster(5, pos=(3.0, 0.0, 0.0))
+    g.objects[5] = m
+    net = charge_net(0, 1000)
+    net[256] = {'Start': (2.0, 0.0, 0.0), 'End': (3.0, 0.0, 0.0), 'Dict': {}}      # 拳击节点：球心在 (2,0,0)，朝 +x
+    skill = FakeSkill(net=net, game=g)
     oMod = module(game, 9081)
+    oMod.Action(skill)
+    assert skill.m_Shown[0][1][:2] == (0, 38.0) and skill.m_Shown[0][2]['hitOver'] is True      # 满蓄力冲刺速度；命中即停
+    oMod.CCartoon0.End(skill)                          # 冲刺没撞到敌人：拳击不出，技能到此结束
+    assert [d['ID'] for d in skill.m_Stack] == [0]
+    skill = FakeSkill(net=net, game=g)
     oMod.Action(skill)
     skill.m_Update['CurVID'] = 5
     oMod.CCartoon0.Hit(skill)
-    assert acts.g_Calls == [('PerformDamage', 5, {'Att': 1400}), ('PushMoveVictim', 5, 18.0, 4.0), ('PerformThumpMonster', 5, 10000, 80)]
-    assert skill.m_Shown[0][1][:2] == (0, 32.0)
+    oMod.CCartoon0.End(skill)                          # 撞到了：建拳击节点（节点号 256）
+    assert [d['ID'] for d in skill.m_Stack] == [0, 256]
+    oMod.CCartoon1.Hit(skill)
+    assert acts.g_Calls == [('PerformDamage', 5, {'Att': 2000})]
+    push = m.pushes[0]
+    assert push[0] == (1.0, 0.0, 0.0)                  # 沿出拳方向
+    assert abs(push[1] * push[2] - 14.0 * (1 + (0.6 - 1) * 0.4)) < 1e-6      # 满蓄力主目标 14 米，离球心 1 米（半径 2.5）按边缘系数衰减
+    assert m.struck[0][0] == 'gfmod_knock'
 
 
 # ---- 平台效果：击飞 ----
 
+class FakeMoveCtrl(object):
+    def __init__(self, owner, accept=True):
+        self.owner, self.accept = owner, accept
+
+    def PushMove(self, oOwner, tDir, fSpeed, fSecond, iClientAni=1, iFace2Dir=0, func=None):
+        if not self.accept:
+            return 0
+        oOwner.pushes.append((tDir, fSpeed, fSecond))
+        oOwner.events.append('push')
+        return 1
+
+
 class FakeMonster(object):
-    def __init__(self, iID=5, fight=None, dead=False, keys=0, move=0):
+    def __init__(self, iID=5, fight=None, dead=False, keys=0, move=0, pos=(0.0, 0.0, 0.0), push=True):
         D = importlib.import_module('cl_commondefines')
         self.m_ID = iID
         self.m_FightType = D.WARRIOR_MONSTER if fight is None else fight
@@ -368,6 +396,12 @@ class FakeMonster(object):
         self.m_ImmobilizeSource = {}
         self.calls = []
         self.timers = {}
+        self.pos = pos
+        self.pushes, self.struck, self.events = [], [], []
+        self.m_MoveCtrl = FakeMoveCtrl(self, push)
+
+    def GetPos(self):
+        return self.pos
 
     def IsDead(self):
         return self.dead
@@ -455,3 +489,117 @@ def test_launch_bad_args(game, kw):
     with pytest.raises(ValueError):
         game.gfmod.fx.launch(skill, **kw)
     assert m.calls == [] and snet.g_Sent == []
+
+
+# ---- 平台效果：击退 ----
+
+def _knock_setup(game, **kw):
+    skill, m, snet = _launch_setup(game, **kw)
+    importlib.import_module('cl_betree.monsteragent').g_Calls[:] = []
+    return skill, m, snet
+
+
+def test_knockback_stagger_first_then_push(game):
+    skill, m, snet = _knock_setup(game, pos=(2.0, 0.0, 0.0))
+    assert game.gfmod.fx.knockback(skill, dir=(0, 0, 2), distance=8.0, time=0.4, lift=1.0, stun=0.5) is True
+    assert m.pushes == [((0.0, 0.0, 1.0), 20.0, 0.4)]
+    assert m.struck == [('gfmod_knock', 22)]                # (0.4 + 0.5) 秒 * 25 帧
+    assert m.events == ['struck', 'push']                   # 先硬直后推（硬直会 StopMoving，放在后面会把推截断）
+    assert snet.g_Sent == [('ActionSM', 5, 1, 'gfmod:launch:1.00:0.50', 0.0), ('Struck', 5, 1, 1)]   # 低弧线上抛复用击飞的表现
+    assert m.timers['gfmod_knock_end'][1] == 11
+
+
+def test_knockback_default_direction_from_skill_then_attacker(game):
+    skill, m, snet = _knock_setup(game, pos=(0.0, 0.0, 5.0))
+    importlib.import_module('gfmod._skill')._cache(skill)['dir'] = (1.0, 0.0, 0.0)
+    assert game.gfmod.fx.knockback(skill, distance=4.0)
+    assert m.pushes[-1][0] == (1.0, 0.0, 0.0)
+    skill2, m2, _ = _knock_setup(game, pos=(0.0, 0.0, 5.0))
+    attacker = FakeMonster(7, pos=(0.0, 0.0, 1.0))
+    skill2.m_Game.objects[7] = attacker
+    assert game.gfmod.fx.knockback(skill2, distance=4.0)
+    assert m2.pushes[-1][0] == (0.0, 0.0, 1.0)                # 没有技能方向：从施放者指向目标
+
+
+def test_knockback_wall_detection(game):
+    acts = importlib.import_module('cl_action')
+    del acts.g_Calls[:]
+    skill, m, snet = _knock_setup(game, pos=(0.0, 0.0, 0.0))
+    assert game.gfmod.fx.knockback(skill, dir=(1, 0, 0), distance=10.0, time=0.5, wall_att=3000, wall_stun=0.8)
+    check, _ = m.timers['gfmod_knock_end']
+    m.pos = (3.0, 0.0, 0.0)                                   # 只走了 3 米（期望 10）：途中被挡
+    check()
+    assert ('PerformDamage', 5, {'Att': 3000}) in acts.g_Calls
+    assert m.struck[-1] == ('gfmod_knock', 20)
+    assert skill.m_Update['CurVID'] == 5                      # 追加伤害后 CurVID 还原
+    del acts.g_Calls[:]
+    skill, m, snet = _knock_setup(game, pos=(0.0, 0.0, 0.0))
+    game.gfmod.fx.knockback(skill, dir=(1, 0, 0), distance=10.0, wall_att=3000)
+    m.pos = (9.0, 0.0, 0.0)                                   # 走够了：没撞墙
+    m.timers['gfmod_knock_end'][0]()
+    assert acts.g_Calls == []
+    skill, m, snet = _knock_setup(game, pos=(0.0, 0.0, 0.0))
+    game.gfmod.fx.knockback(skill, dir=(1, 0, 0), distance=10.0, wall_att=3000)
+    skill.m_Base = None                                       # 技能已经结束：不追加伤害
+    m.timers['gfmod_knock_end'][0]()
+    assert acts.g_Calls == []
+
+
+def test_knockback_falloff(game):
+    skill, m, snet = _knock_setup(game, pos=(2.5, 0.0, 0.0))
+    game.gfmod.fx.knockback(skill, dir=(1, 0, 0), distance=10.0, time=0.5, falloff=((0.0, 0.0, 0.0), 2.5, 0.6))
+    assert abs(m.pushes[0][1] * 0.5 - 6.0) < 1e-9             # 在半径边缘：10 x 0.6
+
+
+@pytest.mark.parametrize('kw,why', [
+    ({'dead': True}, 'dead'), ({'fight': 1}, 'not-monster'), ({'fight': 134217728 | 16384}, 'boss'),
+    ({'keys': 16}, 'immune-knockback'), ({'move': 4}, 'jump-or-fly'),
+])
+def test_knockback_immune(game, kw, why):
+    skill, m, snet = _knock_setup(game, **kw)
+    assert game.gfmod.fx.knockback(skill, dir=(1, 0, 0)) is False
+    assert importlib.import_module('gfmod._fx').knock_immune_reason(m) == why
+    assert m.pushes == [] and m.struck == [] and snet.g_Sent == []
+
+
+def test_knockback_push_refused(game):
+    skill, m, snet = _knock_setup(game, push=False)
+    assert game.gfmod.fx.knockback(skill, dir=(1, 0, 0)) is False and snet.g_Sent == []
+
+
+@pytest.mark.parametrize('kw', [{'distance': 0.1}, {'distance': 40}, {'time': 0.05}, {'time': 3}, {'lift': -1}, {'lift': 5},
+                                {'stun': 6}, {'wall_att': -1}, {'wall_stun': 9}, {'distance': True}])
+def test_knockback_bad_args(game, kw):
+    skill, m, snet = _knock_setup(game)
+    with pytest.raises(ValueError):
+        game.gfmod.fx.knockback(skill, dir=(1, 0, 0), **kw)
+    assert m.pushes == []
+
+
+def test_after_hit_chain_rule(game):
+    declare_skill(game, nodes=[('Dash', 'WinkPos', {'distance': 5.0, 'stop_on_hit': True}),
+                               ('Punch', 'DirectPos', {'when': 'after_hit', 'radius': 2.0}),
+                               ('Wait', 'Timer', {'time': 0.2})])
+    apply(game)
+    oMod = module(game, 9081)
+    skill = FakeSkill()
+    oMod.Action(skill)
+    assert skill.m_Shown[0][2]['hitOver'] is True
+    oMod.CCartoon0.End(skill)
+    assert [d['ID'] for d in skill.m_Stack] == [0]            # 没命中：后面的节点都不建
+    skill = FakeSkill(net={256: {'Start': (0, 0, 0), 'End': (0, 0, 1)}})
+    oMod.Action(skill)
+    skill.m_Update['CurVID'] = 3
+    oMod.CCartoon0.Hit(skill)
+    assert oMod.CCartoon0.hits(skill) == 1
+    oMod.CCartoon0.End(skill)
+    assert [d['ID'] for d in skill.m_Stack] == [0, 256]
+    assert oMod.CCartoon1.origin(skill) == (0, 0, 0) and oMod.CCartoon1.direction(skill) == (0.0, 0.0, 1.0)
+    oMod.CCartoon1.End(skill)                                 # Wait 不要求命中
+    assert [d['ID'] for d in skill.m_Stack] == [0, 256, 512]
+
+
+def test_first_node_cannot_need_hit(game):
+    declare_skill(game, nodes=[('Punch', 'DirectPos', {'when': 'after_hit'})])
+    with pytest.raises(ValueError, match='first node'):
+        apply(game)

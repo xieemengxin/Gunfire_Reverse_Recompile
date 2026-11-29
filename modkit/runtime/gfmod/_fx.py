@@ -6,6 +6,11 @@
 #   客户端：加载器拦下这个名字（OCAni.SetTrigger 前缀），由统一脚本把这只怪的模型（根节点下的子节点，连同挂在骨骼上的命中碰撞体）抛起再落下；
 #           逻辑位置不变。没装加载器的客户端收到的是一个不存在的 Animator 参数名，Unity 只记一条警告。
 #   免疫：Boss、免定身（FIGHT3_KEY_IGNOREIMMOBILIZE）、霸体（免重击且不在定身中）、跳跃 / 飞行中的怪、非怪物、已死亡 -> 不生效，返回 False。
+#
+# knockback（击退）：沿给定的水平方向把怪物推出去一段（逻辑层 PushMove，客户端按服务器下发的推动轨迹显示），期间硬直；可选低弧线上抛（复用击飞的客户端表现）。
+#   先硬直后推：硬直（monsteragent.Struck）会 StopMoving，放在推之后会把推截断——原版 PushMoveVictim 后接 PerformThumpMonster 的写法就是这样把击退吃掉的。
+#   撞墙：推完后量实际位移，不到期望距离的 WALL_RATIO 视为途中被挡（墙 / 障碍 / 导航边界），追加一次伤害并延长硬直（需要技能还没结束）。
+import math
 import traceback
 
 from . import _log
@@ -17,6 +22,9 @@ MAX_HEIGHT = 8.0
 MIN_TIME, MAX_TIME = 0.2, 3.0
 MAX_STUN = 6.0
 ACTION_SM_TRIGGER = 1                 # GS2CMonsterActionSM 的类型：1 Trigger / 2 Bool / 3 Float / 4 Int
+KNOCK_KEY = 'gfmod_knock'
+KNOCK_TIMER = 'gfmod_knock_end'
+WALL_RATIO = 0.6
 
 
 def _game(name):
@@ -115,4 +123,144 @@ def launch(skill_or_attacker, victim=None, height=3.0, time=0.9, stun=None, anim
         D = _game('cl_commondefines')
         oSnet.GS2CStruckMonster(oVictim, D.THUMP_TYPE_NORMAL, D.MONSTER_PART_UNTAGGED)   # 通用的受击动作（陷阱重击也用它），不针对某种怪
     _log.write('GFDIAG launch start victim=%s attacker=%s height=%.2f time=%.2f stun_frames=%d' % (iVid, iAttack, fHeight, fTime, iFrames))
+    return True
+
+
+def _frames(seconds):
+    return max(1, int(round(seconds * _game('cl_only').GAME_FRAME)))
+
+
+def knock_immune_reason(oVictim):
+    """不能被击退的原因（None 表示可以）。"""
+    D = _game('cl_commondefines')
+    if oVictim is None:
+        return 'no-victim'
+    if not getattr(oVictim, 'm_FightType', 0) & D.WARRIOR_MONSTER:
+        return 'not-monster'
+    if oVictim.IsDead():
+        return 'dead'
+    if oVictim.m_FightType & D.WARRIOR_BOSS == D.WARRIOR_BOSS:
+        return 'boss'
+    if oVictim.CheckLogicKey(D.FIGHT3_KEY_IGNOREKNOCKBACK):
+        return 'immune-knockback'
+    if getattr(oVictim, 'm_MoveMode', 0) in (D.MOVE_TYPE_JUMP, D.MOVE_TYPE_FLY):
+        return 'jump-or-fly'
+    if not getattr(oVictim, 'm_MoveCtrl', None):
+        return 'no-move-ctrl'
+    return None
+
+
+def _flat(v):
+    if v is None:
+        return None
+    x, z = float(v[0]), float(v[2])
+    n = math.sqrt(x * x + z * z)
+    if n < 1e-6:
+        return None
+    return (x / n, 0.0, z / n)
+
+
+def check_knock_args(distance, time, lift, stun, wall_att, wall_stun):
+    if not _num(distance) or not 0.5 <= distance <= 30:
+        raise ValueError('gfmod.fx.knockback: distance must be meters in [0.5, 30], got %r' % (distance,))
+    if not _num(time) or not 0.1 <= time <= 2.0:
+        raise ValueError('gfmod.fx.knockback: time must be seconds in [0.1, 2], got %r' % (time,))
+    if not _num(lift) or not 0 <= lift <= 4:
+        raise ValueError('gfmod.fx.knockback: lift must be meters in [0, 4], got %r' % (lift,))
+    if not _num(stun) or not 0 <= stun <= 5:
+        raise ValueError('gfmod.fx.knockback: stun must be seconds in [0, 5], got %r' % (stun,))
+    if not _num(wall_att) or wall_att < 0:
+        raise ValueError('gfmod.fx.knockback: wall_att must be a number >= 0, got %r' % (wall_att,))
+    if not _num(wall_stun) or not 0 <= wall_stun <= 5:
+        raise ValueError('gfmod.fx.knockback: wall_stun must be seconds in [0, 5], got %r' % (wall_stun,))
+
+
+def falloff_factor(vCenter, vPos, radius, far):
+    """离 vCenter 越远系数越小：中心 1，radius 处 far（水平距离）。"""
+    if vCenter is None or vPos is None or radius <= 0:
+        return 1.0
+    d = math.sqrt((vPos[0] - vCenter[0]) ** 2 + (vPos[2] - vCenter[2]) ** 2)
+    k = min(1.0, d / radius)
+    return 1.0 + (far - 1.0) * k
+
+
+def knockback(skill_or_attacker, victim=None, dir=None, distance=6.0, time=0.4, lift=0.0, stun=0.3,
+              wall_att=0, wall_stun=0.6, falloff=None, anim=True):
+    """击退：在 @skill 节点的 Hit 里调用（victim 缺省为当前命中的目标）。
+    dir：水平方向 (x, y, z)，缺省取这次施放最近节点的方向（冲刺 / 出拳方向），再没有就从施放者指向目标。
+    distance / time：推出去的距离（米）与用时（秒）；lift：低弧线上抛的高度（米，0 不抛）；stun：推完后的硬直（秒）。
+    wall_att：途中撞墙时追加的伤害（PerformDamage 的 Att，0 不加）；wall_stun：撞墙后再硬直多久。
+    falloff：(中心点, 半径, 边缘系数)：离中心越远推得越近（主目标最远）。生效返回 True，免疫 / 推不动返回 False。"""
+    check_knock_args(distance, time, lift, stun, wall_att, wall_stun)
+    oGame, iAttack, oVictim = _resolve(skill_or_attacker, victim)
+    iVid = getattr(oVictim, 'm_ID', victim)
+    sWhy = knock_immune_reason(oVictim)
+    if sWhy is not None:
+        _log.write('GFDIAG knock skip victim=%s reason=%s' % (iVid, sWhy))
+        return False
+    oSkill = skill_or_attacker if hasattr(skill_or_attacker, 'm_Update') else None
+    vPos = oVictim.GetPos()
+    vDir = _flat(dir)
+    if vDir is None and oSkill is not None:
+        from . import _skill
+        vDir = _flat(_skill.direction_of(oSkill))
+    if vDir is None:
+        oAttack = oGame.GetObject(iAttack) if iAttack else None
+        if oAttack is not None:
+            vA = oAttack.GetPos()
+            vDir = _flat((vPos[0] - vA[0], 0, vPos[2] - vA[2]))
+    if vDir is None:
+        _log.write('GFDIAG knock skip victim=%s reason=no-direction' % iVid)
+        return False
+    fDist = float(distance)
+    if falloff is not None:
+        vCenter, fRadius, fFar = falloff
+        fDist *= falloff_factor(vCenter, vPos, float(fRadius), float(fFar))
+    fDist = max(0.5, fDist)
+    fSpeed = fDist / float(time)
+    monsteragent = _game('cl_betree.monsteragent')
+    monsteragent.Struck(oVictim, KNOCK_KEY, _frames(time + stun))      # 先硬直（会 StopMoving），再推
+    iOk = oVictim.m_MoveCtrl.PushMove(oVictim, vDir, fSpeed, float(time), 1, 0, None)
+    if not iOk:
+        _log.write('GFDIAG knock refused victim=%s reason=push-refused dir=(%.2f,%.2f) dist=%.2f' % (iVid, vDir[0], vDir[2], fDist))
+        return False
+    oSnet = _game('cl_snetwar')
+    D = _game('cl_commondefines')
+    if lift > 0:
+        oSnet.GS2CMonsterActionSM(oVictim, ACTION_SM_TRIGGER, message(float(lift), float(time) + 0.1), 0.0)
+    if anim:
+        oSnet.GS2CStruckMonster(oVictim, D.THUMP_TYPE_NORMAL, D.MONSTER_PART_UNTAGGED)
+    _log.write('GFDIAG knock start victim=%s dir=(%.2f,%.2f) dist=%.2f time=%.2f speed=%.1f lift=%.2f stun=%.2f'
+               % (iVid, vDir[0], vDir[2], fDist, time, fSpeed, lift, stun))
+
+    def Check():
+        try:
+            if oVictim.IsDead():
+                _log.write('GFDIAG knock end victim=%s dead=1' % iVid)
+                return
+            vNow = oVictim.GetPos()
+            fMoved = math.sqrt((vNow[0] - vPos[0]) ** 2 + (vNow[2] - vPos[2]) ** 2)
+            bWall = fMoved < fDist * WALL_RATIO
+            sDamage = '-'
+            if bWall and (wall_att > 0 or wall_stun > 0):
+                if wall_stun > 0:
+                    monsteragent.Struck(oVictim, KNOCK_KEY, _frames(wall_stun))
+                    oSnet.GS2CStruckMonster(oVictim, D.THUMP_TYPE_NORMAL, D.MONSTER_PART_UNTAGGED)
+                if wall_att > 0:
+                    if oSkill is not None and getattr(oSkill, 'm_Base', None) and not getattr(oSkill, 'm_HaltRS', None):
+                        oOld = oSkill.m_Update.get('CurVID')
+                        oSkill.m_Update['CurVID'] = iVid
+                        try:
+                            _game('cl_action').PerformDamage(oSkill, {'Att': int(wall_att)})
+                            sDamage = str(int(wall_att))
+                        finally:
+                            oSkill.m_Update['CurVID'] = oOld
+                    else:
+                        sDamage = 'skipped(skill-ended)'
+            _log.write('GFDIAG knock end victim=%s moved=%.2f expected=%.2f wall=%d wall_damage=%s' % (iVid, fMoved, fDist, 1 if bWall else 0, sDamage))
+        except Exception:
+            _log.write('GFDIAG knock end-error victim=%s\n%s' % (iVid, traceback.format_exc()))
+
+    oVictim.Remove_Call_Out(KNOCK_TIMER)
+    oVictim.Call_Out(Check, _frames(time) + 1, KNOCK_TIMER)
     return True

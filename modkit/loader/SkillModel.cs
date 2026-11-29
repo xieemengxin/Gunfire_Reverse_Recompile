@@ -13,7 +13,10 @@ public static class SkillMath
     public const int ChargeKey = 0x47460001;     // 节点数据 Dict 里的蓄力键（_skillspec.CHARGE_KEY）
     public const int ChargeScale = 1000;
     public static readonly string[] Kinds = { "WinkPos", "DirectPos", "Timer" };
-    public static readonly string[] Steps = { "weapon_down", "weapon_up", "camera_shake", "fov", "jump" };
+    public static readonly string[] Steps = { "weapon_down", "weapon_up", "camera_shake", "fov", "jump", "hitstop" };
+
+    /// <summary>节点要求上一个节点命中过才建（when = after_hit）。</summary>
+    public static bool NeedsHit(SkillNodeRow node) => node.Str.TryGetValue("when", out var w) && w == "after_hit";
 
     /// <summary>第 index 个节点（m_SID = index，序号 0）的节点号。</summary>
     public static int NodeId(int index) => index << 8;
@@ -47,6 +50,8 @@ public static class SkillMath
             if (n.Kind == "WinkPos" && !n.Num.ContainsKey("distance") && !n.Charge.ContainsKey("distance")) return $"节点 {i} 缺少 distance";
             if (n.Kind == "Timer" && !n.Num.ContainsKey("time")) return $"节点 {i} 缺少 time";
             if (!row.Hold && n.Charge.Count > 0) return $"节点 {i} 有蓄力区间但技能不是按住蓄力";
+            if (n.Str.TryGetValue("when", out var when) && when != "after" && when != "after_hit") return $"节点 {i} 的 when '{when}' 不认识";
+            if (i == 0 && NeedsHit(n)) return "第一个节点不能要求上一个节点命中";
             foreach (var list in n.Show.Values)
             foreach (var st in list)
                 if (Array.IndexOf(Steps, st.Do) < 0) return $"表现步骤 '{st.Do}' 不认识";

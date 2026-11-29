@@ -15,8 +15,8 @@
         "English": "Collapsing Fist"
       },
       "desc": {
-        "SimpleCN": "按住蓄力（最多 1 秒），松开向准星方向冲出：沿途敌人受到伤害、被推开并硬直。蓄力越久冲得越远、打得越重。",
-        "English": "Hold to charge (up to 1 s), release to dash toward the crosshair: enemies on the way are hit, pushed and staggered. Longer charge, longer dash, harder hit."
+        "SimpleCN": "按住蓄力（最多 1 秒），松开向准星方向冲出：撞到第一个敌人即停，一拳把面前的敌人沿出拳方向打飞；撞墙额外受伤。蓄力越久冲得越远、打得越重。",
+        "English": "Hold to charge (up to 1 s), release to dash toward the crosshair: stop at the first enemy and punch everything in front flying along the punch; extra damage on wall impact. Longer charge, longer dash, harder hit."
       },
       "icon": null,
       "cooldown": 6.0,
@@ -41,6 +41,7 @@
             "do": "fov",
             "delta": 10.0,
             "time": 0.12,
+            "back": 0.0,
             "delay": 0.0
           }
         ]
@@ -51,39 +52,80 @@
           "name": "Dash",
           "kind": "WinkPos",
           "params": {
-            "radius": 1.4,
+            "radius": 1.2,
+            "stop_on_hit": true,
             "target": "enemy",
             "acceleration": 1.0,
             "decrease": 2.0,
-            "hit_over": false,
             "shape": "sphere",
-            "up_speed": 0.0
+            "up_speed": 0.0,
+            "when": "after"
           },
           "charge": {
             "distance": [
-              4.0,
+              5.0,
               12.0
             ],
             "speed": [
-              22.0,
-              32.0
+              28.0,
+              38.0
             ]
           },
+          "show": {}
+        },
+        {
+          "index": 1,
+          "name": "Punch",
+          "kind": "DirectPos",
+          "params": {
+            "center": "front",
+            "offset": 1.4,
+            "radius": 2.5,
+            "target": "enemy",
+            "when": "after_hit",
+            "pierce_static": false
+          },
+          "charge": {},
           "show": {
             "hit": [
               {
+                "do": "hitstop",
+                "scale": 0.05,
+                "time": 0.07,
+                "delay": 0.0
+              },
+              {
                 "do": "camera_shake",
                 "amp": [
+                  1.5,
                   0.0,
-                  0.0,
-                  3.0
+                  6.0
                 ],
-                "speed": 12.0,
-                "time": 0.15,
+                "speed": 18.0,
+                "time": 0.22,
+                "delay": 0.0
+              },
+              {
+                "do": "fov",
+                "back": 0.12,
+                "delta": -7.0,
+                "time": 0.04,
                 "delay": 0.0
               }
             ]
           }
+        },
+        {
+          "index": 2,
+          "name": "Recover",
+          "kind": "Timer",
+          "params": {
+            "time": 0.5,
+            "times": 1,
+            "when": "after"
+          },
+          "charge": {},
+          "show": {}
         }
       ]
     },
@@ -141,7 +183,8 @@
             "radius": 6.0,
             "target": "enemy",
             "offset": 0.0,
-            "pierce_static": false
+            "pierce_static": false,
+            "when": "after"
           },
           "charge": {},
           "show": {}
@@ -152,7 +195,8 @@
           "kind": "Timer",
           "params": {
             "time": 0.4,
-            "times": 1
+            "times": 1,
+            "when": "after"
           },
           "charge": {},
           "show": {}
@@ -207,7 +251,8 @@
             "offset": 1.8,
             "radius": 2.2,
             "target": "enemy",
-            "pierce_static": false
+            "pierce_static": false,
+            "when": "after"
           },
           "charge": {},
           "show": {
@@ -232,7 +277,8 @@
           "kind": "Timer",
           "params": {
             "time": 0.6,
-            "times": 1
+            "times": 1,
+            "when": "after"
           },
           "charge": {},
           "show": {}

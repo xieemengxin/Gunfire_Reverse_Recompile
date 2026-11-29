@@ -20,7 +20,7 @@ PRIMITIVES = {
         'radius': ('float', 1.2, True, (0.1, 6.0)),         # 路径命中半径（米，shape=sphere 时有效）
         'shape': ('enum', 'sphere', False, ('sphere', 'line')),
         'target': ('enum', 'enemy', False, ('enemy', 'all')),
-        'hit_over': ('bool', False, False, None),            # True：撞到第一个目标就停
+        'stop_on_hit': ('bool', False, False, None),         # True：撞到第一个敌人就停在它面前（冲刺命中即停）
         'up_speed': ('float', 0.0, False, (0.0, 30.0)),
         'acceleration': ('float', 1.0, False, (0.0, 10.0)),
         'decrease': ('float', 2.0, False, (0.0, 10.0)),
@@ -37,11 +37,15 @@ PRIMITIVES = {
         'times': ('int', 1, False, (1, 100)),
     },
 }
+# 所有节点都有的参数
+NODE_COMMON = {
+    'when': ('enum', 'after', False, ('after', 'after_hit')),   # after：上一个节点结束就建；after_hit：上一个节点命中过敌人才建（否则技能到此结束）
+}
 RESERVED_PRIMITIVES = ('JumpCrash', 'JumpAttack', 'PowerJump', 'EventTrigger')   # 留给以后的原语
 NODE_CALLBACKS = ('Hit', 'End', 'Trigger', 'Active')    # 节点类里作者可写的逻辑层回调（classmethod，参数 (cls, skill)）
 SKILL_CALLBACKS = ('Start', 'End', 'Halt')              # 技能类里作者可写的逻辑层回调（classmethod，参数 (cls, skill)）
 SHOW_EVENTS_SKILL = ('start', 'end')
-SHOW_EVENTS_NODE = ('start', 'hit', 'end')
+SHOW_EVENTS_NODE = ('start', 'hit', 'end')     # 节点的 hit 时间线每个节点只执行一次（第一次命中时），不随命中数叠加
 
 # 表现步骤（只在施放者自己的客户端执行）：参数名 -> (类型, 缺省值, 范围)
 STEPS = {
@@ -49,7 +53,9 @@ STEPS = {
     'weapon_up': {'time': ('float', 0.2, (0.0, 2.0))},
     'camera_shake': {'time': ('float', 0.2, (0.01, 3.0)), 'speed': ('float', 9.0, (0.1, 100.0)),
                      'amp': ('vec3', [0.0, 0.0, 3.0], (-30.0, 30.0))},
-    'fov': {'delta': ('float', 8.0, (-40.0, 40.0)), 'time': ('float', 0.1, (0.0, 2.0))},
+    'fov': {'delta': ('float', 8.0, (-40.0, 40.0)), 'time': ('float', 0.1, (0.0, 2.0)),
+            'back': ('float', 0.0, (0.0, 3.0))},                       # back > 0：这么多秒后缓回原值（回弹）；0：保持到技能结束
+    'hitstop': {'time': ('float', 0.06, (0.01, 0.5)), 'scale': ('float', 0.05, (0.0, 1.0))},   # 顿帧：本机时间放慢到 scale 倍，持续 time 秒（真实时间）
     'jump': {'height': ('float', 2.0, (0.2, 8.0))},
 }
 STEP_DELAY = ('float', 0.0, (0.0, 10.0))
@@ -93,7 +99,8 @@ def check_node(where, kind, params, charge):
         raise SpecError('%s：节点原语 %s 是预留的，尚未实现' % (where, kind))
     if kind not in PRIMITIVES:
         raise SpecError('%s：未知的节点原语 %r（可用 %s）' % (where, kind, ' / '.join(sorted(PRIMITIVES))))
-    dSpec = PRIMITIVES[kind]
+    dSpec = dict(PRIMITIVES[kind])
+    dSpec.update(NODE_COMMON)
     params = dict(params or {})
     dCharge = {}
     if charge is not None:

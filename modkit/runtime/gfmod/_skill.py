@@ -90,7 +90,8 @@ def _collect_node(sid, sName, oInner):
     if len(oInner.__bases__) != 1 or not issubclass(oInner.__bases__[0], Primitive):
         raise ValueError('%s: a node must derive from exactly one gfmod.node primitive' % sWhere)
     dParams, oCharge, oShow, dCallbacks, dHelpers = {}, None, None, {}, {}
-    dSpec = S.PRIMITIVES.get(sKind, {})
+    dSpec = dict(S.PRIMITIVES.get(sKind, {}))
+    dSpec.update(S.NODE_COMMON)
     for k, v in oInner.__dict__.items():
         if k in SKIP_ATTRS or (k.startswith('__') and k.endswith('__')):
             continue
@@ -160,6 +161,8 @@ def collect(decl):
         raise ValueError('skill %d: needs at least one node (an inner class deriving from node.WinkPos / node.DirectPos / node.Timer)' % iSID)
     if len(lNodes) > S.MAX_NODES:
         raise ValueError('skill %d: at most %d nodes' % (iSID, S.MAX_NODES))
+    if lNodes[0]['fixed'].get('when') == 'after_hit':
+        raise ValueError('skill %d: the first node cannot use when="after_hit"' % iSID)
     if not bHold:
         for dNode in lNodes:
             if dNode['charge']:
@@ -199,7 +202,7 @@ def _cache(oSkill):
             oSkill.m_Cache = dCache
         except Exception:
             pass
-    return dCache.setdefault(CACHE_KEY, {'charge': None, 'nodes': {}})
+    return dCache.setdefault(CACHE_KEY, {'charge': None, 'nodes': {}, 'hits': {}, 'geo': {}, 'dir': None})
 
 
 def charge_of(oSkill):
@@ -220,6 +223,41 @@ def _read_charge(oSkill, dCartoon):
     return charge_of(oSkill)
 
 
+def _norm_flat(v):
+    import math
+    x, z = float(v[0]), float(v[2])
+    n = math.sqrt(x * x + z * z)
+    if n < 1e-6:
+        return None
+    return (x / n, 0.0, z / n)
+
+
+def _remember_geo(oSkill, cls, dCartoon):
+    # 节点的起点与水平方向（击退沿它）：WinkPos 取 攻击者位置 -> 客户端终点；DirectPos 取客户端的 Start -> End（客户端把 End 放在球心前方一米）
+    try:
+        dClient = getattr(oSkill, 'm_NetReceive', {}).get(dCartoon.get('ID'), {})
+        vEnd = dClient.get('End')
+        if cls._gf_kind == 'WinkPos':
+            oAttack = oSkill.GetAttack() if hasattr(oSkill, 'GetAttack') else None
+            vStart = oAttack.GetPos() if oAttack is not None else None
+        else:
+            vStart = dClient.get('Start')
+        if vStart is None or vEnd is None:
+            return
+        vDir = _norm_flat((vEnd[0] - vStart[0], 0, vEnd[2] - vStart[2]))
+        dState = _cache(oSkill)
+        dState['geo'][cls.m_SID] = (tuple(vStart), vDir)
+        if vDir is not None:
+            dState['dir'] = vDir
+    except Exception:
+        pass
+
+
+def direction_of(oSkill):
+    """这次施放最近一个节点的水平方向（冲刺 / 出拳的方向），没有则为 None。"""
+    return _cache(oSkill).get('dir')
+
+
 def _logic_args(sKind, dVals):
     D = _game('cl_commondefines')
     iTarget = D.OBJ_ENEMY if dVals.get('target') == 'enemy' else D.OBJ_ALL
@@ -227,7 +265,7 @@ def _logic_args(sKind, dVals):
         lArgs = [dVals['radius']] if dVals['shape'] == 'sphere' else []
         iShape = D.ATT_SHAPE_SPHERE if dVals['shape'] == 'sphere' else D.ATT_SHAPE_LINE
         return (0, dVals['speed'], lArgs, []), {'dashshape': iShape, 'acceleration': dVals['acceleration'], 'decrease': dVals['decrease'],
-                                                 'targettype': iTarget, 'hitOver': dVals['hit_over'], 'bWaitOverTime': False,
+                                                 'targettype': iTarget, 'hitOver': dVals['stop_on_hit'], 'bWaitOverTime': False,
                                                  'upSpeed': dVals['up_speed']}
     if sKind == 'DirectPos':
         return ([dVals['radius']],), {'attshape': D.ATT_SHAPE_SPHERE, 'targettype': iTarget, 'pierceStatic': dVals['pierce_static'],
@@ -261,6 +299,7 @@ def _make_node_class(iSID, iIndex, dNode, sModName):
                  % (iSID, cls.m_SID, cls._gf_kind, iCheck, fCharge))
             tArgs, dKw = _logic_args(cls._gf_kind, dVals)
             if iCheck & _game('cl_commondefines').CRT_CHECK_CLIENT:
+                _remember_geo(oSkill, cls, dCartoon)
                 cls.EnableShow(oSkill, *tArgs, **dKw)
             elif cls._gf_kind == 'Timer':
                 cls.EnableCtrl(oSkill, *tArgs, **dKw)
@@ -276,6 +315,8 @@ def _make_node_class(iSID, iIndex, dNode, sModName):
                 pass
 
     def Hit(cls, oSkill):
+        dHits = _cache(oSkill)['hits']
+        dHits[cls.m_SID] = dHits.get(cls.m_SID, 0) + 1
         diag('hit-%d-%d' % (iSID, cls.m_SID), 'logic Hit sid=%d node=%d victim=%s'
              % (iSID, cls.m_SID, getattr(oSkill, 'm_Update', {}).get('CurVID')))
         _call_author(iSID, sNode, 'Hit', dCb.get('Hit'), cls, oSkill)
@@ -288,11 +329,17 @@ def _make_node_class(iSID, iIndex, dNode, sModName):
         _call_author(iSID, sNode, 'Active', dCb.get('Active'), cls, oSkill)
 
     def End(cls, oSkill):
-        diag('end-%d-%d' % (iSID, cls.m_SID), 'logic End sid=%d node=%d' % (iSID, cls.m_SID))
+        iHits = _cache(oSkill)['hits'].get(cls.m_SID, 0)
+        _log.write('GFDIAG skill logic node-end sid=%d node=%d kind=%s hits=%d' % (iSID, cls.m_SID, cls._gf_kind, iHits))
         _call_author(iSID, sNode, 'End', dCb.get('End'), cls, oSkill)
         oNext = cls._gf_next
-        if oNext is not None and not getattr(oSkill, 'm_HaltRS', None):
-            oNext.Init(oSkill, {}, 1, 0)       # 下一个节点在上一个结束时建（客户端同样在 m_EndAct 里建）
+        if oNext is None or getattr(oSkill, 'm_HaltRS', None):
+            return
+        if oNext._gf_fixed.get('when') == 'after_hit' and iHits == 0:
+            # 客户端同一条规则：上一个节点没命中就不建，技能到此结束
+            _log.write('GFDIAG skill logic chain-stop sid=%d after node=%d (no hit)' % (iSID, cls.m_SID))
+            return
+        oNext.Init(oSkill, {}, 1, 0)       # 下一个节点在上一个结束时建（客户端同样在 m_EndAct 里建）
 
     def param(cls, oSkill, sName):
         dVals = _cache(oSkill)['nodes'].get(cls.m_SID)
@@ -302,6 +349,19 @@ def _make_node_class(iSID, iIndex, dNode, sModName):
 
     def charge(cls, oSkill):
         return charge_of(oSkill)
+
+    def origin(cls, oSkill):
+        # 本节点的起点（DirectPos 是球心；WinkPos 是冲刺起点），没有客户端数据时为 None
+        oGeo = _cache(oSkill)['geo'].get(cls.m_SID)
+        return oGeo[0] if oGeo else None
+
+    def direction(cls, oSkill):
+        # 本节点的水平方向（单位向量 (x, 0, z)），没有时退回这次施放最近的方向
+        oGeo = _cache(oSkill)['geo'].get(cls.m_SID)
+        return (oGeo[1] if oGeo and oGeo[1] else None) or direction_of(oSkill)
+
+    def hits(cls, oSkill):
+        return _cache(oSkill)['hits'].get(cls.m_SID, 0)
 
     dBody = dict(dNode['helpers'])
     dBody.update({
@@ -319,6 +379,9 @@ def _make_node_class(iSID, iIndex, dNode, sModName):
         'End': classmethod(End),
         'param': classmethod(param),
         'charge': classmethod(charge),
+        'origin': classmethod(origin),
+        'direction': classmethod(direction),
+        'hits': classmethod(hits),
     })
     return type('CCartoon%d' % iIndex, (oBase,), dBody)
 
