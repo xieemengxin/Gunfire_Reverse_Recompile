@@ -121,8 +121,8 @@ class EtchedCannon:
 - 原版熔炉（初始武器位，装备位 3）不能带铭刻、不能升级。以 1202 为 base 并声明 `inscribable=True` 的 mod 基础武器会：带铭刻组件（开局 `start_inscriptions` 条，缺省按游戏对"此刻新造的武器"的规则）、
   出现在工匠 NPC 的列表里（可升级、可蚀刻（英雄要有蚀刻能力）、可洗练）、可被强化；双子铭刻不参与第 3 位。**等级 = 两把主武器里较低的等级 + 在工匠处累计升的级数**，存档照常保存。
   不声明的基础武器与熔炉完全一样。逻辑层依据与取舍见 `modkit/docs/weapon_tables.md`「基础武器带铭刻」。
-- 客户端界面（`modkit/docs/weapon_ui.md`）：背包（Tab）的武器页屏蔽原版、整页自绘（一号位 / 二号位 / 初始武器三张等宽卡，带铭刻列表；底栏弹药与备用武器槽），BepInEx 配置 `BagUi.Mode`（`always` 缺省 / `auto` 仅有可铭刻初始武器时 / `off`）；
-  工匠界面在右缘多画一张初始武器的卡（`SmithUi.Mode`，缺省 `auto`）。原版界面不销毁，出错自动还原。
+- 客户端界面（`modkit/docs/weapon_ui.md`）：背包（Tab）的武器页用原版控件重新排版——一号位 / 二号位 / 初始武器三张原版武器卡并排（第三张克隆自二号位卡、标题"初始武器"），弹药块与备用武器块原样缩小放到底部左右两角；
+  配置 `BagUi.WeaponPage`（`always` 缺省 / `auto` 仅有可铭刻初始武器时 / `off`）。工匠界面在右缘多画一张初始武器的卡（`SmithUi.Mode`，缺省 `auto`）。原版界面不销毁，出错自动还原。
 - 示例：`modkit/examples/example_cannon`（`@weapon(sid=1960, base=1202, inscribable=True)` + 以默认英雄 205 为底、开局带它的英雄 560）。
 
 ## 测试

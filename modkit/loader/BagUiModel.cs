@@ -202,91 +202,99 @@ readonly record struct R(float X, float Y, float W, float H)
     public bool Contains(R o) => o.Left >= Left - 1e-3f && o.Right <= Right + 1e-3f && o.Bottom >= Bottom - 1e-3f && o.Top <= Top + 1e-3f;
 }
 
-/// <summary>卡内部各区（相对页面中心的绝对坐标）。</summary>
-sealed class CardRects
+/// <summary>一块原版控件（弹药块 / 备用武器块）的可见范围：尺寸与枢轴（0..1）。可见范围可以比节点矩形大（例如"弹药"标题骑在上沿外面）。</summary>
+sealed class BagBlock
 {
-    public R Card, Head, Icon, Title, Stats, Inscriptions;
+    public string Name;
+    public float W, H, PivotX, PivotY;
+    public BagBlock(string name, float w, float h, float pivotX, float pivotY) { Name = name; W = w; H = h; PivotX = pivotX; PivotY = pivotY; }
 }
 
-/// <summary>自绘武器页的版式：按页面实际尺寸（1280x720 到 3840x2160）排布，字号与间距随高度缩放（参考高度 1080）。</summary>
-sealed class PageLayout
+/// <summary>一块放到哪里：缩放；节点枢轴的位置（锚点在中心的坐标系，原点在页面中心，y 向上）；它占的矩形。</summary>
+sealed class BagBlockPlacement
 {
-    public const float TopReserve = 0.20f;           // 顶部留给背包标题与页签（原版武器卡上缘在中心上方 315/1080）
-    public const float SideMargin = 0.03f;           // 左右留白（占宽）
-    public const float Gap = 0.012f;                 // 卡间距（占宽）
-    public const float FooterRatio = 0.11f;          // 底栏占高，必须 <= 1/8
-    public const float BottomMargin = 0.025f;        // 底栏离页面下缘（占高）
+    public string Name;
+    public float Scale, X, Y;
+    public R Rect;
+}
 
-    public float W, H, Scale;
-    public List<CardRects> Cards = new();
-    public R Footer, Ammo, Spare;
+/// <summary>
+/// 武器页的排布（原版控件 + 新版式）：三张原版主武器卡等宽并排（等比缩放整张卡），弹药块与备用武器块原样缩小后放到底部左右两角，
+/// 中间留出原版"灵气连接"按钮的位置。坐标：原点在页面中心，y 向上，单位同页面矩形（1920x1080 参考下与预制体数值一致）。
+/// </summary>
+sealed class BagArrange
+{
+    public const float CardW = 530f, CardH = 660f;             // 原版一、二号位卡（PCPackageWeaponHead_Logic）名义尺寸，枢轴在上缘中点
+    public const float CardTopRatio = 0.208f;                  // 卡上缘离页面上缘（原版 315 / 1080 处）
+    public const float MarginRatio = 0.03f;                    // 左右留白
+    public const float MinGap = 40f;                           // 卡间距下限（参考分辨率下）
+    public const float CenterGapRatio = 0.20f;                 // 底部中间留给"灵气连接"按钮的宽度
+    public const float BlockMaxHeightRatio = 1f / 6f;          // 底部各块高度上限
+    public const float BlockMarginRatio = 0.02f;               // 底部各块离页面边缘
+    public const float ExchangeDy = 300f;                      // 换枪按钮中心在卡上缘下方 300（原版 y=15 对 315）
 
-    public static PageLayout Compute(float w, float h)
+    public float W, H;
+    public float CardScale, CardTop;
+    public List<float> CardX = new();                          // 三张卡的中心 x
+    public float ExchangeX, ExchangeY;
+    public BagBlockPlacement Ammo, Spare;
+    public (float X, float Y) Popup;                           // 备用武器悬浮详情（枢轴在下缘中点）的位置
+
+    public static BagArrange Compute(float w, float h, BagBlock ammo, BagBlock spare, float popupWidth = 514f)
     {
-        var l = new PageLayout { W = w, H = h, Scale = h / 1080f };
-        var s = l.Scale;
-        var margin = w * SideMargin;
-        var gap = w * Gap;
-        var cardW = (w - 2 * margin - 2 * gap) / 3f;
-        var footerH = h * FooterRatio;
-        var footerBottom = -h / 2f + h * BottomMargin;
-        l.Footer = new R(0, footerBottom + footerH / 2f, w - 2 * margin, footerH);
-        var cardsTop = h / 2f - h * TopReserve;
-        var cardsBottom = footerBottom + footerH + h * 0.015f;
-        var cardH = cardsTop - cardsBottom;
-        for (var i = 0; i < 3; i++)
-        {
-            var cx = -w / 2f + margin + cardW / 2f + i * (cardW + gap);
-            var c = new CardRects { Card = new R(cx, (cardsTop + cardsBottom) / 2f, cardW, cardH) };
-            var pad = 14f * s;
-            var innerW = cardW - 2 * pad;
-            var top = c.Card.Top - pad;
-            c.Head = new R(cx, top - 18f * s, innerW, 36f * s);                       // 位名 + 按键
-            top -= 44f * s;
-            var iconSize = Math.Min(96f * s, innerW * 0.30f);
-            c.Icon = new R(c.Card.Left + pad + iconSize / 2f, top - iconSize / 2f, iconSize, iconSize);
-            c.Title = new R(c.Icon.Right + 10f * s + (innerW - iconSize - 10f * s) / 2f, c.Icon.Y, innerW - iconSize - 10f * s, iconSize);   // 名称 / 等级 / 元素
-            top -= iconSize + 10f * s;
-            var statH = 5 * 24f * s;
-            c.Stats = new R(cx, top - statH / 2f, innerW, statH);
-            top -= statH + 10f * s;
-            var insBottom = c.Card.Bottom + pad;
-            c.Inscriptions = new R(cx, (top + insBottom) / 2f, innerW, Math.Max(0f, top - insBottom));
-            l.Cards.Add(c);
-        }
-
-        var side = l.Footer.W * 0.37f;                    // 左右各一块，中间留 26% 给原版的"灵气连接"按钮
-        l.Ammo = new R(l.Footer.Left + side / 2f, l.Footer.Y, side, footerH);
-        l.Spare = new R(l.Footer.Right - side / 2f, l.Footer.Y, side, footerH);
+        var l = new BagArrange { W = w, H = h };
+        var margin = w * MarginRatio;
+        // 底部两块：同一个缩放，高度 <= 页面高 1/6，宽度 <= 各自一侧可用宽（总宽扣去两端留白与中间留空后的一半）
+        var sideW = (w - 2 * margin - w * CenterGapRatio) / 2f;
+        var bs = Math.Min(1f, Math.Min(h * BlockMaxHeightRatio / Math.Max(ammo.H, spare.H), sideW / Math.Max(ammo.W, spare.W)));
+        var bm = h * BlockMarginRatio;
+        var bottom = -h / 2f + bm;
+        l.Ammo = Place(ammo, bs, -w / 2f + margin, bottom);
+        l.Spare = Place(spare, bs, w / 2f - margin - spare.W * bs, bottom);
+        l.Popup = (Math.Max(-(w / 2f - popupWidth / 2f), Math.Min(w / 2f - popupWidth / 2f, l.Spare.Rect.X)), l.Spare.Rect.Top + 6f);
+        // 三张卡：等比缩放，宽放得下、高放得下（上缘固定，下缘在底部两块之上）
+        l.CardTop = h / 2f - h * CardTopRatio;
+        var blockTop = Math.Max(l.Ammo.Rect.Top, l.Spare.Rect.Top);
+        var availH = l.CardTop - (blockTop + h * 0.012f);
+        var availW = w - 2 * margin;
+        l.CardScale = Math.Min(1f, Math.Min(availH / CardH, availW / (3 * CardW + 2 * MinGap)));
+        var cw = CardW * l.CardScale;
+        var gap = Math.Min(90f * l.CardScale, (availW - 3 * cw) / 2f);
+        for (var i = 0; i < 3; i++) l.CardX.Add((i - 1) * (cw + gap));
+        l.ExchangeX = (l.CardX[0] + l.CardX[1]) / 2f;
+        l.ExchangeY = l.CardTop - ExchangeDy * l.CardScale;
         return l;
     }
 
-    /// <summary>铭刻区放 count 条：每条的高度与最大字号（条数多时缩小，保证放得下；字号下限 9 * 缩放，再多就截断）。</summary>
-    public (float RowH, float FontMax, int Shown) InscriptionRows(int count, float areaH)
+    static BagBlockPlacement Place(BagBlock b, float s, float left, float bottom) => new()
     {
-        if (count <= 0) return (0f, 0f, 0);
-        var s = Scale;
-        var ideal = 64f * s;
-        var minRow = 30f * s;
-        var rowH = Math.Min(ideal, areaH / count);
-        var shown = count;
-        if (rowH < minRow) { rowH = minRow; shown = Math.Max(1, (int)(areaH / minRow)); }
-        return (rowH, Math.Max(9f * s, Math.Min(20f * s, rowH * 0.34f)), Math.Min(shown, count));
-    }
+        Name = b.Name,
+        Scale = s,
+        X = left + b.PivotX * b.W * s,
+        Y = bottom + b.PivotY * b.H * s,
+        Rect = new R(left + b.W * s / 2f, bottom + b.H * s / 2f, b.W * s, b.H * s),
+    };
 
+    public R CardRect(int i) => new R(CardX[i], CardTop - CardH * CardScale / 2f, CardW * CardScale, CardH * CardScale);
+
+    /// <summary>三卡等宽不重叠、都在页内且在底部两块之上；底部两块在页内、互不重叠、与中间的按钮区（宽 CenterGapRatio）不相交、高度不超 1/6。</summary>
     public bool Valid()
     {
         var page = new R(0, 0, W, H);
-        for (var i = 0; i < Cards.Count; i++)
+        for (var i = 0; i < 3; i++)
         {
-            var c = Cards[i];
-            if (!page.Contains(c.Card) || !c.Card.Contains(c.Head) || !c.Card.Contains(c.Icon) || !c.Card.Contains(c.Title) || !c.Card.Contains(c.Stats) || !c.Card.Contains(c.Inscriptions)) return false;
-            for (var j = i + 1; j < Cards.Count; j++) if (c.Card.Overlaps(Cards[j].Card)) return false;
-            if (c.Card.Overlaps(Footer)) return false;
+            if (!page.Contains(CardRect(i))) return false;
+            for (var j = i + 1; j < 3; j++) if (CardRect(i).Overlaps(CardRect(j))) return false;
+            if (CardRect(i).Overlaps(Ammo.Rect) || CardRect(i).Overlaps(Spare.Rect)) return false;
         }
 
-        return page.Contains(Footer) && Footer.Contains(Ammo) && Footer.Contains(Spare) && !Ammo.Overlaps(Spare) && Spare.Left - Ammo.Right >= W * 0.2f && Footer.H <= H / 8f + 1e-3f;
+        var centre = new R(0, -H / 2f + H * 0.06f, W * CenterGapRatio, H * 0.12f);
+        return page.Contains(Ammo.Rect) && page.Contains(Spare.Rect) && !Ammo.Rect.Overlaps(Spare.Rect) && !Ammo.Rect.Overlaps(centre) && !Spare.Rect.Overlaps(centre)
+            && Ammo.Rect.H <= H * BlockMaxHeightRatio + 1e-3f && Spare.Rect.H <= H * BlockMaxHeightRatio + 1e-3f
+            && Math.Abs(Popup.X) + 257f <= W / 2f + 1e-3f;
     }
 
-    public string Describe() => $"页面 {W:0}x{H:0} 缩放 {Scale:0.00}；卡宽 {Cards[0].Card.W:0} 高 {Cards[0].Card.H:0}；铭刻区高 {Cards[0].Inscriptions.H:0}；底栏高 {Footer.H:0}（占 {Footer.H / H:0.000}）";
+    public string Describe() =>
+        $"页面 {W:0}x{H:0}；卡缩放 {CardScale:0.000} 中心 x=[{string.Join(", ", CardX.Select(x => x.ToString("0")))}] 上缘 y={CardTop:0}；换枪按钮 ({ExchangeX:0},{ExchangeY:0})；" +
+        $"弹药块 缩放 {Ammo.Scale:0.000} 矩形 ({Ammo.Rect.Left:0},{Ammo.Rect.Bottom:0})-({Ammo.Rect.Right:0},{Ammo.Rect.Top:0})；备用武器块 ({Spare.Rect.Left:0},{Spare.Rect.Bottom:0})-({Spare.Rect.Right:0},{Spare.Rect.Top:0})；悬浮卡 ({Popup.X:0},{Popup.Y:0})";
 }

@@ -507,21 +507,22 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
     Check("第 3 位没取到 -> 报缺失（1、2 位允许空）", string.Join(",", BagCards.Missing(cards)) == "3");
     Check("没有第 3 位的条目也算缺失", BagCards.Missing(new[] { new BagCardData { Pos = 1, ItemId = 1, Sid = 1 } }).Contains(3));
 
-    foreach (var (w, h) in new[] { (1280f, 720f), (1920f, 1080f), (2560f, 1440f), (3840f, 2160f), (1600f, 1200f), (3440f, 1440f) })
+    var ammoB = new BagBlock("ammo", 513f, 258f, 0f, 0f);
+    var spareB = new BagBlock("spare", 486f, 175f, 0.5f, 1f);
+    foreach (var (w, h) in new[] { (1280f, 720f), (1920f, 1080f), (2560f, 1440f), (3840f, 2160f), (1600f, 1200f), (3440f, 1440f), (2400f, 1080f) })
     {
-        var pl = PageLayout.Compute(w, h);
-        Check($"自绘页版式 {w:0}x{h:0}：三卡等宽、互不重叠、都在页内、底栏不超 1/8 高", pl.Valid() && pl.Cards.Count == 3 && Math.Abs(pl.Cards[0].Card.W - pl.Cards[2].Card.W) < 1e-3f && pl.Footer.H <= h / 8f, pl.Describe());
-        Check($"自绘页 {w:0}x{h:0}：卡内各区不越出卡片，卡片不压底栏", pl.Cards.All(c => c.Card.Contains(c.Inscriptions) && c.Inscriptions.H > 80f * pl.Scale) && pl.Cards.All(c => !c.Card.Overlaps(pl.Footer)), pl.Describe());
+        var ar = BagArrange.Compute(w, h, ammoB, spareB);
+        Check($"版式 {w:0}x{h:0}：三卡等宽、互不重叠、在页内、在底部两块之上；底部两块不出屏、避开中间按钮、高不超 1/6", ar.Valid() && ar.CardX.Count == 3 && ar.Ammo.Rect.H <= h / 6f + 1e-3f, ar.Describe());
+        Check($"版式 {w:0}x{h:0}：卡等比缩放不放大、从左到右依次、左右对称；换枪按钮在 1、2 之间", ar.CardScale <= 1f && ar.CardX[0] < ar.CardX[1] && ar.CardX[1] < ar.CardX[2] && Math.Abs(ar.CardX[0] + ar.CardX[2]) < 1e-3f && Math.Abs(ar.ExchangeX - (ar.CardX[0] + ar.CardX[1]) / 2f) < 1e-3f, ar.Describe());
+        Check($"版式 {w:0}x{h:0}：弹药块在左下、备用武器块在右下，缩放相同且不放大", ar.Ammo.Rect.X < 0 && ar.Spare.Rect.X > 0 && ar.Ammo.Scale == ar.Spare.Scale && ar.Ammo.Scale <= 1f && ar.Ammo.Rect.Bottom >= -h / 2f && ar.Spare.Rect.Bottom >= -h / 2f, ar.Describe());
     }
 
-    var pg = PageLayout.Compute(1920f, 1080f);
-    Check("底栏：左弹药右备用武器槽，中间留出 >= 20% 宽给原版的灵气连接按钮", pg.Ammo.Right <= pg.Spare.Left && pg.Ammo.X < pg.Spare.X && pg.Spare.Left - pg.Ammo.Right >= pg.W * 0.2f && pg.Ammo.X < 0 && pg.Spare.X > 0);
-    Check("三张卡从左到右依次排列、左右对称", pg.Cards[0].Card.X < pg.Cards[1].Card.X && pg.Cards[1].Card.X < pg.Cards[2].Card.X && Math.Abs(pg.Cards[0].Card.X + pg.Cards[2].Card.X) < 1e-3f);
-    var (rh0, f0, s0) = pg.InscriptionRows(0, 300f);
-    var (rh3, f3, s3) = pg.InscriptionRows(3, 300f);
-    var (rh6, f6, s6) = pg.InscriptionRows(6, 300f);
-    var (rh20, f20, s20) = pg.InscriptionRows(20, 300f);
-    Check("铭刻行：没有时为 0；条数多时行高与字号缩小；放不下时截断而不溢出", s0 == 0 && rh3 > rh6 && f3 >= f6 && s3 == 3 && s6 == 6 && rh3 * s3 <= 300f + 1e-3f && rh6 * s6 <= 300f + 1e-3f && s20 < 20 && rh20 * s20 <= 300f + 1e-3f && f20 >= 9f * pg.Scale - 1e-3f, $"{rh3} {rh6} {s20}");
+    var a1080 = BagArrange.Compute(1920f, 1080f, ammoB, spareB);
+    Check("1920x1080：卡保持原尺寸比例（缩放 <= 1 且接近 1），上缘在原版 y=315", a1080.CardScale > 0.9f && Math.Abs(a1080.CardTop - 315f) < 3f, a1080.Describe());
+    Check("枢轴换算：弹药块左下枢轴、备用武器块上缘中点枢轴", Math.Abs(a1080.Ammo.X - a1080.Ammo.Rect.Left) < 1e-3f && Math.Abs(a1080.Ammo.Y - a1080.Ammo.Rect.Bottom) < 1e-3f && Math.Abs(a1080.Spare.X - a1080.Spare.Rect.X) < 1e-3f && Math.Abs(a1080.Spare.Y - a1080.Spare.Rect.Top) < 1e-3f);
+    Check("悬浮详情在备用武器块上方、不出屏", a1080.Popup.Y > a1080.Spare.Rect.Top && Math.Abs(a1080.Popup.X) + 257f <= 960f + 1e-3f);
+    var small = BagArrange.Compute(1280f, 720f, ammoB, spareB);
+    Check("小分辨率下整体等比缩小而不变形（卡缩放与宽高限制一致）", small.CardScale < 1f && small.CardRect(0).W / small.CardRect(0).H - BagArrange.CardW / BagArrange.CardH < 1e-3f);
 
     Check("元素：位标志换算", BagPage.ElementOf(1024) == Element.Fire && BagPage.ElementOf(512) == Element.Corrosion && BagPage.ElementOf(256) == Element.Thunder && BagPage.ElementOf(2048) == Element.Normal && BagPage.ElementOf(0) == Element.Normal && BagPage.ElementName(Element.Fire, true) == "火");
     Check("铭刻种类：双子 / 专属 / 稀有 / 普通 / 蚀刻", BagPage.KindOf("DoubleIns") == InsKind.Gemini && BagPage.KindOf("Exclusive") == InsKind.Exclusive && BagPage.KindOf("rare") == InsKind.Rare && BagPage.KindOf("Normal") == InsKind.Normal && BagPage.KindOf(null) == InsKind.Normal && BagPage.KindOf("Normal", true) == InsKind.Etch);

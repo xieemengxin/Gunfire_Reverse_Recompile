@@ -27,44 +27,49 @@
   只显示图标、名称、等级、描述与四个数字，另有 `Inscription_PCunit`(`PCInscription`) 与 `txt_exInscription1/2`（`ShowExInscription`，只显示天赋带来的额外铭刻文字），**没有铭刻列表**，也不显示元素。
 * 数据来源汇总：位置 → `Item.ItemManager.GetItemByPos(pos, heroID)`（`ItemObject`：`ItemID / SID / Shape / Pos`）→ `ItemPropCache.GetPropByItem(ItemID)`（`NewItemProp`）。弹药显示读 `NewItemProp.CurBullet / MaxBullet` 与背包弹药（`PackageBulletInfo_Logic`）。
 
-### 自绘武器页（`BagUi.Mode = always|auto|off`，缺省 always；`BagUiView.cs` / `BagUiModel.cs`）
+### 武器页新版式（`BagUi.WeaponPage = always|auto|off`，缺省 always；`BagUiView.cs` / `BagUiModel.cs`）
 
-放弃了"复制二号位卡 + 重排底部块"的改造做法（实机出现过"首次打开是原版"、布局被脚本改回等问题），改成**屏蔽原版、整页自绘**。
+历史：先做过"复制二号位卡 + 重排"（可用但底部块的位置被脚本改回），再做过"屏蔽原版整页自绘"（用户评价太丑、无法丢枪等交互丢失）。现在的做法：**一律用原版控件，只改位置与缩放**。
+（配置键从 `BagUi.Mode` 改名为 `BagUi.WeaponPage`：旧键在用户配置文件里存着 `auto`，会盖过新缺省，曾导致页面静默不出现。）
 
-**数据入口**（原版脚本怎么取就怎么取，`BagData`）：
+**做法**
+* 三张原版主武器卡（`PCPackageWeaponHead_Logic`）并排：位 1、2 是原版实例，位 3 是克隆的第三张。克隆流程：放进未激活的临时父节点 → 改名 `3` → 用反射补字段 → 挂回激活。
+  * 依据（IDA 反编译 `Awake`）：`m_SelfPos = int.Parse(节点名)`；`switch` 把 1/2/3 映射到 `m_PackPos = 10401/10402/10403`（**3 是明确支持的**）；
+    但 `m_SelfPos == 3` 时不去取 `m_WeaponInfo / m_NoInfo / m_Weaponlogo / m_WeaponName / btn`（只给 1、2 取），`setCurWeapon` 里要对它们 `SetActive` / `set_enabled`，会空引用。
+    所以激活前用反射把这五个字段补上（`BackGround`、`HasNull`、`BackGround/base_info/bg_logo/icon_logo` 的 Image、`BackGround/lay_packageinfo/txt_weaponname` 的 TMP、根上的 `M1Button`）；补不上就放弃克隆、保持原版并记日志。
+  * 标题：克隆卡的 `BackGround/title_info/img_title/txt`（"武器 II"）换成原版短卡同一节点的文字（"初始武器"），同字体同花纹。
+* 原版短卡 `PCPackageBaseWeapon_Logic`（节点 `3`）用 `CanvasGroup`（alpha 0、不挡射线、不可交互）屏蔽，不销毁、不停用。
+* 排布（`BagArrange`，离线测试覆盖 1280x720 … 3840x2160、4:3、21:9）：三张卡等宽等高，宽高以原版卡 530x660 为准，放不下时**整张卡等比缩放**（`localScale`，枢轴在上缘中点，上缘固定在原版 y=315 处）；
+  换枪按钮 `weapon_exchang` 放在 1、2 两卡之间原来的相对位置（卡上缘下 300）；`tips_1/tips_2` 跟着卡走。
+* 底部：弹药块 `bullet_section`（含"弹药"标题与三个弹种图标；节点 513x233，"弹药"标题骑在上沿外面，所以可见范围按 258 高算）与备用武器块 `lay_myth_weapon/extra_weapon_section`
+  （486x175，含"备用武器"标题）**原样缩小**：同一个缩放，高度 ≤ 页面高 1/6（1080 下约 0.70），弹药块贴左下、备用武器块贴右下，中间 20% 宽留给原版"灵气连接"按钮（不屏蔽、不移动），任何部分不出屏；
+  备用武器悬浮详情 `extra_weapon_show` 跟到槽上方并夹在屏内。这些块仍由原脚本驱动，我们只改位置与缩放；原脚本刷新（`RefreshByItemData` / `RefreshWeapon` 之后打标记）与每 0.25 秒的轮询都会重新核对。
+* 日志：`GFDIAG bag-data`（三把武器的 SID / 等级 / 铭刻数 / 弹药 / 备用槽，见下）、`GFDIAG bag-page built cards=3 parent=… 各块位置与缩放`、所有跳过 / 出错路径 `GFDIAG bag-page skip reason=…`；排版变化后 0.5 秒截图（`_bag`）。
+
+**数据入口**（`BagData`，用于诊断日志与工匠第 3 位；原版控件自己取数）：
 
 | 内容 | 入口 |
 |---|---|
-| 位置 -> 物品 | `Item.ItemManager.GetItemByPos(pos, heroID)`：`heroID==0` 时内部取 `HeroCtrlMgr.HeroID`，再查 `HeroItemInfoDict[hero].Pos2ItemID`（IDA 反编译确认）。位 1、2 主武器，位 3 初始武器，**11101..11103 = 备用（秘藏）武器槽**（`PC_Package_MythWeapon_Logic.InitTransform` 里槽节点名 "1/2/3" + 11100）。先用缺省键，取不到再试 `HeroCtrlMgr.GetHeroID()` |
-| 物品 -> 属性 | `ItemPropCache.GetPropByItem(ItemID)`（`NewItemProp`：`Grade Att Trajectory CrazyEff DebuffProb MaxBullet CurBullet AttSpeed ElementType Quality Inscription Enhance AddInscriptionTimes`） |
-| 名称 / 图标 | `ItemData.GetAvailableWeaponData(SID)`（`Name`、`IconID`）→ `PCWeaponInfoManager.GetSkinIconFromItemObject` → `IconData.GetIconData(id).IconPath` → `ItemUIFunction.SetImageSpriteByPath(Image, path)` |
-| 属性换算 | 与原版 `PCWeaponBaseTitle.CalculateNum`（IDA 反编译）一致：伤害 = `Trajectory*Att/100`（弹丸数 > 1 写成 `Att x 弹丸数`）、暴击倍率 = `CrazyEff/10000` 取一位小数、异常概率 = `DebuffProb/100`、弹匣 = `MaxBullet`；射速用原版的简化支路 `10000/(10000/AttSpeed + 1)`（原版有按弹匣与换弹时间的更细算法，数值可能略有出入） |
-| 铭刻 | `NewItemProp.Inscription`（6 槽，0 为空位）→ `inscriptionData.GetInscriptionData(SID)`：`Name / Desc / ItemType`（种类按 `PCInscriptionDefine.Normal/Rare/DoubleIns/Exclusive` 对照）；蚀刻按 `AddInscriptionTimes` 把末尾几条标为蚀刻（启发式） |
-| 弹药 | `ItemManager.GetBulletAmount(弹种 SID 4502/4503/4504, out 数量, out 上限)` |
-| 手持位 | `HeroEquipWeapon.CurPos` |
+| 位置 -> 物品 | `Item.ItemManager.GetItemByPos(clientPos, heroID)`：`heroID==0` 取 `HeroCtrlMgr.HeroID`，查 `HeroItemInfoDict[hero].Pos2ItemID`（IDA 确认）。**客户端装备位是 10400 + n**（`PackageDefine.POS_WEAPON_MAIN_A/B/BAODI = 10401/10402/10403`），备用（秘藏）武器槽 11101..11103；传 1/2/3 会读到空（上一版全读空的原因） |
+| 物品 -> 属性 | `ItemPropCache.GetPropByItem(ItemID)`（`NewItemProp`） |
+| 名称 / 图标 / 铭刻文本 | `ItemData.GetAvailableWeaponData`、`IconData.GetIconData`、`inscriptionData.GetInscriptionData` |
+| 弹药 / 手持位 | `ItemManager.GetBulletAmount(4502/4503/4504)`；`HeroEquipWeapon.CurPos`（客户端位，如 10403） |
 
-`GFDIAG bag-data` 日志（内容变化时记一条，纯 ASCII）：`hero=<读到数据用的键> cur=<手持位> pos1[sid= grade=等级+强化数 ins=铭刻数 named=取到文本的铭刻数 ele= q= icon= mag=]… ammo=… spare=…`。
-之前"读到 0"的原因：日志里那两次都是在局外 / 加载界面实例化背包时记的（那时没有任何武器数据，`位1..3: 空` 是真空），而旧实现的 `current` 指向那个会被销毁的面板、
-定时核对遇到 Unity 空对象就永远 return，局内真正打开的面板没有被处理。现在：每次 `OnEnable` 重新接管、定时器找不到面板时每秒用 `FindObjectOfType` 兜底、读不到时日志写明键。
+`GFDIAG bag-data` 格式：`hero=<键> cur=<手持位 1..3> pos1[sid= grade=等级+强化数 ins=铭刻数 named= ele= q= icon= mag=]… ammo=… spare=…`。
 
-**页面结构**（`PageLayout`，按页面实际尺寸排布，1280x720 到 3840x2160 都过离线测试）：
-* 挂在 `lay_package/lay_weapon` 下的全拉伸节点 `gfmod_bagpage`；屏蔽 `list_equip`、`bullet_section`、`extra_weapon_section`、`extra_weapon_show`（`CanvasGroup` alpha 0 + 不挡射线，不销毁，原脚本照常跑）。
-* 上方三张等宽卡（卡头 "1 一号位 / 2 二号位 / 3 初始武器"，手持的卡青色描边并标 [手持]）：图标、名称（品质色，自动缩字）、等级（+强化 ×N）、元素、5 行属性、铭刻列表（名称按种类着色，双子 / 蚀刻加标记，描述在名称下一行，每条自动缩字，放不下的截断并写 "+N"）；空位写"空"。
-* 底栏（高度 ≤ 页面高的 1/8）：左弹药（图标 + 数量/上限），右备用武器槽（三格图标）。
-* 美术：沿用游戏的图标精灵（`SetImageSpriteByPath`）与 TMP 字体，底板为纯色块（取不到精灵时图标退成淡色块并记日志）。
+**原版卡上的交互逐项结论**（IDA 查 `PCPackageWeaponHead_Logic` 的 `OnEnable / OnEnterInfo / OnQuitInfo / setCurWeapon / AddLongClickEvent / DeleteItem`、`DYSelect`、`PCPackageChangeWeapon`）：
 
-**原版卡上的操作逐项取舍**：
-
-| 操作 | 处理 |
-|---|---|
-| 交换一、二号位（`weapon_exchang` / 按键） | 一、二号位卡头加"换位 1↔2"按钮，**透传**：触发原版 `list_equip/weapon_exchang` 的 `Button.onClick`；原版热键绑定照常有效（原节点没销毁） |
-| 备用武器槽点击（`OnClickMythWeapon` → `C2GSItemContainerOp` 交换） | **透传**：触发原版 `extra_weapon_section/<槽号>` 的 `onClick` |
-| 长按弃枪（`DeleteItem`） | **暂不支持**（自绘页没有弃枪；原版热键仍能用，若原版绑定在被屏蔽的节点上则不可用，实机确认） |
-| 悬浮看铭刻详情 | 自绘卡里铭刻描述直接显示，不需要悬浮 |
-| 对比 | 背包里没有对比（对比是地面拾取卡 `pc_panel_weaponcontrast` 的功能），不涉及 |
-| 关闭 / 切页签 / Esc / Tab | 页面只是 `lay_weapon` 下的子节点，随原页签显隐；除按钮外所有 Image 都 `raycastTarget=false`，没有全屏对象 |
-
-刷新：挂在原版刷新回调 `PCPackageWeaponHead_Logic.RefreshByItemData`、`PackageBulletInfo_Logic.RefreshByItemData`、`PC_Package_MythWeapon_Logic.RefreshWeapon` 之后（打标记，下一帧重画），另有每 0.25 秒的轮询（签名不变不重画）。出错：还原原版并停止重试，直到下次打开。
+| 交互 | 原版机制 | 结论 |
+|---|---|---|
+| 位 1、2 卡：悬停 / 选中 / 点击 | 卡自己的 `M1Button` + `EventTriggerListener`（`OnEnterInfo/OnQuitInfo`）、`DYSelect`；射线目标是卡自身的 Image，随 `localScale` / 位置一起变换 | **保持**（只改 `RectTransform` 位置与 `localScale`，不动子节点与组件；缩放后射线区域随之缩放） |
+| 位 1、2 卡：丢弃（悬停时 `OnEnterInfo` 把 `StableKeybinding` 注册为 `SetRemoveState` / `DeleteItem`，按键后 `C2GSItemContainerOp`） | 逐卡 | **保持**（原版逻辑原样；用户反馈"没法丢武器"来自自绘页，现已回到原版卡） |
+| 交换一、二号位 | `PCPackageChangeWeapon.ExChange`（`weapon_exchang` 按钮 + 热键 `changeBtn`） | **保持**（按钮只移动 / 缩放；热键绑定在原节点上，不受影响） |
+| 手柄 / 键盘在卡之间导航 | `DYSelect` 的显式邻居（`AutoSetLeft/Right`） | **调整**：克隆卡创建后显式连 1↔2↔3（左右顺序 1→2→3，与新位置一致）；日志 `导航已连接` |
+| 第 3 张（初始武器）：选中、看详情 | 克隆自二号位卡，同样的 `M1Button` / `DYSelect` / 悬停 | **保持**（可选中、可看详情） |
+| 第 3 张：丢弃 | 同上会注册并发包 | **不支持（有意）**：Harmony 前缀让克隆卡的 `OnEnterInfo` / `SetRemoveState` / `DeleteItem` 直接返回，不注册热键、不出丢弃提示、不发包（逻辑层 `CFundamentalWeapon.ValidDrop`=0 本来也会拒绝）；原版短卡本来就没有丢弃 |
+| 弹药块（弹种图标悬停提示、满弹提示） | `PackageBulletInfo_Logic`、各 `bullet_item` 的 `UIEventEmitter` / `M1Button` | **保持**（只缩放 / 移动；缩放后悬停区域跟随） |
+| 备用武器槽（点击交换、悬停详情） | `PC_Package_MythWeapon_Logic.OnClickMythWeapon / OnEnterMythWeapon`（槽 `M1Button`） | **保持**；悬浮详情位置由我们在每次核对时移到槽上方（原脚本悬停时可能先摆回原位，最多 0.25 秒后被改正——看图确认） |
+| "灵气连接"按钮、页签切换、Esc / Tab 关闭 | 面板其它节点 | **不动**；我们不加任何全屏对象，被屏蔽的短卡不挡射线 |
 
 ## 2. 工匠（铭刻商店）
 
