@@ -59,6 +59,7 @@ def test_brawler_iron_shirt_and_press(game, finder_mod, tmp_path):
         cur[0] = FakeUnit(w, 6, 'monster', hp=100000)
         mod._on_hit(sk)                                      # 另一个敌人：再给一次
         mod._on_hit(Skill())                                 # 下一次施放：重新算
+        mod._on_hit(Skill(), guard=False)                    # 手炮（武器）：不算
         assert seen == [(20, 4.0)] * 3
     finally:
         fxm.victim, fxm.overshield = old_v, old_o

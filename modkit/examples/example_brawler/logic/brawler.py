@@ -81,8 +81,8 @@ FINALE = {                          # 终结技"毁天灭地"（形态内 Q，�
     "invulnerable": 6.0,                                               # 技能期间免伤、不可命中（敌方攻击判定直接略过你，怪物不选你）；技能结束即移除
 }
 PASSIVE = {                         # 英雄自带的两个被动（@passive，挂在 @hero(passives=) 上）
-    "guard_hit_shield": 20,         # 硬气功：形态内每个技能每命中一个敌人，得到这么多临时护盾（面板数；同一次施放对同一个敌人只算一次，
-                                    # 所以霰弹十几发打在一个敌人身上是 20，一拳打到三个敌人是 60）。0 = 关掉
+    "guard_hit_shield": 20,         # 硬气功：崩拳 / 砸地 / 冲天拳 / 毁天灭地每命中一个敌人，得到这么多临时护盾（面板数；同一次施放对同一个敌人只算一次，
+                                    # 一拳打到三个敌人是 60）。手炮是武器，不算。0 = 关掉
     "guard_on": "none",             # 另一种触发（按伤害事件、带内置冷却）："hurt" 受到伤害后 / "hit" 造成伤害后 / "both" / "none" 不用
     "guard_shield": 40,             # ↑ 那种触发给的临时护盾（面板数）
     "guard_time": 4.0,              # 临时护盾持续（秒）：到期收回没被打掉的部分（游戏的"过量护盾"：护盾上限与当前护盾同加，受伤先扣它）
@@ -135,9 +135,10 @@ def _att(skill, base):
     return int(base)
 
 
-def _on_hit(skill):
-    """形态内技能命中的共通效果：硬气功（每命中一个敌人得一份临时护盾）、"铁拳护体"恢复护盾（每次施放最多一次）。"""
-    if PASSIVE["guard_hit_shield"] > 0:
+def _on_hit(skill, guard=True):
+    """形态内技能命中的共通效果：硬气功（每命中一个敌人得一份临时护盾）、"铁拳护体"恢复护盾（每次施放最多一次）。
+    guard=False：这一下不算硬气功（手炮是武器，不是技能）。"""
+    if guard and PASSIVE["guard_hit_shield"] > 0:
         oVictim = fx.victim(skill)
         seen = skill.m_Cache.setdefault("gf_guard_hit", set())      # m_Cache 每次施放一份：同一次施放对同一个敌人只给一次
         key = getattr(oVictim, "m_ID", None)
@@ -314,7 +315,7 @@ class HandCannon:
         def Hit(cls, skill):
             k = cls.pellet_scale(skill)                # 这一发的距离衰减倍数（1 -> falloff）
             cls.deal(skill, _att(skill, skill.m_Cache["Att"] * CANNON["pellet_att"] * k))     # 按节点的 damage 结算（这里是武器伤害）
-            _on_hit(skill)
+            _on_hit(skill, guard=False)                # 手炮算武器：不触发硬气功
 
 
 @resource(id="rage", max=FINALE["rage_max"], gain={"damage": FINALE["rage_per_damage"], "kill": FINALE["rage_per_kill"]},
@@ -415,7 +416,7 @@ def _guard_when(kind):
 
 
 @passive(sid=18531, name={"SimpleCN": "硬气功", "TraditionCN": "硬氣功", "English": "Iron Shirt"},
-         desc={"SimpleCN": "变身后，技能每命中一个敌人获得 20 点临时护盾，持续 4 秒", "English": "In fist form, each enemy hit by a skill grants 20 temporary shield for 4 s"})
+         desc={"SimpleCN": "变身后，技能（不含手炮）每命中一个敌人获得 20 点临时护盾，持续 4 秒", "English": "In fist form, each enemy hit by a skill (hand cannon excluded) grants 20 temporary shield for 4 s"})
 class IronShirt:
     @on("took_damage", when=_guard_when("hurt"), cooldown=PASSIVE["guard_cooldown"], cooldown_group="guard")
     def hurt(cls, ctx):
