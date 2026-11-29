@@ -12,7 +12,7 @@ public static class SkillMath
     public const int MaxNodes = 16;
     public const int ChargeKey = 0x47460001;     // 节点数据 Dict 里的蓄力键（_skillspec.CHARGE_KEY）
     public const int ChargeScale = 1000;
-    public static readonly string[] Kinds = { "WinkPos", "DirectPos", "Timer" };
+    public static readonly string[] Kinds = { "WinkPos", "DirectPos", "Timer", "RayCast" };
     public static readonly string[] Steps = { "weapon_down", "weapon_up", "camera_shake", "fov", "jump", "hitstop" };
 
     /// <summary>节点要求上一个节点命中过才建（when = after_hit）。</summary>
@@ -52,6 +52,7 @@ public static class SkillMath
             if (!row.Hold && n.Charge.Count > 0) return $"节点 {i} 有蓄力区间但技能不是按住蓄力";
             if (n.Str.TryGetValue("when", out var when) && when != "after" && when != "after_hit") return $"节点 {i} 的 when '{when}' 不认识";
             if (i == 0 && NeedsHit(n)) return "第一个节点不能要求上一个节点命中";
+            if (i == 0 && n.Str.TryGetValue("center", out var c0) && c0 == "prev_end") return "第一个节点不能以上一个节点的终点为中心";
             foreach (var list in n.Show.Values)
             foreach (var st in list)
                 if (Array.IndexOf(Steps, st.Do) < 0) return $"表现步骤 '{st.Do}' 不认识";
@@ -61,7 +62,25 @@ public static class SkillMath
         foreach (var st in list)
             if (Array.IndexOf(Steps, st.Do) < 0) return $"表现步骤 '{st.Do}' 不认识";
         if (row.ChargeTime <= 0) return "charge_time 必须大于 0";
+        if (row.Charges < 1 || row.Charges > 20) return $"charges {row.Charges} 不在 1-20 内";
         return null;
+    }
+
+    /// <summary>充能技能当前可用格数：逻辑层下发的是全部格子的总剩余时间（一格冷却完接着下一格），可用 = 格数 - ceil(总剩余 / 每格冷却)。</summary>
+    public static int ChargesAvailable(double totalRemaining, double perCharge, int charges)
+    {
+        if (charges <= 1) return totalRemaining > 0.01 ? 0 : 1;
+        if (perCharge <= 0 || totalRemaining <= 0.01) return charges;
+        var used = (int)Math.Ceiling(totalRemaining / perCharge - 1e-6);
+        return Math.Max(0, Math.Min(charges, charges - used));
+    }
+
+    /// <summary>下一格还要多久（充能技能技能栏的遮罩 / 读秒）：总剩余对每格冷却取余（整除时为一整格）。</summary>
+    public static double NextChargeRemaining(double totalRemaining, double perCharge)
+    {
+        if (totalRemaining <= 0.01 || perCharge <= 0) return 0;
+        var r = totalRemaining % perCharge;
+        return r < 0.01 ? perCharge : r;
     }
 
     /// <summary>技能栏冷却数字：10 秒以上取整，10 秒以内一位小数，没在冷却返回空。</summary>

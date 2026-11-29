@@ -302,6 +302,14 @@ sealed class SkillRun
                 c = d;
                 break;
             }
+            case "RayCast":
+            {
+                var r = new RayCastCartoon();
+                r.m_InitSuccessAct = (Il2CppSystem.Action<int>)(Action<int>)(_ => Guard("InitSuccess", i, () => EnableRay(i, n, r)));
+                r.m_HitStaticAct = (Il2CppSystem.Action)(Action)(() => SkillDiag.Log($"skill-hitstatic-{Row.Sid}-{i}", $"skill node hit-static sid={Row.Sid} node={i}", 10));
+                c = r;
+                break;
+            }
             case "Timer":
             {
                 var t = new TimerCartoon();
@@ -383,22 +391,49 @@ sealed class SkillRun
 
     void EnableDirect(int i, SkillNodeRow n, DirectPosCartoon d)
     {
-        var args = Args(V(n, "radius", 3));
+        var sector = n.Str.TryGetValue("shape", out var shp) && shp == "sector";
+        var args = sector ? Args(V(n, "radius", 3), V(n, "height", 2), V(n, "angle", 90)) : Args(V(n, "radius", 3));   // 扇形两层都是 [半径, 高度, 全角]
+        var shape = sector ? GO_ENUM.ATT_SHAPE.ATT_SHAPE_SECTOR : GO_ENUM.ATT_SHAPE.ATT_SHAPE_SPHERE;
         if (Ctrl)
         {
             MarkCharge(d);                         // 先写：DirectPos 在 EnableCtrl 里当场检测、可能当场结束
             var dir = AimFlat();
             var center = CArgBase.CrtArgSelfPos(Skill);
-            if (n.Str.TryGetValue("center", out var cen) && cen == "front") center += dir * V(n, "offset");
-            SkillDiag.Log($"skill-init-{Row.Sid}-{i}", $"skill node InitSuccess sid={Row.Sid} node={i} kind=DirectPos ctrl=True radius={args[0]:0.00} charge={Charge:0.000}", 10);
+            n.Str.TryGetValue("center", out var cen);
+            if (cen == "front") center += dir * V(n, "offset");
+            else if (cen == "prev_end" && i > 0) center = CArgBase.GetEndPositionInCrt(Skill, i - 1);     // 上一个节点（m_SID = i-1）的终点：射线命中点 / 冲刺终点
+            SkillDiag.Log($"skill-init-{Row.Sid}-{i}", $"skill node InitSuccess sid={Row.Sid} node={i} kind=DirectPos ctrl=True shape={(sector ? "sector" : "sphere")} radius={args[0]:0.00} center={cen ?? "self"} charge={Charge:0.000}", 10);
             Steps(n.Show, "start", $"node{i}");
-            d.EnableCtrl(Skill, center, center + dir, args, GO_ENUM.ATT_SHAPE.ATT_SHAPE_SPHERE, Target(n), Flag(n, "pierce_static"), false,
+            d.EnableCtrl(Skill, center, center + dir, args, shape, Target(n), Flag(n, "pierce_static"), false,
                          GO_ENUM.EXT_CHECK.CRT_EXTCHECK_NONE, false, 0);
         }
         else
         {
             Steps(n.Show, "start", $"node{i}");
-            d.EnableShow(Skill, args, GO_ENUM.ATT_SHAPE.ATT_SHAPE_SPHERE, Target(n), Flag(n, "pierce_static"), false, false, 0);
+            d.EnableShow(Skill, args, shape, Target(n), Flag(n, "pierce_static"), false, false, 0);
+        }
+    }
+
+    const float RaySpeed = 500f;      // 与逻辑层 _skill.RAY_SPEED 同值；命中扫描（CRT_EXTCHECK_ONE_DISTANCE）一帧打完
+
+    void EnableRay(int i, SkillNodeRow n, RayCastCartoon r)
+    {
+        var pierce = (int)Math.Round(V(n, "pierce", 0));
+        var dist = V(n, "distance", 60);
+        var radius = V(n, "radius", 0);
+        if (Ctrl)
+        {
+            MarkCharge(r);
+            var start = CArgBase.GetCameraCenterPosition(Skill, r);
+            var end = CArgBase.GetSceneCenterPosition(Skill, r, false);
+            Steps(n.Show, "start", $"node{i}");
+            r.EnableCtrl(Skill, start, start, end, pierce, dist, RaySpeed, Target(n), null, 0f, null, 0f, radius, 0f, 0, GO_ENUM.EXT_CHECK.CRT_EXTCHECK_ONE_DISTANCE);
+            SkillDiag.Log($"skill-init-{Row.Sid}-{i}", $"skill node InitSuccess sid={Row.Sid} node={i} kind=RayCast ctrl=True dist={dist:0.0} pierce={pierce}", 10);
+        }
+        else
+        {
+            Steps(n.Show, "start", $"node{i}");
+            r.EnableShow(Skill, pierce, dist, RaySpeed, Target(n), null, 0f, null, 0f, radius, 0f, 0, GO_ENUM.EXT_CHECK.CRT_EXTCHECK_ONE_DISTANCE);
         }
     }
 

@@ -11,3 +11,7 @@ class DirectPosCartoon(CBaseCartoon):
 
 class WinkPosCartoon(CBaseCartoon):
     pass
+
+
+class RayCastCartoon(CBaseCartoon):
+    pass

@@ -71,6 +71,13 @@ class Pugilist:
 | `WinkPos` 冲刺 | `distance`\*（必填，0.5–30 米）、`speed`\*（20）、`radius`\*（1.2）、`shape`（`sphere` / `line`）、`target`（`enemy` / `all`）、`stop_on_hit`（False：True 时撞到第一个敌人就停在它面前）、`up_speed`（0）、`acceleration`（1）、`decrease`（2） | `(0, speed, [radius], [], dashshape, acceleration, decrease, targettype, hitOver, False, upSpeed)`：读客户端的 `End`，登记冲刺校验 `DashCtrlCheck`，沿路径的 `Ray` 每个受击者调一次 `Hit` | `(skill, 自身 + 准星水平方向 × distance, 0, speed, [radius], [], shape, acc, dec, target, hitOver, False, upSpeed, False, 0)` |
 | `DirectPos` 球形检测 | `radius`\*（3）、`center`（`self` / `front`）、`offset`\*（0，`front` 时在准星水平方向前方多远）、`target`、`pierce_static`（False） | `([radius], attshape=SPHERE, targettype, pierceStatic, explosion=False, multipleExplode=False)`：读 `Start / End / Ray` | `(skill, 球心, 球心 + 方向, [radius], SPHERE, target, pierce, False, EXT_NONE, False, 0)`，当场检测、当场结束 |
 | `Timer` 计时 | `time`（必填，秒）、`times`（1） | `(time × 100, times)`，不等客户端数据 | `(skill, time × 100, times)` |
+| `RayCast` 瞬发射线 | `distance`\*（60 米）、`radius`（0）、`pierce`（0）、`target` | `(pierce, distance, 500, targettype=, effect=0, radius=, flyover=0, passid=0)`：读客户端的 `Start / End / Ray`；命中敌人调 `Hit`，打到地形是 `HitStatic` | `(skill, 镜头中心, 镜头中心, 准星点, pierce, distance, 500, target, null, 0, null, 0, radius, 0, 0, CRT_EXTCHECK_ONE_DISTANCE)`：命中扫描，第一帧打完（原版 1331 是同一个节点但用飞行速度） |
+
+`DirectPos` 另有：`shape`（`sphere` / `sector`，扇形两层的参数都是 `[半径, 高度, 全角]`，方向是准星水平方向）、`angle`\*（90 度）、`height`（2 米）；
+`center` 多一个 `prev_end`：上一个节点的终点（客户端 `CArgBase.GetEndPositionInCrt(skill, 上一个节点的 m_SID)`：射线是命中点、没打中是最远处；冲刺是终点），逻辑层按客户端报的 `Start` 走，不用自己算。
+
+**充能**：`@skill(cooldown=0.8, charges=4, interval=0.33)` → `MaxCover = 4`、`ColdTime = 80`、`UseInterval = 33`。原版的 cover 机制就是"一格冷却完接着下一格"（`performcon.AddColdTime` 把每次使用往冷却队列后面追加一格），`UseInterval` 是两次使用的最小间隔，不用另写。
+客户端：逻辑层下发的是全部格子的总剩余时间（`CoolDownManager.GetTotalRemainTime`），可用格数 = 格数 − ceil(总剩余 / 每格冷却)，技能栏右下角显示格数；本地按格数与最小间隔决定能不能按，充能技能不等上一发结束（可以连发）。
 
 所有节点还有一个公共参数 `when`：`after`（缺省，上一个节点结束就建）或 `after_hit`（上一个节点命中过敌人才建，否则技能到此结束；两层同一规则，第一个节点不能用）。
 

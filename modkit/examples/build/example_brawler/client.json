@@ -22,6 +22,8 @@
       "cooldown": 6.0,
       "hold": true,
       "charge_time": 1.0,
+      "charges": 1,
+      "interval": 0.0,
       "forbid_rule": 1044,
       "show": {
         "start": [
@@ -71,7 +73,10 @@
             "radius": 2.5,
             "target": "enemy",
             "when": "after_hit",
-            "pierce_static": false
+            "angle": 90.0,
+            "height": 2.0,
+            "pierce_static": false,
+            "shape": "sphere"
           },
           "charge": {},
           "show": {
@@ -133,6 +138,8 @@
       "cooldown": 10.0,
       "hold": false,
       "charge_time": 1.0,
+      "charges": 1,
+      "interval": 0.0,
       "forbid_rule": 1044,
       "show": {
         "start": [
@@ -158,8 +165,11 @@
             "center": "self",
             "radius": 6.0,
             "target": "enemy",
+            "angle": 90.0,
+            "height": 2.0,
             "offset": 0.0,
             "pierce_static": false,
+            "shape": "sphere",
             "when": "after"
           },
           "charge": {},
@@ -195,6 +205,8 @@
       "cooldown": 8.0,
       "hold": false,
       "charge_time": 1.0,
+      "charges": 1,
+      "interval": 0.0,
       "forbid_rule": 0,
       "show": {
         "start": [
@@ -215,7 +227,10 @@
             "offset": 1.8,
             "radius": 2.2,
             "target": "enemy",
+            "angle": 90.0,
+            "height": 2.0,
             "pierce_static": false,
+            "shape": "sphere",
             "when": "after"
           },
           "charge": {},
@@ -258,13 +273,15 @@
         "English": "Fist Stance"
       },
       "desc": {
-        "SimpleCN": "收起枪械，进入拳法形态：右键崩拳、Shift 冲天拳、E 震击。再按 F（面前没有可交互对象时）退出。",
+        "SimpleCN": "收起枪械，进入拳法形态：左键手炮、右键崩拳、Shift 冲天拳、E 震击。再按 F（面前没有可交互对象时）退出。",
         "English": "Holster your guns and enter Fist Stance: RMB Collapsing Fist, Shift Skyward Fist, E Quake. Press F (with nothing to interact with) to leave."
       },
       "icon": null,
       "cooldown": 0.8,
       "hold": false,
       "charge_time": 1.0,
+      "charges": 1,
+      "interval": 0.0,
       "forbid_rule": 1044,
       "show": {},
       "nodes": [
@@ -275,6 +292,75 @@
           "params": {
             "time": 0.25,
             "times": 1,
+            "when": "after"
+          },
+          "charge": {},
+          "show": {}
+        }
+      ]
+    },
+    {
+      "sid": 9091,
+      "key": null,
+      "name": {
+        "SimpleCN": "手炮",
+        "TraditionCN": "手炮",
+        "English": "Hand Cannon"
+      },
+      "desc": {
+        "SimpleCN": "拳法形态下的左键：瞬发一炮，命中点爆炸，炸开周围的敌人。4 发充能，逐发恢复。",
+        "English": "Fist Stance LMB: an instant shot that explodes at the impact point and blows nearby enemies away. 4 charges, refilled one by one."
+      },
+      "icon": null,
+      "cooldown": 0.8,
+      "hold": false,
+      "charge_time": 1.0,
+      "charges": 4,
+      "interval": 0.33,
+      "forbid_rule": 1044,
+      "show": {
+        "start": [
+          {
+            "do": "camera_shake",
+            "amp": [
+              0.0,
+              0.0,
+              1.5
+            ],
+            "speed": 20.0,
+            "time": 0.08,
+            "delay": 0.0
+          }
+        ]
+      },
+      "nodes": [
+        {
+          "index": 0,
+          "name": "Shot",
+          "kind": "RayCast",
+          "params": {
+            "distance": 60.0,
+            "target": "enemy",
+            "pierce": 0,
+            "radius": 0.0,
+            "when": "after"
+          },
+          "charge": {},
+          "show": {}
+        },
+        {
+          "index": 1,
+          "name": "Blast",
+          "kind": "DirectPos",
+          "params": {
+            "center": "prev_end",
+            "radius": 3.0,
+            "target": "enemy",
+            "angle": 90.0,
+            "height": 2.0,
+            "offset": 0.0,
+            "pierce_static": false,
+            "shape": "sphere",
             "when": "after"
           },
           "charge": {},
@@ -296,6 +382,10 @@
         "LeftShift": {
           "skill": 9083,
           "fallback": "vanilla"
+        },
+        "Mouse0": {
+          "skill": 9091,
+          "fallback": "swallow"
         },
         "Mouse1": {
           "skill": 9081,

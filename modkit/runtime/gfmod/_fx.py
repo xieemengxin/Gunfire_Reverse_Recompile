@@ -185,12 +185,13 @@ def falloff_factor(vCenter, vPos, radius, far):
 
 
 def knockback(skill_or_attacker, victim=None, dir=None, distance=6.0, time=0.4, lift=0.0, stun=0.3,
-              wall_att=0, wall_stun=0.6, falloff=None, anim=True):
+              wall_att=0, wall_stun=0.6, falloff=None, anim=True, away_from=None):
     """击退：在 @skill 节点的 Hit 里调用（victim 缺省为当前命中的目标）。
     dir：水平方向 (x, y, z)，缺省取这次施放最近节点的方向（冲刺 / 出拳方向），再没有就从施放者指向目标。
     distance / time：推出去的距离（米）与用时（秒）；lift：低弧线上抛的高度（米，0 不抛）；stun：推完后的硬直（秒）。
     wall_att：途中撞墙时追加的伤害（PerformDamage 的 Att，0 不加）；wall_stun：撞墙后再硬直多久。
-    falloff：(中心点, 半径, 边缘系数)：离中心越远推得越近（主目标最远）。生效返回 True，免疫 / 推不动返回 False。"""
+    falloff：(中心点, 半径, 边缘系数)：离中心越远推得越近（主目标最远）。away_from：给一个点时沿"点 -> 目标"推（爆炸向外推）。
+    生效返回 True，免疫 / 推不动返回 False。"""
     check_knock_args(distance, time, lift, stun, wall_att, wall_stun)
     oGame, iAttack, oVictim = _resolve(skill_or_attacker, victim)
     iVid = getattr(oVictim, 'm_ID', victim)
@@ -201,6 +202,8 @@ def knockback(skill_or_attacker, victim=None, dir=None, distance=6.0, time=0.4, 
     oSkill = skill_or_attacker if hasattr(skill_or_attacker, 'm_Update') else None
     vPos = oVictim.GetPos()
     vDir = _flat(dir)
+    if vDir is None and away_from is not None:
+        vDir = _flat((vPos[0] - away_from[0], 0, vPos[2] - away_from[2]))
     if vDir is None and oSkill is not None:
         from . import _skill
         vDir = _flat(_skill.direction_of(oSkill))

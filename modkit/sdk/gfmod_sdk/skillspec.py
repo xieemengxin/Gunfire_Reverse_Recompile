@@ -89,12 +89,21 @@ PRIMITIVES = {
         'acceleration': ('float', 1.0, False, (0.0, 10.0)),
         'decrease': ('float', 2.0, False, (0.0, 10.0)),
     },
-    'DirectPos': {                                 # 瞬时范围检测（球），命中的每个目标调一次 Hit
+    'DirectPos': {                                 # 瞬时范围检测（球 / 扇形），命中的每个目标调一次 Hit
         'radius': ('float', 3.0, True, (0.1, 20.0)),
-        'center': ('enum', 'self', False, ('self', 'front')),
-        'offset': ('float', 0.0, True, (0.0, 20.0)),          # center=front 时，球心在准星水平方向前方多远
+        'shape': ('enum', 'sphere', False, ('sphere', 'sector')),
+        'angle': ('float', 90.0, True, (1.0, 360.0)),         # 扇形全角（度）
+        'height': ('float', 2.0, False, (0.1, 20.0)),         # 扇形高度（米）
+        'center': ('enum', 'self', False, ('self', 'front', 'prev_end')),   # prev_end：上一个节点的终点（射线命中点 / 冲刺终点）
+        'offset': ('float', 0.0, True, (0.0, 20.0)),          # center=front 时，中心在准星水平方向前方多远
         'target': ('enum', 'enemy', False, ('enemy', 'all')),
         'pierce_static': ('bool', False, False, None),
+    },
+    'RayCast': {                                   # 瞬发射线（命中扫描）：从镜头中心朝准星，第一帧打完；命中敌人调 Hit，打到地形算命中点
+        'distance': ('float', 60.0, True, (1.0, 200.0)),
+        'radius': ('float', 0.0, False, (0.0, 3.0)),          # 射线粗细（0 = 细射线）
+        'pierce': ('int', 0, False, (0, 10)),                 # 穿透几个敌人
+        'target': ('enum', 'enemy', False, ('enemy', 'all')),
     },
     'Timer': {                                     # 计时：每 time 秒调一次 Trigger，共 times 次；用来延时、维持技能
         'time': ('float', None, False, (0.04, 30.0)),

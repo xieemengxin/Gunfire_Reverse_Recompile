@@ -21,7 +21,7 @@ _HERO_PARAMS = ("sid", "base", "name", "desc", "skills", "start_weapon", "extra_
 _MODE_PARAMS = ("id", "enter", "keys", "exit_key", "forbid", "show")   # 与运行时 gfmod.mode 的参数次序相同
 _LEVEL_PARAMS = ("id", "map", "rooms", "layer", "slot", "weight", "exclusive", "like", "info", "topology", "name", "insert_before")
 _GAME_MAP_PARAMS = ("id", "dir")
-_SKILL_PARAMS = ("sid", "key", "name", "cooldown", "desc", "icon", "hold", "charge_time")   # 与运行时 gfmod.skill 的参数次序相同
+_SKILL_PARAMS = ("sid", "key", "name", "cooldown", "desc", "icon", "hold", "charge_time", "charges", "interval")   # 与运行时 gfmod.skill 的参数次序相同
 _EXTRA_KEY_RESERVED = ("W", "A", "S", "D", "E", "Q", "R", "F")      # 与运行时 _hero.EXTRA_KEY_RESERVED / 加载器同值
 _EXTRA_KEY_RE = re.compile(r"^([A-Z]|F([1-9]|1[0-2])|Mouse[3-6]|Keypad[0-9]|Alpha[5-9])$")
 _NODE_RE = re.compile(r"^Node([0-9]+)$")
@@ -437,6 +437,12 @@ def _skill(call, cls, path, lineno):
     charge_time = args.get("charge_time", 1.0)
     if isinstance(charge_time, bool) or not isinstance(charge_time, (int, float)) or not 0.1 <= charge_time <= 10:
         raise DeclarationError(path, lineno, "skill 的 charge_time 必须是 [0.1, 10] 内的秒数")
+    charges = args.get("charges", 1)
+    if not _is_int(charges) or not 1 <= charges <= 20:
+        raise DeclarationError(path, lineno, "skill 的 charges 必须是 [1, 20] 内的整数（充能格数）")
+    interval = args.get("interval", 0.0)
+    if isinstance(interval, bool) or not isinstance(interval, (int, float)) or not 0 <= interval <= 10:
+        raise DeclarationError(path, lineno, "skill 的 interval 必须是 [0, 10] 内的秒数（两次使用的最小间隔）")
     icon = args.get("icon")
     if icon is not None and (not isinstance(icon, str) or not icon.lower().endswith(".png")):
         raise DeclarationError(path, lineno, "skill 的 icon 必须是 mod 目录里的 PNG 路径（相对 mod 根目录）")
@@ -466,6 +472,8 @@ def _skill(call, cls, path, lineno):
         raise DeclarationError(path, lineno, "skill %d 至少要有一个节点（继承 node.WinkPos / node.DirectPos / node.Timer 的内部类）" % sid)
     if len(nodes) > S.MAX_NODES:
         raise DeclarationError(path, lineno, "skill %d 最多 %d 个节点" % (sid, S.MAX_NODES))
+    if nodes[0]["params"].get("center") == "prev_end":
+        raise DeclarationError(path, nodes[0]["lineno"], "skill %d 的第一个节点不能写 center=\"prev_end\"（它前面没有节点）" % sid)
     if nodes[0]["params"].get("when") == "after_hit":
         raise DeclarationError(path, nodes[0]["lineno"], "skill %d 的第一个节点不能写 when=\"after_hit\"（它前面没有节点）" % sid)
     if not hold:
@@ -491,6 +499,8 @@ def _skill(call, cls, path, lineno):
         "cooldown": float(cooldown),
         "hold": hold,
         "charge_time": float(charge_time),
+        "charges": charges,
+        "interval": float(interval),
         "forbid_rule": forbid,
         "show": show,
         "nodes": nodes,

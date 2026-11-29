@@ -3,7 +3,8 @@
 #   右键 = 崩拳（按住蓄力、松开冲拳：冲刺命中第一个敌人即停 -> 拳击把面前的敌人沿出拳方向打飞）
 #   Shift = 冲天拳（前方命中的敌人被击飞，自己跃起）；冲天拳冷却中时 Shift 交还原版冲刺
 #   E = 震击（以自身为中心的范围推开；"砸地"做好后替换）
-#   左键 = 手炮、Q = 终结技：后续批次加入（目前形态内这两个键只是不交给原版）
+#   左键 = 手炮（瞬发命中扫描 + 命中点爆炸；4 发充能、逐发恢复，最小间隔 0.33 秒）
+#   Q = 终结技：后续批次加入（目前形态内 Q 只是不交给原版）
 # 形态外：E 只有"变身"，Q 被吃掉（外壳英雄 205 的原版 E / Q 不可用）。
 # 英雄借太子（205）的壳：模型、职业沿用 205（自有英雄壳与职业是后续步骤）。所有技能都是 @skill 从零写的，不以任何原版技能为底。
 #
@@ -35,6 +36,12 @@ FIST = {
     "fov_punch": -7.0,                # 命中瞬间 FOV 变化（度，负数是往前冲的感觉），随后回弹
 }
 SHIFT = {"cooldown": 0.8}           # 变身 / 退出的切换技能
+CANNON = {                          # 手炮（形态内左键）：4 发充能，逐发恢复
+    "charges": 4, "recover": 0.8, "interval": 0.33,   # 格数、每格恢复（秒）、最小间隔（秒，约每秒 3 发）
+    "distance": 60.0,                                 # 射程（米）
+    "direct_att": 1.0, "blast_att": 0.7,              # 直击 / 爆炸伤害 = 技能 Att x 倍数
+    "blast_radius": 3.0, "blast_knock": 3.0,          # 爆炸半径、把周围敌人向外推多远（米）
+}
 QUAKE = {"cooldown": 10.0, "radius": 6.0, "knock_distance": 5.0, "knock_time": 0.35, "stun": 0.5}
 SKYWARD = {"cooldown": 8.0, "radius": 2.2, "offset": 1.8, "jump_height": 2.5, "launch_height": 3.5, "launch_time": 1.0}
 
@@ -127,9 +134,36 @@ class SkywardFist:
         time = 0.6
 
 
+@skill(sid=9091, cooldown=CANNON["recover"], charges=CANNON["charges"], interval=CANNON["interval"],
+       name={"SimpleCN": "手炮", "TraditionCN": "手炮", "English": "Hand Cannon"},
+       desc={"SimpleCN": "拳法形态下的左键：瞬发一炮，命中点爆炸，炸开周围的敌人。4 发充能，逐发恢复。",
+             "English": "Fist Stance LMB: an instant shot that explodes at the impact point and blows nearby enemies away. 4 charges, refilled one by one."})
+class HandCannon:
+    m_BaseAttrData = {"Att": 40000}
+    show = {"start": [{"do": "camera_shake", "time": 0.08, "speed": 20.0, "amp": [0.0, 0.0, 1.5]}]}
+
+    class Shot(node.RayCast):                          # 命中扫描：第一帧打完，打中敌人调 Hit；打到地形也有命中点
+        distance = CANNON["distance"]
+        target = "enemy"
+
+        @classmethod
+        def Hit(cls, skill):
+            cl_action.PerformDamage(skill, {"Att": int(skill.m_Cache["Att"] * CANNON["direct_att"])})
+
+    class Blast(node.DirectPos):                       # 在射线终点（命中点，没打中就是最远处）爆炸
+        center = "prev_end"
+        radius = CANNON["blast_radius"]
+        target = "enemy"
+
+        @classmethod
+        def Hit(cls, skill):
+            cl_action.PerformDamage(skill, {"Att": int(skill.m_Cache["Att"] * CANNON["blast_att"])})
+            fx.knockback(skill, away_from=cls.origin(skill), distance=CANNON["blast_knock"], time=0.25, stun=0.2, lift=0.4)
+
+
 @skill(sid=9090, cooldown=SHIFT["cooldown"],
        name={"SimpleCN": "拳法形态", "TraditionCN": "拳法形態", "English": "Fist Stance"},
-       desc={"SimpleCN": "收起枪械，进入拳法形态：右键崩拳、Shift 冲天拳、E 震击。再按 F（面前没有可交互对象时）退出。",
+       desc={"SimpleCN": "收起枪械，进入拳法形态：左键手炮、右键崩拳、Shift 冲天拳、E 震击。再按 F（面前没有可交互对象时）退出。",
              "English": "Holster your guns and enter Fist Stance: RMB Collapsing Fist, Shift Skyward Fist, E Quake. Press F (with nothing to interact with) to leave."})
 class FistStanceToggle:                               # 形态的 enter 切换技能：逻辑层按当前状态进入 / 退出
     class Settle(node.Timer):
@@ -138,7 +172,7 @@ class FistStanceToggle:                               # 形态的 enter 切换�
 
 @mode(id="fist", enter=9090, exit_key="F",
       forbid=["fire", "reload", "switch_weapon", "aim", "weapon_skill", "grenade", "drop_weapon"],
-      keys={"Mouse1": 9081, "LeftShift": {"skill": 9083, "fallback": "vanilla"}, "E": 9082},
+      keys={"Mouse0": 9091, "Mouse1": 9081, "LeftShift": {"skill": 9083, "fallback": "vanilla"}, "E": 9082},
       show={"enter": [{"do": "weapon_down", "time": 0.15}, {"do": "fov", "delta": -4.0, "time": 0.15, "back": 0.2}],
             "exit": [{"do": "weapon_up", "time": 0.25}]})
 class FistStance:

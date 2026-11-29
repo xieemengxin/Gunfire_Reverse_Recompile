@@ -198,6 +198,18 @@ static class SkillInput
         catch { return row.Cooldown; }
     }
 
+    static readonly Dictionary<int, float> lastFire = new();
+
+    public static double TotalRemaining(SkillRow row)
+    {
+        try { return CoolDownManager.Get?.GetTotalRemainTime(HeroCtrlMgr.HeroID, row.Sid, 0) ?? 0; }
+        catch { return Remaining(row); }
+    }
+
+    /// <summary>当前可用格数（不是充能技能时 0 或 1）。</summary>
+    public static int ChargesLeft(SkillRow row) =>
+        row.Charges > 1 ? SkillMath.ChargesAvailable(TotalRemaining(row), row.Cooldown, row.Charges) : (Remaining(row) > 0.01 ? 0 : 1);
+
     /// <summary>这个绑定的技能此刻能不能放（原版入口在没收到本帧决定时也用它）。</summary>
     public static bool CanFire(SkillBinding b, out string why)
     {
@@ -205,8 +217,9 @@ static class SkillInput
         if (b.Row == null) { why = "no-skill"; return false; }
         why = Blocked();
         if (why != null) return false;
-        if (Remaining(b.Row) > 0.01) { why = "cooling"; return false; }
-        if (ModSkills.BusyLocal) { why = "busy"; return false; }
+        if (ChargesLeft(b.Row) <= 0) { why = "cooling"; return false; }
+        if (b.Row.Interval > 0 && lastFire.TryGetValue(b.Row.Sid, out var t) && Time.time - t < b.Row.Interval) { why = "interval"; return false; }
+        if (ModSkills.BusyLocal && b.Row.Charges <= 1) { why = "busy"; return false; }       // 充能技能（手炮）可以连发，不等上一发结束
         return true;
     }
 
@@ -293,7 +306,11 @@ static class SkillInput
             var skill = SkillManager.InitSkill(HeroCtrlMgr.HeroID, actNum, sid, performId, true, null, new SkillCusData(), 0, false, 0, false);
             pendingCharge.Remove(sid);
             SkillDiag.Log("skill-init-" + sid, $"skill InitSkill sid={sid} performId={performId} act={actNum} charge={ratio:0.000} result={(skill != null ? "ok" : "null (IsCanUseSkill refused: forbid / Enable / energy)")}", 20);
-            if (skill != null) ModeState.OnSkillFired(sid);       // enter 切换技能：先在本地切换（逻辑层的广播随后确认）
+            if (skill != null)
+            {
+                lastFire[sid] = Time.time;
+                ModeState.OnSkillFired(sid);       // enter 切换技能：先在本地切换（逻辑层的广播随后确认）
+            }
         }
         catch (Exception e)
         {
@@ -315,7 +332,7 @@ static class SkillBar
     {
         public SkillBinding B;
         public RectTransform Mask;
-        public Text Count, Key;
+        public Text Count, Key, Charges;
         public RectTransform Bar;
         public GameObject BarBack;
     }
@@ -334,9 +351,10 @@ static class SkillBar
 
             if (canvas == null) canvas = UiKit.NewOverlayCanvas("gfmod_skillbar", 5);
             var lang = ClientTables.CurrentLanguageCode();
-            for (var i = 0; i < SkillInput.Bindings.Count; i++)
+            var shown = SkillInput.Bindings.FindAll(x => x.Row != null);       // 只吃掉原版键的绑定（没有技能）不画
+            for (var i = 0; i < shown.Count; i++)
             {
-                var b = SkillInput.Bindings[i];
+                var b = shown[i];
                 var root = UiKit.NewRect(canvas.transform, "slot" + b.Row.Sid, new Vector2(Size, Size), Vector2.zero);
                 root.anchorMin = root.anchorMax = new Vector2(AnchorX, 0f);
                 root.pivot = new Vector2(0f, 0f);
@@ -360,7 +378,10 @@ static class SkillBar
                 bar.pivot = new Vector2(0f, 0.5f);
                 bar.anchoredPosition = new Vector2(-Size / 2, 0);
                 barBack.gameObject.SetActive(false);
-                slots.Add(new Slot { B = b, Mask = mask, Count = count, Key = key, Bar = bar, BarBack = barBack.gameObject });
+                Text charges = null;
+                if (b.Row != null && b.Row.Charges > 1)
+                    charges = UiKit.NewText(root, "charges", b.Row.Charges.ToString(), 16, new Color(0.6f, 0.95f, 1f), new Vector2(Size - 6, 18), new Vector2(0, -Size / 2 + 10), TextAnchor.LowerRight);
+                slots.Add(new Slot { B = b, Mask = mask, Count = count, Key = key, Charges = charges, Bar = bar, BarBack = barBack.gameObject });
             }
 
             canvas.gameObject.SetActive(false);
@@ -398,8 +419,24 @@ static class SkillBar
         if (!show) return;
         foreach (var s in slots)
         {
-            var rem = SkillInput.Remaining(s.B.Row);
-            var frac = (float)SkillMath.CooldownFraction(rem, SkillInput.Total(s.B.Row));
+            if (s.B.Row == null) continue;
+            double rem;
+            double total;
+            if (s.B.Row.Charges > 1)
+            {
+                var all = SkillInput.TotalRemaining(s.B.Row);
+                var left = SkillMath.ChargesAvailable(all, s.B.Row.Cooldown, s.B.Row.Charges);
+                rem = left > 0 ? 0 : SkillMath.NextChargeRemaining(all, s.B.Row.Cooldown);
+                total = s.B.Row.Cooldown;
+                if (s.Charges != null) s.Charges.text = left.ToString();
+            }
+            else
+            {
+                rem = SkillInput.Remaining(s.B.Row);
+                total = SkillInput.Total(s.B.Row);
+            }
+
+            var frac = (float)SkillMath.CooldownFraction(rem, total);
             s.Mask.sizeDelta = new Vector2(Size, Size * frac);
             s.Count.text = SkillMath.CooldownText(rem);
             var charging = s.B.State.Charging;

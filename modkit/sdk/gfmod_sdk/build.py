@@ -741,7 +741,8 @@ def build(src_dir, out_dir, compile_file=None):
     skills = [
         # 客户端那一半：节点图（种类、固定参数、蓄力区间、表现）、按键、冷却、图标。逻辑层回调（Hit 等）不进 client.json
         {"sid": d["sid"], "key": d["key"], "name": d["name"], "desc": d["desc"], "icon": d["icon"], "cooldown": d["cooldown"],
-         "hold": d["hold"], "charge_time": d["charge_time"], "forbid_rule": d["forbid_rule"], "show": d["show"],
+         "hold": d["hold"], "charge_time": d["charge_time"], "charges": d["charges"], "interval": d["interval"],
+         "forbid_rule": d["forbid_rule"], "show": d["show"],
          "nodes": [{"index": n["index"], "name": n["name"], "kind": n["kind"], "params": n["params"], "charge": n["charge"], "show": n["show"]}
                    for n in d["nodes"]]}
         for d in sorted((d for d in decls if d["kind"] == "skill"), key=lambda d: d["sid"])

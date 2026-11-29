@@ -127,6 +127,8 @@ public sealed class SkillRow
     public double Cooldown;                      // 秒（技能栏显示用；真正的冷却由逻辑层下发）
     public bool Hold;                            // 按住蓄力、松开释放
     public double ChargeTime = 1.0;              // 蓄满的秒数
+    public int Charges = 1;                      // 充能格数（MaxCover）
+    public double Interval;                      // 两次使用的最小间隔（秒）
     public int ForbidRule;                       // skillinfo.ForbidRule
     public Dictionary<string, List<SkillStep>> Show = new(StringComparer.Ordinal);   // start / end
     public List<SkillNodeRow> Nodes = new();
@@ -408,6 +410,8 @@ public static class ModScanner
             Cooldown = k.TryGetProperty("cooldown", out var cd) && cd.ValueKind == JsonValueKind.Number ? cd.GetDouble() : 0,
             Hold = k.TryGetProperty("hold", out var hold) && hold.ValueKind == JsonValueKind.True,
             ChargeTime = k.TryGetProperty("charge_time", out var ct) && ct.ValueKind == JsonValueKind.Number ? ct.GetDouble() : 1.0,
+            Charges = k.TryGetProperty("charges", out var cg) && cg.ValueKind == JsonValueKind.Number ? cg.GetInt32() : 1,
+            Interval = k.TryGetProperty("interval", out var iv) && iv.ValueKind == JsonValueKind.Number ? iv.GetDouble() : 0,
             ForbidRule = k.TryGetProperty("forbid_rule", out var fr) && fr.ValueKind == JsonValueKind.Number ? fr.GetInt32() : 0,
             ModDir = dir
         };

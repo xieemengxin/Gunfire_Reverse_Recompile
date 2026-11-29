@@ -14,11 +14,12 @@ from . import _tables
 
 SKILL_PKG = 'gfmods_gen.skill'
 OURS = '_gfmod'
-LOGIC_BASE = {'WinkPos': 'WinkPosCartoon', 'DirectPos': 'DirectPosCartoon', 'Timer': 'TimerCartoon'}
+LOGIC_BASE = {'WinkPos': 'WinkPosCartoon', 'DirectPos': 'DirectPosCartoon', 'Timer': 'TimerCartoon', 'RayCast': 'RayCastCartoon'}
 # 不许在技能类里覆盖的 CPerform 属性：类型、动作表由生成器决定
 FIXED_ATTRS = ('m_SID', 'm_PFType', 'm_ActionInfo', 'm_HaltActionInfo', 'm_EndActionInfo', 'm_ExtPerform', 'm_Name')
 SKIP_ATTRS = ('__dict__', '__weakref__', '__qualname__', '__module__', '__doc__')
 CACHE_KEY = '_gfmod'
+RAY_SPEED = 500.0            # 射线速度（客户端用命中扫描 CRT_EXTCHECK_ONE_DISTANCE，一帧打完；两层取同一个值）
 DIAG_MAX = 20
 
 g_DiagCount = {}
@@ -55,6 +56,10 @@ class Timer(Primitive):
     _gf_kind = 'Timer'
 
 
+class RayCast(Primitive):
+    _gf_kind = 'RayCast'
+
+
 class JumpCrash(Primitive):      # 预留
     _gf_kind = 'JumpCrash'
 
@@ -68,6 +73,7 @@ class NodeApi(object):
     WinkPos = WinkPos
     DirectPos = DirectPos
     Timer = Timer
+    RayCast = RayCast
     JumpCrash = JumpCrash
     JumpAttack = JumpAttack
 
@@ -138,6 +144,12 @@ def collect(decl):
     bHold = dMeta.get('hold', False)
     if not isinstance(bHold, bool):
         raise ValueError('skill %d: hold must be True or False' % iSID)
+    iCharges = dMeta.get('charges', 1)
+    if isinstance(iCharges, bool) or not isinstance(iCharges, int) or not 1 <= iCharges <= 20:
+        raise ValueError('skill %d: charges must be an integer in [1, 20], got %r' % (iSID, iCharges))
+    fInterval = dMeta.get('interval', 0.0)
+    if isinstance(fInterval, bool) or not isinstance(fInterval, (int, float)) or not 0 <= fInterval <= 10:
+        raise ValueError('skill %d: interval must be seconds in [0, 10], got %r' % (iSID, fInterval))
     fChargeTime = dMeta.get('charge_time', 1.0)
     if isinstance(fChargeTime, bool) or not isinstance(fChargeTime, (int, float)) or not 0.1 <= fChargeTime <= 10:
         raise ValueError('skill %d: charge_time must be seconds in [0.1, 10], got %r' % (iSID, fChargeTime))
@@ -167,6 +179,8 @@ def collect(decl):
         raise ValueError('skill %d: at most %d nodes' % (iSID, S.MAX_NODES))
     if lNodes[0]['fixed'].get('when') == 'after_hit':
         raise ValueError('skill %d: the first node cannot use when="after_hit"' % iSID)
+    if lNodes[0]['fixed'].get('center') == 'prev_end':
+        raise ValueError('skill %d: the first node cannot use center="prev_end"' % iSID)
     if not bHold:
         for dNode in lNodes:
             if dNode['charge']:
@@ -179,7 +193,8 @@ def collect(decl):
     if not isinstance(oBase, dict):
         raise ValueError('skill %d: m_BaseAttrData must be a dict' % iSID)
     decl['spec'] = {'nodes': lNodes, 'attrs': dAttrs, 'callbacks': dCallbacks, 'show': dShow,
-                    'cooldown': float(fCool), 'hold': bHold, 'charge_time': float(fChargeTime)}
+                    'cooldown': float(fCool), 'hold': bHold, 'charge_time': float(fChargeTime),
+                    'charges': iCharges, 'interval': float(fInterval)}
     return decl['spec']
 
 
@@ -241,7 +256,9 @@ def _remember_geo(oSkill, cls, dCartoon):
     try:
         dClient = getattr(oSkill, 'm_NetReceive', {}).get(dCartoon.get('ID'), {})
         vEnd = dClient.get('End')
-        if cls._gf_kind == 'WinkPos':
+        if cls._gf_kind == 'RayCast':
+            vStart = dClient.get('Start')
+        elif cls._gf_kind == 'WinkPos':
             oAttack = oSkill.GetAttack() if hasattr(oSkill, 'GetAttack') else None
             vStart = oAttack.GetPos() if oAttack is not None else None
         else:
@@ -272,8 +289,15 @@ def _logic_args(sKind, dVals):
                                                  'targettype': iTarget, 'hitOver': dVals['stop_on_hit'], 'bWaitOverTime': False,
                                                  'upSpeed': dVals['up_speed']}
     if sKind == 'DirectPos':
-        return ([dVals['radius']],), {'attshape': D.ATT_SHAPE_SPHERE, 'targettype': iTarget, 'pierceStatic': dVals['pierce_static'],
-                                      'explosion': False, 'multipleExplode': False}
+        if dVals.get('shape') == 'sector':
+            lArgs, iShape = [dVals['radius'], dVals['height'], dVals['angle']], D.ATT_SHAPE_SECTOR      # 两层都是 [半径, 高度, 全角]
+        else:
+            lArgs, iShape = [dVals['radius']], D.ATT_SHAPE_SPHERE
+        return (lArgs,), {'attshape': iShape, 'targettype': iTarget, 'pierceStatic': dVals['pierce_static'],
+                          'explosion': False, 'multipleExplode': False}
+    if sKind == 'RayCast':
+        return (dVals['pierce'], dVals['distance'], RAY_SPEED), {'targettype': iTarget, 'effect': 0, 'radius': dVals['radius'],
+                                                                'flyover': 0.0, 'passid': 0}
     return (int(round(dVals['time'] * 100)), dVals['times']), {}
 
 
@@ -435,7 +459,9 @@ def build(decl):
     D = _game('cl_commondefines')
     oPerformBase = _game('cl_perform.commonative').CPerform
     dAttrs = dict(dSpec['attrs'])
-    dBaseAttr = {'ColdTime': int(round(dSpec['cooldown'] * 100)), 'MaxCover': 1, 'UseInterval': 0, 'MinUseEnergy': 0}
+    # 充能：MaxCover 格，每格冷却 ColdTime（一格冷却完接着下一格），两次使用最少间隔 UseInterval（都是 1/100 秒）
+    dBaseAttr = {'ColdTime': int(round(dSpec['cooldown'] * 100)), 'MaxCover': dSpec['charges'], 'UseInterval': int(round(dSpec['interval'] * 100)),
+                 'MinUseEnergy': 0}
     dBaseAttr.update(dAttrs.pop('m_BaseAttrData', {}))
     dExtSyn = dict(getattr(oPerformBase, 'm_ExtSynAttr', {}) or {})
     dExtSyn.update(dAttrs.pop('m_ExtSynAttr', {}) or {})
@@ -528,5 +554,7 @@ def inspect_skill(sid):
     dInfo['name'] = oCls.m_Name
     dInfo['pf_type'] = getattr(oCls, 'm_PFType', None)
     dInfo['cold_time'] = oCls.m_BaseAttrData.get('ColdTime')
+    dInfo['charges'] = oCls.m_BaseAttrData.get('MaxCover')
+    dInfo['interval'] = oCls.m_BaseAttrData.get('UseInterval')
     dInfo['nodes'] = [{'sid': c.m_SID, 'id': S.node_id(c.m_SID), 'kind': c._gf_kind, 'name': c._gf_name} for c in node_classes(oMod)]
     return dInfo

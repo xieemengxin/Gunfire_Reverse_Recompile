@@ -768,6 +768,18 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
           !ResourceMsg.TryParse("gfmod:res:rage:101:100", out _, out _, out _) && !ResourceMsg.TryParse("gfmod:res:rage:5", out _, out _, out _) && !ResourceMsg.TryParse("gfmod:res:rage:1:0", out _, out _, out _));
 }
 
+// ---- 第②批：充能可用格数与下一格读秒 ----
+{
+    Check("充能：没在冷却 -> 全部可用；总剩余 1.0 秒、每格 0.8 秒 -> 用掉 2 格", SkillMath.ChargesAvailable(0, 0.8, 4) == 4 && SkillMath.ChargesAvailable(1.0, 0.8, 4) == 2 &&
+          SkillMath.ChargesAvailable(0.8, 0.8, 4) == 3 && SkillMath.ChargesAvailable(9, 0.8, 4) == 0 && SkillMath.ChargesAvailable(0.5, 1, 1) == 0 && SkillMath.ChargesAvailable(0, 1, 1) == 1);
+    Check("充能：下一格还要多久", Math.Abs(SkillMath.NextChargeRemaining(1.0, 0.8) - 0.2) < 1e-9 && Math.Abs(SkillMath.NextChargeRemaining(1.6, 0.8) - 0.8) < 1e-9 && SkillMath.NextChargeRemaining(0, 0.8) == 0);
+    var row = new SkillRow { Sid = 9091, Charges = 4, Nodes = { new SkillNodeRow { Index = 0, Kind = "RayCast" }, new SkillNodeRow { Index = 1, Kind = "DirectPos", Str = { ["center"] = "prev_end" } } } };
+    Check("射线 + 上一个节点终点：校验通过", SkillMath.Check(row) == null, SkillMath.Check(row));
+    row.Nodes.RemoveAt(0); row.Nodes[0].Index = 0;
+    Check("第一个节点不能以上一个节点的终点为中心", SkillMath.Check(row)?.Contains("终点") == true);
+    Check("充能格数越界", SkillMath.Check(new SkillRow { Sid = 9091, Charges = 30, Nodes = { new SkillNodeRow { Index = 0, Kind = "RayCast" } } })?.Contains("charges") == true);
+}
+
 void CopyDir(string from, string to)
 {
     Directory.CreateDirectory(to);

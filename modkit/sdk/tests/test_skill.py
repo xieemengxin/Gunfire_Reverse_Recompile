@@ -205,7 +205,7 @@ def test_build_icon_missing(tmp_path):
 def test_example_brawler_builds(tmp_path):
     build(os.path.join(MODKIT, "examples", "example_brawler"), tmp_path / "out", fake_compile)
     c = json.loads((tmp_path / "out" / "example_brawler" / "client.json").read_text(encoding="utf-8"))
-    assert [s["sid"] for s in c["skills"]] == [9081, 9082, 9083, 9090]
+    assert [s["sid"] for s in c["skills"]] == [9081, 9082, 9083, 9090, 9091]
     assert c["skills"][0]["hold"] and not c["skills"][1]["hold"]
     assert [n["kind"] for n in c["skills"][0]["nodes"]] == ["WinkPos", "DirectPos", "Timer"]
     assert c["skills"][2]["forbid_rule"] == 0
@@ -306,3 +306,27 @@ def test_mode_build_checks(tmp_path):
         build_mod(tmp_path / "b", {"logic/m.py": MODE_SRC.replace('"Mouse1": 9081', '"Mouse1": 9060'), "logic/a.py": attack})
     with pytest.raises(DeclarationError, match="重复"):
         build_mod(tmp_path / "c", {"logic/m.py": MODE_SRC + MODE_SRC.split("@mode")[0].split("@skill")[0] + "@mode" + MODE_SRC.split("@mode")[1].split("@hero")[0]})
+
+
+def test_batch2_raycast_sector_charges(tmp_path):
+    src = '''from gfmod import node, skill
+@skill(9091, name="手炮", cooldown=0.8, charges=4, interval=0.33)
+class Cannon:
+    class Shot(node.RayCast):
+        distance = 60
+    class Blast(node.DirectPos):
+        center = "prev_end"
+        shape = "sector"
+        angle = 45
+'''
+    d = read_declarations(w(tmp_path, src))[0]
+    assert d["key"] is None and d["charges"] == 4 and d["interval"] == 0.33
+    assert d["nodes"][0]["kind"] == "RayCast" and d["nodes"][0]["params"]["distance"] == 60.0 and d["nodes"][0]["params"]["pierce"] == 0
+    assert d["nodes"][1]["params"]["center"] == "prev_end" and d["nodes"][1]["params"]["shape"] == "sector" and d["nodes"][1]["params"]["height"] == 2.0
+    c = build_mod(tmp_path / "b", {"logic/c.py": src})
+    assert c["skills"][0]["charges"] == 4 and c["skills"][0]["interval"] == 0.33
+    assert "charges" in err(tmp_path, src.replace("charges=4", "charges=0"))
+    assert "interval" in err(tmp_path, src.replace("interval=0.33", "interval=-1"))
+    assert "prev_end" in err(tmp_path, src.replace("    class Shot(node.RayCast):\n        distance = 60\n", ""))
+    assert "没有按键" in str(pytest.raises(DeclarationError, build_mod, tmp_path / "c",
+                                          {"logic/c.py": src + '\nfrom gfmod import hero\n@hero(sid=540, base=205, name="x", extra_skills=[9091])\nclass H:\n    pass\n'}).value)

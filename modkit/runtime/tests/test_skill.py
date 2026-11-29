@@ -322,7 +322,7 @@ def test_example_brawler_boots_and_matches_sdk(game, finder_mod, tmp_path):
     mods = add_mods(tmp_path, finder_mod, [('example_brawler', _brawler_files())])
     st = game.gfmod._boot(session(mods))
     assert st['ok'], st['error']
-    assert st['skills'] == [9081, 9082, 9083, 9090] and st['heroes'] == [540] and st['modes'] == ['fist']
+    assert sorted(st['skills']) == [9081, 9082, 9083, 9090, 9091] and st['heroes'] == [540] and st['modes'] == ['fist']
     sys.path.insert(0, os.path.join(MODKIT, 'sdk'))
     try:
         extract = importlib.import_module('gfmod_sdk.extract')
@@ -603,3 +603,53 @@ def test_first_node_cannot_need_hit(game):
     declare_skill(game, nodes=[('Punch', 'DirectPos', {'when': 'after_hit'})])
     with pytest.raises(ValueError, match='first node'):
         apply(game)
+
+
+# ---- 第②批：射线、扇形、上一个节点终点、充能 ----
+
+def test_raycast_and_prev_end_and_sector(game):
+    declare_skill(game, nodes=[('Shot', 'RayCast', {'distance': 50.0, 'pierce': 1}),
+                               ('Blast', 'DirectPos', {'center': 'prev_end', 'radius': 3.0}),
+                               ('Cone', 'DirectPos', {'shape': 'sector', 'radius': 4.0, 'angle': 60.0, 'height': 2.5})])
+    apply(game)
+    oMod = module(game, 9081)
+    defs = importlib.import_module('cl_commondefines')
+    assert issubclass(oMod.CCartoon0, importlib.import_module('cl_perform.cartoon.defines').RayCastCartoon)
+    skill = FakeSkill(net={0: {'Start': (0, 1, 0), 'End': (0, 1, 10)}})
+    oMod.Action(skill)
+    cls, args, kw = skill.m_Shown[0]
+    assert args == (1, 50.0, 500.0) and kw['targettype'] == defs.OBJ_ENEMY and kw['radius'] == 0.0
+    assert oMod.CCartoon0.direction(skill) == (0.0, 0.0, 1.0)
+    oMod.CCartoon0.End(skill)
+    assert skill.m_Shown[1][1] == ([3.0],) and skill.m_Shown[1][2]['attshape'] == defs.ATT_SHAPE_SPHERE
+    oMod.CCartoon1.End(skill)
+    assert skill.m_Shown[2][1] == ([4.0, 2.5, 60.0],) and skill.m_Shown[2][2]['attshape'] == defs.ATT_SHAPE_SECTOR
+
+
+def test_charges_and_interval(game):
+    declare_skill(game, cooldown=0.8, attrs={}, nodes=[('Shot', 'RayCast', {})])
+    game.gfmod._registry.g_Decls[-1]['meta'].update({'charges': 4, 'interval': 0.33})
+    apply(game)
+    oCls = game.cl_perform.GetPerformModule(9081)
+    assert oCls.m_BaseAttrData['MaxCover'] == 4 and oCls.m_BaseAttrData['ColdTime'] == 80 and oCls.m_BaseAttrData['UseInterval'] == 33
+    info = importlib.import_module('gfmod._skill').inspect_skill(9081)
+    assert info['charges'] == 4 and info['interval'] == 33
+
+
+@pytest.mark.parametrize('meta,nodes,msg', [
+    ({'charges': 0}, None, 'charges'), ({'charges': 21}, None, 'charges'), ({'interval': -1}, None, 'interval'),
+    ({}, [('B', 'DirectPos', {'center': 'prev_end'})], 'prev_end'),
+    ({}, [('B', 'DirectPos', {'shape': 'cone'})], '之一'),
+    ({}, [('R', 'RayCast', {'pierce': 11})], '超出范围'),
+])
+def test_batch2_invalid(game, meta, nodes, msg):
+    declare_skill(game, nodes=nodes)
+    game.gfmod._registry.g_Decls[-1]['meta'].update(meta)
+    with pytest.raises(ValueError, match=msg):
+        apply(game)
+
+
+def test_knockback_away_from(game):
+    skill, m, snet = _knock_setup(game, pos=(0.0, 0.0, 3.0))
+    assert game.gfmod.fx.knockback(skill, away_from=(0.0, 0.0, 0.0), distance=3.0, time=0.25)
+    assert m.pushes[0][0] == (0.0, 0.0, 1.0)
