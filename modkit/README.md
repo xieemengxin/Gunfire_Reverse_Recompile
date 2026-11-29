@@ -194,7 +194,7 @@ class EtchedCannon:
 
 ## 创意工坊（游戏内 mod 管理，本地部分）
 
-主界面左侧菜单"设置"下面多一个"创意工坊"入口（克隆原版菜单按钮），全局热键 `Workshop.Hotkey`（缺省 F7，局内也能开）。面板左侧 mod 列表（序号 / 名称 / 版本 / 作者 / 状态），
+主界面左侧菜单"设置"下面多一个"创意工坊"入口（克隆原版菜单按钮），全局热键 `Workshop.OpenKey`（缺省 F6，局内也能开）。面板左侧 mod 列表（序号 / 名称 / 版本 / 作者 / 状态），
 右侧详情（描述、依赖、内容清单、预览图、错误原文），可启用 / 禁用单个或全部 mod（写 `BepInEx/gfmod/mods_enabled.json`，**重启游戏后生效**；依赖被禁用的 mod 随之不加载）。
 `mod.json` 可写 `name` / `description`（字符串或 `{语言: 文本}`）、`author`、`homepage`、`preview`（缺省 `preview.png`）。详见 [docs/workshop_ui.md](docs/workshop_ui.md)。
 

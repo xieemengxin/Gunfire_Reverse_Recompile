@@ -16,7 +16,7 @@ public static class Workshop
 {
     const string Reason = "gfmod_workshop";
 
-    public static KeyCode Hotkey = KeyCode.F7;
+    public static KeyCode Hotkey = KeyCode.F6;
     /// <summary>本次启动时生效的禁用集（扫描用的就是它）；与 NowDisabled 的差别就是"重启后生效"的变更。</summary>
     public static HashSet<string> StartupDisabled = new(StringComparer.Ordinal);
     public static HashSet<string> NowDisabled = new(StringComparer.Ordinal);
@@ -49,9 +49,9 @@ public static class Workshop
     {
         try
         {
-            var keyName = config.Bind("Workshop", "Hotkey", "F7", "创意工坊（mod 列表）的热键（UnityEngine.KeyCode 名）。").Value;
+            var keyName = config.Bind("Workshop", "OpenKey", "F6", "创意工坊（mod 列表）的热键（UnityEngine.KeyCode 名）。缺省 F6（F7 常被别的插件占用；旧键名 Hotkey 已弃用，不再读取）。").Value;
             if (Enum.TryParse<KeyCode>(keyName, true, out var key)) Hotkey = key;
-            else Plugin.L.LogWarning($"GFDIAG workshop bad-hotkey '{keyName}' -> F7");
+            else Plugin.L.LogWarning($"GFDIAG workshop bad-hotkey '{keyName}' -> F6");
             ModalInput.Install();
             var scan = Plugin.Scan;
             Diag($"init hotkey={Hotkey} mods={scan.All.Count} loaded={scan.Mods.Count} broken={scan.Broken.Count} ok={scan.Ok} disabled=[{string.Join(",", StartupDisabled)}]");

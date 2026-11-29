@@ -5,7 +5,7 @@
 
 ## 入口
 
-* **热键**：配置 `Workshop.Hotkey`（`BepInEx/config/gfmod.loader.cfg`，缺省 `F7`，UnityEngine.KeyCode 名）。大厅与局内都能开；再按一次或 Esc 关闭。
+* **热键**：配置 `Workshop.OpenKey`（`BepInEx/config/gfmod.loader.cfg`，缺省 `F6`——F7 常被别的插件占用；旧键 `Hotkey` 已弃用不再读取，UnityEngine.KeyCode 名）。大厅与局内都能开；再按一次或 Esc 关闭。
 * **主界面按钮**：大厅左侧竖排菜单（预制体 `res/uisteam/panel_prefabs/pc_panel_dialog_home`，包 `data1318`，节点 `right/…`：继续 / 开始 / 每日挑战 / 生存 / 图 / 角色 / 玩家信息 / 怪物信息 / `Setting_button` / 结束）。
   菜单项由布局组排位，所以**克隆 `Setting_button`、紧挨在它后面插入**，自动排进去，不遮挡原版元素。克隆后：
   * 克隆逻辑在 `WorkshopButtons.Clone`：`M1Button.onClick` 换成新的 `ButtonClickedEvent`（清掉克隆来的持久回调），回调 = 开关面板；`onEnter/onExit/onDown/onUp` 置空；
@@ -29,13 +29,14 @@
 
 ### 借用的原版部分（实话）
 
-* **按钮**：面板里的所有按钮（关闭、打开文件夹、全部启用 / 禁用、启用 / 禁用此 mod）同样克隆 `Setting_button`：面板里关掉 Animator、绝对定位、按宽度等比缩放，`index/Image`（暂停菜单里每项底下的黑色水墨笔触）常显当按钮底，文字米白 + 黑描边。局内没有大厅菜单可克隆时退回自绘（笔触精灵取过就用）。
-* **字体**：游戏的 TMP 中文字体（`UiKit.FindTmpFont`，优先 `NotoSerifSC-Medium SDF`）。入口按钮、面板全部文字都用它。
-* **入口按钮**：整个克隆自 `Setting_button`（`M1Button`、`Animator`、`CanvasGroup`、背景/选中装饰节点），保持原版菜单的位置、悬停动画与间距。
-* **标题 / 分隔线 / 配色**：标题用游戏字体的金色大字 + 深色描边，两侧细金线收在小菱形上（仿原版面板标题，如暂停菜单的"游戏暂停"）；整体半透明深蓝黑底 + 细金边；选中行左侧金色竖条。
-* **面板底板与选中高亮**：打算借 `Setting_button/desc`（悬停气泡）与 `index/Image`（选中装饰）的精灵；**目前面板底板仍是纯色**（预制体里 Image 的精灵引用在外部包里，离线读不出具体是什么图，
-  是否适合拉伸也不确定，所以只有选中行借用 `index/Image` 的精灵）。**没有克隆原版的整块面板**（设置面板脚本多、依赖其数据，克隆体一激活就会触发原版逻辑）。这一点用户可能评价"不够像原版"，
-  后续做法：实机用截图确认 `borrow bg=… bgType=…` 的日志后，把合适的九宫格精灵改成面板底板；或把 `res/uisteam/common_prefabs/window` 里的窗口框实例化进来。
+* **面板底板 / 列表底 / 按钮底**（取自 `workshop_sprites` 清单）：
+  * `UIbase`（边距 5,5,5,5，32x32，Sliced）——游戏通用的纯色九宫格底，界面里到处用；染成近黑深蓝（不透明）当面板本体，染亮一档当列表区与详情区的底，染金色当选中行。
+  * `btn_common2`（边距 33,29,34,29，200x60，Sliced）——游戏通用按钮底，所有面板按钮用它 + 我们自己的粗体 TMP 文字。
+  * 没有选 `bg_popup`（25,15,25,15，507x253）等带花纹的框：不知道长什么样，下一轮看截图再定。
+  * 面板外加全屏 80% 黑遮罩；金色细边与标题两侧金线 / 菱形是我们画的。
+* **字体**：游戏的 TMP 中文字体：正文 `NotoSerifSC-Medium SDF`，标题 / 名称 / 按钮 `NotoSerifSC-Black SDF`（粗体）。**不加描边**（实机上描边把标题字形吃成碎片）。
+* **入口按钮**：仍克隆 `Setting_button`（`M1Button`、`Animator`、`CanvasGroup`），保持原版菜单的位置、悬停动画与间距；文字米白粗体。面板内的按钮不再克隆菜单按钮（缩放后文字发虚）。
+* `borrow bg= highlight=` 日志仍会记 `Setting_button` 上的精灵名（`bg_graphunit` / `img_entranceindex`），仅供参考。
 
 ## 启用 / 禁用的生效规则
 
@@ -96,3 +97,15 @@
 ## 输入屏蔽（公共类）
 
 `loader/ModalInput.cs`：`Push/Pop(原因)` + 屏蔽补丁（`[HarmonyPatch]` 属性，loader.tests 的补丁目标核对覆盖）。工坊与开发控制台共用（`DevInputBlock.cs` 已删，`DevPanel` 调 `ModalInput`）。
+
+## "检测到资源缺失！"提示的来源（排查记录）
+
+大厅顶部红色提示 `检测到资源缺失！建议您检测客户端的完整性或重新安装客户端后进行游戏。`（文本表 `clientsg_desc_1077`），用户确认装 mod 后才出现。IDA 结论：
+
+* 触发链：`PC_Home_Panel_logic.OnEnable` -> `UIScriptManager.ShowLoseResTips` -> `DYResourceManager.IsLoseResource()`（累计缺失数 > 0）-> 显示 `CheckResTips`（点它 = `ClearLoseResource` + 隐藏）。
+* 累计缺失数只由 `DYResourceManager.LoseResource(path)` 增加。调用点：`Load`（`DetectAssetBundle(path)` 找不到包 -> `LoseResource` + 错误日志"…路径下的资源无法找到，可能是资源未提交、路径错误、AB包错误"）、`LoadAsync`、
+  `CreateObjectAsync / Right`、`LoadAsyncObjectList`、`LoadSubSprite / LoadSubSpriteInAtlas`、`LoadFontAsset`、`BindObject`、`SaveAssetBundle`，以及 `EngineLogicLink.L2CLog`
+  （逻辑层日志里含 `ERROR: ReadFile:` 时记 `Logicdata`，含 `CreateScene Fail` 时记 `Mapdata`）。
+* 所以**任何经原版加载入口、最终找不到的路径**都会触发；mod 往各表补的行里指向不存在资源的路径、或逻辑层读不到的数据文件，都是嫌疑。被我们拦截并"matched"的路径（HeroAssets / MapAssets / Looks）不进原版，不会计数。
+* 常驻诊断（`loader/ResMissDiag.cs`）：`GFDIAG res-miss path=… owner=<mod:表:编号 | mod-icon-marker | none> via=[调用栈前几帧]`（每个路径一次）与 `GFDIAG integrity-warning via=… count=… first=[…]`（提示被显示时）。
+  `owner` 按路径里的数字段匹配 mod 声明的编号（武器 / 技能 / 英雄 / 英雄模型号 / Career / 怪物 / 关卡 / 地图）。装机后看日志即可定位；`owner=none` 说明与 mod 编号无关（原版自身或其它插件，如测试机上同装的 GuGuMod）。

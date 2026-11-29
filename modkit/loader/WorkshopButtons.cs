@@ -15,7 +15,7 @@ static class WorkshopButtons
 
     /// <summary>
     ///     克隆一个菜单按钮。menu = true：放进原版菜单（布局组管位置，Animator 保留，悬停效果由原版动画做）；
-    ///     menu = false：放进我们的面板（绝对定位，关 Animator，水墨笔触底常显）。文字用游戏字体 + 米白 + 黑描边（与原版菜单项观感一致）。
+    ///     menu = false：放进我们的面板（绝对定位，关 Animator，水墨笔触底常显）。文字用游戏字体 + 米白粗体（与原版菜单项观感一致）。
     /// </summary>
     public static GameObject Clone(M1Button source, Transform parent, string name, string label, Vector2 size, Vector2 pos, float fontSize, Action onClick, bool menu)
     {
@@ -75,8 +75,8 @@ static class WorkshopButtons
             var area = menu ? natural : new Vector2(size.x / scale, size.y / scale);
             var tmp = UiKit.NewTmp(host, "gfmod_label", label, fontSize / scale, Cream, area, labelPos);
             tmp.alignment = menu ? TextAlignmentOptions.Left : TextAlignmentOptions.Center;
-            tmp.outlineWidth = 0.22f;
-            tmp.outlineColor = new Color32(0, 0, 0, 255);
+            var black = Resources.FindObjectsOfTypeAll<TMP_FontAsset>().FirstOrDefault(f => f != null && f.name == "NotoSerifSC-Black SDF");
+            if (black != null) tmp.font = black;      // 粗体、不加描边（描边会吃字形）
             go.SetActive(true);
             return go;
         }
