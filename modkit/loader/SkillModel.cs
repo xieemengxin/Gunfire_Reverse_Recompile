@@ -479,19 +479,32 @@ public static class SkillMath
         return Math.Max(tUp + tDown, 0.05);
     }
 
-    /// <summary>充能技能当前可用格数：逻辑层下发的是全部格子的总剩余时间（一格冷却完接着下一格），可用 = 格数 - ceil(总剩余 / 每格冷却)。</summary>
-    public static int ChargesAvailable(double totalRemaining, double perCharge, int charges)
+    /// <summary>
+    ///     充能技能当前可用格数——逻辑层 performcon.GetCover（cl_container/performcon.py:575-600）的同一个算法：
+    ///     totalRemaining 是全部格子恢复完还要多久（一格冷却完接着下一格），没有缓存冷却时可用 = 格数 - ceil(总剩余 / 每格冷却)；
+    ///     有缓存冷却（cacheRemaining > 0：冷却中改了 ColdTime / RefreshColdTime，正在恢复的那一格时长与每格不同）时
+    ///     可用 = 格数 - floor((总剩余 - 缓存剩余) / 每格冷却) - 1。
+    ///     三个值都是客户端冷却节点（CoolDownManager 的 CDNode）的实时读数，见 <see cref="ChargeClock" />。
+    /// </summary>
+    public static int ChargesAvailable(double totalRemaining, double perCharge, int charges, double cacheRemaining = 0)
     {
         if (charges <= 1) return totalRemaining > 0.01 ? 0 : 1;
         if (perCharge <= 0 || totalRemaining <= 0.01) return charges;
-        var used = (int)Math.Ceiling(totalRemaining / perCharge - 1e-6);
+        var used = cacheRemaining > 0.01
+            ? (int)Math.Floor(Math.Max(0, totalRemaining - cacheRemaining) / perCharge + 1e-6) + 1
+            : (int)Math.Ceiling(totalRemaining / perCharge - 1e-6);
         return Math.Max(0, Math.Min(charges, charges - used));
     }
 
-    /// <summary>下一格还要多久（充能技能技能栏的遮罩 / 读秒）：总剩余对每格冷却取余（整除时为一整格）。</summary>
-    public static double NextChargeRemaining(double totalRemaining, double perCharge)
+    /// <summary>
+    ///     下一格还要多久（充能技能技能栏的遮罩 / 读秒）：有缓存冷却时就是它（performcon.GetNowCoverRemainTime），
+    ///     否则总剩余对每格冷却取余（整除时为一整格）。
+    /// </summary>
+    public static double NextChargeRemaining(double totalRemaining, double perCharge, double cacheRemaining = 0)
     {
-        if (totalRemaining <= 0.01 || perCharge <= 0) return 0;
+        if (totalRemaining <= 0.01) return 0;
+        if (cacheRemaining > 0.01) return Math.Min(cacheRemaining, totalRemaining);
+        if (perCharge <= 0) return 0;
         var r = totalRemaining % perCharge;
         return r < 0.01 ? perCharge : r;
     }
@@ -506,6 +519,36 @@ public static class SkillMath
 
     /// <summary>冷却遮罩比例（0 = 可用，1 = 刚放完）。</summary>
     public static double CooldownFraction(double remaining, double total) => total <= 0 ? 0 : Clamp01(remaining / total);
+}
+
+/// <summary>
+///     一个技能此刻的客户端冷却读数（CoolDownManager 里该技能的 CDNode，收到 GS2CPerformColdTimeAdd 时 Init，之后每帧 CallCD 递减）：
+///     Remaining = CDNode.RemainTime（GetCD：全部格子恢复完还要多久，每帧递减）、CacheRemaining = CDNode.CacheRemainTime（GetCacheRemainTime，每帧递减）、
+///     CacheSum = CDNode.CacheSumTime（GetSumTime）。注意 GetTotalRemainTime 读的是 CDNode.TotalRemainTime——只在 Init 时赋值、CallCD 从不改它，
+///     是"收到上一个冷却包那一刻的总剩余"，不能当实时值用（用它算格数会一直停在打空时的格数，直到节点删除时一次跳满）。
+///     技能栏、本地能否施放、形态准星共用这一份读数与同一个算法。
+/// </summary>
+public readonly struct ChargeClock
+{
+    public readonly double Remaining, CacheRemaining, CacheSum;
+
+    public ChargeClock(double remaining, double cacheRemaining = 0, double cacheSum = 0)
+    {
+        Remaining = remaining;
+        CacheRemaining = cacheRemaining;
+        CacheSum = cacheSum;
+    }
+
+    bool Cached => CacheRemaining > 0.01 && Remaining > 0.01;
+
+    /// <summary>可用格数（max &lt;= 1 时 0 / 1）。</summary>
+    public int Left(double perCharge, int max) => SkillMath.ChargesAvailable(Remaining, perCharge, max, Cached ? CacheRemaining : 0);
+
+    /// <summary>正在恢复的那一格还要多久（不在冷却时 0）。</summary>
+    public double Next(double perCharge) => SkillMath.NextChargeRemaining(Remaining, perCharge, Cached ? CacheRemaining : 0);
+
+    /// <summary>正在恢复的那一格的总时长：有缓存冷却时是它的总长（CacheSumTime），否则每格冷却。</summary>
+    public double NextTotal(double perCharge) => Cached && CacheSum > 0.01 ? CacheSum : perCharge;
 }
 
 /// <summary>一个按键的状态：按下即放 / 按住蓄力松开放。</summary>

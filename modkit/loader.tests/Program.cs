@@ -1247,6 +1247,7 @@ failures += InitSafetyTests.Run();
 failures += FireTests.Run(NewRoot);
 failures += MonsterSkillTests.Run(NewRoot);
 failures += CrosshairTests.Run(NewRoot);
+failures += ChargeTimelineTests.Run();
 
 Console.WriteLine(failures == 0 ? "ALL PASSED" : $"{failures} FAILED");
 return failures == 0 ? 0 : 1;

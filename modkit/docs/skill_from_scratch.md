@@ -188,7 +188,7 @@ class Shot(node.RayCast):
 依据（逻辑层 `cl_movectrl/clientctrl.py`，`USE_MOVETO = 0`）：客户端每段位移先过 `CCtrlInterface.CheckMoveAttr`——`Scene_IsSafePos(场景, 起点, 位移)` 为假时这段被丢掉（逻辑位置不再跟着走）；起点与逻辑位置差超过 1.5 米 `Stop('startfail …')`；之后 `Scene_Walk` 到客户端位置（逻辑层自己的 PhysX 场景，挡人的掩码 `PXMASK_MOVEBLK` 含空气墙层 `PXLAYER_AIRWALL`）；人在空中约 15 帧 + 往返延迟没有可用的包 `Stop('noclient')`。`Stop` 进入服务器停止状态，客户端被拉回逻辑位置——所以客户端穿过了逻辑层挡住的地方（空气墙）就会在下一个包 `startfail` 被拉回。逻辑层没有速度校验（普通 MOVE / JUMP 只看位置），冲刺状态另有 `no dash data` / `dashtime`。运行时把这些都记进 `runtime.log`：`GFDIAG move stop player=… reason=<startfail / noclient / dashtime …> pos=…`、`GFDIAG move reject player=… status=… safe=<IsSafePos> start= disp= logic=`。
 
 **充能**：`@skill(cooldown=0.8, charges=4, interval=0.33)` → `MaxCover = 4`、`ColdTime = 80`、`UseInterval = 33`。原版的 cover 机制就是"一格冷却完接着下一格"（`performcon.AddColdTime` 把每次使用往冷却队列后面追加一格），`UseInterval` 是两次使用的最小间隔，不用另写。
-客户端：逻辑层下发的是全部格子的总剩余时间（`CoolDownManager.GetTotalRemainTime`），可用格数 = 格数 − ceil(总剩余 / 每格冷却)，技能栏右下角显示格数；本地按格数与最小间隔决定能不能按，充能技能不等上一发结束（可以连发）。
+客户端：逻辑层下发的是全部格子的总剩余时间，读客户端冷却节点的实时值（`CoolDownManager.GetCD` = CDNode.RemainTime，每帧递减；另读 `GetCacheRemainTime` / `GetSumTime` 的缓存冷却）。不能用 `GetTotalRemainTime`：它是收到上一个冷却包那一刻的快照，用它算格数会停在打空时的 0 格、直到全部恢复才一次跳满。可用格数 = 格数 − ceil(总剩余 / 每格冷却)（有缓存冷却时 = 格数 − floor((总剩余 − 缓存剩余) / 每格冷却) − 1，与逻辑层 `performcon.GetCover` 同一算法），技能栏右下角显示格数；本地按格数与最小间隔决定能不能按，充能技能不等上一发结束（可以连发）。
 
 所有节点还有一个公共参数 `when`：`after`（缺省，上一个节点结束就建）或 `after_hit`（上一个节点命中过敌人才建，否则技能到此结束；两层同一规则，第一个节点不能用）。
 
@@ -460,7 +460,7 @@ class FistStance:
 位置在"下一个将被点亮的那一段"，从 0 填到 1，满了就消失并点亮那一段（短暂提亮）；满仓时不显示。打空时外圈全暗、中心点也变暗。
 （实机第一轮之前恢复进度画在外段本身上：上一格已恢复七成时再开一枪，看起来像"只少了 1/4"。）显示只看剩几格与进度，不依赖每格恢复时间的具体数值。
 
-**数据**：与 mod 技能栏同一个来源，不另开通道。冷却 = `CoolDownManager.GetTotalRemainTime`（充能技能）/ `GetCD`、`GetSumTime`（单格技能），每格冷却 = 技能行的 `cooldown`（含觉醒修正）；
+**数据**：与 mod 技能栏同一个来源，不另开通道。冷却 = `CoolDownManager.GetCD` + `GetCacheRemainTime` + `GetSumTime` 的实时读数（`SkillInput.Clock`，充能技能）/ `GetCD`、`GetSumTime`（单格技能），每格冷却 = 技能行的 `cooldown`（含觉醒修正）；
 格数上限 = `SkillInput.MaxCharges`：客户端技能属性同步过来的 `MaxCover`（`ItemPropCache.GetPropByItem(施放实例号).MaxCover`，原版 E 技能 HUD `HeroSKillLogicBase.RefreshViewSkillMaxCover` 同一个读法；
 逻辑层的觉醒 `AttrChange` 与秘卷 `CommonChangeCareerPerformAttr` 都改在这个属性上），没有时用技能行的 `charges`。技能栏的格数、本地能否施放也改用它，三者一致。
 开火（`SkillInput.Fire` 里 `InitSkill` 成功）、空仓（按下时 `CanFire` 拒绝、原因 `cooling`）、命中（本地施放的节点命中回调，霰弹另有本地弹丸判定命中）由加载器转给准星。

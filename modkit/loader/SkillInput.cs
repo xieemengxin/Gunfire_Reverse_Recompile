@@ -225,10 +225,21 @@ static class SkillInput
 
     static readonly Dictionary<int, float> lastFire = new();
 
-    public static double TotalRemaining(SkillRow row)
+    /// <summary>
+    ///     充能技能此刻的冷却读数：GetCD（CDNode.RemainTime，全部格子恢复完还要多久，每帧递减）、GetCacheRemainTime、GetSumTime。
+    ///     不用 GetTotalRemainTime——它是收到上一个冷却包那一刻的值（CDNode.TotalRemainTime 只在 Init 时赋值），
+    ///     用它算格数会停在打空时的 0 格、直到节点删除时一次跳满（实机"要等四发都恢复完才能打"），见 <see cref="ChargeClock" />。
+    /// </summary>
+    public static ChargeClock Clock(SkillRow row)
     {
-        try { return CoolDownManager.Get?.GetTotalRemainTime(HeroCtrlMgr.HeroID, row.Sid, 0) ?? 0; }
-        catch { return Remaining(row); }
+        try
+        {
+            var m = CoolDownManager.Get;
+            if (m == null) return default;
+            var id = HeroCtrlMgr.HeroID;
+            return new ChargeClock(m.GetCD(id, row.Sid, 0), m.GetCacheRemainTime(id, row.Sid, 0), m.GetSumTime(id, row.Sid, 0));
+        }
+        catch { return new ChargeClock(Remaining(row)); }
     }
 
     /// <summary>
@@ -258,7 +269,7 @@ static class SkillInput
     public static int ChargesLeft(SkillRow row)
     {
         var max = MaxCharges(row);
-        return max > 1 ? SkillMath.ChargesAvailable(TotalRemaining(row), row.Cooldown, max) : (Remaining(row) > 0.01 ? 0 : 1);
+        return max > 1 ? Clock(row).Left(row.Cooldown, max) : (Remaining(row) > 0.01 ? 0 : 1);
     }
 
     /// <summary>这个绑定的技能此刻能不能放（原版入口在没收到本帧决定时也用它）。</summary>
@@ -575,10 +586,10 @@ static class SkillBar
             var maxCharges = SkillInput.MaxCharges(s.B.Row);
             if (maxCharges > 1)
             {
-                var all = SkillInput.TotalRemaining(s.B.Row);
-                var left = SkillMath.ChargesAvailable(all, s.B.Row.Cooldown, maxCharges);
-                rem = left > 0 ? 0 : SkillMath.NextChargeRemaining(all, s.B.Row.Cooldown);
-                total = s.B.Row.Cooldown;
+                var clock = SkillInput.Clock(s.B.Row);
+                var left = clock.Left(s.B.Row.Cooldown, maxCharges);
+                rem = left > 0 ? 0 : clock.Next(s.B.Row.Cooldown);
+                total = clock.NextTotal(s.B.Row.Cooldown);
                 if (s.Charges != null) s.Charges.text = left.ToString();
             }
             else

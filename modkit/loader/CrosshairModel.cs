@@ -138,20 +138,22 @@ public static class CrosshairModel
 
     /// <summary>
     ///     充能状态：剩几格、正在恢复的那一格进度（0..1；满格时 1）。与技能栏同一个算法（SkillMath.ChargesAvailable / NextChargeRemaining）：
-    ///     充能技能（max > 1）传总剩余冷却（GetTotalRemainTime）与每格冷却；单格技能传本次冷却剩余（GetCD）与总长（GetSumTime）。
+    ///     充能技能（max > 1）传冷却节点的实时读数（<see cref="ChargeClock" />）与每格冷却；单格技能传本次冷却剩余（GetCD）与总长（GetSumTime）。
     /// </summary>
-    public static (int Left, double Progress) ChargeState(double remaining, double perCharge, int max)
+    public static (int Left, double Progress) ChargeState(double remaining, double perCharge, int max) => ChargeState(new ChargeClock(remaining), perCharge, max);
+
+    public static (int Left, double Progress) ChargeState(ChargeClock clock, double perCharge, int max)
     {
         if (max <= 1)
         {
-            if (remaining <= 0.01) return (1, 1);
-            return (0, perCharge > 0 ? Clamp01(1 - remaining / perCharge) : 0);
+            if (clock.Remaining <= 0.01) return (1, 1);
+            return (0, perCharge > 0 ? Clamp01(1 - clock.Remaining / perCharge) : 0);
         }
 
-        var left = SkillMath.ChargesAvailable(remaining, perCharge, max);
+        var left = clock.Left(perCharge, max);
         if (left >= max) return (max, 1);
-        var next = SkillMath.NextChargeRemaining(remaining, perCharge);
-        return (left, perCharge > 0 ? Clamp01(1 - next / perCharge) : 0);
+        var span = clock.NextTotal(perCharge);
+        return (left, span > 0 ? Clamp01(1 - clock.Next(perCharge) / span) : 0);
     }
 
     /// <summary>

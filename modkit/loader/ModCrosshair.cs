@@ -13,7 +13,7 @@
 //   退出形态时把它的 alpha 设回 1（组件留着，下次进形态复用），原版的显隐状态原样保留（死亡镜头、过场、开着的界面期间退出也一致）。SightCanvas 上原本就有 CanvasGroup 时改它的 alpha、退出时还原。
 // mod 准星的显隐跟随原版"此刻该不该显示准星"：上面 1)–3) 任一为隐藏就不显示（读 Canvas.enabled、activeInHierarchy、Animator.GetBool("Hide")），
 //   另外死亡、开着界面（PCWarPanelManager.HadPanelShow）、鼠标没锁定、俯视镜头时不显示。
-// 数据：技能栏同一个来源——CoolDownManager 的冷却（GetTotalRemainTime / GetCD / GetSumTime）、每格冷却 row.Cooldown（觉醒修正），
+// 数据：技能栏同一个来源——CoolDownManager 的冷却节点实时读数（SkillInput.Clock：GetCD / GetCacheRemainTime / GetSumTime；不用只在收包时赋值的 GetTotalRemainTime）、每格冷却 row.Cooldown（觉醒修正），
 //   格数上限 SkillInput.MaxCharges（客户端技能属性同步的 MaxCover，觉醒 / 秘卷改过的值；没有时用技能行）。
 // 画法：UGUI Image（Filled / Radial360）+ 运行时生成的圆环 / 圆点贴图；每段三层：描边、底槽、亮段。日志关键字 GFDIAG crosshair。
 using System;
@@ -298,19 +298,20 @@ static class ModCrosshair
         // 充能：与技能栏同一套数据（格数上限 = SkillInput.MaxCharges 的同一个算法，这里拆开是为了日志里带上同步值）
         var synced = SkillInput.SyncedMaxCover(skill.Sid);
         var max = synced > 0 ? synced : skill.Charges;
-        double rem, per;
+        ChargeClock clock;
+        double per;
         if (max > 1)
         {
-            rem = SkillInput.TotalRemaining(skill);
+            clock = SkillInput.Clock(skill);
             per = skill.Cooldown;
         }
         else
         {
-            rem = SkillInput.Remaining(skill);
+            clock = new ChargeClock(SkillInput.Remaining(skill));
             per = SkillInput.Total(skill);
         }
 
-        var (left, progress) = CrosshairModel.ChargeState(rem, per, max);
+        var (left, progress) = CrosshairModel.ChargeState(clock, per, max);
         var n = CrosshairModel.SegmentCount(spec, max);
         var now = Time.time;
         if (n != builtN)
@@ -330,7 +331,7 @@ static class ModCrosshair
         {
             if (lastLeft >= 0 && left > lastLeft && max == lastMax)
                 for (var g = lastLeft; g < left && g < n; g++) fx.Gained(g, now);
-            SkillDiag.Log($"crosshair-charge-{left}-{max}", $"crosshair charge sid={skill.Sid} left={left}/{max} next={progress:0.00} per={per:0.00}s was={(lastLeft < 0 ? "-" : lastLeft + "/" + lastMax)}", 200);
+            SkillDiag.Log($"crosshair-charge-{left}-{max}", $"crosshair charge sid={skill.Sid} left={left}/{max} next={progress:0.00} per={per:0.00}s rem={clock.Remaining:0.00} cache={clock.CacheRemaining:0.00}/{clock.CacheSum:0.00} was={(lastLeft < 0 ? "-" : lastLeft + "/" + lastMax)}", 200);
             lastLeft = left;
             lastMax = max;
         }
