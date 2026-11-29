@@ -69,12 +69,27 @@
 
 | 表（键） | 行为 |
 |---|---|
-| `monsterdata_<模式>`（SID） | 克隆 base 行（该模式表里没有 base 就不补），改 `Name`；`shape` 非空时改 `ModelID`。`DataSID` 字段沿用 base 的 |
-| `monsterconfig_16`、`monsterflawdata`（按 DataSID） | **不补行**：DataSID 沿用 base 的，已有现成的行 |
+| `monsterdata_<模式>`（SID） | 克隆 base 行（骨架写法克隆骨架的行；该模式表里没有就不补），改 `Name`；`shape` 非空时改 `ModelID`。`DataSID` 字段沿用 base / 骨架的。骨架写法另改：`SkillLst` = 招式技能、`Prop[*].MoveSpeed` = `attrs.MoveSpeed`（Prop 深拷贝）、`FightType` 的普通 / 精英档位位（`elite`） |
+| `monsterconfig_16`、`monsterflawdata`（按 DataSID） | **不补行**：DataSID 沿用 base / 骨架的，已有现成的行 |
 
-名字按当前语言挑文本（与武器一致，`Pick`）。`client.json` 的 monsters 项是 `{sid, base, name, shape, model}`；没有 `data_sid` 字段（永远是 base 的）。
+名字按当前语言挑文本（与武器一致，`Pick`）。`client.json` 的 monsters 项是 `{sid, base, name, shape, model, skeleton, skills, move_speed, elite, scale}`
+（后五项只有骨架写法有值，变体是 `null` / `[]`，加载器照旧）；没有 `data_sid` 字段（永远是 base / 骨架的）。
 `shape` 是模型号：声明了 `model` 的怪物是 `sid + 10000`（自己的模型号），否则由 SDK 从 `Config.m_Shape` 的字面量读出，读不到就是 null，加载器沿用 base 行的模型号。
 `model` 是与武器同结构的模型项（`motion`、`materials`、`meshes`、可选 `nodes` / `bundle`；怪物的 `icon` 恒为 null），没有就是 null。
+
+## 全新种类（`@monster(skeleton=...)`）：模板与属性的事实
+
+作者接口、AI 生成与示例见 `monster_from_scratch.md`；这里只记表层面的事实（2026-11-29 核对）。
+- 实例类从 `cl_resmgr.resdata.CMonsterData` 派生（**不**从骨架的实例类派生，免得继承 `m_ExtraPerform` 等按 SID 的配置），`m_DataSID` = 骨架的。
+- 私有模板从 `monsterconfigdata.CMonsterData`（`GetMonsterConfig` 返回的类的基类）派生；这个基类没有 `m_BanPF / m_ExtraAIArgs` 等，`InitBaseData` 抄的
+  `TEMPLATE_ATTRS` 全部显式给出。`m_AttackCost` 不在 `InitBaseData` 抄的列表里：生存模式按 DataSID 读骨架模板的（`monsteragent.py:5216`）。
+- `m_BanPF` 是**超级化（词条）黑名单**：`monsterspelement.py:162`、`survivormonstersupermgr.py:140` 从候选词条里 `pop` 掉它列的号（征服模式 `conquerchallengemgr.py:259`
+  还会往里加），与技能无关；骨架写法抄骨架的。
+- 属性：怪物的属性名集合是 `cl_formula.g_MonsterAttr`（26 个，`cl_formula.py:414`；`:449` 给 `WARRIOR_MONSTER`）。原版行不一定写全（21821 荒漠泰坦没写 `CrazyEff`、
+  多写了不在集合里的 `AdsorbDis / SaveTime`），骨架写法的 `m_BaseAttrInfo` = 骨架第一个周目 + 集合里缺的键补 0 + `attrs`。`InitMonsterData` 选属性表（`resdata.py:130-147`）：
+  无尽模式且有 `m_EndlessAttr` 时整张代替；否则取当前周目的 `m_BaseAttrInfo`（没有就取最大的周目）；妖化（`'Demon'`）时叠 `m_DemonAttr[0]`（无尽为 `[1]`）并**强制精英位**（`:150`）。
+  骨架写法里声明的 `attrs` 在三张表里都是最终值。原版的 `HPMax / Att` 多是按等级的公式（lambda），SDK 的 `attrs` 只收数字：不写就沿用骨架的公式。
+- 不进 `m_BaseMonsterMap`、不登记新的 DataSID；PFAI 进 `cl_betree.pfai.g_PFAIModule[390000 + sid - 40000]`，阶段 / 体型被动 35000–37999。
 
 ## 自带模型（模型号、表与加载）
 

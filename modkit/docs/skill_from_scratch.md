@@ -748,8 +748,8 @@ class Sweep:
 
 | 步骤 | 参数 | 含义（加载器实现） |
 |---|---|---|
-| `monster_anim` | `trigger`（SetTrigger 名）**或** `state`（Animator 状态名）+ `fade`（0.1 秒） | 施放怪物的 Animator；名字由 `@monster` 的骨架词表核对（那边负责） |
-| `telegraph` | `shape`（`circle` / `sector` / `rect`）、`radius`（3）、`angle`（90，全角）、`length`（6）、`width`（2）、`at`（`node` / `self`）、`time`（秒；`None` = 节点时长，只用于 Timer 节点）、`color`（`#ff3b2f`） | 地面警示。`at="node"`：节点的 Start，朝 End（只用于 Timer / DirectPos / MonsterDash 节点）；`self`：怪物脚下，朝怪物朝向 |
+| `monster_anim` | `trigger`（SetTrigger 名）**或** `state`（Animator 状态名）+ `fade`（0.1 秒） | 施放怪物的 Animator；trigger 由 `gfmod build` 按骨架的动画触发器词表核对（`sdk/gfmod_sdk/data/monster_anim_triggers.json`：词表外报错、`Hit` 报错、没有词表 / `state` 警告，见 `monster_from_scratch.md`） |
+| `telegraph` | `shape`（`circle` / `sector` / `rect`）、`radius`（3）、`angle`（90，全角）、`length`（6）、`width`（2）、`at`（`node` / `self`）、`time`（秒；`None` = 画到节点结束（节点时长减去 `delay`），只用于 Timer 节点）、`color`（`#ff3b2f`）、`delay` | 地面警示。`at="node"`：节点的 Start，朝 End（只用于 Timer / DirectPos / MonsterDash 节点；Timer / MonsterDash 不等节点数据，没到时客户端最多等 0.5 秒）；`self`：怪物脚下，朝怪物朝向 |
 
 `hand_anim / fov / weapon_down / weapon_up / weapon_anim / hitstop / jump / tracer` 只作用于施放者本机的英雄，怪物技能里报错；`monster_anim / telegraph` 在英雄技能里报错。
 
@@ -778,7 +778,8 @@ class Sweep:
 ### 没做 / 没核对的
 
 - 实机没跑过：服务器分支各原语的参数次序、位置与单位按反编译与原版写法核对，`MonsterDash` 的 `Collision=True` 路径检测体在不停下时每帧报不报同一个英雄（已去重）、`muzzle` 偏移的左右、`fx.warn` 的 3 米换算都没有实测。
-- 加载器（客户端）的怪物技能表现（节点 EnableShow、`monster_anim`、`telegraph`、`camera_shake near`）由加载器那边实现。
+- 客户端（加载器 `MonsterSkill.cs` / `MonsterSkillRun.cs`）：节点全走 EnableShow；`casting` 读节点参数（与逻辑层同值）；`camera_shake` 按 `near` 判本机英雄的距离；
+  `repeat_from` 按技能缓存的 `BallisticType` 在客户端重建节点，节点号与逻辑层同序同号（`(m_SID << 8) + 第几次建`）。没实机验证；整体（怪物、AI、关卡、开发脚本、日志）见 `monster_from_scratch.md`。
 
 ## 没做的部分
 
@@ -788,6 +789,6 @@ class Sweep:
 - 俯视镜头只改渲染（onPreCull / onPostRender），没有接游戏的第三人称镜头模式；准星与落点仍按第一人称算。
 - 顿帧只放慢动画，不冻结受击者的位移。
 - 技能栏用的是自绘格子，没有复用原版 E / Q 的图标控件（冷却转圈、动画状态机）；原版 HUD 只是隐藏。
-- 循环节点：同一个节点建多次、序号大于 0。
+- 英雄技能的循环节点（同一个节点建多次、序号大于 0）；怪物技能用 `repeat_from`。
 - 落地震屏和尘土特效。
 - 手柄输入，以及读取玩家在设置里改过的键位冲突。

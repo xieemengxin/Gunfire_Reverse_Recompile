@@ -8,7 +8,7 @@
 | `loader/` | BepInEx 插件：发现 mod、算指纹、往客户端表加行、把引导代码送进逻辑层 |
 | `runtime/` | 游戏解释器里运行的 Python 包 `gfmod`：模块查找器、注册表、写表、每局钩子、联机握手 |
 | `sdk/` | 打包工具 `gfmod new / build / install / export` |
-| `examples/` | 示例 mod（`example_gun` 武器、`example_patch` 改原版武器、`example_stage` 怪物与关卡、`example_hero` 英雄（克隆形态）、`example_brawler` 从零的英雄与 `@skill`、`example_cannon` 可带铭刻的开局武器、`example_ricochet` 从零的武器技能与武器） |
+| `examples/` | 示例 mod（`example_gun` 武器、`example_patch` 改原版武器、`example_stage` 怪物与关卡、`example_hero` 英雄（克隆形态）、`example_brawler` 从零的英雄与 `@skill`、`example_cannon` 可带铭刻的开局武器、`example_ricochet` 从零的武器技能与武器、`example_brute` 全新种类的怪物与怪物 AI） |
 | `probe/` | 一次性探针插件（确认游戏侧事实用） |
 | `dev/` | 远程部署/启动脚本 `win.sh`、demo 打包、BepInEx 补丁 |
 | `docs/` | 武器表清单、demo 测试说明 |
@@ -83,6 +83,30 @@ level(id=8100101, map=1110103,
   日常玩法用 `exclusive=False` 加较大的 `weight`（池里原版关的权重是 10）。
 - 存档：mod 关 id 写进存档（存档点、战绩）之前会换成 `like` 关的 id，mod 移除后读档不会出错；mod 怪物的 SID 不进 Boss 击杀明细。
 - 示例：`modkit/examples/example_stage`（一只血量更高、跑得更快、品红色"大头"的"试作兵"——模型目录 `assets/grunt` 由 `tools/make_grunt.py` 从原版 2101 改出——和加进第 1 幕第 1 个关序池、权重 1000 的试炼关）。
+
+### 全新种类的怪物（`@monster(skeleton=)` + `gfmod.ai` + `@skill(host="monster")`）
+
+```python
+from gfmod import ai, monster
+
+@monster(sid=40101, skeleton=21821, name="酸蚀重甲", attrs={"MoveSpeed": 80}, scale=1.15)
+class AcidJuggernaut:
+    class AI(ai.Brain):
+        keep_distance = (0, 6)
+        moves = [ai.use(46101, dist=(0, 6.5)), ai.use(46102, dist=(6.5, 24), repeat=(1, 2))]
+        phases = [ai.phase(hp_below=0.5, cooldown_scale=0.6, add=[ai.use(46103, weight=8, dist=(6.5, 18))])]
+```
+
+- `skeleton`（与 `base` 二选一）：只借原版怪物的模型、动画与种类号（DataSID：破绽、词条规则等仍按它）；属性 `attrs`（游戏内部单位，不写的随骨架，含按等级的血量公式）、
+  `elite`、`scale`、`exp`、`passives` 与技能 / AI 都是自己的。`class AI(ai.Brain)` 生成原版 PFAI：每个 `ai.use(技能, weight, dist=(近, 远), repeat, when)` 一组，
+  距离轴按招式端点切段；`ai.phase(hp_below, add, cooldown_scale, on_enter)` 是原生的血量阈值被动；`sense` / `keep_distance` / `tree` 改感知、站位与行为树。
+- 招式的技能用 `@skill(host="monster")`（号段 46000–49999，怪物 AI 施放、服务器校验）：节点的 `at / toward`（`self / target / aim / cast_target / target_ground / front / muzzle / prev_end`）、
+  `range / interruptible / backswing / repeat_from`、`node.MonsterDash`、表现步骤 `monster_anim`（`gfmod build` 按骨架的动画触发器词表核对）/ `telegraph`（地面预警圈）/ `camera_shake`（附近的英雄震屏）。
+  见 `modkit/docs/skill_from_scratch.md`「怪物技能」。
+- 放进关卡：线路刷怪区 `AssignSID` 写该周目 / 幕刷怪池里有的原版 BaseSID、`CustomAI[BaseSID].MonsterSID` 写新怪；开发时 `gfmod run examples/dev_scripts/spawn_monster.py` 直接刷在面前，
+  `check_monster.py` 查登记、PFAI 与场景里每只的阶段 / 冷却。
+- 示例：`modkit/examples/example_brute`（"酸蚀重甲"：荒漠泰坦的骨架，震地重锤 / 腐蚀弹 / 半血后的冲撞，第 1 幕第 1 关序的一个关卡里必刷一只）。
+  全部机制、限制、日志与风险见 `modkit/docs/monster_from_scratch.md`。
 
 ## 新增英雄
 

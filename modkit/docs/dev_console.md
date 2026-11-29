@@ -70,6 +70,8 @@ gfmod run -c "1 + 1"                       # 单行：按 single 模式执行，
 |---|---|
 | `dump_hero.py` | 打印当前英雄对象的 `m_*` 属性 |
 | `list_monsters.py` | 列出英雄所在场景活着的怪 |
+| `spawn_monster.py` | 在本机英雄正前方刷几只怪（`CreateMonster`，AI 同房间挑战的召唤；参数改脚本顶部的常量） |
+| `check_monster.py` | 一只 mod 怪物的登记、PFAI 与阶段，以及场景里每只的血量 / 阶段 / 技能冷却（见 `monster_from_scratch.md`） |
 | `repl_style.py` | 定义 `latest_hero()`，之后 `gfmod run -c "latest_hero().m_ID"` 直接用 |
 
 取当前对局 / 英雄的写法（来自逻辑层 `cl_framegame.py`、`cl_warmgr/mobject.py`）：
