@@ -232,6 +232,14 @@ SDK 的静态占用清单 `game_skill_sids.json` 来自 `g_PerformPath` + `p*.py
 
 **构建期校验**：hero 必须是本 mod 里没有 base 的英雄；每个英雄至少 3 个觉醒（金杯一次给 3 个，`mg_talent.py:137-141`）、每棵树最多 6 个（树面板的格子；多出的不显示）；修正项对照 `@skill / @resource`。
 
+**觉醒树面板的格子**（`AwakenPanels.cs`）：选人界面"觉醒"、局内觉醒树、交换 / S4 禁用 / S4 重抽 / 大任务选择五个面板的 `ShowInfo` 是同一段：对树 1–3 取
+`TalentData.GetTalentsByType(Career, 树)`，`j < 个数` 且 `j < 格子数` 时激活第 j 格并 `InitTalentView`。每棵树的格子在预制体里是 6 个（2 列 × 3 行），
+原版每个英雄每棵树正好 6 个普通觉醒；面板**从不关掉多余的格子**。觉醒少于 6 个的树，剩下的格子保持预制体缺省（`selfTalentSid = 0`）或上一个英雄的觉醒；
+悬停 sid 为 0 的格子时 `PCDescItemBase.SetSelfPos` 里 `GetTalentData(0)` 为空引用，说明浮窗已打开却没登记进 `PCCommonPopManager.Popwindow`，移开鼠标关不掉
+（实机：拳师每棵树 4 个）。加载器在这几个 `ShowInfo` 之后关掉没被填的格子（原版英雄六格都填，不受影响；网格不排未激活的格子，少于 6 个时就是 2 列排满再换行），
+并在 `ShowTalentInTree` 中途抛异常时关掉已打开的浮窗（异常照旧抛出，诊断 `GFDIAG awaken-panel pop-error`）。
+所以每棵树 1–6 个都可以；多于 6 个构建期报错（格子只有 6 个，第 7 个起不显示）。
+
 ## 11. 英雄等级被动（`@grade`）
 
 ```python
@@ -280,7 +288,7 @@ class Sturdy:
 
 `GFDIAG hero-scratch-register / hero-scratch-init / hero-scratch-guard`（运行时 `runtime.log`）；
 `GFDIAG hero-scratch war-begin / herodata / modeldata / herogradepfdata / sublimedata / icondata / talentdata-… / res-… / gate-… / hud-e / hud-q / slots-… / guard-error-… / SetHeroCtrl-exception / select-slot-… / select-info / select-name / skill-count-…`、`GFDIAG res-preload / res-pool`、`GFDIAG hand`、`GFDIAG hand-anim`、`GFDIAG awaken levels […] mods …`（客户端 `LogOutput.log`）；
-`GFDIAG awaken register / register-grade / choose-weights / gain / attr / enable-error / logic-error`（运行时 `runtime.log`）。
+`GFDIAG awaken register / register-grade / choose-weights / gain / attr / enable-error / logic-error`（运行时 `runtime.log`）；`GFDIAG awaken-panel …`（客户端，觉醒树面板的格子与浮窗）。
 自检脚本：`gfmod run examples/dev_scripts/check_scratch_hero.py`（逻辑层登记是否齐全、本地英雄的技能表与形态 / 资源状态）；
 `check_awakens.py`（觉醒库、各玩法金杯、等级被动、已获得的觉醒与各技能参数的基础值 / 修正后的值）；`grant_awaken.py`（直接给当前英雄某个觉醒 N 级）。
 

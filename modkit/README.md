@@ -142,7 +142,7 @@ class Sturdy:
     attrs = [{"attr": "HPMax", "add": 800}]
 ```
 
-- 号段 18500–19999（被动号段，不占玩家可施放技能的 9001–9999）；`max_level` 只能是 1 或 3（客户端选择面板只有 3 个等级槽）；每个英雄至少 3 个觉醒、每棵树最多 6 个。
+- 号段 18500–19999（被动号段，不占玩家可施放技能的 9001–9999）；`max_level` 只能是 1 或 3（客户端选择面板只有 3 个等级槽）；每个英雄至少 3 个觉醒、每棵树 1–6 个（觉醒树面板每棵树 6 格，少于 6 个时多余的格子由加载器隐藏）。
 - 修正项：`"节点名.参数"`、`cooldown`、`charges`、`charge_time`、`hold_move_scale`、`aim.<参数>`，以及 `{"resource": id, "param": "gain"}`；值 = 基础 × mul + add，夹到参数范围。
   技能回调里用 `gfmod.awaken_level(skill, sid)` 查等级，`gfmod.resource_value / resource_add`、`fx.shield / fx.refund_cooldown / fx.victim` 写效果。
 - 金杯三选一会抽到它们（每局金杯实例里注入英雄 Career 的抽取表），客户端从游戏自己的觉醒等级表读等级。示例 `example_brawler`（三棵树 12 个觉醒 + 5 条等级被动）；
