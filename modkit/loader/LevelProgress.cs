@@ -21,6 +21,7 @@ sealed class LayerInsert
 static class LevelProgress
 {
     static Dictionary<int, LayerInsert> layers = new();
+    static HashSet<int> customLayers = new();
 
     /// <summary>解析回报根对象里的 level_inserts；没有这个字段（旧运行时 / 没有插入）得到空表。</summary>
     public static Dictionary<int, LayerInsert> Parse(JsonElement report)
@@ -45,11 +46,24 @@ static class LevelProgress
         return result;
     }
 
-    public static void Set(Dictionary<int, LayerInsert> parsed) => layers = parsed ?? new();
+    public static void Set(Dictionary<int, LayerInsert> parsed, IEnumerable<int> custom = null)
+    {
+        layers = parsed ?? new();
+        customLayers = new HashSet<int>(custom ?? Array.Empty<int>());
+    }
+
+    /// <summary>回报里可选的 custom_layers：整幕由 mod 自定义（关数任意）的幕号。</summary>
+    public static IEnumerable<int> ParseCustomLayers(JsonElement report)
+    {
+        if (report.ValueKind != JsonValueKind.Object || !report.TryGetProperty("custom_layers", out var a) || a.ValueKind != JsonValueKind.Array) return Array.Empty<int>();
+        return a.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.Number).Select(e => e.GetInt32()).ToArray();
+    }
+
+    public static bool IsCustom(int layer) => customLayers.Contains(layer);
 
     public static LayerInsert For(int layer) => layers.TryGetValue(layer, out var v) ? v : null;
 
-    public static bool Any => layers.Count > 0;
+    public static bool Any => layers.Count > 0 || customLayers.Count > 0;
 
     public static string Describe() => layers.Count == 0
         ? "无"
@@ -61,42 +75,6 @@ static class LevelProgress
         var ins = For(layer);
         if (ins == null) return level;
         return ins.ToOrig.TryGetValue(level, out var o) ? o : -1;
-    }
-
-    /// <summary>
-    /// 加载界面的进度条：预制体里有 nodeCount 个节点（0 = 准备室，1..n-2 = 小关，n-1 = Boss），服务端包里的 MaxLevel（= 小关数 + Boss）是 maxLevelCnt。
-    /// 原版两者总是 nodeCount == maxLevelCnt + 1。返回要补的节点数（0 = 不动）与原因（写日志）。
-    /// 只有回报里这一幕确有插入、并且服务端关数恰好等于"预制体节点数 + 插入数"时才补；对不上一律不动（不是主线、或不是同一个预制体）。
-    /// </summary>
-    public static (int Extra, string Why) PlanNodes(LayerInsert ins, int nodeCount, int maxLevelCnt)
-    {
-        if (ins == null) return (0, "这一幕没有插入关序");
-        var need = maxLevelCnt + 1;
-        if (nodeCount < 3) return (0, $"节点数 {nodeCount} 太少，不是 准备关+小关+Boss 的结构");
-        if (need == nodeCount) return (0, "节点数已等于服务端关数+1");
-        if (need - nodeCount != ins.Extra) return (0, $"服务端关数+1={need}，节点 {nodeCount}，差 {need - nodeCount} 与回报的插入数 {ins.Extra} 不符");
-        return (ins.Extra, "补节点");
-    }
-
-    /// <summary>
-    /// 补节点后的横向位置。xs 是现有节点 0..n-1 的 x（n-1 是 Boss）；返回 n+extra 个：准备关与 Boss 不动，
-    /// 小关在原来第一个小关与最后一个小关之间等距重排（这样补节点后整条进度条的总长度不变）。只有一个小关时在它与 Boss 之间等距。
-    /// </summary>
-    public static float[] Spread(IReadOnlyList<float> xs, int extra)
-    {
-        var n = xs.Count;
-        if (extra <= 0) return xs.ToArray();
-        var total = n + extra;
-        var r = new float[total];
-        r[0] = xs[0];
-        r[total - 1] = xs[n - 1];
-        var interior = total - 2;
-        var first = xs[1];
-        var last = n - 2 >= 2 ? xs[n - 2] : xs[n - 1];
-        var denom = n - 2 >= 2 ? interior - 1 : interior;       // 只有一个小关：first..Boss 之间等分，最后一个小关不挨着 Boss
-        for (var i = 1; i <= interior; i++)
-            r[i] = denom == 0 ? first : first + (last - first) * (i - 1) / denom;
-        return r;
     }
 
     /// <summary>
@@ -125,97 +103,5 @@ static class LevelProgress
         for (var j = k - 1; j >= 1; j--)
             if (fight.TryGetValue(j, out var prev) && prev != 0) return prev;
         return 0;
-    }
-
-    // ---- 加载界面进度条背景图（bar_bg_loading_shenhe*）：图里自带"准备关图标 + 若干小关图标 (+ Boss 图标)"，叠在上面的 point/<n> 节点只是亮起的覆盖层 ----
-
-    /// <summary>背景图里按列找出的图标。Segs 是每个图标占的列区间 [起, 止]（含）；BossBaked：最后一个是否 Boss 图标（有些背景图不画 Boss）。</summary>
-    public sealed class BakedIcons
-    {
-        public List<(int Start, int End)> Segs = new();
-        public bool BossBaked;
-        public int NormalFirst => 1;
-        public int NormalLast => BossBaked ? Segs.Count - 2 : Segs.Count - 1;
-        public int NormalCount => NormalLast - NormalFirst + 1;
-    }
-
-    /// <summary>每列不透明像素数（alpha&gt;40）。px 每个元素是 RGBA 打包（a 在最高字节），行优先、下标 y*w+x。</summary>
-    public static int[] ColumnCounts(uint[] px, int w, int h)
-    {
-        var counts = new int[w];
-        for (var y = 0; y < h; y++)
-            for (var x = 0; x < w; x++)
-                if ((px[y * w + x] >> 24) > 40) counts[x]++;
-        return counts;
-    }
-
-    /// <summary>
-    /// 在列计数里找图标：连线那种细条（列计数 = 线粗）占大多数，图标列明显更高；相隔 ≤ 14 列的合成一个图标（准备关图标是两段）。
-    /// 图标数必须是 nodeCount（Boss 画在图里）或 nodeCount-1（Boss 只作为节点覆盖层出现），否则返回 null（不认识的图）。
-    /// </summary>
-    public static BakedIcons FindIcons(int[] counts, int nodeCount)
-    {
-        var nonzero = counts.Where(c => c > 0).OrderBy(c => c).ToArray();
-        if (nonzero.Length == 0) return null;
-        var thickness = nonzero[nonzero.Length / 2];
-        var raw = new List<(int, int)>();
-        var start = -1;
-        for (var x = 0; x <= counts.Length; x++)
-        {
-            var big = x < counts.Length && counts[x] > thickness + 3;
-            if (big && start < 0) start = x;
-            if (!big && start >= 0) { raw.Add((start, x - 1)); start = -1; }
-        }
-
-        var icons = new BakedIcons();
-        foreach (var (a, b) in raw)
-        {
-            if (icons.Segs.Count > 0 && a - icons.Segs[^1].End <= 14) icons.Segs[^1] = (icons.Segs[^1].Start, b);
-            else icons.Segs.Add((a, b));
-        }
-
-        if (icons.Segs.Count == nodeCount) icons.BossBaked = true;
-        else if (icons.Segs.Count != nodeCount - 1) return null;
-        return icons.NormalCount >= 2 ? icons : null;
-    }
-
-    /// <summary>n 个中心，首尾固定、中间等距。</summary>
-    public static float[] EvenCenters(float first, float last, int n)
-    {
-        var r = new float[n];
-        for (var i = 0; i < n; i++) r[i] = n == 1 ? first : first + (last - first) * i / (n - 1);
-        return r;
-    }
-
-    /// <summary>
-    /// 重画背景：准备关图标与 Boss 图标（若有）原样，其间先铺满连线列，再把小关图标按新的等距中心贴回去（小关多 extra 个）。
-    /// 图宽高不变（整条进度条的总长度与原版一致，填充条、滑块都不用动）。
-    /// </summary>
-    public static uint[] Recompose(uint[] src, int w, int h, BakedIcons icons, int extra)
-    {
-        var dst = (uint[])src.Clone();
-        var first = icons.Segs[0];
-        var normalFirst = icons.Segs[icons.NormalFirst];
-        var normalLast = icons.Segs[icons.NormalLast];
-        var lineCol = (first.End + normalFirst.Start) / 2;
-        var fillFrom = first.End + 1;
-        var fillTo = icons.BossBaked ? icons.Segs[^1].Start - 1 : w - 1;
-        for (var x = fillFrom; x <= fillTo; x++)
-            for (var y = 0; y < h; y++) dst[y * w + x] = src[y * w + lineCol];
-
-        var tileW = normalFirst.End - normalFirst.Start + 1;
-        var centers = EvenCenters((normalFirst.Start + normalFirst.End) / 2f, (normalLast.Start + normalLast.End) / 2f, icons.NormalCount + extra);
-        foreach (var c in centers)
-        {
-            var x0 = (int)MathF.Round(c - tileW / 2f);
-            for (var dx = 0; dx < tileW; dx++)
-            {
-                var x = x0 + dx;
-                if (x < fillFrom || x > fillTo) continue;
-                for (var y = 0; y < h; y++) dst[y * w + x] = src[y * w + normalFirst.Start + dx];
-            }
-        }
-
-        return dst;
     }
 }

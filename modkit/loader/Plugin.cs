@@ -14,6 +14,8 @@ public class Plugin : BasePlugin
     internal static ScanResult Scan;
     internal static string PluginDir;
     internal static string StateDir;
+    /// <summary>自绘关卡进度条的启用方式（配置 LevelBar.Mode：auto 仅当本局有插入关序或自定义幕 / always / off）。</summary>
+    internal static LevelBarPolicy.Mode BarMode = LevelBarPolicy.Mode.Auto;
 
     /// <summary>整套 mod 是否启用。扫描出错、或没有任何 mod 时为假，此时插件什么都不做。</summary>
     internal static bool Active => Scan != null && Scan.Ok && Scan.Mods.Count > 0;
@@ -25,6 +27,8 @@ public class Plugin : BasePlugin
         StateDir = Path.Combine(Paths.BepInExRootPath, "gfmod");
         Directory.CreateDirectory(StateDir);
         if (ShotService.Init(StateDir)) AddComponent<ShotUpdater>();
+        BarMode = LevelBarPolicy.ParseMode(Config.Bind("LevelBar", "Mode", "auto",
+            "加载界面的关卡进度条：auto = 仅当本局有插入关序或自定义幕时用自绘的（屏蔽原版）；always = 总是用自绘的（与原版对照）；off = 总是用原版。").Value);
 
         Scan = ModScanner.Scan(Path.Combine(Paths.BepInExRootPath, "mods"));
         if (!Scan.Ok)

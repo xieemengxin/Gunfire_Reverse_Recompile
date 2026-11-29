@@ -74,7 +74,7 @@ static class Bootstrap
             if (ok)
             {
                 Plugin.L.LogMessage($"逻辑层已加载 mod：武器 {root.GetProperty("weapons")}");
-                LevelProgress.Set(LevelProgress.Parse(root));
+                LevelProgress.Set(LevelProgress.Parse(root), LevelProgress.ParseCustomLayers(root));
                 if (LevelProgress.Any) Plugin.L.LogMessage($"逻辑层插入了关序：{LevelProgress.Describe()}；客户端的关卡进度界面按它显示");
             }
             else

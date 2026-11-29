@@ -326,27 +326,6 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
     Check("设置后能查到；新关序换原关序", LevelProgress.Any && LevelProgress.For(1) == l1 && LevelProgress.For(2) == null &&
           LevelProgress.OriginalOf(1, 3) == 2 && LevelProgress.OriginalOf(1, 1) == 1 && LevelProgress.OriginalOf(2, 3) == 3 && LevelProgress.OriginalOf(1, 99) == -1);
 
-    // 加载界面：原版 6 个节点（准备关 + 4 小关 + Boss），服务端关数 5；插入后服务端关数 6
-    Check("原版：节点数 = 关数+1 -> 不动", LevelProgress.PlanNodes(null, 6, 5).Extra == 0 && LevelProgress.PlanNodes(l1, 6, 5).Extra == 0 && LevelProgress.PlanNodes(l1, 7, 6).Extra == 0);
-    Check("插入后：6 个节点 + 服务端关数 6 -> 补 1 个", LevelProgress.PlanNodes(l1, 6, 6) == (1, "补节点"));
-    Check("对不上不动：差 2 / 差负数 / 节点太少", LevelProgress.PlanNodes(l1, 6, 7).Extra == 0 && LevelProgress.PlanNodes(l1, 8, 6).Extra == 0 && LevelProgress.PlanNodes(l1, 2, 1).Extra == 0);
-    Check("没有这一幕的回报 -> 不动", LevelProgress.PlanNodes(LevelProgress.For(2), 6, 6).Extra == 0);
-
-    // 位置：lay_1 的现有节点 x（准备关 368，小关 544..1055，Boss 1234）
-    var xs = new float[] { 368, 544, 715, 885, 1055, 1234 };
-    var r = LevelProgress.Spread(xs, 1);
-    Check("位置：节点数 +1，准备关与 Boss 不动", r.Length == 7 && r[0] == 368 && r[6] == 1234);
-    Check("位置：小关等距，首尾不变（总长度不变）", r[1] == 544 && r[5] == 1055 && Math.Abs((r[2] - r[1]) - (r[3] - r[2])) < 0.01f && Math.Abs((r[4] - r[3]) - (r[5] - r[4])) < 0.01f && r[1] < r[2] && r[4] < r[5]);
-    Check("位置：补 0 个等于原样", LevelProgress.Spread(new float[] { 31, 292, 545, 800, 1064 }, 0).SequenceEqual(new float[] { 31, 292, 545, 800, 1064 }) );
-    var two = LevelProgress.Spread(new float[] { 31, 292, 545, 800, 1064 }, 2);
-    Check("位置：补 2 个，小关 5 个等距且不越过 Boss", two.Length == 7 && two[1] == 292 && two[5] == 800 && two[6] == 1064 && two[5] < two[6]);
-    var single = LevelProgress.Spread(new float[] { 0, 100, 400 }, 1);
-    Check("位置：只有一个小关时在它与 Boss 之间等分", single.Length == 4 && single[1] == 100 && single[2] == 250 && single[3] == 400);
-
-    // 高亮位置：服务端 CurLevel 已是插入后的编号，节点序号与它一一对应；补完节点后每个编号都有节点
-    var nodesAfter = 6 + LevelProgress.PlanNodes(l1, 6, 6).Extra;
-    Check("高亮：补完后 准备关 0 .. Boss 6 每个 CurLevel 都有节点", nodesAfter == 7 && Enumerable.Range(0, 7).All(cur => cur < nodesAfter));
-
     // 战斗内进度牌
     Check("进度牌：原版 / 对不上不动", LevelProgress.PlanHud(null, 5, 5).To == 0 && LevelProgress.PlanHud(l1, 5, 5).To == 0 && LevelProgress.PlanHud(l1, 6, 6).To == 0);
     Check("进度牌：现有 5 个、服务端关数 6 -> 补第 6 个", LevelProgress.PlanHud(l1, 5, 6) == (6, 6, "补节点"));
@@ -361,55 +340,6 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
     LevelProgress.Set(null);
 }
 
-// ---- 加载界面进度条背景图（图里自带图标；列计数来自游戏里导出的 bar_bg_loading_shenhe* 六张图）----
-{
-    var cols = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, int[]>>(File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "fixtures", "loading_bar_columns.json")));
-    // (图名, 对应预制体的节点数, 图里的图标数, Boss 是否画在图里)
-    var cases = new (string, int, int, bool)[] { ("bar_bg_loading_shenhe0", 6, 6, true), ("bar_bg_loading_shenhe1", 6, 5, false), ("bar_bg_loading_shenhe2_0", 5, 5, true),
-                                                 ("bar_bg_loading_shenhe3", 5, 4, false), ("bar_bg_loading_shenhe3_0", 5, 5, true), ("bar_bg_loading_shenhe4", 4, 3, false) };
-    foreach (var (name, nodes, icons, boss) in cases)
-    {
-        var found = LevelProgress.FindIcons(cols[name], nodes);
-        Check($"背景图 {name}：{icons} 个图标，Boss{(boss ? "" : "不")}在图里", found != null && found.Segs.Count == icons && found.BossBaked == boss && found.NormalCount == nodes - 2);
-        Check($"背景图 {name}：节点数对不上时不认", LevelProgress.FindIcons(cols[name], nodes + 2) == null);
-    }
-
-    var shenhe0 = cols["bar_bg_loading_shenhe0"];
-    Check("背景图 shenhe0：图标中心与导出的图一致", LevelProgress.FindIcons(shenhe0, 6).Segs.Select(sg => (sg.Start + sg.End) / 2).SequenceEqual(new[] { 25, 202, 372, 543, 714, 892 }));
-
-    // 用列计数造一张位图（每列从中间往两边填 counts 个像素），重画后再找图标
-    uint[] Bitmap(int[] c, int h)
-    {
-        var px = new uint[c.Length * h];
-        for (var x = 0; x < c.Length; x++)
-            for (var k = 0; k < c[x]; k++) px[((h - c[x]) / 2 + k) * c.Length + x] = 0xFF000000u | (uint)(x * 7 + 1);
-        return px;
-    }
-    var w0 = shenhe0.Length; const int h0 = 59;
-    var src = Bitmap(shenhe0, h0);
-    Check("位图往返：列计数一致", LevelProgress.ColumnCounts(src, w0, h0).SequenceEqual(shenhe0));
-    var icons0 = LevelProgress.FindIcons(shenhe0, 6);
-    var dst = LevelProgress.Recompose(src, w0, h0, icons0, 1);
-    var cnt = LevelProgress.ColumnCounts(dst, w0, h0);
-    var again = LevelProgress.FindIcons(cnt, 7);
-    Check("重画：图尺寸不变，图标数 +1 且仍认得出（准备关 + 5 小关 + Boss）", dst.Length == src.Length && again != null && again.Segs.Count == 7 && again.BossBaked && again.NormalCount == 5);
-    var mid = again.Segs.Select(sg => (sg.Start + sg.End) / 2f).ToArray();
-    Check("重画：准备关与 Boss 图标原位", again.Segs[0] == icons0.Segs[0] && again.Segs[6] == icons0.Segs[5]);
-    Check("重画：小关图标首尾原位、中间等距", Math.Abs(mid[1] - 202) <= 1 && Math.Abs(mid[5] - 714) <= 1 && Math.Abs((mid[2] - mid[1]) - (mid[3] - mid[2])) <= 1.5f && Math.Abs((mid[4] - mid[3]) - (mid[5] - mid[4])) <= 1.5f);
-    var tile = Enumerable.Range(icons0.Segs[1].Start, icons0.Segs[1].End - icons0.Segs[1].Start + 1).Select(x => src[(h0 / 2) * w0 + x]).ToArray();
-    var placed = Enumerable.Range(again.Segs[3].Start, again.Segs[3].End - again.Segs[3].Start + 1).Select(x => dst[(h0 / 2) * w0 + x]).ToArray();
-    Check("重画：贴回去的小关图标像素取自原来的小关图标", placed.SequenceEqual(tile));
-    Check("重画：新图标之间是连线（与原连线列同形）", cnt[800] == shenhe0[100] && cnt[120] == shenhe0[100] && cnt[260] == shenhe0[100]);
-
-    // Boss 不画在图里（shenhe1）：整条线铺到右端，小关 +1
-    var shenhe1 = cols["bar_bg_loading_shenhe1"];
-    var src1 = Bitmap(shenhe1, h0); var ic1 = LevelProgress.FindIcons(shenhe1, 6);
-    var cnt1 = LevelProgress.ColumnCounts(LevelProgress.Recompose(src1, shenhe1.Length, h0, ic1, 1), shenhe1.Length, h0);
-    var again1 = LevelProgress.FindIcons(cnt1, 7);
-    Check("重画（Boss 不在图里）：图标 5 -> 6，仍不含 Boss", again1 != null && again1.Segs.Count == 6 && !again1.BossBaked && again1.NormalCount == 5);
-    Check("EvenCenters：首尾固定、等距", LevelProgress.EvenCenters(10, 50, 5).SequenceEqual(new float[] { 10, 20, 30, 40, 50 }) && LevelProgress.EvenCenters(7, 9, 1).Single() == 7);
-}
-
 // ---- 截图诊断的纯逻辑 ----
 {
     Check("截图间隔：缺省 / 空 / 非法 / 非正 / 过大 -> 2 秒", ShotPolicy.ParseInterval("") == 2f && ShotPolicy.ParseInterval(null) == 2f && ShotPolicy.ParseInterval("abc") == 2f &&
@@ -420,6 +350,62 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
     var del = ShotPolicy.ToDelete(names.OrderByDescending(n => n));
     Check("截图清理：留最近 40 张，删最旧的 6 张", del.Count == 6 && del[0] == "20261128-120000-000.png" && del.All(d => string.CompareOrdinal(d, "20261128-120006-000.png") < 0 || d.Contains("120010-500") == false) && !del.Contains("20261128-120044-000.png"));
     Check("截图清理：不足 40 张不删", ShotPolicy.ToDelete(names.Take(40)).Count == 0 && ShotPolicy.ToDelete(new string[0]).Count == 0);
+}
+
+// ---- 自绘关卡进度条的数据模型（LevelBarModel）----
+{
+    string St(BarModel m) => string.Concat(m.Nodes.Select(n => n.State == BarState.Passed ? 'P' : n.State == BarState.Current ? 'C' : '.'));
+    var m4 = BarModel.Build(4, true, 0, null, 928);
+    Check("原版第 1 幕：准备关 + 4 小关 + Boss = 6 个节点，类型依次", m4.Nodes.Count == 6 && m4.Nodes[0].Kind == BarKind.Begin && m4.Nodes.Skip(1).Take(4).All(n => n.Kind == BarKind.Normal) && m4.Nodes[5].Kind == BarKind.Boss);
+    Check("在准备关：只有 0 号是当前，其余未到；连线都不亮", St(m4) == "C....." && m4.Segments.Count == 5 && m4.Segments.All(sg => !sg.Lit));
+    var m4b = BarModel.Build(4, true, 2, null, 928);
+    Check("在第 2 关：0、1 已过，2 当前，其后未到", St(m4b) == "PPC..." && m4b.Current == 2);
+    Check("连线：到达了的才亮（0-1、1-2 亮，2-3 起不亮）", m4b.Segments.Select(sg => sg.Lit).SequenceEqual(new[] { true, true, false, false, false }));
+    Check("在 Boss：前面全部已过、连线全亮", St(BarModel.Build(4, true, 5, null, 928)) == "PPPPPC" && BarModel.Build(4, true, 5, null, 928).Segments.All(sg => sg.Lit));
+    Check("当前关越界：夹到两端", BarModel.Build(4, true, 99, null, 928).Current == 5 && BarModel.Build(4, true, -3, null, 928).Current == 0);
+    Check("等距：首尾离边缘 Margin，相邻间距一致", Math.Abs(m4.Nodes[0].X - BarModel.Margin) < 0.01f && Math.Abs(m4.Nodes[5].X - (928 - BarModel.Margin)) < 0.01f &&
+          m4.Nodes.Zip(m4.Nodes.Skip(1), (a, b) => b.X - a.X).All(d => Math.Abs(d - m4.Pitch) < 0.01f));
+    Check("原版 4 小关不缩小图标", m4.Scale == 1f && BarModel.Build(3, true, 0, null, 1094).Scale == 1f && BarModel.Build(2, true, 0, null, 825).Scale == 1f);
+    Check("原版 3 / 2 小关：节点 5 / 4 个", BarModel.Build(3, true, 0, null, 1094).Nodes.Count == 5 && BarModel.Build(2, true, 0, null, 825).Nodes.Count == 4);
+
+    // 插入：第 1 幕 5 小关，插入的新关序 1 -> 标记第 1 个小关
+    var ins5 = BarModel.Build(5, true, 1, new[] { 1 }, 928);
+    Check("插入后 5 小关：7 个节点，当前在第 1 关", ins5.Nodes.Count == 7 && ins5.Current == 1 && St(ins5) == "PC.....");
+    Check("mod 关标记：只标插入的那一关，不标准备关 / Boss / 其它小关", ins5.Nodes.Where(n => n.Modded).Select(n => n.Index).SequenceEqual(new[] { 1 }));
+    Check("mod 关标记：标记的序号越界或指向准备关 / Boss 时忽略", BarModel.Build(4, true, 0, new[] { 0, 5, 9 }, 928).Nodes.All(n => !n.Modded));
+    Check("多个插入", BarModel.Build(6, true, 0, new[] { 1, 3 }, 928).Nodes.Where(n => n.Modded).Select(n => n.Index).SequenceEqual(new[] { 1, 3 }));
+
+    // 任意关数与缩放
+    var m8 = BarModel.Build(8, true, 0, null, 928);
+    Check("8 小关（10 个节点）：间距 95 不缩", m8.Nodes.Count == 10 && m8.Scale >= 0.98f);
+    var m12 = BarModel.Build(12, true, 3, null, 928);
+    Check("12 小关：自动缩小，且小于 1、不小于下限", m12.Nodes.Count == 14 && m12.Scale < 0.85f && m12.Scale >= BarModel.MinScale);
+    var m40 = BarModel.Build(40, true, 0, null, 928);
+    Check("40 小关：缩到下限，仍然 42 个节点且都在宽度内", m40.Scale == BarModel.MinScale && m40.Nodes.Count == 42 && m40.Nodes.All(n => n.X >= 0 && n.X <= 928));
+    Check("小关越多图标越小（单调）", Enumerable.Range(4, 30).Select(n => BarModel.Build(n, true, 0, null, 928).Scale).Zip(Enumerable.Range(5, 29).Select(n => BarModel.Build(n, true, 0, null, 928).Scale), (a, b) => b <= a).All(x => x));
+    Check("更宽的进度条缩得晚", BarModel.Build(12, true, 0, null, 1400).Scale > m12.Scale);
+    Check("0 小关：准备关 + Boss", BarModel.Build(0, true, 1, null, 928).Nodes.Count == 2 && St(BarModel.Build(0, true, 1, null, 928)) == "PC");
+    Check("没有 Boss 的幕：末尾是小关", BarModel.Build(3, false, 3, null, 928).Nodes.Last().Kind == BarKind.Normal && BarModel.Build(3, false, 3, null, 928).Nodes.Count == 4);
+    var one = BarModel.Build(0, false, 0, null, 928);
+    Check("只有准备关：居中", one.Nodes.Count == 1 && one.Nodes[0].X == 464 && one.Segments.Count == 0);
+    Check("Describe 写清节点数、当前位置、状态与 mod 标记", ins5.Describe().Contains("节点 7 个") && ins5.Describe().Contains("当前=1") && ins5.Describe().Contains("[P MC . . . . .]"));
+    Check("图标尺寸：与原版图标一致", BarModel.BaseSize(BarKind.Normal) == (46f, 44f) && BarModel.GlowSize(BarKind.Begin) == (91f, 91f));
+
+    // 配置与显示规则
+    Check("配置解析：缺省 / 乱写 -> auto；always / off 及别名", LevelBarPolicy.ParseMode(null) == LevelBarPolicy.Mode.Auto && LevelBarPolicy.ParseMode("xx") == LevelBarPolicy.Mode.Auto &&
+          LevelBarPolicy.ParseMode(" Always ") == LevelBarPolicy.Mode.Always && LevelBarPolicy.ParseMode("ON") == LevelBarPolicy.Mode.Always && LevelBarPolicy.ParseMode("off") == LevelBarPolicy.Mode.Off);
+    Check("启用：auto 只在有插入 / 自定义幕时；always 总是；off 从不", !LevelBarPolicy.ShouldUse(LevelBarPolicy.Mode.Auto, false, false) && LevelBarPolicy.ShouldUse(LevelBarPolicy.Mode.Auto, true, false) &&
+          LevelBarPolicy.ShouldUse(LevelBarPolicy.Mode.Auto, false, true) && LevelBarPolicy.ShouldUse(LevelBarPolicy.Mode.Always, false, false) && !LevelBarPolicy.ShouldUse(LevelBarPolicy.Mode.Off, true, true));
+    Check("显示规则：幕号 <= 0 不显示", !LevelBarPolicy.Visible(0, false, 2, 1) && !LevelBarPolicy.Visible(-1, true, 2, 1));
+    Check("显示规则：隐藏关（类型 3）进出不显示，结算中除外", !LevelBarPolicy.Visible(1, false, 3, 2) && !LevelBarPolicy.Visible(1, false, 2, 3) && LevelBarPolicy.Visible(1, true, 3, 3));
+    Check("显示规则：准备关 / 小关 / Boss 显示", LevelBarPolicy.Visible(1, false, 1, 0) && LevelBarPolicy.Visible(1, false, 2, 1) && LevelBarPolicy.Visible(2, false, 4, 2));
+
+    // 回报里的自定义幕
+    var customReport = System.Text.Json.JsonDocument.Parse("{\"custom_layers\":[7,9,\"x\"]}").RootElement;
+    LevelProgress.Set(null, LevelProgress.ParseCustomLayers(customReport));
+    Check("自定义幕：回报 custom_layers 读入，Any 为真", LevelProgress.IsCustom(7) && LevelProgress.IsCustom(9) && !LevelProgress.IsCustom(1) && LevelProgress.Any);
+    Check("自定义幕：没有字段 / 不是数组 -> 空", !LevelProgress.ParseCustomLayers(System.Text.Json.JsonDocument.Parse("{}").RootElement).Any() && !LevelProgress.ParseCustomLayers(System.Text.Json.JsonDocument.Parse("{\"custom_layers\":3}").RootElement).Any());
+    LevelProgress.Set(null);
 }
 
 Console.WriteLine(failures == 0 ? "ALL PASSED" : $"{failures} FAILED");
