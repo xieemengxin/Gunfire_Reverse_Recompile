@@ -3,7 +3,118 @@
 --- !u!78 &1
 TagManager:
   serializedVersion: 2
-  tags: []
+  tags:
+  - Canvas
+  - Controller
+  - FPSCamera
+  - UICamera
+  - UIRoot
+  - Package_WeaponPos
+  - Package_EquipPos
+  - Package_ItemPos
+  - Monster_Shield
+  - Weapon
+  - Monster_Weakness
+  - Monster_UpperLeft
+  - Monster_UpperRight
+  - Monster_UpperBody
+  - Monster_UnderLeft
+  - Monster_UnderRight
+  - Bgm
+  - AniCam
+  - WeaponCam
+  - TrailEffect
+  - AccAim
+  - Monster_Boom
+  - Third person
+  - Powerball
+  - AOEEffect
+  - ForbidClick
+  - Monster_ElbowLeft
+  - Monster_ElbowRight
+  - Monster_Stomach
+  - Iron
+  - Penetration
+  - Water
+  - MonsterModel
+  - WeaponModel
+  - desert
+  - CantDestroyEffect
+  - LineRenderEffect
+  - Wood
+  - Sound
+  - Monster_Hardness
+  - Monster_LeftGun
+  - Monster_RightGun
+  - NotOpenHideDoor
+  - DontPlayOnAwakeEffect
+  - DestroyStonePillar
+  - WatchRoot
+  - Stone
+  - Strike
+  - IgnoreHide
+  - AttrScroll
+  - HingeJoint
+  - Monster_QingyanSkill
+  - MobileTrunkLine
+  - Tree
+  - boss3905
+  - RoomVolumeTrigger
+  - GroundEffect
+  - HumanNpc
+  - Player
+  - GateNPC
+  - Hinge
+  - EditorOnly
+  - Character 1
+  - Character 2
+  - UnCheckVisible
+  - Barriar
+  - NeedClearAnimator
+  - AutoPlayDoTween
+  - Monster_TaiziGrenade
+  - IgnoreSetPhysics
+  - DeepWater
+  - MovePlane
+  - Monster_PartAttach
+  - Monster_PartWeakness
+  - Monster_PartHardness
+  - Effect
+  - BulletShot
+  - Snow
+  - Ice
+  - wall4
+  - SnowArea
+  - Shield
+  - Monster_PartSeckill
+  - bronze_shield
+  - stone_shield
+  - Monster_SpecialWeakness
+  - IgnoreClimb
+  - NeedClearAnimatorBloodBar
+  - DontResetAniMonster
+  - Monster_SwitchColliderBody
+  - Monster_SwitchColliderWeakness
+  - Escape
+  - Weakness_Flaw
+  - Flaw
+  - PlayerController
+  - PlayerControllerPitch
+  - BarriarBack
+  - TPSCamera
+  - IceArea
+  - InkWall
+  - DisableOnPool
+  - BoundaryAirWall
+  - EnergyShieldLeft
+  - EnergyShieldRight
+  - Seed
+  - Plant
+  - S6ChallangePfShield
+  - JellyfishShield
+  - ExtraBall
+  - ClientAirWall
+  - Beacon
   layers:
   - Default
   - TransparentFX
@@ -13,30 +124,30 @@ TagManager:
   - UI
   - 
   - 
-  - 
-  - 
-  - 
-  - 
-  - 
-  - 
-  - 
-  - 
-  - 
-  - 
-  - 
-  - 
-  - 
-  - 
-  - 
-  - 
-  - 
-  - 
-  - 
-  - 
-  - 
-  - 
-  - 
-  - 
+  - Weapon
+  - UIModel
+  - Real Bullet
+  - Monster
+  - NPC
+  - Player
+  - Controller
+  - MoveCollider
+  - CanDestroy
+  - AimatCollider
+  - DropItem
+  - Ragdoll
+  - Powerball
+  - HeroTrigger
+  - PenetrateNPC
+  - WeaponCam
+  - AirWall
+  - RealBulletNoDefault
+  - OnlyDefault
+  - MoveAirWall
+  - PointLightTrgger
+  - MusicArea
+  - DefaultIgnoreCC
+  - Mountain
   m_SortingLayers:
   - name: Default
     uniqueID: 0

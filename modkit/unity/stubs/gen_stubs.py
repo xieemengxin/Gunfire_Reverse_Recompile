@@ -36,6 +36,8 @@ DEFAULT_ROOTS = [
     "AnimationMaterialCtrl", "ParticleCtrl", "TrailRendererCtrl", "MaterialList", "WeaponAmmoAnimCtrl",
     "WeaponBulClolorCtrl", "WeaponBulRatioCtr", "WeaponDissolveCtrl", "WeaponEffectCtrl", "WeaponPartRotation",
     "Weapon1315_View", "AkEvent", "AkGameObj",
+    # 英雄预制体：技能手（SkillHandController）、大厅 / 赛季页的身体（AniHeroRandomStateCtrl），见 docs/hero_from_scratch.md
+    "SkillHandController", "AniHeroRandomStateCtrl",
 ]
 
 CS_KEYWORDS = set("""abstract as base bool break byte case catch char checked class const continue decimal default delegate do
