@@ -817,10 +817,20 @@ def _use_perform(orig, oAttack, pfobj, dData, *args, **kwargs):
 
 
 # ---- 不判空就读英雄 Career / Throw 技能的三处（CL 里确认的全部，见 modkit/docs/hero_from_scratch.md）：对任何没有该技能的英雄都安全 ----
-class _PerformStub(object):
-    # 只有 m_SID 的技能替身（幸存者模式选奖励时暂停 / 恢复"职业技能"冷却用）
-    def __init__(self, iSID):
-        self.m_SID = iSID
+class _NoCareerPerform(object):
+    # 没有职业技能时 GetCareerPerform 的空结果：m_SID 是 None，不是任何技能号（不拿别的技能当替身）
+    m_SID = None
+
+
+_NO_CAREER = _NoCareerPerform()
+
+
+def _skip_no_career(fn):
+    def call(idx, *args, **kwargs):
+        if idx is None:
+            return None                 # 没有职业技能：没有要暂停 / 恢复的冷却
+        return fn(idx, *args, **kwargs)
+    return call
 
 
 def _guard_career_check(orig, oListener, oEventCB, *args, **kwargs):
@@ -842,16 +852,27 @@ def _guard_bullet_wield(orig, oWarrior, oEventCB, *args, **kwargs):
 
 
 def _guard_survivor(orig, self, oHero, *args, **kwargs):
-    # 幸存者模式 CSurvivorElement.Open/CloseChooseReward：oHero.GetCareerPerform().m_SID（暂停 / 恢复职业技能冷却）
+    # 幸存者模式 CSurvivorElement.Open/CloseChooseReward（survivorelement.py:840-842、873-875）：
+    # pfobj = oHero.GetCareerPerform(); oHero.m_Perform.PauseColdDown / ReStartColdDown(pfobj.m_SID, 0)（暂停 / 恢复职业技能冷却）。
+    # 没有职业技能的英雄：这一次调用里跳过这两步，其余（无敌状态、护盾 / 能量回复、异常状态计时）照原版走
     fn = getattr(oHero, 'GetCareerPerform', None)
     if fn is None or fn() is not None:
         return orig(self, oHero, *args, **kwargs)
-    diag('hero-scratch-guard', 'survivor choose-reward hero=%s has no career perform -> stand-in %d' % (getattr(oHero, 'm_ID', '?'), SCRATCH_PERFORMS[0]))
-    oHero.GetCareerPerform = lambda: _PerformStub(SCRATCH_PERFORMS[0])
+    diag('hero-scratch-guard', 'survivor choose-reward hero=%s has no career perform -> skip career cooldown pause/resume' % getattr(oHero, 'm_ID', '?'))
+    oPerform = getattr(oHero, 'm_Perform', None)
+    lShadow = []
+    oHero.GetCareerPerform = lambda: _NO_CAREER
+    for sName in ('PauseColdDown', 'ReStartColdDown'):
+        fnCD = getattr(oPerform, sName, None) if oPerform is not None else None
+        if fnCD is not None:
+            setattr(oPerform, sName, _skip_no_career(fnCD))
+            lShadow.append(sName)
     try:
         return orig(self, oHero, *args, **kwargs)
     finally:
         oHero.__dict__.pop('GetCareerPerform', None)
+        for sName in lShadow:
+            oPerform.__dict__.pop(sName, None)
 
 
 NULL_GUARDS = (

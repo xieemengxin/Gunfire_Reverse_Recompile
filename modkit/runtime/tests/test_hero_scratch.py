@@ -187,14 +187,43 @@ def test_null_guards(game):
     assert h._guard_career_check(orig, _Listener(career=object()), _CB()) == 'orig'
     assert h._guard_bullet_wield(orig, _Listener(throw=None), _CB()) is None
     assert h._guard_bullet_wield(orig, _Listener(throw=object()), _CB()) == 'orig'
-    hero = _Listener(career=None)
-    got = []
 
-    def survivor(self, oHero, iFrame):
-        got.append(oHero.GetCareerPerform().m_SID)
-        return 'ok'
-    assert h._guard_survivor(survivor, object(), hero, 1) == 'ok'
-    assert got == [1310] and 'GetCareerPerform' not in hero.__dict__ and hero.GetCareerPerform() is None
+
+class _Perform(object):
+    # 英雄的技能容器：只记暂停 / 恢复冷却的调用（cl_container/performcon.py:378-389）
+    def __init__(self):
+        self.calls = []
+
+    def PauseColdDown(self, idx, iForce=1):
+        self.calls.append(('pause', idx))
+
+    def ReStartColdDown(self, idx, iSend=1):
+        self.calls.append(('restart', idx))
+
+
+def _survivor(self, oHero, iFrame):
+    # 与 CSurvivorElement.Open/CloseChooseReward 同样的写法（cl_warmgr/survivorelement.py:840-842、873-875）
+    pfobj = oHero.GetCareerPerform()
+    oHero.m_Perform.PauseColdDown(pfobj.m_SID, 0)
+    oHero.m_Perform.ReStartColdDown(pfobj.m_SID, 0)
+    return 'ok'
+
+
+def test_survivor_skips_career_cooldown_without_career_perform(game):
+    h = H()
+    hero = _Listener(career=None)
+    hero.m_Perform = _Perform()
+    assert h._guard_survivor(_survivor, object(), hero, 1) == 'ok'
+    assert hero.m_Perform.calls == []                             # 没有职业技能：不暂停 / 恢复任何冷却（不拿 1310 冲刺当替身）
+    assert 'GetCareerPerform' not in hero.__dict__ and hero.GetCareerPerform() is None
+    assert 'PauseColdDown' not in hero.m_Perform.__dict__ and 'ReStartColdDown' not in hero.m_Perform.__dict__
+    hero.m_Perform.PauseColdDown(1310, 0)
+    assert hero.m_Perform.calls == [('pause', 1310)]             # 调用结束后原样还原
+    career = _Listener(career=type('P', (), {'m_SID': 9090})())
+    career.m_Perform = _Perform()
+    assert h._guard_survivor(_survivor, object(), career, 1) == 'ok'
+    assert career.m_Perform.calls == [('pause', 9090), ('restart', 9090)]
+    assert not hasattr(h, '_PerformStub')
 
 
 def test_null_guards_installed_where_the_module_exists(game):
