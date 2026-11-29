@@ -8,6 +8,7 @@ using System.Collections.Generic;
 using System.Linq;
 using HarmonyLib;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace GFMod.Loader;
 
@@ -58,14 +59,116 @@ static class LevelProgressUi
 
             try
             {
+                var bg = BakeBackground(schedule, nodes.Count, extra);
                 var ok = Grow(point, nodes, extra);
-                Plugin.L.LogInfo($"{back} -> 补 {extra} 个节点，现为 [{Dump(point)}]{(ok ? "" : "（失败，保持原样）")}");
+                Plugin.L.LogInfo($"{back} -> 补 {extra} 个节点，现为 [{Dump(point)}]{(ok ? "" : "（失败，保持原样）")}；背景图：{bg}");
             }
             catch (Exception e)
             {
                 Plugin.L.LogError($"{back} -> 补节点出错: {e}");
             }
         }
+    }
+
+
+    static readonly Dictionary<string, Sprite> BackgroundCache = new();
+
+    /// <summary>
+    /// 进度条背景（point_schedule 自己的 Image）是一张图，里面画着准备关、各小关（、Boss）的灰色图标；point/&lt;n&gt; 只是叠在上面亮起的覆盖层。
+    /// 所以补节点还得把背景图里的小关图标也多画一个：读出原图像素，重画（LevelProgress.Recompose）后换成新 Sprite。返回给日志的说明。
+    /// </summary>
+    static string BakeBackground(Transform schedule, int nodeCount, int extra)
+    {
+        var image = schedule.GetComponent<Image>();
+        var src = image?.sprite;
+        if (src == null) return "没有 Image/sprite，未重画";
+        var key = $"{src.name}|{nodeCount}|{extra}";
+        if (BackgroundCache.TryGetValue(key, out var cached))
+        {
+            image.sprite = cached;
+            return $"沿用已重画的 {key}";
+        }
+
+        if (src.packingRotation != SpritePackingRotation.None) return $"{src.name} 在图集里旋转存放，未重画";
+        var rect = src.textureRect;
+        int w = (int)rect.width, h = (int)rect.height;
+        var px = ReadPixels(src.texture, rect, w, h);
+        var icons = LevelProgress.FindIcons(LevelProgress.ColumnCounts(px, w, h), nodeCount);
+        if (icons == null) return $"{src.name} {w}x{h} 里的图标数与节点数 {nodeCount} 对不上，未重画";
+        var recomposed = LevelProgress.Recompose(px, w, h, icons, extra);
+        var colors = new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<Color32>(recomposed.Length);
+        for (var i = 0; i < recomposed.Length; i++)
+        {
+            var c = recomposed[i];
+            colors[i] = new Color32((byte)(c & 255), (byte)((c >> 8) & 255), (byte)((c >> 16) & 255), (byte)(c >> 24));
+        }
+
+        var tex = new Texture2D(w, h, TextureFormat.RGBA32, false) { hideFlags = HideFlags.HideAndDontSave, name = src.name + "_gfmod" };
+        tex.SetPixels32(colors);
+        tex.Apply();
+        var sprite = Sprite.Create(tex, new Rect(0, 0, w, h), new Vector2(0.5f, 0.5f), 100f);
+        sprite.hideFlags = HideFlags.HideAndDontSave;
+        sprite.name = src.name + "_gfmod";
+        BackgroundCache[key] = sprite;
+        image.sprite = sprite;
+        return $"{src.name} {w}x{h}：图标 {icons.Segs.Count} 个（小关 {icons.NormalCount}），重画为小关 {icons.NormalCount + extra}";
+    }
+
+    static uint[] ReadPixels(Texture texture, Rect rect, int w, int h)
+    {
+        // 图集纹理通常不可读：先 Blit 到临时 RenderTexture 再 ReadPixels
+        var rt = RenderTexture.GetTemporary(texture.width, texture.height, 0, RenderTextureFormat.ARGB32);
+        var previous = RenderTexture.active;
+        try
+        {
+            Graphics.Blit(texture, rt);
+            RenderTexture.active = rt;
+            var copy = new Texture2D(w, h, TextureFormat.RGBA32, false);
+            copy.ReadPixels(new Rect(rect.x, rect.y, w, h), 0, 0);
+            copy.Apply();
+            var colors = copy.GetPixels32();
+            var px = new uint[w * h];
+            for (var i = 0; i < px.Length; i++)
+            {
+                var c = colors[i];
+                px[i] = (uint)(c.r | (c.g << 8) | (c.b << 16) | (c.a << 24));
+            }
+
+            UnityEngine.Object.Destroy(copy);
+            return px;
+        }
+        finally
+        {
+            RenderTexture.active = previous;
+            RenderTexture.ReleaseTemporary(rt);
+        }
+    }
+
+    /// <summary>面板运行时的子树（节点名、是否激活、位置尺寸、Image 的 sprite / 颜色），一行一个节点。</summary>
+    public static void DumpTree(Transform root, string title)
+    {
+        var lines = new List<string>();
+        void Walk(Transform t, int depth)
+        {
+            var rt = t.GetComponent<RectTransform>();
+            var img = t.GetComponent<Image>();
+            var pos = rt != null ? $" pos=({rt.anchoredPosition.x:0},{rt.anchoredPosition.y:0}) size=({rt.sizeDelta.x:0},{rt.sizeDelta.y:0})" : "";
+            var im = img != null ? $" Image(sprite={img.sprite?.name} on={img.enabled} col={img.color.r:0.00},{img.color.g:0.00},{img.color.b:0.00},{img.color.a:0.00})" : "";
+            lines.Add($"{new string(' ', depth * 2)}{t.name}{(t.gameObject.activeSelf ? "" : " [off]")}{pos}{im}");
+            if (depth >= 6) return;
+            for (var i = 0; i < t.childCount; i++) Walk(t.GetChild(i), depth + 1);
+        }
+
+        Walk(root, 0);
+        Plugin.L.LogInfo($"{title} 子树：\n{string.Join("\n", lines)}");
+    }
+
+    static readonly HashSet<int> Dumped = new();
+
+    public static void DumpOnce(UIScript.SceneProNew_logic panel)
+    {
+        if (!Dumped.Add(panel.GetInstanceID())) return;
+        DumpTree(panel.transform, $"进度面板[加载] 实例 {panel.GetInstanceID()} 根={panel.transform.name}");
     }
 
     static bool Grow(Transform point, List<Transform> nodes, int extra)
@@ -204,9 +307,23 @@ static class LoadingProgressAwakePatch
 [HarmonyPatch(typeof(UIScript.SceneProNew_logic), "LoadScene")]
 static class LoadingProgressLoadPatch
 {
+    static void Postfix(UIScript.SceneProNew_logic __instance)
+    {
+        if (!LevelProgress.Any && !ShotService.Enabled) return;
+        try
+        {
+            LevelProgressUi.DumpOnce(__instance);
+            ShotService.Request(0.5f, "loading");
+        }
+        catch (Exception e)
+        {
+            Plugin.L.LogError($"加载界面子树记录失败: {e.Message}");
+        }
+    }
+
     static void Prefix(UIScript.SceneProNew_logic __instance)
     {
-        if (!LevelProgress.Any) return;
+        if (!LevelProgress.Any && !ShotService.Enabled) return;
         try
         {
             var cur = LevelProgressUi.Current();

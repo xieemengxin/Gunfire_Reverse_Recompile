@@ -24,6 +24,7 @@ public class Plugin : BasePlugin
         PluginDir = Path.GetDirectoryName(typeof(Plugin).Assembly.Location);
         StateDir = Path.Combine(Paths.BepInExRootPath, "gfmod");
         Directory.CreateDirectory(StateDir);
+        if (ShotService.Init(StateDir)) AddComponent<ShotUpdater>();
 
         Scan = ModScanner.Scan(Path.Combine(Paths.BepInExRootPath, "mods"));
         if (!Scan.Ok)

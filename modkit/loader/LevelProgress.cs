@@ -126,4 +126,96 @@ static class LevelProgress
             if (fight.TryGetValue(j, out var prev) && prev != 0) return prev;
         return 0;
     }
+
+    // ---- 加载界面进度条背景图（bar_bg_loading_shenhe*）：图里自带"准备关图标 + 若干小关图标 (+ Boss 图标)"，叠在上面的 point/<n> 节点只是亮起的覆盖层 ----
+
+    /// <summary>背景图里按列找出的图标。Segs 是每个图标占的列区间 [起, 止]（含）；BossBaked：最后一个是否 Boss 图标（有些背景图不画 Boss）。</summary>
+    public sealed class BakedIcons
+    {
+        public List<(int Start, int End)> Segs = new();
+        public bool BossBaked;
+        public int NormalFirst => 1;
+        public int NormalLast => BossBaked ? Segs.Count - 2 : Segs.Count - 1;
+        public int NormalCount => NormalLast - NormalFirst + 1;
+    }
+
+    /// <summary>每列不透明像素数（alpha&gt;40）。px 每个元素是 RGBA 打包（a 在最高字节），行优先、下标 y*w+x。</summary>
+    public static int[] ColumnCounts(uint[] px, int w, int h)
+    {
+        var counts = new int[w];
+        for (var y = 0; y < h; y++)
+            for (var x = 0; x < w; x++)
+                if ((px[y * w + x] >> 24) > 40) counts[x]++;
+        return counts;
+    }
+
+    /// <summary>
+    /// 在列计数里找图标：连线那种细条（列计数 = 线粗）占大多数，图标列明显更高；相隔 ≤ 14 列的合成一个图标（准备关图标是两段）。
+    /// 图标数必须是 nodeCount（Boss 画在图里）或 nodeCount-1（Boss 只作为节点覆盖层出现），否则返回 null（不认识的图）。
+    /// </summary>
+    public static BakedIcons FindIcons(int[] counts, int nodeCount)
+    {
+        var nonzero = counts.Where(c => c > 0).OrderBy(c => c).ToArray();
+        if (nonzero.Length == 0) return null;
+        var thickness = nonzero[nonzero.Length / 2];
+        var raw = new List<(int, int)>();
+        var start = -1;
+        for (var x = 0; x <= counts.Length; x++)
+        {
+            var big = x < counts.Length && counts[x] > thickness + 3;
+            if (big && start < 0) start = x;
+            if (!big && start >= 0) { raw.Add((start, x - 1)); start = -1; }
+        }
+
+        var icons = new BakedIcons();
+        foreach (var (a, b) in raw)
+        {
+            if (icons.Segs.Count > 0 && a - icons.Segs[^1].End <= 14) icons.Segs[^1] = (icons.Segs[^1].Start, b);
+            else icons.Segs.Add((a, b));
+        }
+
+        if (icons.Segs.Count == nodeCount) icons.BossBaked = true;
+        else if (icons.Segs.Count != nodeCount - 1) return null;
+        return icons.NormalCount >= 2 ? icons : null;
+    }
+
+    /// <summary>n 个中心，首尾固定、中间等距。</summary>
+    public static float[] EvenCenters(float first, float last, int n)
+    {
+        var r = new float[n];
+        for (var i = 0; i < n; i++) r[i] = n == 1 ? first : first + (last - first) * i / (n - 1);
+        return r;
+    }
+
+    /// <summary>
+    /// 重画背景：准备关图标与 Boss 图标（若有）原样，其间先铺满连线列，再把小关图标按新的等距中心贴回去（小关多 extra 个）。
+    /// 图宽高不变（整条进度条的总长度与原版一致，填充条、滑块都不用动）。
+    /// </summary>
+    public static uint[] Recompose(uint[] src, int w, int h, BakedIcons icons, int extra)
+    {
+        var dst = (uint[])src.Clone();
+        var first = icons.Segs[0];
+        var normalFirst = icons.Segs[icons.NormalFirst];
+        var normalLast = icons.Segs[icons.NormalLast];
+        var lineCol = (first.End + normalFirst.Start) / 2;
+        var fillFrom = first.End + 1;
+        var fillTo = icons.BossBaked ? icons.Segs[^1].Start - 1 : w - 1;
+        for (var x = fillFrom; x <= fillTo; x++)
+            for (var y = 0; y < h; y++) dst[y * w + x] = src[y * w + lineCol];
+
+        var tileW = normalFirst.End - normalFirst.Start + 1;
+        var centers = EvenCenters((normalFirst.Start + normalFirst.End) / 2f, (normalLast.Start + normalLast.End) / 2f, icons.NormalCount + extra);
+        foreach (var c in centers)
+        {
+            var x0 = (int)MathF.Round(c - tileW / 2f);
+            for (var dx = 0; dx < tileW; dx++)
+            {
+                var x = x0 + dx;
+                if (x < fillFrom || x > fillTo) continue;
+                for (var y = 0; y < h; y++) dst[y * w + x] = src[y * w + normalFirst.Start + dx];
+            }
+        }
+
+        return dst;
+    }
 }

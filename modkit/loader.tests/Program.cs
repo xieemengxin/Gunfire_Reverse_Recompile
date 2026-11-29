@@ -361,5 +361,66 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
     LevelProgress.Set(null);
 }
 
+// ---- 加载界面进度条背景图（图里自带图标；列计数来自游戏里导出的 bar_bg_loading_shenhe* 六张图）----
+{
+    var cols = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, int[]>>(File.ReadAllText(Path.Combine(Directory.GetCurrentDirectory(), "fixtures", "loading_bar_columns.json")));
+    // (图名, 对应预制体的节点数, 图里的图标数, Boss 是否画在图里)
+    var cases = new (string, int, int, bool)[] { ("bar_bg_loading_shenhe0", 6, 6, true), ("bar_bg_loading_shenhe1", 6, 5, false), ("bar_bg_loading_shenhe2_0", 5, 5, true),
+                                                 ("bar_bg_loading_shenhe3", 5, 4, false), ("bar_bg_loading_shenhe3_0", 5, 5, true), ("bar_bg_loading_shenhe4", 4, 3, false) };
+    foreach (var (name, nodes, icons, boss) in cases)
+    {
+        var found = LevelProgress.FindIcons(cols[name], nodes);
+        Check($"背景图 {name}：{icons} 个图标，Boss{(boss ? "" : "不")}在图里", found != null && found.Segs.Count == icons && found.BossBaked == boss && found.NormalCount == nodes - 2);
+        Check($"背景图 {name}：节点数对不上时不认", LevelProgress.FindIcons(cols[name], nodes + 2) == null);
+    }
+
+    var shenhe0 = cols["bar_bg_loading_shenhe0"];
+    Check("背景图 shenhe0：图标中心与导出的图一致", LevelProgress.FindIcons(shenhe0, 6).Segs.Select(sg => (sg.Start + sg.End) / 2).SequenceEqual(new[] { 25, 202, 372, 543, 714, 892 }));
+
+    // 用列计数造一张位图（每列从中间往两边填 counts 个像素），重画后再找图标
+    uint[] Bitmap(int[] c, int h)
+    {
+        var px = new uint[c.Length * h];
+        for (var x = 0; x < c.Length; x++)
+            for (var k = 0; k < c[x]; k++) px[((h - c[x]) / 2 + k) * c.Length + x] = 0xFF000000u | (uint)(x * 7 + 1);
+        return px;
+    }
+    var w0 = shenhe0.Length; const int h0 = 59;
+    var src = Bitmap(shenhe0, h0);
+    Check("位图往返：列计数一致", LevelProgress.ColumnCounts(src, w0, h0).SequenceEqual(shenhe0));
+    var icons0 = LevelProgress.FindIcons(shenhe0, 6);
+    var dst = LevelProgress.Recompose(src, w0, h0, icons0, 1);
+    var cnt = LevelProgress.ColumnCounts(dst, w0, h0);
+    var again = LevelProgress.FindIcons(cnt, 7);
+    Check("重画：图尺寸不变，图标数 +1 且仍认得出（准备关 + 5 小关 + Boss）", dst.Length == src.Length && again != null && again.Segs.Count == 7 && again.BossBaked && again.NormalCount == 5);
+    var mid = again.Segs.Select(sg => (sg.Start + sg.End) / 2f).ToArray();
+    Check("重画：准备关与 Boss 图标原位", again.Segs[0] == icons0.Segs[0] && again.Segs[6] == icons0.Segs[5]);
+    Check("重画：小关图标首尾原位、中间等距", Math.Abs(mid[1] - 202) <= 1 && Math.Abs(mid[5] - 714) <= 1 && Math.Abs((mid[2] - mid[1]) - (mid[3] - mid[2])) <= 1.5f && Math.Abs((mid[4] - mid[3]) - (mid[5] - mid[4])) <= 1.5f);
+    var tile = Enumerable.Range(icons0.Segs[1].Start, icons0.Segs[1].End - icons0.Segs[1].Start + 1).Select(x => src[(h0 / 2) * w0 + x]).ToArray();
+    var placed = Enumerable.Range(again.Segs[3].Start, again.Segs[3].End - again.Segs[3].Start + 1).Select(x => dst[(h0 / 2) * w0 + x]).ToArray();
+    Check("重画：贴回去的小关图标像素取自原来的小关图标", placed.SequenceEqual(tile));
+    Check("重画：新图标之间是连线（与原连线列同形）", cnt[800] == shenhe0[100] && cnt[120] == shenhe0[100] && cnt[260] == shenhe0[100]);
+
+    // Boss 不画在图里（shenhe1）：整条线铺到右端，小关 +1
+    var shenhe1 = cols["bar_bg_loading_shenhe1"];
+    var src1 = Bitmap(shenhe1, h0); var ic1 = LevelProgress.FindIcons(shenhe1, 6);
+    var cnt1 = LevelProgress.ColumnCounts(LevelProgress.Recompose(src1, shenhe1.Length, h0, ic1, 1), shenhe1.Length, h0);
+    var again1 = LevelProgress.FindIcons(cnt1, 7);
+    Check("重画（Boss 不在图里）：图标 5 -> 6，仍不含 Boss", again1 != null && again1.Segs.Count == 6 && !again1.BossBaked && again1.NormalCount == 5);
+    Check("EvenCenters：首尾固定、等距", LevelProgress.EvenCenters(10, 50, 5).SequenceEqual(new float[] { 10, 20, 30, 40, 50 }) && LevelProgress.EvenCenters(7, 9, 1).Single() == 7);
+}
+
+// ---- 截图诊断的纯逻辑 ----
+{
+    Check("截图间隔：缺省 / 空 / 非法 / 非正 / 过大 -> 2 秒", ShotPolicy.ParseInterval("") == 2f && ShotPolicy.ParseInterval(null) == 2f && ShotPolicy.ParseInterval("abc") == 2f &&
+          ShotPolicy.ParseInterval("0") == 2f && ShotPolicy.ParseInterval("-3") == 2f && ShotPolicy.ParseInterval("99999") == 2f);
+    Check("截图间隔：数字（含小数、空白、换行）", ShotPolicy.ParseInterval("5") == 5f && ShotPolicy.ParseInterval(" 0.5\r\n") == 0.5f);
+    var names = Enumerable.Range(0, 45).Select(i => $"20261128-1200{i:00}-000.png").ToList();
+    names.Add("20261128-120010-500_loading.png");
+    var del = ShotPolicy.ToDelete(names.OrderByDescending(n => n));
+    Check("截图清理：留最近 40 张，删最旧的 6 张", del.Count == 6 && del[0] == "20261128-120000-000.png" && del.All(d => string.CompareOrdinal(d, "20261128-120006-000.png") < 0 || d.Contains("120010-500") == false) && !del.Contains("20261128-120044-000.png"));
+    Check("截图清理：不足 40 张不删", ShotPolicy.ToDelete(names.Take(40)).Count == 0 && ShotPolicy.ToDelete(new string[0]).Count == 0);
+}
+
 Console.WriteLine(failures == 0 ? "ALL PASSED" : $"{failures} FAILED");
 return failures == 0 ? 0 : 1;
