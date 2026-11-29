@@ -2,6 +2,7 @@
 import ast
 import re
 
+from . import effects
 from . import skillspec as S
 
 
@@ -18,7 +19,7 @@ _ATTACK_PARAMS = ("sid", "base", "name")
 _PATCH_PARAMS = ("sid", "name", "desc", "skills", "effects")
 _MONSTER_PARAMS = ("sid", "base", "name", "model")
 _HERO_PARAMS = ("sid", "base", "name", "desc", "skills", "start_weapon", "extra_skills", "replace", "modes", "keys",
-                "career", "shape", "model", "slots", "attrs", "defend", "career_skills", "trees")   # 与运行时 gfmod.hero 的参数次序相同
+                "career", "shape", "model", "slots", "attrs", "defend", "career_skills", "trees", "passives")   # 与运行时 gfmod.hero 的参数次序相同
 _AWAKEN_PARAMS = ("sid", "hero", "name", "desc", "icon", "max_level", "weight", "tree")   # 与运行时 gfmod.awaken 的参数次序相同
 _GRADE_PARAMS = ("sid", "hero", "level", "name", "desc")                                 # 与运行时 gfmod.grade 的参数次序相同
 _MODE_PARAMS = ("id", "enter", "keys", "exit_key", "forbid", "show")   # 与运行时 gfmod.mode 的参数次序相同
@@ -326,6 +327,7 @@ def _hero(call, cls, path, lineno):
         "modes": _hero_modes(args.get("modes"), path, lineno),
         "keys": _hero_keys(args.get("keys"), path, lineno),
         "replace": {} if replace is None else dict(replace),
+        **({"passives": effects.hero_passives(args.get("passives"), path, lineno)} if args.get("passives") is not None else {}),
         "class_name": cls.name,
         "lineno": lineno,
         **extra_fields,
@@ -944,6 +946,8 @@ def read_declarations(py_path):
                 result.append(_awaken(deco, node, py_path, deco.lineno))
             elif isinstance(deco, ast.Call) and _deco_name(deco.func) == "grade":
                 result.append(_grade(deco, node, py_path, deco.lineno))
+            elif isinstance(deco, ast.Call) and _deco_name(deco.func) in effects.KINDS_HERE:      # @passive / @state（gfmod_sdk.effects）
+                result.append(effects.read(_deco_name(deco.func), deco, node, py_path, deco.lineno))
             elif isinstance(deco, ast.Call) and _deco_name(deco.func) == "monster":
                 result.append(_monster(deco, node, py_path, deco.lineno))
     result.sort(key=lambda d: d["lineno"])

@@ -1,0 +1,19 @@
+{
+  "id": "example_ember",
+  "name": {
+    "SimpleCN": "示例：余烬（被动与状态）",
+    "English": "Example: ember (passives and states)"
+  },
+  "version": "0.1.0",
+  "author": "GFMod",
+  "description": {
+    "SimpleCN": "演示 @passive 与 @state：以太子为底的英雄「余烬」，带嗜血（属性 + 击杀回血）、引燃（命中概率上「灼烧」）、余烬护体（受击后短时减伤）三个被动和两个自定义状态。",
+    "English": "Shows @passive and @state: a Crown Prince variant with three passives (stats + heal on kill, ignite on hit, guard after being hit) and two custom states."
+  },
+  "homepage": "",
+  "requires": [],
+  "modules": [
+    "ember"
+  ],
+  "gfmod": 1
+}

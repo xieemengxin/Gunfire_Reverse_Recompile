@@ -177,6 +177,41 @@ class CollapsingFist:
 - 突进类节点可声明空中倍率与结束后的动量保留（`air_speed_scale` / `air_distance_scale` / `carry_ground` / `carry_air`）；所有受控位移出发前沿路径检测场景与空气墙，夹到可达距离（逻辑层的拉回条件见文档）。
 - 挂到英雄上用 `@hero(extra_skills=[9081, ...])`（独立按键）或形态 / 按键覆盖。示例 `modkit/examples/example_brawler`（从零的英雄拳师：手炮 / 崩拳 / 砸地 / 冲天拳 / 毁天灭地）；原语参数、表现步骤、链路、击飞的做法与限制、实机日志判据见 `modkit/docs/skill_from_scratch.md`。
 
+## 被动与状态（`@passive` / `@state`）
+
+```python
+from gfmod import A, every, hero, on, passive, state
+
+@state(sid=51001, name={"SimpleCN": "灼烧"}, icon="assets/icons/burn.png", kind="debuff", duration=4.0, stack="refresh", max_stacks=5)
+class Burning:
+    attrs = [A.pct("MoveSpeed", -5)]                         # 每层 -5%
+    @every(1.0)
+    def tick(cls, ctx):
+        ctx.damage(ctx.owner, 20 * ctx.stacks, element="fire")  # 持续伤害，伤害 / 击杀归加状态的人
+
+@passive(sid=18601, name={"SimpleCN": "嗜血"})
+class Bloodlust:
+    attrs = [A.add("HPMax", 800), A.pct("MoveSpeed", 5)]    # 与 @awaken 的 attrs 同一种写法
+    @on("kill", when=lambda ctx: ctx.victim.is_elite, cooldown=0.5)
+    def feast(cls, ctx):
+        ctx.owner.heal(ratio=0.10)
+    @on("weapon_hit", chance=0.3)
+    def spark(cls, ctx):
+        ctx.add_state(ctx.victim, 51001)
+
+@hero(sid=502, base=205, name="余烬", passives=[18601])    # 或代码里 gfmod.grant(英雄, 18601) / gfmod.revoke(...)
+class Ember:
+    pass
+```
+
+- 被动是游戏自己的被动 perform（号段 18500–19999，与 `@awaken` 共用），状态是游戏自己的 CState（号段 50000–65535）：属性修正、事件监听、周期都挂在游戏的生命周期上，停用 / 移除时游戏自己撤销。
+- 事件 29 个（`deal_damage` / `crit` / `dealt_damage` / `take_damage` / `took_damage` / `weapon_hit` / `skill_hit` / `kill` / `assist_kill` / `before_die` / `die` / `relife` / `fire` / `reload` / `switch_weapon` / `cast` / `state_added` / `enter_level` / `room_cleared` / `level_cleared` / `pickup` …），
+  不在表里的消息写 `@on(msg="MSG_WAR_...")`；`ctx` 有 attacker / victim / amount / crit / element / skill_sid / weapon 等字段和 heal / shield / damage / add_state / damage_factor / cancel / raw 等效果。
+- 状态的叠加规则 `stack=refresh / extend / replace / keep / independent`、层数、`die_remove`、`tags`（`fx.dispel`）、图标与 HUD / 怪物血条显示（加载器补 statedata 行）；`fx.state` 也能加原生状态（燃烧 20026 等）。
+- `fx.hit` / `fx.area`（即时伤害，可顺带加状态）、`fx.cast`（以服务器校验放一个原版技能；`@skill` 暂不支持服务器模式）。
+- 示例 `modkit/examples/example_ember`；事件词表、两层登记点与依据、单位、生命周期、实机日志判据见 `modkit/docs/passive_and_state.md`。
+  自检：`examples/dev_scripts/check_effects.py`、`grant_passive.py`、`add_state.py`。
+
 ## 初始武器带铭刻（基础武器 `inscribable=True`）
 
 ```python

@@ -9,6 +9,7 @@ import tempfile
 from . import mesh
 from . import game_ids
 from . import modmeta
+from . import effects
 from . import skillspec as S
 from .errors import BuildError
 from .extract import DeclarationError, read_declarations
@@ -127,6 +128,8 @@ def _validate(decls):
                 raise DeclarationError(d["path"], d["lineno"], "幕 id %r 重复，另一处在 %s" % (d["sid"], acts[d["sid"]]))
             acts[d["sid"]] = "%s:%s" % (d["path"], d["lineno"])
             continue
+        if d["kind"] in effects.KINDS_HERE:
+            continue                 # @passive / @state：effects.validate 查
         label, (lo, hi) = ranges[d["kind"]]
         where = "%s:%s" % (d["path"], d["lineno"])
         if not _is_int(d["sid"]):
@@ -191,6 +194,7 @@ def _validate(decls):
     _check_modes(decls)
     _check_resources(decls)
     _check_awakens(decls)
+    effects.validate(decls, seen["attack"])      # 被动与技能 / 觉醒共用 perform 号命名空间
     for d in decls:
         if d["kind"] == "patch_weapon" and d["sid"] in seen["weapon"]:
             raise DeclarationError(d["path"], d["lineno"],
@@ -1066,7 +1070,7 @@ def build(src_dir, out_dir, compile_file=None, hero_check=_default_hero_check):
 
     modules = sorted(m for m in (_module_name(rel) for _, rel in sources) if m)
     assets, generated = _collect_models(src_dir, decls)
-    assets = sorted(set(assets) | set(_collect_levels(src_dir, decls)) | set(_collect_skill_icons(src_dir, decls))
+    assets = sorted(set(assets) | set(_collect_levels(src_dir, decls)) | set(_collect_skill_icons(src_dir, decls)) | set(effects.collect_icons(src_dir, decls))
                     | _collect_hero_models(src_dir, decls, hero_check))
     assets = sorted(set(assets) | set(modmeta.validate(meta, src_dir)))   # 预览图随构建带上
     _check_hand_states(decls)
@@ -1136,6 +1140,9 @@ def build(src_dir, out_dir, compile_file=None, hero_check=_default_hero_check):
     awakens = [_awaken_client(d) for d in sorted((d for d in decls if d["kind"] == "awaken"), key=lambda d: d["sid"])]
     if awakens:
         client["awakens"] = awakens
+    states = effects.client_states(decls)
+    if states:                             # @state：statedata 行与图标（没有状态的 mod 的 client.json 保持不变）
+        client["states"] = states
     if heroes:                             # 没有英雄的 mod 的 client.json 保持不变
         client["heroes"] = heroes
     if map_products:                       # 没有地图的 mod 的 client.json 保持不变

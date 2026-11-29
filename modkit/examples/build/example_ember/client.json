@@ -1,0 +1,61 @@
+{
+  "attacks": [],
+  "patches": [],
+  "weapons": [],
+  "monsters": [],
+  "acts": [],
+  "levels": [],
+  "states": [
+    {
+      "sid": 51001,
+      "name": {
+        "SimpleCN": "灼烧",
+        "English": "Burning"
+      },
+      "desc": {
+        "SimpleCN": "每秒受到火焰伤害，层数越多越痛；移动变慢。",
+        "English": "Takes fire damage every second; slowed."
+      },
+      "icon": "assets/icons/burn.png",
+      "kind": "debuff",
+      "show": true,
+      "max_stacks": 5,
+      "effect": null,
+      "weight": 0
+    },
+    {
+      "sid": 51002,
+      "name": {
+        "SimpleCN": "余烬护体",
+        "English": "Ember Guard"
+      },
+      "desc": {
+        "SimpleCN": "受到的伤害降低 25%，护盾回复加快。",
+        "English": "Takes 25% less damage; faster shield regeneration."
+      },
+      "icon": "assets/icons/ember_guard.png",
+      "kind": "buff",
+      "show": true,
+      "max_stacks": 1,
+      "effect": null,
+      "weight": 0
+    }
+  ],
+  "heroes": [
+    {
+      "sid": 502,
+      "base": 205,
+      "name": {
+        "SimpleCN": "余烬",
+        "English": "Ember"
+      },
+      "desc": {
+        "SimpleCN": "GFMod 示例：被动与状态（嗜血、引燃、余烬护体）。",
+        "English": "GFMod sample: passives and states."
+      },
+      "skills": {},
+      "start_weapon": null,
+      "extra_skills": []
+    }
+  ]
+}

@@ -66,6 +66,7 @@ def cmd_build(args):
         patched = sorted({p["sid"] for p in client["patches"]})
         heroes = [h["sid"] for h in client.get("heroes", [])]
         awakens = [a["sid"] for a in client.get("awakens", [])]
+        states = [s["sid"] for s in client.get("states", [])]
         monsters = [m["sid"] for m in client.get("monsters", [])]
         levels = [lv["id"] for lv in client.get("levels", [])]
         game_maps = [m["id"] for m in client.get("maps", [])]
@@ -87,6 +88,8 @@ def cmd_build(args):
         print("英雄 sid: %s" % ", ".join(str(s) for s in heroes))
     if awakens:
         print("觉醒 sid: %s" % ", ".join(str(s) for s in awakens))
+    if states:
+        print("状态 sid: %s" % ", ".join(str(s) for s in states))
     if monsters:
         print("怪物 sid: %s" % ", ".join(str(s) for s in monsters))
     if levels:

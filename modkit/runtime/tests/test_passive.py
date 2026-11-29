@@ -394,3 +394,49 @@ def test_ctx_helpers(game):
     rs = elite.damage_taken[0][2]
     assert rs.Query('DamType') & D.DAM_TYPE_FIRE and rs.Query('DamType') & D.DAM_TYPE_PERFORM and rs.m_Perform == 18601
     assert hero.m_Shield == 1000 and hero.m_Perform.cooldown == {9081: -25}
+
+
+# ---- fx.cast / fx.area / fx.hit ----
+def test_cast_native_skill_server_side_and_refuse_mod_skill(game, tmp_path):
+    from test_skill import declare_skill
+    declare_skill(game, sid=9081, key='Z', nodes=[('Wait', 'Timer', {'time': 0.2})])
+    apply(game)
+    w, hero, mob, elite = world()
+
+    class Trigger(object):                       # 一个原版的"被动触发技能"（triggerpf 1801 那类）
+        m_SID = 1801
+
+        def __init__(self, oOwner, iLevel):
+            self.m_Enable = 0
+
+        def Enable(self, oWarrior, iNotify=0):
+            self.m_Enable = 1
+    mod = type(sys)('cl_platformdata.pc.triggerpf.p1801')
+    mod.CPerform = Trigger
+    game.cl_perform.g_PerformModule[1801] = mod
+    war = importlib.import_module('cl_war')
+    del war.calls[:]
+    assert game.gfmod.fx.cast(hero, 1801, target=mob) is True
+    (oAttack, oPf, dData), = war.calls
+    assert oAttack is hero and isinstance(oPf, Trigger) and dData == {'VID': 5, 'Custom': {'LockTarget': [5], 'LockTrigger': 5}}
+    assert hero.GetPerform(1801) is oPf                  # 与 GetPerformIfNoThenNew 一样：技能进了英雄的容器
+    log = importlib.import_module('gfmod._log')
+    log.g_Path = str(tmp_path / 'runtime.log')
+    assert game.gfmod.fx.cast(hero, 9081, target=mob) is False and len(war.calls) == 1     # @skill 暂不支持服务器模式
+    assert 'GFDIAG passive cast-unsupported sid=9081' in (tmp_path / 'runtime.log').read_text()
+
+
+def test_area_and_hit(game):
+    declare_passive(game)
+    from test_state import declare_state
+    declare_state(game, duration=2.0)
+    apply(game)
+    w, hero, mob, elite = world()
+    far = FakeUnit(w, 7, 'monster', pos=(30.0, 0.0, 0.0))
+    fx = game.gfmod.fx
+    lHit = fx.area(hero, 5.0, 40, element='thunder', state=51001)
+    assert sorted(o.m_ID for o in lHit) == [5, 6] and far.damage_taken == []
+    assert mob.damage_taken[0][:2] == (1, 4000) and importlib.import_module('gfmod._state').stacks(elite, 51001) == 1
+    assert fx.hit(hero, far, 10) is True and far.damage_taken[0][:2] == (1, 1000)
+    import cl_commondefines as D
+    assert mob.damage_taken[0][2].Query('DamType') & D.DAM_TYPE_THUNDER
