@@ -316,7 +316,7 @@
       "charge_time": 1.0,
       "charges": 1,
       "interval": 0.0,
-      "blocking": 0.22,
+      "blocking": 0.18,
       "cancel_by": [],
       "forbid_rule": 0,
       "show": {},
