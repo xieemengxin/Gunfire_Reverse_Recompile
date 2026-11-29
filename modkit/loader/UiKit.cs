@@ -8,7 +8,7 @@ using UnityEngine.UI;
 
 namespace GFMod.Loader;
 
-static class UiKit
+public static class UiKit
 {
     static readonly Dictionary<string, Sprite> Sprites = new();
     static Font font;

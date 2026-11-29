@@ -199,16 +199,15 @@ def cmd_run(args):
     try:
         game_dir = devrun.resolve_game_dir(args.game)
         if args.code is not None:
-            source, dfile = devrun.source_for_code(args.code), "cmdline.py"
+            source = devrun.source_for_code(args.code)
         else:
             with open(args.script, encoding="utf-8") as f:
                 source = f.read()
-            dfile = os.path.basename(args.script)
-        name = devrun.deliver(game_dir, source, dfile)
+        name = devrun.deliver(game_dir, source)
     except (BuildError, OSError) as e:
         return _fail("错误: %s" % e)
     if not os.path.isfile(os.path.join(devrun.exec_dir(game_dir), "enabled")):
-        print("提示: exec/enabled 不存在（游戏还没有以开启开发口的方式启动过）；若游戏正在启动会照常执行。", file=sys.stderr)
+        print("提示: exec/enabled 不存在（开发控制台没有开启过）；若游戏正在启动会照常执行。", file=sys.stderr)
     text = devrun.wait_result(game_dir, name, args.timeout)
     if text is None:
         withdraw = devrun.withdraw(game_dir, name)
@@ -225,10 +224,10 @@ def cmd_run(args):
 def cmd_install_devtools(args):
     from . import devtools
     try:
-        dest = devtools.install_devtools(args.game_dir)
+        dest = devtools.install_devtools(args.game_dir, args.plugin_dir)
     except BuildError as e:
         return _fail("错误: %s" % e)
-    print("已安装开发工具到 %s（游戏里可直接把 .py 放进 BepInEx/gfmod/exec/ 执行，或按 F8 输入）" % dest)
+    print("已安装开发控制台插件到 %s（BepInEx 配置 Dev.Console = true 或放标记文件 BepInEx/gfmod/dev_console，重启游戏后按 F8）" % dest)
     return 0
 
 
@@ -281,10 +280,11 @@ def main(argv=None):
     el.add_argument("-o", "--output", required=True, help="输出目录")
     el.add_argument("--extracted", help="解包数据目录（缺省为仓库里的 extracted/）")
     el.set_defaults(fn=cmd_export_level)
-    idt = sub.add_parser("install-devtools", help="把 Windows 版编译器复制到游戏目录，让游戏机本地能编译 .py（开发口用）")
+    idt = sub.add_parser("install-devtools", help="安装开发控制台插件（GFMod.DevConsole + recompiler 库 + 最小标准库）到游戏目录")
     idt.add_argument("game_dir")
+    idt.add_argument("--plugin-dir", help="已构建的插件目录（缺省 modkit/devconsole/out/plugins/GFMod.DevConsole，由 devconsole/build.sh 生成）")
     idt.set_defaults(fn=cmd_install_devtools)
-    r = sub.add_parser("run", help="开发用：在运行中的游戏逻辑层执行一段脚本（需开启 Dev.Console，见 docs/dev_console.md）")
+    r = sub.add_parser("run", help="开发用：在运行中的游戏逻辑层执行一段脚本（需安装并开启开发控制台，见 docs/dev_console.md）")
     r.add_argument("script", nargs="?", help="脚本 .py")
     r.add_argument("-c", dest="code", help="直接给一行代码（是表达式就打印它的值）")
     r.add_argument("--game", help="游戏目录（缺省取环境变量 GFMOD_GAME_DIR）")

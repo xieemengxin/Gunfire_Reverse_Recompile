@@ -6,12 +6,6 @@ import time
 import pytest
 
 from gfmod_sdk import cli, devrun
-from helpers import fake_compile
-
-
-@pytest.fixture(autouse=True)
-def fake(monkeypatch):
-    monkeypatch.setattr(devrun, "compile_file", fake_compile)
 
 
 @pytest.fixture
@@ -34,7 +28,7 @@ class FakeRuntime(object):
     def loop(self):
         while not self.stop:
             if self.dir.is_dir():
-                for p in sorted(self.dir.glob("*.pyc")):
+                for p in sorted(self.dir.glob("*.py")):
                     self.seen.append((p.name, p.read_text()))
                     (self.dir / "out").mkdir(exist_ok=True)
                     (self.dir / "out" / (p.stem + ".txt")).write_text(self.reply)
@@ -52,19 +46,18 @@ class FakeRuntime(object):
 
 
 def test_deliver_names_are_unique_and_atomic(game_dir):
-    a = devrun.deliver(str(game_dir), "print(1)\n", "a.py", name="n1")
-    b = devrun.deliver(str(game_dir), "print(2)\n", "b.py")
+    a = devrun.deliver(str(game_dir), "print(1)\n", name="n1")
+    b = devrun.deliver(str(game_dir), "print(2)\n")
     d = game_dir / "BepInEx" / "gfmod" / "exec"
     assert a == "n1" and b != a
-    assert sorted(p.name for p in d.iterdir()) == sorted(["n1.pyc", b + ".pyc"])     # 没有残留 .tmp
-    assert (d / "n1.pyc").read_text() == "a.py"                                      # fake_compile 把 dfile 写进去
+    assert sorted(p.name for p in d.iterdir()) == sorted(["n1.py", b + ".py"])     # 没有残留 .tmp
+    assert (d / "n1.py").read_text() == "print(1)\n"
 
 
 def test_source_for_code():
-    assert devrun.source_for_code("dev.hero()") == "_ = (dev.hero()\n)\nif _ is not None:\n    print(repr(_))\n"
-    assert devrun.source_for_code("x = 1") == "x = 1\n"
-    assert devrun.source_for_code("a = 1; print(a)") == "a = 1; print(a)\n"
-    compile(devrun.source_for_code("1 + 1"), "x", "exec")
+    assert devrun.source_for_code("dev.hero()") == "#gfmod:single\ndev.hero()\n"
+    assert devrun.source_for_code("a = 1; print(a)\n") == "#gfmod:single\na = 1; print(a)\n"
+    assert devrun.source_for_code("x = 1\nprint(x)") == "x = 1\nprint(x)\n"        # 多行：整段脚本
 
 
 def test_split_result():
@@ -75,9 +68,9 @@ def test_split_result():
 
 def test_run_prints_output(game_dir, capsys):
     with FakeRuntime(game_dir) as rt:
-        assert cli.main(["run", "-c", "print('hi')", "--game", str(game_dir), "--timeout", "5"]) == 0
+        assert cli.main(["run", "-c", "print(1)", "--game", str(game_dir), "--timeout", "5"]) == 0
     assert capsys.readouterr().out == "hi\n"
-    assert rt.seen and rt.seen[0][1] == "cmdline.py"
+    assert rt.seen[0][1] == "#gfmod:single\nprint(1)\n"
 
 
 def test_run_script_file_and_exit_code_on_error(game_dir, tmp_path, capsys):
@@ -87,14 +80,14 @@ def test_run_script_file_and_exit_code_on_error(game_dir, tmp_path, capsys):
         assert cli.main(["run", str(script), "--game", str(game_dir), "--timeout", "5"]) == 1
     out = capsys.readouterr().out
     assert "ValueError: x" in out and "done:" not in out
-    assert rt.seen[0][1] == "t.py"
+    assert rt.seen[0][1] == "raise SystemExit\n"
 
 
 def test_run_timeout_withdraws_and_explains(game_dir, capsys):
     assert cli.main(["run", "-c", "1", "--game", str(game_dir), "--timeout", "0.5"]) == 2
     err = capsys.readouterr().err
     assert "超时" in err and "Dev.Console" in err and "游戏没有运行" in err and "已撤回" in err
-    assert not list((game_dir / "BepInEx" / "gfmod" / "exec").glob("*.pyc"))
+    assert not list((game_dir / "BepInEx" / "gfmod" / "exec").glob("*.py"))
 
 
 def test_run_game_dir_from_env_and_errors(game_dir, tmp_path, monkeypatch, capsys):

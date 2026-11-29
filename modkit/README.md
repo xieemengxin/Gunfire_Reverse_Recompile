@@ -164,6 +164,7 @@ python3 -m pytest modkit/sdk/tests -q
 
 ## 开发控制台
 
-调试用：在运行中的游戏逻辑层执行任意 Python（缺省关闭；`Dev.Console = true` 或放标记文件 `BepInEx/gfmod/dev_console`）。
-`gfmod run 脚本.py --game <游戏目录>` / `gfmod run -c "表达式"`；游戏机上把 `.py` 放进 `BepInEx/gfmod/exec/`（先 `gfmod install-devtools <游戏目录>`）；游戏内 F8 输入框。
-详见 [docs/dev_console.md](docs/dev_console.md)，示例脚本在 `examples/dev_scripts/`。
+调试用：在运行中的游戏逻辑层执行任意 Python。独立的 BepInEx 插件 `GFMod.DevConsole`（`devconsole/`，`gfmod install-devtools <游戏目录>` 安装；缺省关闭，
+`Dev.Console = true` 或标记文件 `BepInEx/gfmod/dev_console` 开启）：游戏内 F8 控制台（输入框、历史、多行、输出滚动 / 复制），
+开发机 `gfmod run 脚本.py --game <游戏目录>` / `gfmod run -c "表达式"`。源码在游戏进程内由 recompiler 库编成字节码，经送码通道直接执行。
+详见 [docs/dev_console.md](docs/dev_console.md)，示例脚本在 `examples/dev_scripts/`，宿主验证在 `devconsole/hosttest/`。

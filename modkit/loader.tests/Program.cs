@@ -912,53 +912,50 @@ void CopyDir(string from, string to)
     foreach (var d in Directory.GetDirectories(from)) CopyDir(d, Path.Combine(to, Path.GetFileName(d)));
 }
 
-// ---- 开发口的纯逻辑 ----
+// ---- 开发控制台的纯逻辑（modkit/devconsole）----
 {
-    var names = new[] { "20260101-000002.pyc", "20260101-000001.pyc", "20260101-000003.pyc.tmp", "enabled", "out", "x.PYC" };
-    var p = DevConsolePolicy.Pending(names);
-    Check("开发口：只认 .pyc，按名字升序，不看 .tmp", string.Join(",", p) == "20260101-000001.pyc,20260101-000002.pyc,x.PYC", string.Join(",", p));
-    Check("开发口：缺省关闭，配置或标记文件任一开启", !DevConsolePolicy.IsEnabled(false, false) && DevConsolePolicy.IsEnabled(true, false) && DevConsolePolicy.IsEnabled(false, true));
-    var t = new DevConsolePolicy.Tracker();
-    var gu = new List<string>();
-    Check("开发口：没有待执行文件不送", !t.Decide(new List<string>(), 0f, gu));
-    Check("开发口：有待执行文件就送", t.Decide(new[] { "a.pyc" }, 1f, gu));
-    Check("开发口：重试要隔开", !t.Decide(new[] { "a.pyc" }, 1.5f, gu) && t.Decide(new[] { "a.pyc" }, 3.1f, gu) && t.Decide(new[] { "a.pyc" }, 5.2f, gu));
-    gu.Clear();
-    Check("开发口：送满次数仍在就放弃", !t.Decide(new[] { "a.pyc" }, 7.5f, gu) && gu.SequenceEqual(new[] { "a.pyc" }));
-    gu.Clear();
-    Check("开发口：别的文件不受影响，文件被取走后记录清掉", t.Decide(new[] { "a.pyc", "b.pyc" }, 10f, gu) && gu.Count == 1);
-    Check("开发口：取走后新文件重新计数", !t.Decide(new List<string>(), 11f, gu) && t.Decide(new[] { "a.pyc" }, 13f, new List<string>()));
-}
+    Check("开发控制台：缺省关闭，配置或标记文件任一开启", !GFMod.DevConsole.DevConsolePolicy.IsEnabled(false, false) && GFMod.DevConsole.DevConsolePolicy.IsEnabled(true, false) && GFMod.DevConsole.DevConsolePolicy.IsEnabled(false, true));
+    var names = new[] { "b.py", "a.py", "c.py.tmp", "x.txt", "A2.PY" };
+    Check("开发控制台：投递文件只认 .py（不含 .tmp），按名字升序", string.Join(",", GFMod.DevConsole.DevConsolePolicy.PendingSources(names)) == "A2.PY,a.py,b.py");
+    var m1 = GFMod.DevConsole.DevConsolePolicy.ParseMode("#gfmod:single\n1 + 1", out var b1);
+    var m2 = GFMod.DevConsole.DevConsolePolicy.ParseMode("print(1)\n", out var b2);
+    Check("开发控制台：模式头 #gfmod:single", m1 == GFMod.DevConsole.CompileMode.Single && b1 == "1 + 1" && m2 == GFMod.DevConsole.CompileMode.File && b2 == "print(1)\n");
+    Check("开发控制台：包装代码", GFMod.DevConsole.DevConsolePolicy.WrapperSource("QUJD+/=", GFMod.DevConsole.CompileMode.Single, "n-1_x") == "import gfmod._console as _c\n_c.remote_exec('QUJD+/=', 'single', 'n-1_x')\n");
+    var badName = false; try { GFMod.DevConsole.DevConsolePolicy.WrapperSource("QQ==", GFMod.DevConsole.CompileMode.File, "a'b"); } catch (ArgumentException) { badName = true; }
+    var badPayload = false; try { GFMod.DevConsole.DevConsolePolicy.WrapperSource("a')\nimport os", GFMod.DevConsole.CompileMode.File, "ok"); } catch (ArgumentException) { badPayload = true; }
+    Check("开发控制台：名字 / 载荷不合规则拒绝（防注入进包装代码）", badName && badPayload);
+    var ok = GFMod.DevConsole.DevConsolePolicy.ParseResult("hi\n3\n=== gfmod exec done: ok ===\n");
+    var er = GFMod.DevConsole.DevConsolePolicy.ParseResult("Traceback\n=== gfmod exec done: error ===\n");
+    var part = GFMod.DevConsole.DevConsolePolicy.ParseResult("half written");
+    Check("开发控制台：结果文本解析", ok.Output == "hi\n3" && ok.Ok && ok.Done && !er.Ok && er.Done && er.Output == "Traceback" && !part.Done);
+    Check("开发控制台：结果文本格式", GFMod.DevConsole.DevConsolePolicy.ResultText("oops", false) == "oops\n=== gfmod exec done: error ===\n" && GFMod.DevConsole.DevConsolePolicy.ResultText("", true) == "=== gfmod exec done: ok ===\n");
 
-// ---- 开发口：源码编译与 F8 面板的纯逻辑 ----
-{
-    var names = new[] { "a.py", "b.pyc", "c.src.py", "A2.PY", "x.txt" };
-    Check("开发口：待编译只认 .py（不含 .src.py）", string.Join(",", DevConsolePolicy.PendingSources(names)) == "A2.PY,a.py", string.Join(",", DevConsolePolicy.PendingSources(names)));
-    var have = new HashSet<string>();
-    Check("开发口：没装编译器 -> null", DevConsolePolicy.ToolPaths("t", f => have.Contains(f)) == null);
-    foreach (var f in new[] { Path.Combine("t", "python.exe"), Path.Combine("t", "compile_one.py"), Path.Combine("t", "home", "Lib", "os.py") }) have.Add(f);
-    var tp = DevConsolePolicy.ToolPaths("t", f => have.Contains(f));
-    Check("开发口：装齐了给出路径", tp != null && tp.Value.Home == Path.Combine("t", "home"));
-    var env = DevConsolePolicy.CompileEnv("h");
-    Check("开发口：编译环境变量", env["M1LOGIC_CUSTOM_MARSHAL"] == "1" && env["PYTHONHOME"] == "h" && env["PYTHONPATH"] == Path.Combine("h", "Lib") && env["PYTHONHASHSEED"] == "0");
-    Check("开发口：结果文本格式", DevConsolePolicy.ResultText("oops", false) == "oops\n=== gfmod exec done: error ===\n" && DevConsolePolicy.ResultText("", true) == "=== gfmod exec done: ok ===\n");
+    var syn = GFMod.DevConsole.ErrorText.Syntax("SyntaxError", "invalid syntax", "x.py", 3, 11, "    print(\"a\" b)\n");
+    Check("编译错误文本：SyntaxError 格式", syn == "  File \"x.py\", line 3\n    print(\"a\" b)\n    " + new string(' ', 6) + "^\nSyntaxError: invalid syntax", syn.Replace("\n", "|"));
+    Check("编译错误文本：没有行号 / 源码行", GFMod.DevConsole.ErrorText.Syntax("SyntaxError", "m", "f", 0, 0, null) == "SyntaxError: m" && GFMod.DevConsole.ErrorText.Generic("ValueError", "") == "ValueError" && GFMod.DevConsole.ErrorText.Generic("ValueError", "x") == "ValueError: x");
+    var have = new HashSet<string> { "d.dll" };
+    var miss = GFMod.DevConsole.LibCheck.Missing("d.dll", "lib", f => have.Contains(f));
+    var noDll = GFMod.DevConsole.LibCheck.Missing("nope.dll", "lib", f => have.Contains(f));
+    foreach (var rel in GFMod.DevConsole.LibCheck.Required) have.Add(Path.Combine("lib", rel));
+    Check("标准库检查：缺 dll / 缺标准库给说明，齐了返回 null", noDll != null && noDll.Contains("nope.dll") && miss != null && miss.Contains("encodings") && GFMod.DevConsole.LibCheck.Missing("d.dll", "lib", f => have.Contains(f)) == null, miss);
 
-    var m = new DevPanelModel();
-    m.Type("print(1)\b2\n"); 
-    Check("面板：输入 / 退格 / 忽略回车字符", m.Text == "print(12", m.Text);
-    m.Clear(); m.Type("x = 1"); m.NewLine(); m.Type("print(x)");
-    Check("面板：多行", m.Text == "x = 1\nprint(x)");
-    Check("面板：提交返回源码并清空", m.Submit() == "x = 1\nprint(x)" && m.Text == "" && m.Submit() == null);
-    m.Type("a"); m.Submit(); m.Type("a"); m.Submit(); m.Type("b"); m.Submit();
-    Check("面板：历史不重复相邻项", m.History.Count == 3, m.History.Count.ToString());
-    m.Type("draft");
-    m.HistoryUp(); var h1 = m.Text; m.HistoryUp(); var h2 = m.Text; m.HistoryUp(); var h3 = m.Text;
-    Check("面板：上键翻历史到头停住", h1 == "b" && h2 == "a" && h3 == "x = 1\nprint(x)", h1 + h2 + h3);
-    m.HistoryDown(); var d1 = m.Text; m.HistoryDown();
-    Check("面板：下键往更新的翻", d1 == "a" && m.Text == "b", d1);
-    var o = new DevPanelModel();
-    for (var i = 0; i < 20; i++) o.AddOutput($"l{i}\nm{i}");
-    Check("面板：输出只留最近若干行", o.Output.Count == DevPanelModel.MaxOutputLines && o.Output.Last() == "m19");
+    var m = new GFMod.DevConsole.DevPanelModel();
+    m.AddHistory("a"); m.AddHistory("a"); m.AddHistory("b"); m.AddHistory("  ");
+    Check("面板：历史去掉相邻重复和空白", m.History.Count == 2);
+    var u1 = m.HistoryUp("draft"); var u2 = m.HistoryUp("x"); var u3 = m.HistoryUp("x");
+    Check("面板：上键翻历史到头停住", u1 == "b" && u2 == "a" && u3 == "a");
+    var d1 = m.HistoryDown("x"); var d2 = m.HistoryDown("x");
+    Check("面板：下键回到草稿", d1 == "b" && d2 == "draft" && m.HistoryDown("y") == "y");
+    var o = new GFMod.DevConsole.DevPanelModel();
+    for (var i = 0; i < 300; i++) o.AddOutput($"l{i}\nm{i}");
+    Check("面板：输出只留最近若干行", o.Output.Count == GFMod.DevConsole.DevPanelModel.MaxOutputLines && o.Output.Last() == "m299");
+    o.ScrollBy(10);
+    var vis = o.Visible(5);
+    Check("面板：滚动窗口", vis.Count == 5 && vis.Last() == "m294" && o.Scroll == 10);
+    o.ScrollBy(-100); o.AddOutput("new");
+    Check("面板：不越界，新输出回到底部", o.Scroll == 0 && o.Visible(1)[0] == "new");
+    o.SetResult("abc\ndef");
+    Check("面板：最近一次输出（复制用）", o.LastOutput == "abc\ndef");
 }
 
 // ---- Harmony 补丁目标核对：读 interop 程序集的元数据，目标方法必须存在，且没写参数类型时不能有重载（否则运行时 Ambiguous match，PatchAll 中断）----
@@ -984,7 +981,8 @@ void CopyDir(string from, string to)
 
         var re = new System.Text.RegularExpressions.Regex(@"\[HarmonyPatch\(typeof\(([\w\.]+)\),\s*(?:""(\w+)""|nameof\(([\w\.]+)\))\s*(,[^\]]*)?\)\]");
         var bad = new List<string>(); var seen = 0;
-        foreach (var f in Directory.GetFiles(loaderDir, "*.cs"))
+        var devDir = Path.GetFullPath(Path.Combine(loaderDir, "../devconsole"));
+        foreach (var f in Directory.GetFiles(loaderDir, "*.cs").Concat(Directory.GetFiles(devDir, "*.cs")))
             foreach (System.Text.RegularExpressions.Match m in re.Matches(File.ReadAllText(f)))
             {
                 var type = m.Groups[1].Value;

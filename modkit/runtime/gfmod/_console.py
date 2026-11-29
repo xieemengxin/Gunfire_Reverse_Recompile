@@ -1,19 +1,19 @@
-# 开发用脚本执行口（运行时一侧）：只提供"执行"，不预置任何替用户做事的函数。
-# 流程：命令行 `gfmod run` 把编好的字节码文件（.pyc，游戏格式）投到 <游戏目录>/BepInEx/gfmod/exec/；加载器发现 exec/ 里有待执行文件时，
-# 经游戏自带的送码通道送进一段固定的小引导（runtime/exec_poll.py），它调 poll()：逐个执行 exec/*.pyc，
-# 输出 + 异常 traceback 写到 exec/out/<同名>.txt，文件移到 exec/done/。
-# 这样脚本多大都一样处理（走磁盘，不受送码通道大小限制），也不依赖游戏有没有 compile。
-# 开关：exec/enabled 文件存在才执行（由加载器在开启 Dev.Console / dev_console 标记时写，关闭时删）；不存在时 poll 什么都不做。
+# 开发控制台（运行时一侧）：只提供"执行"，不预置任何替用户做事的函数。
+# 流程：开发控制台插件（GFMod.DevConsole，独立于主加载器）在游戏进程内用 recompiler 把源码编成字节码，
+# 再生成一小段"调用本模块 remote_exec(...)"的代码，经游戏自带的送码通道（cl_interface.UpdateLogicScriptByteCode，本来就在客户端可调用白名单里）送进逻辑层执行。
+# remote_exec 在跨次保留的命名空间里执行脚本，捕获输出与异常，把结果写到 exec/out/<名字>.txt（插件读这个文件）并返回文本。
+# 开关：exec/enabled 文件存在才执行（由开发控制台插件在开启时写、关闭时删）；没有它 remote_exec 什么都不做。
+import base64
+import marshal
 import os
+import re
 import sys
 import traceback
 
-from . import _finder
 from . import _log
 
 ENABLED = 'enabled'
 OUT = 'out'
-DONE = 'done'
 MAX_OUTPUT = 64 * 1024
 DONE_MARK = '=== gfmod exec done: %s ==='
 
@@ -75,27 +75,39 @@ def namespace():
     return g_Ns
 
 
-def run_code(oCode, sName='script'):
-    """执行一个 code object。返回 (是否成功, 输出文本)。输出 = print / stdout / stderr 的内容 + 出错时的 traceback。"""
+def _displayhook(oValue):
+    # 与交互解释器一样：表达式的值（不是 None）存进 _ 并回显 repr
+    if oValue is None:
+        return
+    namespace()['_'] = oValue
+    print(repr(oValue))
+
+
+def run_code(oCode, sMode='file'):
+    """在命名空间里执行一个 code object。sMode：file（整段脚本）/ single（交互式一条语句，表达式值回显）/ eval（一个表达式，值回显）。
+    返回 (是否成功, 输出文本)。输出 = print / stdout / stderr 的内容 + 出错时的 traceback。"""
     oCap = _Capture()
-    oOut, oErr = sys.stdout, sys.stderr
+    oOut, oErr, oHook = sys.stdout, sys.stderr, sys.displayhook
     sys.stdout = sys.stderr = oCap
+    sys.displayhook = _displayhook
     bOk = True
     try:
-        exec(oCode, namespace())
+        if sMode == 'eval':
+            _displayhook(eval(oCode, namespace()))
+        else:
+            exec(oCode, namespace())
     except BaseException:
         bOk = False
         oCap.write(traceback.format_exc())
     finally:
-        sys.stdout, sys.stderr = oOut, oErr
+        sys.stdout, sys.stderr, sys.displayhook = oOut, oErr, oHook
     return bOk, oCap.text()
 
 
 def _write_result(sDir, sName, bOk, sText):
     sOutDir = os.path.join(sDir, OUT)
     os.makedirs(sOutDir, exist_ok=True)
-    sBase = sName[:-4] if sName.endswith('.pyc') else sName
-    sFinal = os.path.join(sOutDir, sBase + '.txt')
+    sFinal = os.path.join(sOutDir, sName)
     sTmp = sFinal + '.tmp'
     if sText and not sText.endswith('\n'):
         sText += '\n'
@@ -105,47 +117,20 @@ def _write_result(sDir, sName, bOk, sText):
     return sFinal
 
 
-def _move_done(sDir, sName):
-    sDoneDir = os.path.join(sDir, DONE)
-    os.makedirs(sDoneDir, exist_ok=True)
-    os.replace(os.path.join(sDir, sName), os.path.join(sDoneDir, sName))
-
-
-def run_file(sDir, sName):
-    """执行 exec/<sName>，写结果、把文件移到 done/。返回是否成功。"""
-    sPath = os.path.join(sDir, sName)
-    try:
-        oCode = _finder.load_code(sPath)
-    except Exception:
-        bOk, sText = False, 'cannot load %s as a game pyc:\n%s' % (sName, traceback.format_exc())
-    else:
-        bOk, sText = run_code(oCode, sName)
-    try:
-        _write_result(sDir, sName, bOk, sText)
-    finally:
-        try:
-            _move_done(sDir, sName)
-        except Exception:
-            _log.write('console: cannot move %s to done/: %s' % (sName, traceback.format_exc()))
-    _log.write('console: %s %s' % (sName, 'ok' if bOk else 'error'))
-    return bOk
-
-
-def pending(sDir):
-    try:
-        lNames = os.listdir(sDir)
-    except OSError:
-        return []
-    return sorted(s for s in lNames if s.endswith('.pyc') and os.path.isfile(os.path.join(sDir, s)))
-
-
-def poll():
-    """执行 exec/ 里所有待执行的 .pyc（按文件名顺序）。返回执行过的文件名。开关没开（没有 exec/enabled）就什么都不做。"""
+def remote_exec(sPayload, sMode='file', sName='console'):
+    """开发控制台插件的入口。sPayload：base64(marshal(code object))；sMode：file / single / eval；sName：结果文件名（只许字母数字 _ -）。
+    返回结果文本（含结束标记行）；开关没开（没有 exec/enabled）返回 None 且不执行。"""
     sDir = exec_dir()
     if not sDir or not os.path.isfile(os.path.join(sDir, ENABLED)):
-        return []
-    lRan = []
-    for sName in pending(sDir):
-        run_file(sDir, sName)
-        lRan.append(sName)
-    return lRan
+        return None
+    if sMode not in ('file', 'single', 'eval') or not re.match(r'^[A-Za-z0-9_-]{1,80}$', sName or ''):
+        raise ValueError('remote_exec: bad mode or name: %r %r' % (sMode, sName))
+    try:
+        oCode = marshal.loads(base64.b64decode(sPayload))
+        bOk, sText = run_code(oCode, sMode)
+    except Exception:
+        bOk, sText = False, 'cannot load the payload:\n' + traceback.format_exc()
+    sPath = _write_result(sDir, sName + '.txt', bOk, sText)
+    _log.write('console: %s %s' % (sName, 'ok' if bOk else 'error'))
+    with open(sPath, 'r') as f:
+        return f.read()

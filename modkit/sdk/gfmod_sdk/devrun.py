@@ -1,12 +1,10 @@
-"""开发用脚本执行口的命令行一侧：把脚本编成游戏字节码，投到 <游戏目录>/BepInEx/gfmod/exec/，等结果文件，打印输出。
-协议见 modkit/docs/dev_console.md：投递用 <名字>.pyc.tmp 写完再改名成 <名字>.pyc（加载器只认 .pyc）；
+"""开发机 gfmod run：把源码投到 <游戏目录>/BepInEx/gfmod/exec/，等结果文件，打印输出。
+编译不在这里做：开发控制台插件（GFMod.DevConsole）在游戏进程内用 recompiler 库编成字节码再执行（见 docs/dev_console.md）。
+投递协议：先写 <名字>.py.tmp 再改名成 <名字>.py（插件只认 .py）；第一行 `#gfmod:single` 表示按交互式单条语句编译（表达式的值回显）。
 结果在 exec/out/<名字>.txt（每次一个新名字，不覆盖——网络盘对同名文件的内容有缓存），最后一行 `=== gfmod exec done: ok|error ===`。"""
-import ast
 import os
-import tempfile
 import time
 
-from .compiler import compile_file
 from .errors import BuildError
 
 DONE_PREFIX = "=== gfmod exec done: "
@@ -15,7 +13,7 @@ TIMEOUT_HINT = (
     "超时：没有等到执行结果。可能的原因：\n"
     "  1. 游戏没有运行，或还没进到逻辑层初始化完成（登录之后）；\n"
     "  2. 没有开启开发口：BepInEx 配置 Dev.Console = true，或在 BepInEx/gfmod/ 下放一个空文件 dev_console，然后重启游戏；\n"
-    "  3. 没有安装任何 mod（开发口随 GFMod 的逻辑层运行时加载）；\n"
+    "  3. 没有安装开发控制台插件（gfmod install-devtools）或没有安装任何 mod（逻辑层运行时要先加载）；\n"
     "  4. 游戏目录不对（当前：%s）。")
 
 
@@ -32,13 +30,13 @@ def resolve_game_dir(arg):
     return game_dir
 
 
+SINGLE_HEADER = "#gfmod:single\n"
+
+
 def source_for_code(code):
-    """-c 的一行代码：能当表达式的话，把值打印出来（像交互解释器）；否则原样执行。"""
-    try:
-        ast.parse(code, mode="eval")
-    except SyntaxError:
-        return code if code.endswith("\n") else code + "\n"
-    return "_ = (%s\n)\nif _ is not None:\n    print(repr(_))\n" % code
+    """-c 的一行代码：单行按交互式单条语句执行（表达式的值回显，像解释器）；多行当整段脚本。"""
+    code = code.rstrip("\n")
+    return (SINGLE_HEADER if "\n" not in code else "") + code + "\n"
 
 
 def new_name(now=None):
@@ -46,23 +44,15 @@ def new_name(now=None):
     return "%s-%03d-%d" % (time.strftime("%Y%m%d-%H%M%S", time.localtime(t)), int(t * 1000) % 1000, os.getpid())
 
 
-def deliver(game_dir, source, dfile="cmdline.py", name=None):
-    """编译并投递，返回名字。"""
+def deliver(game_dir, source, name=None):
+    """投递源码，返回名字。"""
     name = name or new_name()
     d = exec_dir(game_dir)
     os.makedirs(d, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="gfmod_run_") as td:
-        py = os.path.join(td, "script.py")
-        pyc = os.path.join(td, "script.pyc")
-        with open(py, "w", encoding="utf-8") as f:
-            f.write(source)
-        compile_file(py, pyc, dfile)
-        with open(pyc, "rb") as f:
-            data = f.read()
-    tmp = os.path.join(d, name + ".pyc.tmp")
-    with open(tmp, "wb") as f:
-        f.write(data)
-    os.replace(tmp, os.path.join(d, name + ".pyc"))
+    tmp = os.path.join(d, name + ".py.tmp")
+    with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+        f.write(source)
+    os.replace(tmp, os.path.join(d, name + ".py"))
     return name
 
 
@@ -94,7 +84,7 @@ def split_result(text):
 def withdraw(game_dir, name):
     """超时后撤回还没被取走的投递，免得游戏以后启动时意外执行。返回是否撤回。"""
     try:
-        os.remove(os.path.join(exec_dir(game_dir), name + ".pyc"))
+        os.remove(os.path.join(exec_dir(game_dir), name + ".py"))
         return True
     except OSError:
         return False

@@ -38,16 +38,6 @@ public class Plugin : BasePlugin
         SmithMode = BagUiPolicy.ParseMode(Config.Bind("SmithUi", "Mode", "auto",
             "工匠界面：auto = 仅当初始武器位是 mod 声明了可带铭刻的基础武器时，在面板右缘多画一张初始武器的卡（升级 / 蚀刻 / 洗练）；always = 只要服务端给了第 3 位武器的选项就画；off = 不画。").Value);
 
-        var devOn = Config.Bind("Dev", "Console", false,
-            "开发用脚本执行口（缺省关闭）：true = 开启。开启后可用命令行 gfmod run、往 BepInEx/gfmod/exec/ 放 .pyc / .py、游戏内热键控制台执行任意 Python。也可以不改配置，在 BepInEx/gfmod/ 下放一个空文件 dev_console。").Value;
-        var devKey = Config.Bind("Dev", "Hotkey", "F8", "游戏内开发控制台的热键（UnityEngine.KeyCode 名）。").Value;
-        if (DevConsole.Init(StateDir, devOn))
-        {
-            if (Enum.TryParse<UnityEngine.KeyCode>(devKey, true, out var dk)) DevPanel.Hotkey = dk;
-            AddComponent<DevConsoleTicker>();
-            AddComponent<DevPanelTicker>();
-        }
-
         Scan = ModScanner.Scan(Path.Combine(Paths.BepInExRootPath, "mods"));
         if (!Scan.Ok)
         {
