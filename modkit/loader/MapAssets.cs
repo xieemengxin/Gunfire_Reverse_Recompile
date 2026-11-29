@@ -22,26 +22,34 @@ static class MapAssets
     };
 
     static IEnumerable<ModInfo> Mods => Plugin.Active ? Plugin.Scan.Mods : Array.Empty<ModInfo>();
+    static string[] ids;
 
-    public static bool Any
+    /// <summary>所有 mod 地图号的字符串（一次算好）；没有 mod 地图时是空数组。</summary>
+    public static string[] Ids
     {
         get
         {
+            if (ids != null) return ids;
+            var list = new List<string>();
             foreach (var mod in Mods)
-                if (mod.Maps.Count > 0)
-                    return true;
-            return false;
+            foreach (var map in mod.Maps)
+                list.Add(map.Id.ToString());
+            return ids = list.ToArray();
         }
     }
 
+    public static bool Any => Ids.Length > 0;
+
     public static string SceneBundlePath(string name)
     {
+        if (!MapPaths.MayBeSceneBundle(name) || !Any) return null;
         var hit = MapPaths.ByBundleName(Mods, name);
         return hit == null ? null : MapPaths.ScenePath(hit.Value.Mod, hit.Value.Map);
     }
 
     public static GameObject Prefab(string path)
     {
+        if (!MapPaths.MayBeMapPath(Ids, path)) return null;
         var hit = MapPaths.ByPrefab(Mods, path);
         if (hit == null) return null;
         var (mod, map, asset) = hit.Value;
@@ -133,12 +141,12 @@ static class MapResourcePatches
         var path = MapAssets.SceneBundlePath(__0);
         if (path == null) return;
         __result = path;
+        MapDiag.Arm(__0);
     }
 
     [HarmonyPrefix, HarmonyPatch(nameof(GameCoder.Engine.DYResourceManager.Load))]
     static bool Load(string __0, ref UnityEngine.Object __result)
     {
-        if (!MapAssets.Any) return true;
         var go = MapAssets.Prefab(__0);
         if (go == null) return true;
         __result = go;
@@ -148,7 +156,7 @@ static class MapResourcePatches
     [HarmonyPrefix, HarmonyPatch(nameof(GameCoder.Engine.DYResourceManager.IsAssetExists))]
     static bool Exists(string __0, ref bool __result)
     {
-        if (!MapAssets.Any || MapPaths.ByPrefab(Plugin.Scan.Mods, __0) == null) return true;
+        if (!MapPaths.MayBeMapPath(MapAssets.Ids, __0) || MapPaths.ByPrefab(Plugin.Scan.Mods, __0) == null) return true;
         __result = true;
         return false;
     }
@@ -157,19 +165,97 @@ static class MapResourcePatches
 [HarmonyPatch(typeof(DataHelper.LayerCullDistanceData), nameof(DataHelper.LayerCullDistanceData.GetSceneData))]
 static class LayerCullPatch
 {
+    static readonly Dictionary<string, Il2CppSystem.Collections.Generic.List<DataHelper.LayerInfoClass>> Cache = new();
+
     static void Postfix(DataHelper.LayerCullDistanceData __instance, string __0,
                         ref Il2CppSystem.Collections.Generic.List<DataHelper.LayerInfoClass> __result)
     {
         if (__result != null && __result.Count > 0) return;
+        if (!MapAssets.Any || __0 == null || __0.Length != 7 || __0[0] != '8') return;      // 廉价排除：只处理 mod 地图的场景名
+        if (Cache.TryGetValue(__0, out var cached))
+        {
+            if (cached != null) __result = cached;
+            return;
+        }
+
         var like = MapAssets.CullSceneFor(__0);
         if (like == null) return;
         try
         {
-            __result = __instance.GetSceneData(like);
+            var row = __instance.GetSceneData(like);
+            Cache[__0] = row != null && row.Count > 0 ? row : null;
+            if (Cache[__0] != null) __result = row;
+            Plugin.L.LogMessage($"layerculldistancedata：场景 {__0} 没有行，取 {like} 的行：{(row == null ? "也没有（和原版缺行时一样，不做按层剔除）" : row.Count + " 层")}");
         }
         catch (Exception e)
         {
             Plugin.L.LogWarning($"layerculldistancedata：取 {like} 的行失败: {e.Message}");
         }
+    }
+}
+
+/// <summary>进入 mod 地图场景后的一次性诊断：渲染器 / 灯 / 阴影与质量设置、约 3 秒的平均帧时间。设了 BepInEx/gfmod/diag_scene 文件时对任何场景都记（用来和原版地图对照）。</summary>
+static class MapDiag
+{
+    static string armedScene;
+    static string lastScene;
+    static int frames, check;
+    static float acc;
+    static bool any;
+
+    public static void Arm(string bundleName)
+    {
+        if (bundleName != null && bundleName.Length == 11) armedScene = bundleName.Substring(4);
+    }
+
+    public static void Tick()
+    {
+        if (!MapAssets.Any && !File.Exists(Path.Combine(Plugin.StateDir, "diag_scene"))) return;
+        if (++check % 30 != 0 && armedScene == null) return;
+        try
+        {
+            var name = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name;
+            if (name != lastScene)
+            {
+                lastScene = name;
+                frames = 0;
+                acc = 0;
+                any = name == armedScene || File.Exists(Path.Combine(Plugin.StateDir, "diag_scene"));
+                return;
+            }
+
+            if (!any) return;
+            frames++;
+            acc += Time.unscaledDeltaTime;
+            if (frames < 180) return;
+            any = false;
+            armedScene = null;
+            Report(name, acc / frames);
+        }
+        catch (Exception e)
+        {
+            any = false;
+            Plugin.L.LogWarning($"场景诊断失败: {e.Message}");
+        }
+    }
+
+    static void Report(string scene, float avg)
+    {
+        var renderers = UnityEngine.Object.FindObjectsOfType<Renderer>();
+        var lights = UnityEngine.Object.FindObjectsOfType<Light>();
+        int shadowCasters = 0, probeOn = 0, lightmapped = 0;
+        foreach (var r in renderers)
+        {
+            if (r.shadowCastingMode != UnityEngine.Rendering.ShadowCastingMode.Off) shadowCasters++;
+            if (r.lightProbeUsage != UnityEngine.Rendering.LightProbeUsage.Off) probeOn++;
+            if (r.lightmapIndex >= 0 && r.lightmapIndex < 65534) lightmapped++;
+        }
+
+        Plugin.L.LogMessage($"[场景诊断] {scene}：平均帧时间 {avg * 1000f:F1} ms（{1f / Math.Max(avg, 1e-6f):F0} fps，{180} 帧）；渲染器 {renderers.Length}（投影 {shadowCasters}、光照探针 {probeOn}、用光照贴图 {lightmapped}），灯 {lights.Length}");
+        foreach (var l in lights)
+            Plugin.L.LogMessage($"[场景诊断]   灯 {l.name}：type={l.type} 阴影={l.shadows} 分辨率={l.shadowResolution} 强度={l.intensity:F2} 范围={l.range:F1} cullingMask={l.cullingMask}");
+        Plugin.L.LogMessage($"[场景诊断] LightmapSettings：lightmaps={LightmapSettings.lightmaps?.Length ?? 0} lightProbes={(LightmapSettings.lightProbes == null ? "无" : "有")}；" +
+                            $"RenderSettings：ambientMode={RenderSettings.ambientMode} fog={RenderSettings.fog}/{RenderSettings.fogMode} 默认反射={RenderSettings.defaultReflectionMode}/{RenderSettings.defaultReflectionResolution} 天空盒={(RenderSettings.skybox == null ? "无" : RenderSettings.skybox.name)}");
+        Plugin.L.LogMessage($"[场景诊断] Quality：阴影={QualitySettings.shadows} 距离={QualitySettings.shadowDistance:F0} 级联={QualitySettings.shadowCascades} 分辨率={QualitySettings.shadowResolution} 实时反射探针={QualitySettings.realtimeReflectionProbes} vSync={QualitySettings.vSyncCount} 目标帧率={Application.targetFrameRate}");
     }
 }

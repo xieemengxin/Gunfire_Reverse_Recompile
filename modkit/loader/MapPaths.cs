@@ -38,6 +38,19 @@ public static class MapPaths
         return null;
     }
 
+    /// <summary>廉价预判（不分配）：路径里是否出现某个 mod 地图号的数字。Load / IsAssetExists 调用很频繁，先用它排除绝大多数路径。</summary>
+    public static bool MayBeMapPath(string[] idStrings, string path)
+    {
+        if (path == null || path.Length < 12) return false;
+        foreach (var id in idStrings)
+            if (path.IndexOf(id, StringComparison.Ordinal) >= 0)
+                return true;
+        return false;
+    }
+
+    /// <summary>廉价预判：包名是否长得像 "data" + 7 位地图号。</summary>
+    public static bool MayBeSceneBundle(string name) => name != null && name.Length == 11 && name[0] == 'd' && name[4] == '8';   // mod 地图号首位是 8（原版只有 1、2、9）
+
     /// <summary>请求的预制体路径是否是某个 mod 地图提供的；返回它在资源包里的地址。</summary>
     public static (ModInfo Mod, MapRow Map, string Asset)? ByPrefab(IEnumerable<ModInfo> mods, string path)
     {

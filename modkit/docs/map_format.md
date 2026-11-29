@@ -71,3 +71,11 @@ assets.bundle         资源包，原样（加载器用 AssetBundle.LoadFromFile
 - `DataHelper.LayerCullDistanceData.GetSceneData(场景名)`：mod 地图没有行时取 `like` 地图的。
 - 其它按地图号 / 场景名查的表：`levelnotify`（按线路名取提示位置，mod 线路没有行；取用处 `ThreeDObjData.Init` 只在初始化时读表，缺行的行为需游戏内确认）、
   `mapeffectdata`（按 id 不按地图）；后处理 / 背景音在 TableData 里没有按场景名的表。
+
+## 光照与渲染设置（对齐原版 1230111）
+
+场景与预制体的设置逐项对照原版 1230111（及带光照贴图的 1210303）：实时 GI、烘焙 GI 的运行时部分关闭（没有光照贴图、光照探针、占用剔除数据）；
+默认反射 Custom/256（不挂 cubemap）；雾线性 20–150；三色环境光；唯一的方向光阴影 Hard、分辨率 High、强度 0.5、bias 0.13、normalBias 0、近平面 0.1；
+预制体里 MeshRenderer 的光照探针 Off、反射探针 Blend、投影与接收阴影开、无光照贴图；材质无关键字、不开 GPU instancing。
+`m_EnvironmentLightingMode` 与 `m_UseShadowmask` 经 Unity 编辑器 API 没能改成原版值（保存场景时被重新写成 0 / true），对只含实时灯的场景没有运行时影响。
+加载器在进入 mod 地图场景约 3 秒后记一组 `[场景诊断]` 日志（平均帧时间、渲染器与灯、阴影与质量设置）；放一个空文件 `BepInEx/gfmod/diag_scene` 则对任何场景都记，用来和原版地图对照。

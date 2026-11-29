@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Reflection;
 using System.Text;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -259,7 +260,14 @@ public static class GFModMapGen
         if (visible)
         {
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
-            go.AddComponent<MeshRenderer>().sharedMaterial = mat;
+            var mr = go.AddComponent<MeshRenderer>();
+            mr.sharedMaterial = mat;
+            // 与原版美术预制体里的 MeshRenderer 一致（1330 个里 1253 个光照探针 Off、其余 Blend；投影 / 接收阴影 / 反射探针 Blend 为默认）
+            mr.lightProbeUsage = UnityEngine.Rendering.LightProbeUsage.Off;
+            mr.reflectionProbeUsage = UnityEngine.Rendering.ReflectionProbeUsage.BlendProbes;
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+            mr.receiveShadows = true;
+            mr.motionVectorGenerationMode = MotionVectorGenerationMode.Object;
         }
         var col = go.AddComponent<BoxCollider>();
         col.size = Vector3.one;
@@ -284,8 +292,12 @@ public static class GFModMapGen
         light.type = LightType.Directional;
         light.color = Col(Get(cfg, "light_color"), new Color(0.98039216f, 0.74612445f, 0.71764708f, 1f));
         light.intensity = Get(cfg, "light_intensity") != null ? F(Get(cfg, "light_intensity")) : 1f;
-        light.shadows = LightShadows.Hard;
+        light.shadows = LightShadows.Hard;                       // 阴影设置照原版 1230111 的 RealtimeLights
         light.shadowStrength = 0.5f;
+        light.shadowResolution = UnityEngine.Rendering.LightShadowResolution.High;
+        light.shadowBias = 0.13f;
+        light.shadowNormalBias = 0f;
+        light.shadowNearPlane = 0.1f;
         light.lightmapBakeType = LightmapBakeType.Realtime;
 
         RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
@@ -296,12 +308,44 @@ public static class GFModMapGen
         RenderSettings.fog = true;
         RenderSettings.fogMode = FogMode.Linear;
         RenderSettings.fogColor = Col(Get(cfg, "fog_color"), new Color(0.50196081f, 0.38823533f, 0.41960788f, 1f));
-        RenderSettings.fogStartDistance = Get(cfg, "fog_start") != null ? F(Get(cfg, "fog_start")) : 40f;
-        RenderSettings.fogEndDistance = Get(cfg, "fog_end") != null ? F(Get(cfg, "fog_end")) : 200f;
+        RenderSettings.fogStartDistance = Get(cfg, "fog_start") != null ? F(Get(cfg, "fog_start")) : 20f;
+        RenderSettings.fogEndDistance = Get(cfg, "fog_end") != null ? F(Get(cfg, "fog_end")) : 150f;
         RenderSettings.skybox = null;
-        RenderSettings.defaultReflectionMode = UnityEngine.Rendering.DefaultReflectionMode.Skybox;
+        // 原版：默认反射 = Custom（不挂 cubemap）、分辨率 256；没有天空盒时 Skybox 模式要现算一张
+        RenderSettings.defaultReflectionMode = UnityEngine.Rendering.DefaultReflectionMode.Custom;
+        RenderSettings.defaultReflectionResolution = 256;
+        RenderSettings.haloStrength = 0.13f;
+        RenderSettings.flareFadeSpeed = 1.93f;
+        RenderSettings.subtractiveShadowColor = new Color(0.41981131f, 0.47843137f, 0.62745100f, 1f);
+        ConfigureGI();
 
         if (!EditorSceneManager.SaveScene(scene, scenePath)) throw new Exception("SaveScene failed: " + scenePath);
+    }
+
+    // 关掉 GI 的运行时部分：没有烘焙光照贴图，也不需要实时 GI（Enlighten）。
+    // 原版 1230111：EnvironmentLightingMode=1、UseShadowmask=false；1210303（带光照贴图）：实时 GI 关、烘焙开。
+    // 我们没有烘焙数据，两者都关；LightmapSettings 里没有 Lightmaps、LightProbes，也不带 OcclusionCullingData。
+    static void ConfigureGI()
+    {
+        Lightmapping.realtimeGI = false;
+        Lightmapping.bakedGI = false;
+        try
+        {
+            var m = typeof(LightmapEditorSettings).GetMethod("GetLightmapSettings", BindingFlags.Static | BindingFlags.NonPublic);
+            var obj = m != null ? m.Invoke(null, null) as UnityEngine.Object : null;
+            if (obj == null) { Debug.LogWarning("GetLightmapSettings not available; only public GI switches applied"); return; }
+            var so = new SerializedObject(obj);
+            so.FindProperty("m_GISettings.m_EnableRealtimeLightmaps").boolValue = false;
+            so.FindProperty("m_GISettings.m_EnableBakedLightmaps").boolValue = false;
+            so.FindProperty("m_GISettings.m_EnvironmentLightingMode").intValue = 1;
+            var shadowmask = so.FindProperty("m_UseShadowmask");
+            if (shadowmask != null) shadowmask.boolValue = false;
+            so.ApplyModifiedProperties();
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning("ConfigureGI: " + e.Message);
+        }
     }
 
     static void AddPrefabNode(Transform parent, string name, string prefabPath, int areaId, int layer)

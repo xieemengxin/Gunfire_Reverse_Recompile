@@ -276,6 +276,11 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
     Check("别的路径不匹配", MapPaths.ByPrefab(mods, "Res/ArtMapRootPrefab/1230111/Area1") == null && MapPaths.ByPrefab(mods, "Res/ArtMapRootPrefab/8000101/Area2") == null &&
           MapPaths.ByPrefab(mods, "ArtMapRootPrefab/8000101/Area1") == null && MapPaths.ByPrefab(mods, "") == null && MapPaths.ByPrefab(mods, null) == null &&
           MapPaths.ByPrefab(mods, "Res/Weapons/1002/1002") == null);
+    var ids = new[] { "8000101" };
+    Check("廉价预判：路径含地图号才继续", MapPaths.MayBeMapPath(ids, "Res/ArtMapRootPrefab/8000101/Area1") && !MapPaths.MayBeMapPath(ids, "Res/Characters/Monsters/Common/2101/2101") &&
+          !MapPaths.MayBeMapPath(ids, null) && !MapPaths.MayBeMapPath(ids, "Res/x") && !MapPaths.MayBeMapPath(new string[0], "Res/ArtMapRootPrefab/8000101/Area1"));
+    Check("廉价预判：包名", MapPaths.MayBeSceneBundle("data8000101") && !MapPaths.MayBeSceneBundle("data1230111") && !MapPaths.MayBeSceneBundle("data100001") &&
+          !MapPaths.MayBeSceneBundle("home") && !MapPaths.MayBeSceneBundle(null) && !MapPaths.MayBeSceneBundle("data2815"));
     Check("按地图号取", MapPaths.ById(mods, 8000101) != null && MapPaths.ById(mods, 1) == null);
 }
 {

@@ -593,6 +593,7 @@ public class LookUpdater : MonoBehaviour
         IdSurvey.TickResourceIndex();
         BundleProbe.Tick();
         SwitchTrace.Tick();
+        MapDiag.Tick();
     }
 }
 
