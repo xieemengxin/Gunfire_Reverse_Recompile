@@ -129,7 +129,7 @@ def test_cli_prints_heroes(tmp_path, capsys, monkeypatch):
     files = {"logic/h.py": hero_src()}
     files.update(model_files())
     src = make_mod(tmp_path / "src", "h1", files=files)
-    monkeypatch.setattr(B.build, "__defaults__", (None, lambda *a: []))        # 资源包核对换成桩（假资源包）
+    monkeypatch.setattr(B.build, "__defaults__", (None, lambda *a: [], None))  # 资源包核对换成桩（假资源包），不做 mod shader 匹配检查
     assert cli.main(["build", str(src), "-o", str(tmp_path / "out")]) == 0
     assert "英雄 sid: 540" in capsys.readouterr().out
 
