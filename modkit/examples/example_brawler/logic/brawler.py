@@ -82,9 +82,9 @@ FINALE = {                          # 终结技"毁天灭地"（形态内 Q，�
 }
 PASSIVE = {                         # 英雄自带的两个被动（@passive，挂在 @hero(passives=) 上）
     "guard_on": "hurt",             # 硬气功什么时候触发："hurt" 受到伤害后 / "hit" 命中敌人后 / "both" 两者都算（共用内置冷却）
-    "guard_shield": 15,             # 临时护盾（面板数；游戏的"过量护盾"：护盾上限与当前护盾同加，受伤先扣它）
-    "guard_time": 3.0,              # 临时护盾持续（秒）：到期收回没被打掉的部分
-    "guard_cooldown": 4.0,          # 内置冷却（秒）：最多每这么久触发一次
+    "guard_shield": 40,             # 临时护盾（面板数；游戏的"过量护盾"：护盾上限与当前护盾同加，受伤先扣它）
+    "guard_time": 4.0,              # 临时护盾持续（秒）：到期收回没被打掉的部分
+    "guard_cooldown": 3.0,          # 内置冷却（秒）：最多每这么久触发一次
     "press_bonus": 30,              # 乘势：对处在击飞（冲天拳）/ 击退（崩拳、砸地、终结技）/ 击晕（砸地、终结技）中的敌人，造成的伤害 +这么多 %
 }
 SKYWARD = {                         # 冲天拳（形态内 Shift）：挑飞面前的敌人，自己快速升空并短暂滞空，可接崩拳 / 砸地 / 手炮
@@ -406,7 +406,7 @@ def _guard_when(kind):
 
 
 @passive(sid=18531, name={"SimpleCN": "硬气功", "TraditionCN": "硬氣功", "English": "Iron Shirt"},
-         desc={"SimpleCN": "受到伤害后获得 15 点临时护盾，持续 3 秒（每 4 秒最多一次）", "English": "After taking damage, gain 15 temporary shield for 3 s (once per 4 s)"})
+         desc={"SimpleCN": "受到伤害后获得 40 点临时护盾，持续 4 秒（每 3 秒最多一次）", "English": "After taking damage, gain 40 temporary shield for 4 s (once per 3 s)"})
 class IronShirt:
     @on("took_damage", when=_guard_when("hurt"), cooldown=PASSIVE["guard_cooldown"], cooldown_group="guard")
     def hurt(cls, ctx):

@@ -40,15 +40,15 @@ def test_brawler_iron_shirt_and_press(game, finder_mod, tmp_path):
         hero.AddPerform(iSid, 1)
     hurt = {'AID': 5, 'CurVID': 1, 'TotalDam': [0, 0, 300], 'ExcessChange': [], 'DeductionDamage': 0}
     send(hero, 'MSG_WAR_REVTOTALDAM', dict(hurt))
-    assert hero.ExcessShield() == 1500                       # 硬气功：15 点临时护盾（过量护盾）
+    assert hero.ExcessShield() == 4000                       # 硬气功：40 点临时护盾（过量护盾）
     w.seconds(1.0)
     send(hero, 'MSG_WAR_REVTOTALDAM', dict(hurt))
-    assert hero.ExcessShield() == 1500                       # 内置冷却 4 秒
-    w.seconds(2.1)
-    assert hero.ExcessShield() == 0                          # 3 秒到期收回
+    assert hero.ExcessShield() == 4000                       # 内置冷却 3 秒
+    w.seconds(3.1)
+    assert hero.ExcessShield() == 0                          # 4 秒到期收回
     w.seconds(1.0)
     send(hero, 'MSG_WAR_REVTOTALDAM', dict(hurt))
-    assert hero.ExcessShield() == 1500
+    assert hero.ExcessShield() == 4000
     send(hero, 'MSG_WAR_DEALTOTALDAM', {'AID': 1, 'VID': 5, 'TotalDam': [0, 0, 300]}, sub=1)   # 缺省只在受伤时触发
     fx = importlib.import_module('gfmod._fx')
     D = importlib.import_module('cl_commondefines')
