@@ -473,3 +473,17 @@ def test_attack_with_hero_skill_base(game):
     assert game.cl_perform.load.g_PerformPath[9056] == 'gfmods_gen.attack'
     info = importlib.import_module('gfmod._apply').inspect_attack(9056)
     assert info['found'] and info['kind'] == 'careerpf'
+
+
+def test_start_weapon_whose_skill_is_a_mod_attack(game):
+    # 实机启动时出过的错：开局武器引用了同一 mod 里派生的技能。校验英雄时技能还没登记，
+    # 不能为了查类型把武器类提前建出来。
+    from test_attack import declare_attack
+    reg = game.gfmod._registry
+    declare_attack(game, sid=9063, base=9404)
+    cls = type('Cannon', (), {'__module__': 'gfmods.alpha.x'})
+    reg.declare('weapon', 'alpha', 1950, 1202, cls, {'name': 'c', 'skills': {0: {'skill': 9063, 'trigger': None}}})
+    declare_hero(game, start_weapon=1950)
+    apply(game)
+    assert game.cl_hero.GetHeroData(501).m_InitWeapon == 1950
+    assert game.cl_item.GetItemCls(1950).m_ComponentAttr['Perform']['AttPerform'][0][0] == 9063

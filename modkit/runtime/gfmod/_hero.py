@@ -99,9 +99,17 @@ def _skill_known(iSkill):
 
 def _weapon_type(iSID):
     # 开局武器的类型：mod 武器按声明建出来的类，游戏武器按它自己的
-    for dDecl in _registry.declarations('weapon'):
-        if dDecl['sid'] == iSID:
-            return _a()._build_weapon(dDecl)[0].m_Type
+    # 注意不能在这里把 mod 武器的类建出来：校验阶段它引用的 mod 技能还没登记，建类会因"技能不存在"失败。
+    # 类型只取决于声明的类体里有没有写 m_Type，没写就沿 base 往上找。
+    for _ in range(64):
+        for dDecl in _registry.declarations('weapon'):
+            if dDecl['sid'] == iSID:
+                if 'm_Type' in dDecl['cls'].__dict__:
+                    return dDecl['cls'].__dict__['m_Type']
+                iSID = dDecl['base']
+                break
+        else:
+            break
     oCls = _a()._game('cl_item').GetItemCls(iSID)
     return None if oCls is None else oCls.m_Type
 
