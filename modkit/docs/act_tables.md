@@ -23,7 +23,7 @@ act(id="trial", after=1, like=1, hall=1100001,
     slots=[[8100102], [1101177, (1101178, 5)]],          # 每个关序一项：关 id 或 (关 id, 权重)，缺省权重 10；mod 关与原版关都行
     boss=1101009, name={...}, grade_offset=0)
 ```
-- `after`：原版第几幕之后（`1` = 原版第 1 幕之后），或 `"end"` 追加为最后一幕。多个幕按 `(after, 声明顺序)` 排；`"end"` 的排在最后。其后的原版幕顺延。`after` 与 `like` 都用**原版层号**。
+- `after`：`0` = 排在原版第 1 幕之前（原版各幕全部顺延，新开一局就在这一幕）；`k` = 原版第 k 幕之后；`"end"` = 追加为最后一幕。多个幕按 `(after, 声明顺序)` 排；`"end"` 的排在最后。其后的原版幕顺延。`after` 与 `like` 都用**原版层号**。
 - `like`：新幕的所有按层配置沿用这一幕。新幕的第 j 个关序取 like 幕第 `min(j, like 的关序数)` 个关序的池结构 / `BaseGrade` / `MonsterAttAdjust` / `EliteAttAdjust` / `LayerChoose` 权重。
 - `hall`：准备关 id（`HallInfo`），可直接用原版大厅关（如 1100001）。
 - `boss`：Boss 关 id，可用原版 Boss 关；`BossInfo` 其余字段沿用 like 幕，`BossExtra` 取 `(None, None)`（没有进入条件 / 强制进入函数）。Boss 就是怪物：`@monster` 派生的怪放进 Boss 关线路即可（`FightType` 的 Boss 位继承自 base）。
@@ -85,3 +85,13 @@ act(id="trial", after=1, like=1, hall=1100001,
 ## 运行时
 
 与关序插入相同：两阶段（先校验再写表）、写表有事务、出错整轮还原；`begin_round` 先撤销幕的重排再撤销其它；表被游戏重建后每局创建前重新 `apply`。回报新增键 `acts`、`inspect_acts`（层号、like、关序数、最大层数增量）。
+
+## after=0（排在最前）
+
+- 开局的准备关是实际第 1 层的 `HallInfo`（`InitLevelNode`，`levelctrl.py:166-168`），即 mod 幕的 `hall`。开局流程（出生、初始武器、引导判断）读的是大厅关本身与 `CheckFirstHall`（`m_LayerNum == min(m_LevelCtrlConf) and m_LevelNum == 0`，`levelctrl.py:760`），
+  不依赖"第 1 层的大厅必须是 1100001"；但 mod 幕换一个别的大厅关时，大厅里的 NPC / 引导以那个关的线路为准。示例沿用 1100001，开局与原版相同。
+- 存档：开局就在 mod 幕里时"在 mod 幕不写存档点"没有可丢的旧存档点，`DealRecordReport` 直接丢弃，不出错；换算后的原版幕层号照常。
+- 结束战报：mod 幕在最前时没有前一幕，层号记成 `(1, 0)`（第 1 幕的准备关，每一局都满足，不触发任何通关 / 最高层 / 解锁）；`after=k` 时仍是 `(k, CtrlSize+1)`。
+- 回报 `act_layers` / `report()`：实际第 1 层是 mod 幕（`like` 仍是原版层号），原版第 1 幕是实际第 2 层，`orig` 记原版层号。
+- 与 `insert_before` 并存：`insert_before` 按原版层号先登记再随层顺延，互不影响（有测试）。
+- `like` 与 `after=0` 无关：新幕仍按 `like` 取配置；`grade_offset=0` 时与 like 幕同强度。

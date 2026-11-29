@@ -329,7 +329,7 @@ def test_extract_act_and_free_level(tmp_path):
 
 @pytest.mark.parametrize("old, new, msg", [
     ('id="trial"', 'id=""', "非空字符串"),
-    ("after=1", "after=0", "after"),
+    ("after=1", "after=-1", "after"),
     ("after=1", 'after="mid"', "after"),
     ("like=1", 'like="1"', "like"),
     ("slots=[[8100103], {8100103: 5, 1101177: 10}, [(1101178, 3)]]", "slots=[]", "slots"),
@@ -351,3 +351,8 @@ def test_build_act_client_json_and_validation(tmp_path):
     assert "重复" in build_err(tmp_path / "x", {"lines/a.json": LINE, "logic/a.py": dup})
     bad = ACT.replace("8100103, map", "8000103, map").replace("8100103", "8000103")
     assert "1–9" in build_err(tmp_path / "y", {"lines/a.json": LINE, "logic/a.py": bad})
+
+
+def test_extract_act_after_zero(tmp_path):
+    _, a = read_declarations(w(tmp_path, ACT.replace("after=1", "after=0")))
+    assert a["after"] == 0

@@ -126,7 +126,7 @@ def test_game_rebuilds_tables_recovers(game, moddir):
 @pytest.mark.parametrize('kw, msg', [
     ({'like': 9}, 'like layer'),
     ({'after': 9}, 'after layer'),
-    ({'after': 0}, 'after must be'),
+    ({'after': -1}, 'after must be'),
     ({'slots': []}, 'at least one'),
     ({'slots': [[5555555]]}, 'neither a game level'),
     ({'hall': 5555555}, 'neither a game level'),
@@ -234,3 +234,51 @@ def test_boot_reports_acts(game, finder_mod, tmp_path, moddir):
     st = game.gfmod._boot(session(mods))
     assert st['ok'] and st['acts'] == ['trial'] and st['inspect_acts']['trial']['layer'] == 2, st['error']
     assert st['act_layers']['layer_count'] == 3 and st['act_layers']['layers']['2']['mod'] and st['act_layers']['layers']['3']['orig'] == 2
+
+
+def test_act_before_first_act(game, moddir):
+    orig = dict(conf(game))
+    free_levels(game, moddir)
+    act(game, after=0)
+    apply(game)
+    c = conf(game)
+    assert sorted(c) == [1, 2, 3] and c[2] is orig[1] and c[3] is orig[2] and c[1]['HallInfo'] == 1100001
+    assert game.gfmod._act.to_orig_layer(1) == 1 and game.gfmod._act.to_orig_layer(2) == 1 and game.gfmod._act.to_orig_layer(3) == 2
+    assert game.gfmod._act.to_new_layer(1) == 2
+    rep = game.gfmod._act.report()
+    assert rep['layer_count'] == 3 and rep['layers']['1']['mod'] and rep['layers']['1']['like'] == 1 and rep['layers']['1']['after'] == 0
+    assert rep['layers']['2'] == {'mod': False, 'orig': 1} and rep['layers']['3'] == {'mod': False, 'orig': 2}
+    hooks(game)
+    mgr = importlib.import_module('cl_warmgr.mobject').CWarManager()
+    assert [mgr.GetBaseLayer(x) for x in (1, 2, 3)] == [1, 1, 2] and mgr.GetMaxLayer() == 4
+    W = game.wm
+    assert W.CLevelCtrlElement.m_ChooseItem[1001] == {(2, 1): {'W': 'a'}, (2, 2): {'W': 'b'}}
+
+
+def test_act_first_save_and_reports(game, moddir):
+    free_levels(game, moddir)
+    act(game, after=0)
+    apply(game)
+    hooks(game)
+    install_filter(game)
+    con = importlib.import_module('container.warrecordcon').CWarRecordContainer()
+    con.DealRecordReport({'FightIndex': 1, 'SavedRecord': {'Level': {'LevelID': 8100103, 'LayerNum': 1, 'LevelNum': 1}}})
+    assert con.m_Records == {}                                      # 开局就在 mod 幕里：不写存档点，也没有旧的存档点可丢
+    con.DealRecordReport({'FightIndex': 2, 'SavedRecord': {'Level': {'LevelID': 1101178, 'LayerNum': 3, 'LevelNum': 1}}})
+    assert con.m_Records[2]['Level']['LayerNum'] == 2
+    op = importlib.import_module('roomsub.playerop')
+    del op.g_Calls[:]
+    op.WarEndReport(0, 1, 2, {'Report': {'Layer': 1, 'LayerLv': (1, 2)}})
+    assert op.g_Calls[0][1]['Report'] == {'Layer': 1, 'LayerLv': (1, 0)}      # 无前一幕：算第 1 幕的准备关，不触发解锁
+
+
+def test_act_first_with_insert_before_and_end(game, moddir):
+    free_levels(game, moddir)
+    ins(game, moddir, 1, id=8100104)
+    act(game, after=0)
+    act(game, mod='beta', id='tail', after='end', slots=[[8100103]])
+    apply(game)
+    c = conf(game)
+    assert sorted(c) == [1, 2, 3, 4] and c[2]['CtrlSize'] == 3 and c[2]['CtrlInfo'][1]['NormalStore'] == (8100104,)
+    assert c[1]['CtrlSize'] == 2 and c[4]['CtrlSize'] == 1
+    assert game.gfmod._act.g_Layout['acts'][1]['after'] == 0 and game.gfmod._act.g_Layout['acts'][4]['after'] == 'end'

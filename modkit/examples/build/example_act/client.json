@@ -6,7 +6,7 @@
   "acts": [
     {
       "id": "trial",
-      "after": 1,
+      "after": 0,
       "like": 1,
       "name": {
         "SimpleCN": "试炼之幕",

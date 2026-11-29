@@ -58,8 +58,8 @@ def prepare(decls):
         seen.add(d['sid'])
         if not isinstance(d['sid'], str) or not d['sid']:
             raise ValueError('act id must be a non-empty string, got %r' % (d['sid'],))
-        if m['after'] != 'end' and (isinstance(m['after'], bool) or not isinstance(m['after'], int) or m['after'] < 1):
-            raise ValueError('act %s: after must be an original act number (>= 1) or "end"' % d['sid'])
+        if m['after'] != 'end' and (isinstance(m['after'], bool) or not isinstance(m['after'], int) or m['after'] < 0):
+            raise ValueError('act %s: after must be 0 (before the first act), an original act number (>= 1) or "end"' % d['sid'])
         if not m['slots']:
             raise ValueError('act %s: slots must have at least one fight slot' % d['sid'])
     oCtrl = _ctrl_class()
@@ -70,7 +70,7 @@ def prepare(decls):
         conf = oCtrl.m_LevelCtrlConf
         if m['like'] not in conf:
             raise ValueError('act %s: like layer %r does not exist (layers %r)' % (d['sid'], m['like'], sorted(conf)))
-        if m['after'] != 'end' and m['after'] not in conf:
+        if m['after'] not in ('end', 0) and m['after'] not in conf:
             raise ValueError('act %s: after layer %r does not exist (layers %r)' % (d['sid'], m['after'], sorted(conf)))
     from . import _level
     _level.install_insert_hooks()        # 读档时把存档里的原版层号 / 关序换成这一局的
@@ -204,6 +204,8 @@ def finalize_acts():
     for d in g_Acts:
         dAfter.setdefault(d['meta']['after'], []).append(d)
     lSeq = []
+    for d in dAfter.get(0, []):          # after=0：排在原版第 1 幕之前，开局的准备关就是它的 hall
+        lSeq.append(('act', d))
     for iL in lOrig:
         lSeq.append(('orig', iL))
         for d in dAfter.get(iL, []):

@@ -183,7 +183,8 @@ def _end_report_layers(dInfo, _act):
             if iL in _act.g_Layout['acts']:
                 iPrev = _act.g_Layout['acts'][iL]['after']
                 iPrev = iPrev if isinstance(iPrev, int) else max(_act.g_Layout['orig_sizes'])
-                nv = (iPrev, _act.g_Layout['orig_sizes'].get(iPrev, 0) + 1)
+                # after=0（排在最前）没有前一幕：算第 1 幕的准备关 (1, 0)，每一局都满足，不触发任何通关 / 解锁
+                nv = (iPrev, _act.g_Layout['orig_sizes'].get(iPrev, 0) + 1) if iPrev else (1, 0)
                 dRep[sKey] = nv[0] if not isinstance(v, (list, tuple)) else type(v)(nv)
             else:
                 nl = _act.to_orig_layer(iL)

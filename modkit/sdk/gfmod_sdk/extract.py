@@ -326,8 +326,8 @@ def _act(call, path, lineno):
     if not isinstance(args["id"], str) or not args["id"]:
         raise DeclarationError(path, lineno, "act 的 id 必须是非空字符串")
     after = args["after"]
-    if after != "end" and not (_is_int(after) and after >= 1):
-        raise DeclarationError(path, lineno, 'act 的 after 必须是 >= 1 的整数（原版第几幕之后）或 "end"')
+    if after != "end" and not (_is_int(after) and after >= 0):
+        raise DeclarationError(path, lineno, 'act 的 after 必须是 >= 0 的整数（0 = 排在原版第 1 幕之前，k = 原版第 k 幕之后）或 "end"')
     for key in ("like", "hall", "boss"):
         if not _is_int(args[key]):
             raise DeclarationError(path, lineno, "act 的 %s 必须是整数" % key)
