@@ -78,5 +78,6 @@ public class Plugin : BasePlugin
         AddComponent<BannerTicker>();
         AddComponent<BagUiTicker>();
         AddComponent<SkillTicker>();
+        AddComponent<HeroShaderTicker>();
     }
 }

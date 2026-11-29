@@ -100,6 +100,34 @@ static class HeroAssets
         return copy;
     }
 
+    static readonly Dictionary<string, Shader> gameShaders = new(StringComparer.Ordinal);
+    static readonly List<(Material Mat, string Want)> pending = new();
+    static float nextRetry;
+
+    /// <summary>
+    ///     按名字取游戏的 shader。Shader.Find 只找得到"始终包含"或已经注册过的 shader；游戏的角色 shader 在资源包里，
+    ///     大厅刚建好时 Shader.Find 可能还是 null（实机：主界面展示模型 shader-missing），所以再在已加载的 Shader 对象里按名字找。都没有就返回 null，稍后重试。
+    /// </summary>
+    static Shader GameShader(string name)
+    {
+        if (gameShaders.TryGetValue(name, out var cached) && cached != null) return cached;
+        var s = Shader.Find(name);
+        if (s == null || !s.isSupported)
+        {
+            s = null;
+            var all = Resources.FindObjectsOfTypeAll<Shader>();
+            if (all != null)
+                for (var i = 0; i < all.Length; i++)
+                {
+                    var c = all[i];
+                    if (c != null && c.name == name && c.isSupported) { s = c; break; }
+                }
+        }
+
+        if (s != null) gameShaders[name] = s;
+        return s;
+    }
+
     static (int, int) FixShaders(GameObject go, HeroModelSpec.Bundle bundle)
     {
         int fixedCount = 0, missing = 0;
@@ -108,24 +136,50 @@ static class HeroAssets
         {
             if (m == null) continue;
             var want = HeroModelSpec.ShaderFor(bundle, m.name);
-            var real = Shader.Find(want);
-            if (real == null || !real.isSupported)
+            if (Apply(m, want)) fixedCount++;
+            else
             {
                 missing++;
-                HeroScratch.Diag("shader-missing", $"material={m.name} shader={want}: not found in the game (Shader.Find)", 10);
-                continue;
-            }
-
-            var cur = m.shader;
-            if (cur == null || real.Pointer != cur.Pointer)
-            {
-                m.shader = real;                     // 属性（贴图 / 颜色）按名字留在材质里，换 shader 后重新绑定
-                fixedCount++;
+                pending.Add((m, want));
+                HeroScratch.Diag("shader-pending", $"material={m.name} shader={want}: not loaded yet, will retry", 10);
             }
         }
 
         return (fixedCount, missing);
     }
+
+    /// <summary>把材质换成游戏的 shader；找不到返回 false。属性（贴图 / 颜色）按名字留在材质里，换 shader 后重新绑定。</summary>
+    static bool Apply(Material m, string want)
+    {
+        var real = GameShader(want);
+        if (real == null) return false;
+        var cur = m.shader;
+        if (cur == null || real.Pointer != cur.Pointer) m.shader = real;
+        return true;
+    }
+
+    /// <summary>每秒重试一次还没换上 shader 的材质（预制体与它的实例共用同一个材质对象，换一次全部生效）。</summary>
+    public static void Tick()
+    {
+        if (pending.Count == 0 || Time.unscaledTime < nextRetry) return;
+        nextRetry = Time.unscaledTime + 1f;
+        for (var i = pending.Count - 1; i >= 0; i--)
+        {
+            var (m, want) = pending[i];
+            if (m == null) { pending.RemoveAt(i); continue; }
+            if (!Apply(m, want)) continue;
+            pending.RemoveAt(i);
+            HeroScratch.Diag("shader-late-" + want, $"material={m.name} shader={want}: applied after retry", 10);
+        }
+
+        if (pending.Count > 0 && Time.unscaledTime > 120f && !warnedMissing)
+        {
+            warnedMissing = true;
+            HeroScratch.Diag("shader-missing", $"{pending.Count} material(s) still without a game shader (e.g. {pending[0].Want}); check model.json shader / materials", 1);
+        }
+    }
+
+    static bool warnedMissing;
 
     public static GameObject Spawn(GameObject prefab, bool active)
     {
@@ -154,4 +208,11 @@ static class HeroAssets
             return null;
         }
     }
+}
+
+public class HeroShaderTicker : MonoBehaviour
+{
+    public HeroShaderTicker(IntPtr ptr) : base(ptr) { }
+
+    void Update() => HeroAssets.Tick();
 }
