@@ -60,6 +60,7 @@ def cmd_build(args):
         patched = sorted({p["sid"] for p in client["patches"]})
         monsters = [m["sid"] for m in client.get("monsters", [])]
         levels = [lv["id"] for lv in client.get("levels", [])]
+        game_maps = [m["id"] for m in client.get("maps", [])]
     except (DeclarationError, BuildError) as e:
         return _fail(str(e))
     print("产物: %s" % os.path.join(out, meta["id"]))
@@ -72,6 +73,33 @@ def cmd_build(args):
         print("怪物 sid: %s" % ", ".join(str(s) for s in monsters))
     if levels:
         print("关卡 id: %s" % ", ".join(str(s) for s in levels))
+    if game_maps:
+        print("地图号: %s" % ", ".join(str(s) for s in game_maps))
+    return 0
+
+
+def cmd_build_map(args):
+    """只生成地图的逻辑层数据（pxsc / 导航 / 掩体点），并打印自检报告。用来调地图描述，不需要 mod 目录。"""
+    from .mapbuild import MAP_ID_RANGE, _gfmaps, load_map_source
+    try:
+        build_map, _ = _gfmaps()
+        _, spec = load_map_source(args.map_dir)
+        files = build_map.build_map(spec, args.id)
+        report = build_map.verify(files, spec, args.id)
+    except BuildError as e:
+        return _fail("错误: %s" % e)
+    except ValueError as e:                  # MapError 是 ValueError 的子类
+        return _fail("错误: %s" % e)
+    os.makedirs(args.out, exist_ok=True)
+    for name, data in files.items():
+        with open(os.path.join(args.out, name), "wb") as f:
+            f.write(data)
+    print("已生成 %s：%s" % (args.out, ", ".join(sorted(files))))
+    print("导航：%d 个瓦片、%d 个多边形，连通块 %d" % (report["tiles"], report["polys"], report["components"]))
+    for w in report["warnings"]:
+        print("警告: %s" % w)
+    if not MAP_ID_RANGE[0] <= args.id <= MAP_ID_RANGE[1]:
+        print("警告: 地图号 %d 不在 mod 地图区间 %r 内" % (args.id, MAP_ID_RANGE))
     return 0
 
 
@@ -144,6 +172,11 @@ def main(argv=None):
     b.add_argument("src_dir", nargs="?", default=".")
     b.add_argument("-o", "--out")
     b.set_defaults(fn=cmd_build)
+    bm = sub.add_parser("build-map", help="只生成地图的逻辑层数据（调地图描述用）")
+    bm.add_argument("map_dir", help="地图目录（里面有 map.json）")
+    bm.add_argument("id", type=int, help="地图号")
+    bm.add_argument("-o", "--out", required=True, help="输出目录")
+    bm.set_defaults(fn=cmd_build_map)
     i = sub.add_parser("install", help="安装到游戏目录")
     i.add_argument("built_mod_dir")
     i.add_argument("game_dir")

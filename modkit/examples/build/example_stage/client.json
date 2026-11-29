@@ -79,6 +79,37 @@
         "SimpleCN": "试作兵试炼",
         "English": "Prototype Trial"
       }
+    },
+    {
+      "id": 8100102,
+      "like": 1101177,
+      "layer": 1,
+      "name": {
+        "SimpleCN": "试炼房间",
+        "English": "Trial Room"
+      }
+    }
+  ],
+  "maps": [
+    {
+      "id": 8000101,
+      "like": 1230111,
+      "name": {
+        "SimpleCN": "试炼房间",
+        "English": "Trial Room"
+      },
+      "areas": [
+        1,
+        99
+      ],
+      "scene": "maps/8000101/scene.bundle",
+      "assets": "maps/8000101/assets.bundle",
+      "prefabs": [
+        "Res/ArtMapRootPrefab/8000101/Area1",
+        "Res/ArtMapRootPrefab/8000101/Area99",
+        "Res/MapRootPrefab/8000101/AirWall/AirWall",
+        "Res/SceneEffects/8000101/EffectRoot"
+      ]
     }
   ]
 }

@@ -1,0 +1,152 @@
+{
+  "format": 1,
+  "name": {
+    "SimpleCN": "试炼房间",
+    "English": "Trial Room"
+  },
+  "like": 1230111,
+  "areas": [
+    1,
+    99
+  ],
+  "walkable": [
+    {
+      "area": 1,
+      "rect": [
+        0,
+        0,
+        28.8,
+        28.8
+      ],
+      "y": 0.0
+    }
+  ],
+  "boxes": [
+    {
+      "name": "room_floor",
+      "area": 1,
+      "kind": "floor",
+      "center": [
+        14.4,
+        -0.5,
+        14.4
+      ],
+      "size": [
+        30.8,
+        1.0,
+        30.8
+      ]
+    },
+    {
+      "name": "room_wall_w",
+      "area": 1,
+      "kind": "wall",
+      "center": [
+        -0.5,
+        2.0,
+        14.4
+      ],
+      "size": [
+        1.0,
+        4.0,
+        30.8
+      ]
+    },
+    {
+      "name": "room_wall_e",
+      "area": 1,
+      "kind": "wall",
+      "center": [
+        29.3,
+        2.0,
+        14.4
+      ],
+      "size": [
+        1.0,
+        4.0,
+        30.8
+      ]
+    },
+    {
+      "name": "room_wall_s",
+      "area": 1,
+      "kind": "wall",
+      "center": [
+        14.4,
+        2.0,
+        -0.5
+      ],
+      "size": [
+        28.8,
+        4.0,
+        1.0
+      ]
+    },
+    {
+      "name": "room_wall_n",
+      "area": 1,
+      "kind": "wall",
+      "center": [
+        14.4,
+        2.0,
+        29.3
+      ],
+      "size": [
+        28.8,
+        4.0,
+        1.0
+      ]
+    },
+    {
+      "name": "cover_a",
+      "kind": "cover",
+      "area": 1,
+      "center": [
+        10.0,
+        1.0,
+        14.4
+      ],
+      "size": [
+        4.0,
+        2.0,
+        4.0
+      ]
+    },
+    {
+      "name": "cover_b",
+      "kind": "cover",
+      "area": 1,
+      "center": [
+        18.0,
+        1.0,
+        9.0
+      ],
+      "size": [
+        3.0,
+        2.0,
+        6.0
+      ]
+    },
+    {
+      "name": "cover_c",
+      "kind": "cover",
+      "area": 1,
+      "center": [
+        20.0,
+        1.0,
+        21.0
+      ],
+      "size": [
+        6.0,
+        2.0,
+        2.0
+      ],
+      "rotation": [
+        0,
+        90,
+        0
+      ]
+    }
+  ],
+  "scene": {}
+}

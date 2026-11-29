@@ -10,7 +10,7 @@ from . import mesh
 from .errors import BuildError
 from .extract import DeclarationError, read_declarations
 
-__all__ = ["BuildError", "WEAPON_SID_RANGE", "ATTACK_SID_RANGE", "MONSTER_SID_RANGE", "MONSTER_MODEL_OFFSET", "LEVEL_ID_RANGE", "ID_RE", "build",
+__all__ = ["BuildError", "WEAPON_SID_RANGE", "ATTACK_SID_RANGE", "MONSTER_SID_RANGE", "MONSTER_MODEL_OFFSET", "LEVEL_ID_RANGE", "MAP_ID_RANGE", "ID_RE", "build",
            "load_mod_json"]
 
 # 客户端按 1001 <= id <= 1999 判断是不是武器，所以只能用这个范围；是否与游戏现有武器冲突在加载时检查
@@ -20,6 +20,8 @@ ATTACK_SID_RANGE = (9000, 9999)
 MONSTER_SID_RANGE = (40010, 49999)
 # 游戏现有关 id 首位只有 1、7、9；第 2 位是幕号，百位是游戏类型。mod 关用首位 8：8 幕 x x 类型 x x
 LEVEL_ID_RANGE = (8000000, 8999999)
+# mod 自带的地图号：7 位（经 4 字节字段发给客户端），原版地图号首位只有 1、2、9，场景包名 data<地图号> 也都在这三类里，所以取首位 8
+MAP_ID_RANGE = (8000000, 8999999)
 ID_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 
 
@@ -74,20 +76,20 @@ def _module_name(rel):
 def _validate(decls):
     ranges = {"weapon": ("武器", WEAPON_SID_RANGE), "attack": ("攻击技能", ATTACK_SID_RANGE),
               "patch_weapon": ("武器", WEAPON_SID_RANGE), "monster": ("怪物", MONSTER_SID_RANGE),
-              "level": ("关卡", LEVEL_ID_RANGE)}
-    seen = {"weapon": {}, "attack": {}, "monster": {}, "level": {}}
+              "level": ("关卡", LEVEL_ID_RANGE), "game_map": ("地图", MAP_ID_RANGE)}
+    seen = {"weapon": {}, "attack": {}, "monster": {}, "level": {}, "game_map": {}}
     for d in decls:
         label, (lo, hi) = ranges[d["kind"]]
         where = "%s:%s" % (d["path"], d["lineno"])
         if not _is_int(d["sid"]):
-            raise DeclarationError(d["path"], d["lineno"], "%s必须是整数" % ("关 id" if d["kind"] == "level" else "sid"))
-        what = "关 id" if d["kind"] == "level" else "sid"
+            raise DeclarationError(d["path"], d["lineno"], "%s必须是整数" % {"level": "关 id", "game_map": "地图号"}.get(d["kind"], "sid"))
+        what = {"level": "关 id", "game_map": "地图号"}.get(d["kind"], "sid")
         if not lo <= d["sid"] <= hi:
             raise DeclarationError(d["path"], d["lineno"],
                                    "%s %d 超出%s区间 [%d, %d]" % (what, d["sid"], label, lo, hi))
         if d["kind"] == "patch_weapon":
             continue        # 同一 mod 内可对同一 sid 写多个 patch，按声明顺序叠加
-        if d["kind"] != "level" and not _is_int(d["base"]):
+        if d["kind"] not in ("level", "game_map") and not _is_int(d["base"]):
             raise DeclarationError(d["path"], d["lineno"], "base 必须是整数")
         if d["sid"] in seen[d["kind"]]:
             raise DeclarationError(d["path"], d["lineno"],
@@ -162,6 +164,33 @@ def _collect_levels(src_dir, decls):
             d["info"], _ = _json_in_mod(src_dir, d["info"], "levelinfo 文件", d["path"], d["lineno"])
             out.add(d["info"])
     return sorted(out)
+
+
+def _build_maps(src_dir, decls):
+    """每个 game_map 声明生成产物（逻辑层数据包、mapinfo、清单、客户端两个包），并检查 mod 地图上的 level：返回 {地图号: 产物}。"""
+    maps = [d for d in decls if d["kind"] == "game_map"]
+    if not maps:
+        return {}
+    from . import mapbuild
+    products = {}
+    for d in maps:
+        products[d["sid"]] = mapbuild.build_map_product(src_dir, d)
+    for d in decls:
+        if d["kind"] != "level" or d["map"] not in products:
+            continue
+        prod = products[d["map"]]
+        if not _is_int(d["like"]):
+            raise DeclarationError(d["path"], d["lineno"], "mod 地图 %d 上的关卡必须写 like=<一个原版关的 id>（客户端表克隆它的行，存档里换成它的 id）" % d["map"])
+        for area, lines in d["rooms"]:
+            if area not in prod["areas"]:
+                raise DeclarationError(d["path"], d["lineno"], "区域 %r 不是地图 %d 的区域（map.json 的 areas: %r）" % (area, d["map"], prod["areas"]))
+            for rel in sorted(lines):
+                with open(os.path.join(src_dir, rel), encoding="utf-8") as f:
+                    line = json.load(f)
+                bad = mapbuild.check_line_points(prod, line, rel)
+                if bad:
+                    raise DeclarationError(d["path"], d["lineno"], "线路里有不在可行走区域的坐标：\n  " + "\n  ".join(bad))
+    return products
 
 
 def _default_compile(py_path, pyc_path, dfile):
@@ -558,6 +587,7 @@ def build(src_dir, out_dir, compile_file=None):
     modules = sorted(m for m in (_module_name(rel) for _, rel in sources) if m)
     assets, generated = _collect_models(src_dir, decls)
     assets = sorted(set(assets) | set(_collect_levels(src_dir, decls)))
+    map_products = _build_maps(src_dir, decls)
     final_meta = dict(meta)
     final_meta["modules"] = modules
     final_meta["gfmod"] = 1
@@ -589,6 +619,8 @@ def build(src_dir, out_dir, compile_file=None):
             for d in sorted((d for d in decls if d["kind"] == "level"), key=lambda d: d["sid"])
         ],
     }
+    if map_products:                       # 没有地图的 mod 的 client.json 保持不变
+        client["maps"] = [map_products[k]["client"] for k in sorted(map_products)]
 
     created_out = not os.path.isdir(out_dir)
     os.makedirs(out_dir, exist_ok=True)
@@ -604,6 +636,12 @@ def build(src_dir, out_dir, compile_file=None):
             dst = os.path.join(stage, rel)
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             shutil.copyfile(os.path.join(src_dir, rel), dst)
+        for prod in map_products.values():
+            for rel, data in prod["files"].items():
+                dst = os.path.join(stage, rel)
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
+                with open(dst, "wb") as f:
+                    f.write(data)
         for rel in sorted(generated):
             dst = os.path.join(stage, rel)
             os.makedirs(os.path.dirname(dst), exist_ok=True)

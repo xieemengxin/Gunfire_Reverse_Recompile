@@ -16,6 +16,7 @@ _ATTACK_PARAMS = ("sid", "base", "name")
 _PATCH_PARAMS = ("sid", "name", "desc", "skills", "effects")
 _MONSTER_PARAMS = ("sid", "base", "name", "model")
 _LEVEL_PARAMS = ("id", "map", "rooms", "layer", "slot", "weight", "exclusive", "like", "info", "topology", "name")
+_GAME_MAP_PARAMS = ("id", "dir")
 _NODE_RE = re.compile(r"^Node([0-9]+)$")
 
 
@@ -261,13 +262,28 @@ def _level(call, path, lineno):
     }
 
 
-def _is_level_call(node):
+def _game_map(call, path, lineno):
+    args = _parse_args("game_map", _GAME_MAP_PARAMS, ("id", "dir"), call, path, lineno)
+    if not _is_int(args["id"]):
+        raise DeclarationError(path, lineno, "game_map 的 id 必须是整数")
+    if not isinstance(args["dir"], str) or not args["dir"]:
+        raise DeclarationError(path, lineno, "game_map 的 dir 必须是 mod 目录内的地图目录路径")
+    return {"kind": "game_map", "sid": args["id"], "dir": args["dir"], "lineno": lineno}
+
+
+def _call_name(node):
     if not isinstance(node, ast.Call):
-        return False
+        return None
     func = node.func
     if isinstance(func, ast.Name):
-        return func.id == "level"
-    return isinstance(func, ast.Attribute) and func.attr == "level" and isinstance(func.value, ast.Name) and func.value.id == "gfmod"
+        return func.id
+    if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) and func.value.id == "gfmod":
+        return func.attr
+    return None
+
+
+def _is_level_call(node):
+    return _call_name(node) == "level"
 
 
 def read_declarations(py_path):
@@ -283,6 +299,9 @@ def read_declarations(py_path):
     for node in ast.walk(tree):
         if isinstance(node, ast.Expr) and _is_level_call(node.value):
             result.append(_level(node.value, py_path, node.lineno))
+            continue
+        if isinstance(node, ast.Expr) and _call_name(node.value) == "game_map":
+            result.append(_game_map(node.value, py_path, node.lineno))
             continue
         if not isinstance(node, ast.ClassDef):
             continue

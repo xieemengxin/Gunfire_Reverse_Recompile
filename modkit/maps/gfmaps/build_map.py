@@ -436,6 +436,38 @@ def build_hidepos(spec, map_id):
     return hp.to_bytes()
 
 
+def default_mapinfo(spec, nm=None):
+    """mapinfo.json 的默认内容（形状同原版小地图 1020101）：每个有可行走区域的 area 一个 eventpos / bossrewardpos（取该区域里能走的、
+    离矩形中心最近的点），其余表空。nm 是生成好的 NavMesh（用来找能走的点）；缺省时现算。"""
+    if nm is None:
+        nm, _ = build_navmesh(spec)
+    q = NavQuery(nm)
+    info = {'bossrewardpos': {}, 'eventpos': {}, 'hideob': {}, 'hinderob': {}, 'intervalpos': {}, 'newconfig': 1,
+            'regrouprelicpos': None, 'rewardpos': {}, 'shoppos': {}, 'staypos': {}, 'supplypos': {}}
+    for w in spec.walk:
+        cx, cz = (w.x0 + w.x1) / 2, (w.z0 + w.z1) / 2
+        best = None
+        for ref in q.polys:
+            r = q.poly_rect(ref)
+            if not (w.x0 <= (r[0] + r[2]) / 2 <= w.x1 and w.z0 <= (r[1] + r[3]) / 2 <= w.z1):
+                continue
+            px, pz = (r[0] + r[2]) / 2, (r[1] + r[3]) / 2
+            d = (px - cx) ** 2 + (pz - cz) ** 2
+            if best is None or d < best[0]:
+                best = (d, px, pz)
+        if best is None:
+            continue
+        pos = [round(best[1], 3), round(w.y, 3), round(best[2], 3)]
+        key = str(w.area)
+        info['eventpos'].setdefault(key, []).append({'Area': w.area, 'Facing': [0.0, 0.0, 1.0], 'Pos': pos})
+        info['bossrewardpos'].setdefault(key, []).append({'Area': w.area, 'Facing': [0.0, 0.0, 1.0], 'Pos': pos, 'RangeX': 5.0, 'RangeZ': 5.0})
+        if info['regrouprelicpos'] is None:
+            info['regrouprelicpos'] = {'Facing': [0.0, 0.0, 1.0], 'Pos': pos}
+    if info['regrouprelicpos'] is None:
+        del info['regrouprelicpos']
+    return info
+
+
 def build_map(desc, map_id):
     """desc：map.json 里的描述（dict）或 MapSpec。返回 {'<id>.pxsc': bytes, '<id>.map3dnavmesh': bytes, '<id>.hidepos': bytes}，
     并先对结果做自检（verify），有硬错误就抛 MapError。"""

@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "id": 8000101,
+  "areas": [
+    1,
+    99
+  ],
+  "like": 1230111,
+  "pack": "logic.a6b1dcae",
+  "entries": [
+    "8000101.hidepos",
+    "8000101.map3dnavmesh",
+    "8000101.pxsc"
+  ],
+  "mapinfo": "mapinfo.json"
+}

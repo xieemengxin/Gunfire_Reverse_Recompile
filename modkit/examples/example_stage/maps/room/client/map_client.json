@@ -1,0 +1,7 @@
+{
+  "id": 8000101,
+  "scene": "8000101",
+  "unityVersion": "2018.4.36f1",
+  "prefabs": ["Res/ArtMapRootPrefab/8000101/Area1", "Res/ArtMapRootPrefab/8000101/Area99", "Res/MapRootPrefab/8000101/AirWall/AirWall", "Res/SceneEffects/8000101/EffectRoot"],
+  "colliders": {"Area1": 8, "Area99": 0, "AirWall": 0, "EffectRoot": 0}
+}
