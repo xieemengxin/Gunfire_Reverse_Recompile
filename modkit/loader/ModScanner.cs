@@ -185,6 +185,12 @@ public sealed class SkillRow
     public int BulletUse = 1;                    // 每发扣的子弹（attackdata.EatBullet，逻辑层 m_BulletUse 同值）
     public string PfType;                        // attackdata.PerformType（PF_TYPE_SHOOT / CHARGE / CONSHOOT）
     public string Host = MonsterSkillMath.HostHero;   // hero（英雄 / 武器技能，原有行为）/ monster（怪物 AI 施放，客户端只表现，见 MonsterSkill.cs）
+    // 怪物技能（host="monster"）的四个字段；英雄技能的行里没有（保持缺省）
+    public (double Lo, double Hi)? Range;        // AI 施放的距离（米）：最远 = m_BaseAttrData['AttDistance']
+    public bool Interruptible = true;            // false：施放期间免重击 / 免眩晕（逻辑层）
+    public double Backswing;                     // 节点链走完后的后摇（秒，逻辑层）
+    public string RepeatFrom;                    // 节点链走完时按 AI 的连发次数（技能缓存 BallisticType）从这个节点再走一遍；null = 不重复
+    public int? RepeatIndex => RepeatFrom == null ? null : Nodes.FindIndex(n => n.Name == RepeatFrom) is var k && k >= 0 ? k : null;
     public bool IsWeapon => Kind != "active";
     public bool IsMonster => Host == MonsterSkillMath.HostMonster;
 }
@@ -592,6 +598,12 @@ public static class ModScanner
             };
         }
 
+        if (k.TryGetProperty("range", out var rg) && rg.ValueKind == JsonValueKind.Array && rg.GetArrayLength() == 2 &&
+            rg[0].ValueKind == JsonValueKind.Number && rg[1].ValueKind == JsonValueKind.Number)
+            row.Range = (rg[0].GetDouble(), rg[1].GetDouble());
+        if (k.TryGetProperty("interruptible", out var ir) && ir.ValueKind is JsonValueKind.True or JsonValueKind.False) row.Interruptible = ir.ValueKind == JsonValueKind.True;
+        if (k.TryGetProperty("backswing", out var bs) && bs.ValueKind == JsonValueKind.Number) row.Backswing = bs.GetDouble();
+        row.RepeatFrom = Str(k, "repeat_from");
         if (k.TryGetProperty("blocking", out var bl) && bl.ValueKind == JsonValueKind.Number) row.Blocking = bl.GetDouble();
         if (k.TryGetProperty("hold_move_scale", out var hm) && hm.ValueKind == JsonValueKind.Number) row.HoldMoveScale = hm.GetDouble();
         if (k.TryGetProperty("cancel_by", out var cb) && cb.ValueKind == JsonValueKind.Array)

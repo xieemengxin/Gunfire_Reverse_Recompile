@@ -1,6 +1,7 @@
 // 怪物技能（@skill(host="monster")）与骨架怪物（@monster(skeleton=...)）在客户端的纯托管部分（不碰游戏类型，离线可测）：
 //   * 登记计划：每个 @skill 往游戏的哪些表 / 字典里写（怪物技能只登记委托与同时显示上限，不补表行、不进技能栏、不能绑键）；
-//   * 表现步骤：怪物技能每个客户端都执行（for 缺省 all），镜头 / 武器 / 技能手 / 跳跃 / 顿帧这些只属于本机英雄的步骤跳过；
+//   * 表现步骤：怪物技能每个客户端都执行（for 缺省 all），FOV / 武器 / 技能手 / 跳跃 / 顿帧这些只属于本机英雄的步骤跳过，camera_shake 是 for="near"（本机英雄在 range 米内才震）；
+//   * repeat_from：节点链走完时按技能缓存的连发次数从那个节点再建（节点号与逻辑层同序同号，ChainNodeIds）；节点的 casting 按节点参数（NodeCasting）；
 //   * 预警圈（telegraph）的几何：圆 / 扇形 / 矩形的填充三角形与轮廓（水平面，相对原点，朝向 facing 弧度绕 y，0 = +z）；
 //   * monsterdata.FightType 的精英位（ServerDefine.FightType：WARRIOR_MONSTER 0x8000000，档位 0xF000 里 0x1000 普通 / 0x2000 精英 / 0x4000 首领）。
 // 怪物技能在客户端只做表现：逻辑层的怪物 AI 施放并校验，GS2C_SKILL_START -> IgnoreS2CSkill -> InitSkill(isctrl=false) -> DoAction，
@@ -33,8 +34,72 @@ public static class MonsterSkillMath
     /// <summary>只有怪物技能能用的表现步骤。</summary>
     public static readonly string[] MonsterSteps = { "monster_anim", "telegraph" };
 
-    /// <summary>怪物技能里跳过的步骤：都是本机英雄的镜头 / 武器 / 技能手 / 跳跃（怪物技能在每个客户端都不是本机施放）。</summary>
-    public static readonly string[] SkippedSteps = { "weapon_down", "weapon_up", "camera_shake", "fov", "jump", "hitstop", "hand_anim", "weapon_anim" };
+    /// <summary>怪物技能里跳过的步骤：都是本机英雄的镜头 / 武器 / 技能手 / 跳跃（怪物技能在每个客户端都不是本机施放）。
+    /// camera_shake 不在这里：怪物技能的震屏是 for="near"（本机英雄离施放的怪物 range 米内才震，见 ShakeNear）。</summary>
+    public static readonly string[] SkippedSteps = { "weapon_down", "weapon_up", "fov", "jump", "hitstop", "hand_anim", "weapon_anim" };
+
+    /// <summary>camera_shake 的 for：怪物技能只有 near。</summary>
+    public const string ForNear = "near";
+
+    /// <summary>near 震屏的缺省范围（米，与 _skillspec.MONSTER_STEPS['camera_shake']['range'] 同值）。</summary>
+    public const double DefaultShakeRange = 12.0;
+
+    /// <summary>节点 casting 参数没写时的缺省（_skillspec.MONSTER_CASTING，原版 p7107：计时 / 范围 / 冲锋 1，飞行物 0）。</summary>
+    public static readonly Dictionary<string, bool> DefaultCasting = new()
+    {
+        ["Timer"] = true, ["DirectPos"] = true, ["MonsterDash"] = true, ["RayCast"] = false, ["Projectile"] = false,
+    };
+
+    public const double MaxRange = 100, MaxBackswing = 5;     // _skillspec.MAX_RANGE / MAX_BACKSWING
+
+    /// <summary>
+    ///     怪物技能节点 Init 的 casting（两层同值：逻辑层 _skillspec.node_casting(host="monster") 读节点的 casting 参数）。
+    ///     SDK 总是写 casting（true / false）；没写时按原语的缺省。英雄 / 武器技能仍按 SkillMath.NodeCasting(技能种类, 序号)。
+    /// </summary>
+    public static int NodeCasting(SkillNodeRow n)
+    {
+        if (n.Flag.TryGetValue("casting", out var c)) return c ? 1 : 0;
+        return n.Kind != null && DefaultCasting.TryGetValue(n.Kind, out var d) && d ? 1 : 0;
+    }
+
+    /// <summary>near 震屏的范围：步骤的 range（米），没写取 12。</summary>
+    public static double ShakeRange(SkillStep st) => st.Num.TryGetValue("range", out var r) ? r : DefaultShakeRange;
+
+    /// <summary>本机英雄（没有为 null）离施放的怪物不超过 range 米（三维距离）时震屏。</summary>
+    public static bool ShakeNear((double X, double Y, double Z)? hero, (double X, double Y, double Z) caster, double range)
+    {
+        if (hero is not (double hx, double hy, double hz)) return false;
+        double dx = hx - caster.X, dy = hy - caster.Y, dz = hz - caster.Z;
+        return dx * dx + dy * dy + dz * dz <= range * range + 1e-9;
+    }
+
+    /// <summary>repeat_from 的连发次数：技能缓存的 BallisticType（AI 的 Custom['BallisticType']，同逻辑层 _skill.chain_end），不到 1 当 1。</summary>
+    public static int RepeatTimes(int ballistic) => Math.Max(1, ballistic);
+
+    /// <summary>节点链走完（最后一个节点结束，或 after_hit 没命中而停）时：已经走了 passesDone 遍，共要走 times 遍 -> 下一遍从哪个节点开始；null = 不再重复（进后摇 / 结束）。</summary>
+    public static int? NextPass(int? repeatIndex, int passesDone, int times) => repeatIndex is int k && passesDone < times ? k : null;
+
+    /// <summary>
+    ///     一次施放按创建次序的服务器节点号：节点号 = (m_SID &lt;&lt; 8) + 这个 m_SID 第几次建（CCartoonBase.Init -> CSkillBase.GetCartoonIndex(m_SID)，
+    ///     逻辑层与客户端是同一个"按 m_SID 递增"的计数）。客户端照逻辑层的规则（repeat_from、连发次数）重建节点，节点号自然对上，
+    ///     LoadCrtRecvData 按它取服务器下发的节点数据。不考虑 after_hit 中途停（停下时这一遍后面的节点两层都不建）。
+    /// </summary>
+    public static List<int> ChainNodeIds(int nodeCount, int? repeatIndex, int times)
+    {
+        var ids = new List<int>();
+        var made = new Dictionary<int, int>();
+        void Make(int i)
+        {
+            made.TryGetValue(i, out var c);
+            ids.Add((i << 8) + c);
+            made[i] = c + 1;
+        }
+
+        for (var i = 0; i < nodeCount; i++) Make(i);
+        for (var pass = 1; NextPass(repeatIndex, pass, RepeatTimes(times)) is int from; pass++)
+            for (var i = from; i < nodeCount; i++) Make(i);
+        return ids;
+    }
 
     /// <summary>怪物技能能用的节点：都按服务器的节点数据 EnableShow。</summary>
     public static readonly string[] NodeKinds = { "Timer", "DirectPos", "RayCast", "Projectile", "MonsterDash" };
@@ -58,14 +123,18 @@ public static class MonsterSkillMath
     public static bool StepRuns(SkillStep st, bool ctrl)
     {
         if (Array.IndexOf(SkippedSteps, st.Do) >= 0) return false;
+        if (st.Do == "camera_shake") return !st.Str.TryGetValue("for", out var sf) || sf == null || sf == ForNear;     // 距离在执行时判（ShakeNear）
         var f = st.Str.TryGetValue("for", out var v) && v != null ? v : "all";
         return f == "all" || (f == "self" && ctrl) || (f == "others" && !ctrl);
     }
 
-    /// <summary>预警圈持续多久：步骤写了 time 用它；没写（null）时在 Timer 节点里取节点的等待时间，否则 fallback；夹到 [0.05, 30] 秒。</summary>
-    public static double TelegraphTime(double? stepTime, double? nodeWait, double fallback = 1.0)
+    /// <summary>
+    ///     预警圈持续多久：步骤写了 time 用它；没写（null）时在 Timer 节点里取节点的等待时间减去步骤的 delay（画到节点结束为止），否则 fallback；
+    ///     夹到 [0.05, 30] 秒。
+    /// </summary>
+    public static double TelegraphTime(double? stepTime, double? nodeWait, double fallback = 1.0, double delay = 0)
     {
-        var t = stepTime ?? nodeWait ?? fallback;
+        var t = stepTime ?? (nodeWait is double w ? w - Math.Max(0, delay) : fallback);
         return double.IsNaN(t) ? fallback : Math.Max(0.05, Math.Min(30, t));
     }
 
@@ -113,10 +182,23 @@ public static class MonsterSkillMath
         if (row.Hold || row.Aim != null) return "怪物技能不能按住蓄力或带落点指示器";
         if (row.Cost.Count > 0) return "怪物技能不能有资源花费";
         foreach (var n in row.Nodes)
+        {
             if (Array.IndexOf(NodeKinds, n.Kind) < 0) return $"节点 {n.Index} 的种类 '{n.Kind}' 不能用于怪物技能（只能是 {string.Join(" / ", NodeKinds)}）";
+            if (n.Str.ContainsKey("casting") || n.Num.ContainsKey("casting")) return $"节点 {n.Index} 的 casting 必须是 true / false";
+        }
+
+        if (row.Range is (double lo, double hi) && !(0 <= lo && lo < hi && hi <= MaxRange)) return $"range ({lo}, {hi}) 必须满足 0 <= 最近 < 最远 <= {MaxRange}";
+        if (double.IsNaN(row.Backswing) || row.Backswing < 0 || row.Backswing > MaxBackswing) return $"backswing {row.Backswing} 不在 [0, {MaxBackswing}] 秒内";
+        if (row.RepeatFrom != null && row.RepeatIndex == null)
+            return $"repeat_from '{row.RepeatFrom}' 不是本技能的节点（节点：{string.Join(" / ", row.Nodes.ConvertAll(n => n.Name))}）";
         foreach (var st in AllSteps(row))
         {
             if (st.Do == "telegraph" && CheckTelegraph(st) is { } bad) return bad;
+            if (st.Do == "camera_shake")
+            {
+                if (st.Str.TryGetValue("for", out var sf) && sf != ForNear) return $"怪物技能的 camera_shake 的 for 只能是 near（离施放的怪物 range 米内的本机英雄震屏），实际 '{sf}'";
+                if (ShakeRange(st) <= 0) return "camera_shake 的 range 必须大于 0";
+            }
             if (st.Do == "monster_anim")
             {
                 var trig = st.Str.TryGetValue("trigger", out var tg) ? tg : null;

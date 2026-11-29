@@ -622,9 +622,19 @@ sealed partial class SkillRun
         if (Row.IsMonster) nodeCartoons[key] = c;      // 怪物技能：表现步骤 at="node" / 预警圈读它的服务器节点数据（起点 / 终点）
         c.m_HitAct = (Il2CppSystem.Action)(Action)(() => Guard("Hit", key, () => OnHit(key, n)));
         c.m_EndAct = (Il2CppSystem.Action)(Action)(() => Guard("End", key, () => OnNodeEnd(key, n, c)));
-        c.Init(Skill, c, SkillMath.NodeCasting(Row.Kind, i), chain);
-        SkillDiag.Log($"skill-node-{Row.Sid}-{i}", $"skill node init sid={Row.Sid} node={i} kind={n.Kind} id={SkillMath.NodeId(i)} ctrl={Ctrl}", 10);
-        if (Row.IsWeapon) SkillDiag.Log($"fire-node-{Row.Sid}-{i}-{Ctrl}", $"fire node init sid={Row.Sid} node={i} chain={chain} kind={n.Kind} casting={SkillMath.NodeCasting(Row.Kind, i)} ctrl={Ctrl}", 30);
+        // casting：英雄 / 武器技能按技能种类与序号；怪物技能按节点的 casting 参数（逻辑层 _skillspec.node_casting(host="monster") 同值）
+        var casting = Row.IsMonster ? MonsterSkillMath.NodeCasting(n) : SkillMath.NodeCasting(Row.Kind, i);
+        c.Init(Skill, c, casting, chain);
+        if (Row.IsMonster)
+        {
+            // 节点号 = (m_SID << 8) + 这个节点第几次建（CCartoonBase.Init 按 GetCartoonIndex 计）：repeat_from 再建的节点与逻辑层同号，按它取服务器的节点数据
+            var nodeId = -1;
+            try { nodeId = c.m_NodeID; }
+            catch { }
+            SkillDiag.Log($"skill-node-{Row.Sid}-{i}-{monsterPasses}", $"skill node init sid={Row.Sid} node={i} kind={n.Kind} id={nodeId} pass={monsterPasses} casting={casting} ctrl={Ctrl} host=monster", 10);
+        }
+        else SkillDiag.Log($"skill-node-{Row.Sid}-{i}", $"skill node init sid={Row.Sid} node={i} kind={n.Kind} id={SkillMath.NodeId(i)} ctrl={Ctrl}", 10);
+        if (Row.IsWeapon) SkillDiag.Log($"fire-node-{Row.Sid}-{i}-{Ctrl}", $"fire node init sid={Row.Sid} node={i} chain={chain} kind={n.Kind} casting={casting} ctrl={Ctrl}", 30);
     }
 
     void Guard(string what, int i, Action body)
@@ -1061,6 +1071,13 @@ sealed partial class SkillRun
         {
             // 与逻辑层同一条规则：下一个节点要求上一个命中过，没命中就到此结束
             SkillDiag.Log($"skill-chainstop-{Row.Sid}-{i}", $"skill chain-stop sid={Row.Sid} after node={index} chain={chain} (no hit)", 20);
+            if (Row.IsMonster) MonsterChainEnd(chain);        // 逻辑层这时同样调 chain_end（repeat_from / 后摇）
+            return;
+        }
+
+        if (Row.IsMonster && index + 1 >= Row.Nodes.Count)
+        {
+            MonsterChainEnd(chain);
             return;
         }
 
@@ -1080,7 +1097,7 @@ sealed partial class SkillRun
         foreach (var st in list)
         {
             // 缺省只在施放者自己的客户端；effect / sound / weapon_anim 按 for（武器技能缺省 all：队友也看得到枪口火光、爆炸、听得到声音）
-            // 怪物技能：每个客户端都执行（for 缺省 all），本机英雄的镜头 / 武器 / 技能手步骤跳过（MonsterSkillMath.StepRuns）
+            // 怪物技能：每个客户端都执行（for 缺省 all），本机英雄的 FOV / 武器 / 技能手步骤跳过；camera_shake 是 near（离怪物 range 米内的本机英雄震，MonsterShake）
             var runs = Row.IsMonster ? MonsterSkillMath.StepRuns(st, Ctrl) : Array.IndexOf(ForSteps, st.Do) >= 0 ? SkillMath.StepRuns(st, Row.Kind, Ctrl) : Ctrl;
             if (!runs)
             {
@@ -1147,6 +1164,9 @@ sealed partial class SkillRun
 
                     CActionBase.AllWeaponUp(Skill, (float)(N(st, "time", 0.2) * 100), false);
                     weaponDown = false;
+                    break;
+                case "camera_shake" when Row.IsMonster:
+                    MonsterShake(st, where);
                     break;
                 case "camera_shake":
                     var amp = st.Vec is { Length: 3 } ? new Vector3((float)st.Vec[0], (float)st.Vec[1], (float)st.Vec[2]) : new Vector3(0, 0, 3);

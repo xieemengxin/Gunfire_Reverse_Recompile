@@ -5,7 +5,7 @@ using System.Collections.Generic;
 using System.IO;
 using GFMod.Loader;
 
-static class MonsterSkillTests
+static partial class MonsterSkillTests
 {
     static int failures;
 
@@ -146,7 +146,7 @@ static class MonsterSkillTests
         Check("怪物技能步骤：缺省每个客户端都执行；for=self 不执行（怪物没有自己的客户端）、others 执行",
               MonsterSkillMath.StepRuns(fx, false) && MonsterSkillMath.StepRuns(Step("telegraph"), false) && MonsterSkillMath.StepRuns(Step("monster_anim"), false) &&
               !MonsterSkillMath.StepRuns(Step("effect", ("for", "self")), false) && MonsterSkillMath.StepRuns(Step("sound", ("for", "others")), false));
-        Check("怪物技能跳过本机英雄的镜头 / 武器 / 技能手步骤", Array.TrueForAll(new[] { "camera_shake", "fov", "weapon_down", "weapon_up", "weapon_anim", "hand_anim", "jump", "hitstop" },
+        Check("怪物技能跳过本机英雄的 FOV / 武器 / 技能手 / 跳跃 / 顿帧步骤（camera_shake 改为 near，见契约测试）", Array.TrueForAll(new[] { "fov", "weapon_down", "weapon_up", "weapon_anim", "hand_anim", "jump", "hitstop" },
               d => !MonsterSkillMath.StepRuns(Step(d), false) && !MonsterSkillMath.StepRuns(Step(d, ("for", "all")), false)));
         Check("英雄技能的 for 规则不变", !SkillMath.StepRuns(fx, "active", false) && SkillMath.StepRuns(fx, "active", true) && SkillMath.StepRuns(fx, "shoot", false));
 
@@ -188,6 +188,8 @@ static class MonsterSkillTests
               !TelegraphGeom.Contains("sector", 4, 90, 0, 0, 0, 0, -1) && !TelegraphGeom.Contains("sector", 4, 90, 0, 0, 0, 3, 1) && !TelegraphGeom.Contains("sector", 4, 90, 0, 0, 0, 0, 4.2));
         var full = TelegraphGeom.Build("sector", 2, 360, 0, 0, 1, 12);
         Check("几何：满 360° 的扇形按圆画", full.Verts.Count == 14 && TelegraphGeom.Contains("sector", 2, 360, 0, 0, 1, 0, -1.9));
+
+        RunContract(newRoot);
 
         // ---- FightType 精英位 ----
         Check("FightType：elite=true 改成精英、false 精英改回普通、首领不动、null 不改", MonsterFlags.ApplyElite(0x8001002, true) == 0x8002002 &&

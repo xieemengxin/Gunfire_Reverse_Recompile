@@ -4,8 +4,10 @@
 //     Timer(wait, times)、DirectPos(形状参数)、RayCast（按声明速度飞的弹）、Projectile（ThrowByPower：不模拟物理，位置跟服务器）、MonsterDash（位移来自移动包）；
 //   * 表现步骤在每个客户端执行：monster_anim（施放怪物的 Animator：Trigger 走 CActionBase.Animator_SetTrigger(TARGET_TYPE.Attack)，state 交叉淡入），
 //     telegraph（地面预警圈：圆 / 扇形 / 矩形，中心在节点的服务器起点或怪物脚下，朝节点终点或怪物朝向；到时、技能结束 / 打断、怪物死亡时收掉），
-//     effect / sound 的 at="self" / "node" / "muzzle" 用怪物的位置 / 节点位置 / 怪物模型的 muzzle 子节点（没有时是根节点）。
-// 日志关键字 GFDIAG skill monster / telegraph。
+//     effect / sound 的 at="self" / "node" / "muzzle" 用怪物的位置 / 节点位置 / 怪物模型的 muzzle 子节点（没有时是根节点），
+//     camera_shake（for="near"）：本机英雄离施放的怪物 range 米内才震（CustomCameraShake 目标类型 3 = 本机英雄）；
+//   * repeat_from：节点链走完时按技能缓存的连发次数（CacheData.BallisticType）从那个节点再建，节点号与逻辑层同号（MonsterChainEnd）。
+// 日志关键字 GFDIAG skill monster / telegraph / skill node init … host=monster / skill monster repeat / chain-end / camera_shake。
 using System;
 using System.Collections.Generic;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
@@ -17,6 +19,7 @@ namespace GFMod.Loader;
 sealed partial class SkillRun
 {
     readonly Dictionary<int, CCartoonBase> nodeCartoons = new();     // 链键 -> 节点（读服务器节点数据）
+    int monsterPasses = 1;                                            // repeat_from：这是节点链的第几遍（逻辑层 _skill.chain_end 的 repeat_done）
 
     /// <summary>用武器技能那套节点收尾 / 弹体表现（ModFire.cs）的施放：武器技能与怪物技能。</summary>
     bool FireLike => Row.IsWeapon || Row.IsMonster;
@@ -87,6 +90,55 @@ sealed partial class SkillRun
         Steps(n.Show, "start", $"node{i}");
     }
 
+    /// <summary>技能缓存里 AI 给的连发次数（SkillCacheData.BallisticType：服务器随施放包下发，ShowRecv -> TransToRecvFunc(12)）；读不到为 1。</summary>
+    int Ballistic()
+    {
+        try { return Skill?.CacheData?.BallisticType ?? 1; }
+        catch { return 1; }
+    }
+
+    /// <summary>
+    ///     怪物技能的节点链走完（最后一个节点结束，或 after_hit 没命中而停）：repeat_from 时按连发次数从那个节点再建一遍（与逻辑层 _skill.chain_end 同一规则），
+    ///     这一遍的命中数从零算。再建的节点与逻辑层同序、同号（MonsterSkillMath.ChainNodeIds），节点数据按号对上。都走完了什么也不做（后摇是逻辑层的）。
+    /// </summary>
+    void MonsterChainEnd(int chain)
+    {
+        var times = MonsterSkillMath.RepeatTimes(Ballistic());
+        if (MonsterSkillMath.NextPass(Row.RepeatIndex, monsterPasses, times) is not int from)
+        {
+            SkillDiag.Log($"skill-mchain-end-{Row.Sid}", $"skill monster chain-end sid={Row.Sid} passes={monsterPasses}/{times} repeat_from={Row.RepeatFrom ?? "-"}", 10);
+            return;
+        }
+
+        monsterPasses++;
+        for (var k = from; k < Row.Nodes.Count; k++) hits.Remove(SkillMath.ChainKey(chain, k));
+        SkillDiag.Log($"skill-mrepeat-{Row.Sid}-{monsterPasses}", $"skill monster repeat sid={Row.Sid} from={from}({Row.RepeatFrom}) pass={monsterPasses}/{times}", 10);
+        SpawnNode(from, chain);
+    }
+
+    /// <summary>
+    ///     camera_shake（怪物技能，for="near"）：本机英雄离施放的怪物 range 米内才震。走 CActionBase.CustomCameraShake 的目标类型 3（GetSkillTar 3 = 本机英雄
+    ///     HeroCtrlMgr.HeroObj 的 transform，IDA 核对），所以仍受游戏自己的"忽略震屏"开关（SwtichControlMgr.GetModeIgnore）管。
+    /// </summary>
+    void MonsterShake(SkillStep st, string where)
+    {
+        var range = MonsterSkillMath.ShakeRange(st);
+        var ht = CharacterMotionManager.HeroTran;
+        var caster = Skill.AttTran != null ? Skill.AttTran.position : CArgBase.CrtArgSelfPos(Skill);
+        (double, double, double)? hero = ht != null ? (ht.position.x, ht.position.y, ht.position.z) : null;
+        var near = MonsterSkillMath.ShakeNear(hero, (caster.x, caster.y, caster.z), range);
+        var dist = ht != null ? (ht.position - caster).magnitude : -1f;
+        if (!near)
+        {
+            SkillDiag.Log($"skill-mshake-far-{Row.Sid}", $"skill monster camera_shake sid={Row.Sid} at={where} skip dist={dist:0.0} range={range:0.0}{(ht == null ? " (no local hero)" : "")}", 5);
+            return;
+        }
+
+        var amp = st.Vec is { Length: 3 } ? new Vector3((float)st.Vec[0], (float)st.Vec[1], (float)st.Vec[2]) : new Vector3(0, 0, 3);
+        CActionBase.CustomCameraShake(Skill, (float)N(st, "speed", 9), (float)N(st, "time", 0.2), amp, (GO_ENUM.TARGET_TYPE)3);
+        SkillDiag.Log($"skill-mshake-{Row.Sid}-{where}", $"skill monster camera_shake sid={Row.Sid} at={where} dist={dist:0.0} range={range:0.0}", 10);
+    }
+
     /// <summary>monster_anim：trigger = 设施放怪物 Animator 的 Trigger（原版怪物技能 CAction 的写法）；state = 交叉淡入到这个状态（fade 秒）。</summary>
     void MonsterAnim(SkillStep st, string where)
     {
@@ -134,7 +186,7 @@ sealed partial class SkillRun
             if (index < Row.Nodes.Count && Row.Nodes[index].Kind == "Timer") nodeWait = V(Row.Nodes[index], "time", 0.1);
         }
 
-        var time = MonsterSkillMath.TelegraphTime(st.Num.TryGetValue("time", out var tt) ? tt : null, nodeWait);
+        var time = MonsterSkillMath.TelegraphTime(st.Num.TryGetValue("time", out var tt) ? tt : null, nodeWait, 1.0, st.Delay);   // time=null：画到节点结束（扣掉 delay）
         var shape = st.Str.TryGetValue("shape", out var sh) ? sh : "circle";
         var col = SkillMath.ParseColor(st.Str.TryGetValue("color", out var cs) ? cs : null) ?? (1f, 0.32f, 0.18f);
         Telegraphs.Show(this, Skill.AttID, center, facing, shape, N(st, "radius", 3), N(st, "angle", 90), N(st, "length", 6), N(st, "width", 2), (float)time,
