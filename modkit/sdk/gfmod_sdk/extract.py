@@ -15,7 +15,7 @@ _WEAPON_PARAMS = ("sid", "base", "name", "desc", "skills", "effects", "model")
 _ATTACK_PARAMS = ("sid", "base", "name")
 _PATCH_PARAMS = ("sid", "name", "desc", "skills", "effects")
 _MONSTER_PARAMS = ("sid", "base", "name", "model")
-_LEVEL_PARAMS = ("id", "map", "rooms", "layer", "slot", "weight", "exclusive", "like", "info", "topology", "name")
+_LEVEL_PARAMS = ("id", "map", "rooms", "layer", "slot", "weight", "exclusive", "like", "info", "topology", "name", "insert_before")
 _GAME_MAP_PARAMS = ("id", "dir")
 _NODE_RE = re.compile(r"^Node([0-9]+)$")
 
@@ -224,9 +224,11 @@ def _rooms(value, path, lineno):
 
 
 def _level(call, path, lineno):
-    args = _parse_args("level", _LEVEL_PARAMS, ("id", "map", "rooms", "layer", "slot"), call, path, lineno)
-    for key in ("id", "map", "layer", "slot"):
-        if not _is_int(args[key]):
+    args = _parse_args("level", _LEVEL_PARAMS, ("id", "map", "rooms", "layer"), call, path, lineno)
+    if ("slot" in args) == ("insert_before" in args):
+        raise DeclarationError(path, lineno, "level 必须且只能给 slot（加进关卡池）或 insert_before（在原第 k 关之前插入新关序）之一")
+    for key in ("id", "map", "layer", "slot", "insert_before"):
+        if key in args and not _is_int(args[key]):
             raise DeclarationError(path, lineno, "level 的 %s 必须是整数" % key)
     weight = args.get("weight", 100)
     if not _is_int(weight) or weight <= 0:
@@ -251,7 +253,8 @@ def _level(call, path, lineno):
         "map": args["map"],
         "rooms": _rooms(args["rooms"], path, lineno),
         "layer": args["layer"],
-        "slot": args["slot"],
+        "slot": args.get("slot"),
+        "insert_before": args.get("insert_before"),
         "weight": weight,
         "exclusive": exclusive,
         "like": like,

@@ -8,6 +8,7 @@ import os
 import re
 
 from . import _hooks
+from . import _insert
 from . import _map
 from . import _registry
 from . import _tables
@@ -25,6 +26,9 @@ g_Lines = {}       # (地图号, 线路名) -> 线路 JSON（解析后的 dict�
 g_OwnPools = {}    # id(新池) -> (新池, 原池)
 g_PoolKeys = set() # 动过的 (幕, 关序)
 g_RoundPools = {}  # 本轮已经建好的池：(幕, 关序) -> 新池
+g_Inserts = {}     # 幕 -> [(插在原第 k 关之前, 声明顺序, 关 id, 权重)]
+g_InsertLayers = {}  # 幕 -> (平移后的层配置, 平移前的层配置)
+g_Restore = {}     # (类名, 属性名) -> [类, 属性名, 原值, 最新的值]：层配置之外被平移过的表
 
 
 def _a():
@@ -138,7 +142,9 @@ def build(decl):
     dMeta = decl['meta']
     if not _is_int(iID) or not (LEVEL_ID_MIN <= iID <= LEVEL_ID_MAX):
         raise ValueError('level id %r out of range %d-%d' % (iID, LEVEL_ID_MIN, LEVEL_ID_MAX))
-    iLayer, iSlot, iMap = dMeta['layer'], dMeta['slot'], dMeta['map']
+    iLayer, iMap = dMeta['layer'], dMeta['map']
+    bInsert = dMeta.get('insert_before') is not None
+    iSlot = dMeta['insert_before'] if bInsert else dMeta['slot']      # 插入时：被它挤到后面的原关序，池的结构以它为模板
     if iID // 100000 % 10 != iLayer:
         raise ValueError('level %d: the 2nd digit of the id (%d) must equal layer %r'
                          % (iID, iID // 100000 % 10, iLayer))
@@ -189,7 +195,7 @@ def build(decl):
     if iType not in dPool.get('NormalWeight', {}):
         raise ValueError('level %d: game type %d (hundreds digit of the id) is not in the NormalWeight of layer %r slot %r (%r)'
                          % (iID, iType, iLayer, iSlot, sorted(dPool.get('NormalWeight', {}))))
-    if not dMeta.get('exclusive') and dPool.get('Ratio', (0,))[0] <= 0:
+    if not bInsert and not dMeta.get('exclusive') and dPool.get('Ratio', (0,))[0] <= 0:
         raise ValueError('level %d: layer %r slot %r never picks normal levels (Ratio %r); use exclusive=True'
                          % (iID, iLayer, iSlot, dPool.get('Ratio')))
     if dInfoJson is not None:
@@ -210,7 +216,7 @@ def build(decl):
             decl['raw_info_key'] = tKey
         dInfo = decl['raw_info']
     return {'conf': dConf, 'info': copy.deepcopy(dInfo) if dInfo is not None else None, 'lines': dLines,
-            'like': iLike, 'map': iMap, 'layer': iLayer, 'slot': iSlot}
+            'like': iLike, 'map': iMap, 'layer': iLayer, 'slot': iSlot, 'insert': bInsert}
 
 
 def prepare(decls):
@@ -219,9 +225,12 @@ def prepare(decls):
         if dDecl['kind'] != 'level':
             continue
         install_hooks()
+        if dDecl['meta'].get('insert_before') is not None:
+            install_insert_hooks()
         dMeta = dDecl['meta']
-        dExcl.setdefault((dMeta['layer'], dMeta['slot']), set()).add(bool(dMeta.get('exclusive')))
         dDecl['built_now'] = build(dDecl)
+        if not dDecl['built_now']['insert']:
+            dExcl.setdefault((dMeta['layer'], dMeta['slot']), set()).add(bool(dMeta.get('exclusive')))
     for tKey, sKinds in dExcl.items():
         if len(sKinds) > 1:
             raise ValueError('layer %r slot %r has both exclusive and non-exclusive mod levels; use one kind per pool' % tKey)
@@ -298,6 +307,10 @@ def install_hooks():
     _hooks.wrap(LOAD, 'LoadLineResource')(_w_load_line)
 
 
+def install_insert_hooks():
+    _hooks.wrap('cl_warmgr.levelctrl', 'CLevelCtrlElement.Load')(_w_ctrl_load)
+
+
 def _rebind_pool(iLayer, iSlot, oPool):
     oCtrl = _ctrl_class()
     dLayer = oCtrl.m_LevelCtrlConf[iLayer]
@@ -349,13 +362,85 @@ def _apply_pool(decl, built):
     _rebind_pool(iLayer, iSlot, oNew)
 
 
+def _apply_extra(sCls, sAttr, fn):
+    oCls = getattr(_a()._game(WAR_CTRL), sCls, None)
+    if oCls is None or not hasattr(oCls, sAttr):
+        return
+    oOld = getattr(oCls, sAttr)
+    oNew = fn(oOld)
+    if oNew is oOld:
+        return
+    tKey = (sCls, sAttr)
+    if tKey in g_Restore:
+        g_Restore[tKey][3] = oNew
+    else:
+        g_Restore[tKey] = [oCls, sAttr, oOld, oNew]
+    _tables._bind(oCls, sAttr, oNew)
+
+
+def _insert_pool(oTemplate, iID, iWeight):
+    oPool = dict(oTemplate)
+    oPool['NormalStore'] = (iID,)
+    oPool['MediumStore'] = ()
+    oPool['HardStore'] = ()
+    oPool['NormalFilter'] = {iID: _pool_entry()}
+    oPool['LevelChooseWeight'] = {iID: iWeight}
+    return oPool
+
+
+def finalize_inserts():
+    # 在所有按 slot 的池都改好之后，对每一幕做一次"关序重排"：插入新关序，其后的关序与所有按关序的表一起后移
+    oCtrl = _ctrl_class()
+    for iLayer, lIns in sorted(g_Inserts.items()):
+        dLayer = oCtrl.m_LevelCtrlConf[iLayer]
+        iSize = dLayer['CtrlSize']
+        dMap, lInserted = _insert.plan([(k, o) for k, o, _, _ in lIns], iSize)
+        lSorted = sorted(lIns, key=lambda x: (x[0], x[1]))
+        dPools = {}
+        for (iNew, k), (_, _, iID, iWeight) in zip(lInserted, lSorted):
+            dPools[iNew] = _insert_pool(dLayer['CtrlInfo'][k], iID, iWeight)
+        dNew = _insert.shift_layer(dLayer, dMap, lInserted, dPools)
+        g_InsertLayers[iLayer] = (dNew, dLayer)
+        _tables.set_item(oCtrl, 'm_LevelCtrlConf', iLayer, dNew)
+        for sCls, sAttr, fn in _insert.extras(iLayer, dMap, lInserted):
+            _apply_extra(sCls, sAttr, fn)
+        _apply_extra('CLevelCtrlElement', 'm_LayerAndLevelMap',
+                     lambda d, i=iLayer, m=dMap, li=lInserted: _insert.layer_and_level_map(i, m, li, d))
+        _insert.set_state(iLayer, dMap, lInserted, iSize)
+
+
+def _w_ctrl_load(orig, self, dData, *args, **kwargs):
+    # 读档：存档里是原版的关序，换成这一局（插了关序之后）的关序
+    return orig(self, _insert.convert_level_dict(dData, _insert.level_to_new), *args, **kwargs)
+
+
 def apply_level(decl):
     built = decl.get('built_now') or build(decl)
     iID = decl['sid']
     g_Own[iID] = built
     _register(built, iID)
-    _apply_pool(decl, built)
+    if built['insert']:
+        g_Inserts.setdefault(built['layer'], []).append(
+            (built['slot'], len(g_Inserts.get(built['layer'], [])), iID, decl['meta']['weight']))
+        _registry.add_finalizer('level.insert', finalize_inserts)
+    else:
+        _apply_pool(decl, built)
     inject_units(built['map'])
+
+
+def _undo_inserts():
+    for oCls, sAttr, oOld, oNew in list(g_Restore.values()):
+        if getattr(oCls, sAttr) is oNew:
+            _tables._bind(oCls, sAttr, oOld)
+    g_Restore.clear()
+    if g_InsertLayers:
+        oCtrl = _ctrl_class()
+        for iLayer, (dNew, dOld) in list(g_InsertLayers.items()):
+            if oCtrl.m_LevelCtrlConf.get(iLayer) is dNew:
+                _tables.set_item(oCtrl, 'm_LevelCtrlConf', iLayer, dOld)
+    g_InsertLayers.clear()
+    g_Inserts.clear()
+    _insert.clear_state()
 
 
 def begin_round():
@@ -365,6 +450,7 @@ def begin_round():
         oLoad = _load()
     except ImportError:
         pass
+    _undo_inserts()
     for tKey in list(g_PoolKeys):
         try:
             oCur = _pool_of(*tKey)
@@ -402,6 +488,10 @@ def rollback_round():
     g_OwnPools.clear()
     g_Own.clear()
     g_Lines.clear()
+    g_Inserts.clear()
+    g_InsertLayers.clear()
+    g_Restore.clear()
+    _insert.clear_state()
 
 
 def inspect_level(iID):
@@ -423,9 +513,19 @@ def inspect_level(iID):
         dInfo['like'] = built['like']
         dInfo['has_info'] = built['info'] is not None
         iLayer, iSlot = built['layer'], built['slot']
-        oPool = _pool_of(iLayer, iSlot)
-        dInfo['layer'], dInfo['slot'] = iLayer, iSlot
-        dInfo['in_pool'] = iID in oPool['NormalStore']
+        dInfo['layer'] = iLayer
+        if built['insert']:
+            dState = _insert.g_Shift.get(iLayer, {})
+            dInfo['insert_before'] = iSlot
+            dInfo['inserted_slot'] = next((n for n, s in sorted(dState.get('inserted', {}).items()) if n and
+                                           iID in _pool_of(iLayer, n)['NormalStore']), None)
+            dInfo['ctrl_size'] = _ctrl_class().m_LevelCtrlConf[iLayer]['CtrlSize']
+            dInfo['in_pool'] = dInfo['inserted_slot'] is not None
+            oPool = _pool_of(iLayer, dInfo['inserted_slot']) if dInfo['in_pool'] else {'NormalStore': ()}
+        else:
+            oPool = _pool_of(iLayer, iSlot)
+            dInfo['slot'] = iSlot
+            dInfo['in_pool'] = iID in oPool['NormalStore']
         dInfo['weight'] = oPool.get('LevelChooseWeight', {}).get(iID)
         dInfo['pool_normal_store'] = list(oPool['NormalStore'])
     dMapConf = oLoad.g_MapConfig.get(iMap, {})

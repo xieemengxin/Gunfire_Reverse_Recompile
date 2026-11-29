@@ -286,3 +286,26 @@ def test_cli_export_level_and_build_summary(tmp_path, extracted, capsys):
         b._default_compile = orig
     out = capsys.readouterr().out
     assert "怪物 sid: 40011" in out and "关卡 id: 8100101" in out
+
+
+def test_extract_level_insert_before(tmp_path):
+    (d,) = read_declarations(w(tmp_path, "from gfmod import level\nlevel(id=8100101, map=1, rooms=[(1, 'a.json')], layer=1, insert_before=1)\n"))
+    assert d["slot"] is None and d["insert_before"] == 1
+
+
+@pytest.mark.parametrize("extra, msg", [
+    ("slot=1, insert_before=1", "且只能给 slot"),
+    ("", "且只能给 slot"),
+    ("insert_before='x'", "insert_before 必须是整数"),
+])
+def test_extract_level_slot_or_insert(tmp_path, extra, msg):
+    assert msg in err(tmp_path, "from gfmod import level\nlevel(id=8100101, map=1, rooms=[(1, 'a')], layer=1, %s)\n" % extra).message
+
+
+def test_build_level_insert_before_validation(tmp_path):
+    files = dict(FILES)
+    files["logic/s.py"] = LEVEL.replace("slot=1", "insert_before=2")
+    out, c = build_files(tmp_path, files)
+    assert c["levels"][0]["id"] == 8100101
+    files["logic/s.py"] = LEVEL.replace("slot=1", "insert_before=0")
+    assert "insert_before" in build_err(tmp_path / "x", files)

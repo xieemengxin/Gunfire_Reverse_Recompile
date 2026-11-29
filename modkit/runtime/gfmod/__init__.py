@@ -80,16 +80,19 @@ def _norm_rooms(rooms):
     return lOut
 
 
-def level(id, map, rooms, layer, slot, weight=100, exclusive=False, like=None, info=None, topology=None, name=None):
-    # 在现有地图上新增关卡，并放进第 layer 幕、第 slot 个关序的关卡池。线路 / levelinfo 是 mod 目录里的 JSON 文件
+def level(id, map, rooms, layer, slot=None, weight=100, exclusive=False, like=None, info=None, topology=None, name=None, insert_before=None):
+    # 在现有地图上新增关卡，并放进第 layer 幕、第 slot 个关序的关卡池；或 insert_before=k：在原第 k 关之前插入一个只含这一关的新关序。线路 / levelinfo 是 mod 目录里的 JSON 文件
     sMod = _mod_id_of_module(sys._getframe(1).f_globals.get('__name__', ''))
-    for sKey, oVal in (('id', id), ('map', map), ('layer', layer), ('slot', slot), ('weight', weight)):
+    if (slot is None) == (insert_before is None):
+        raise ValueError('gfmod.level: give exactly one of slot= (add to a pool) or insert_before= (insert a new level slot)')
+    for sKey, oVal in (('id', id), ('map', map), ('layer', layer), ('weight', weight)) + \
+            ((('slot', slot),) if slot is not None else (('insert_before', insert_before),)):
         if isinstance(oVal, bool) or not isinstance(oVal, int):
             raise ValueError('gfmod.level: %s must be an integer, got %r' % (sKey, oVal))
     if weight <= 0:
         raise ValueError('gfmod.level: weight must be above 0')
     dMeta = {'map': map, 'rooms': _norm_rooms(rooms), 'layer': layer, 'slot': slot, 'weight': weight,
-             'exclusive': bool(exclusive), 'like': like, 'info': info, 'topology': topology, 'name': name}
+             'exclusive': bool(exclusive), 'like': like, 'info': info, 'topology': topology, 'name': name, 'insert_before': insert_before}
     _registry.declare('level', sMod, id, None, None, dMeta)
 
 

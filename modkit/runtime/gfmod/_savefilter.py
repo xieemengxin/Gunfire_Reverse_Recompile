@@ -100,13 +100,16 @@ def _deal_record(orig, self, dInfo, *args, **kwargs):
         dSave = dInfo['SavedRecord']
         dLevel = dSave.get('Level')
         dDrop = dSave.get('Drop')
-        bLevel = isinstance(dLevel, dict) and save_level_id(dLevel.get('LevelID')) != dLevel.get('LevelID')
+        from . import _insert
+        dLevelNew = _insert.convert_level_dict(dLevel, _insert.level_to_orig)       # 插了关序的局：存档里写原版的关序
+        bLevel = isinstance(dLevel, dict) and (save_level_id(dLevel.get('LevelID')) != dLevel.get('LevelID')
+                                               or dLevelNew is not dLevel)
         bDrop = isinstance(dDrop, dict) and save_level_id(dDrop.get('LEVEL')) != dDrop.get('LEVEL')
         if bLevel or bDrop:
             dInfo = dict(dInfo)
             dSave = dInfo['SavedRecord'] = dict(dSave)
             if bLevel:
-                dSave['Level'] = dict(dLevel)
+                dSave['Level'] = dict(dLevelNew)
                 dSave['Level']['LevelID'] = save_level_id(dLevel['LevelID'])
             if bDrop:
                 dSave['Drop'] = dict(dDrop)

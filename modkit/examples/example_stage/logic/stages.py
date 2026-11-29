@@ -2,13 +2,12 @@ from gfmod import game_map, level
 
 # 新关卡：地图 1110103 上，用原版第一幕第 1 个关序池里的 1101177 导出（gfmod export level 1101177 -o ...）改出来。
 # levels/9_1100001.json 里把"魔化左弩兵"的刷怪配置（CustomAI 里 BaseSID 2101 的 MonsterSID）从 21011 换成了新怪 40011。
-# exclusive=False、weight=5：加进池里但不独占，权重比原版关（10）还小，只是偶尔出现；第一关主要给下面的新地图用。
-# 想让第一关必定进它（测试用）可改成 exclusive=True，副作用见 README。
+# exclusive=False、weight=10：加进第 1 关序的候选池里，权重与原版关相同，和原版关一样随机抽到；下面的试炼房间是另外插在它前面的一关。
 level(id=8100101, map=1110103,
       rooms=[(11, "levels/11_0009001.json"),
              (9, "levels/9_1100001.json")],
       layer=1, slot=1,
-      weight=5, exclusive=False,
+      weight=10, exclusive=False,
       like=1101177,
       info="levels/levelinfo.json",
       topology=[[11, 9]],
@@ -21,8 +20,10 @@ game_map(id=8000101, dir="maps/room")
 
 # 放在新地图上的关卡：线路 levels/room.json 是手写的（出生点在西南角、两波"试作兵"刷在东侧（第二波有三只在东南角的 2m 高台上，要沿斜坡上去）、清完怪后传送门开启）。
 # 地图是新的，所以 like 必须写成一个原版关（客户端表克隆它的行、存档里换成它的 id）；levelinfo 不写 info 时取 like 关记录里的数值（难度、怪物属性调整）。
-# 第 1 幕第 1 个关序，权重 5000（原版关 10、上面的 8100101 为 5）：新开一局第一关几乎必定进这张图。
+# 第 1 幕：insert_before=1 在原第 1 关之前插入一个只含这一关的新关序——原版流程完整保留，前面多出这一关（试炼房间）。
+# 插入后该幕的关序整体后移一位（战斗关 4 -> 5 关），按关序的配置（怪物成长、精英数量、NPC 出现、奖励、Boss）随之平移，
+# 原版每一关的体验不变，见 modkit/docs/level_insert.md。
 level(id=8100102, map=8000101,
       rooms=[(1, "levels/room.json")],
-      layer=1, slot=1, weight=5000, like=1101177,
+      layer=1, insert_before=1, weight=100, like=1101177,
       name={"SimpleCN": "试炼房间", "English": "Trial Room"})

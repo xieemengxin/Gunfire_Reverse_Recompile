@@ -102,8 +102,10 @@ def _validate(decls):
             if d["sid"] // 100000 % 10 != layer:
                 raise DeclarationError(d["path"], d["lineno"],
                                        "关 id %d 的第 2 位（%d）必须等于 layer（%d）" % (d["sid"], d["sid"] // 100000 % 10, layer))
-            if d["slot"] < 1:
+            if d["slot"] is not None and d["slot"] < 1:
                 raise DeclarationError(d["path"], d["lineno"], "slot（关序）必须 >= 1")
+            if d["insert_before"] is not None and d["insert_before"] < 1:
+                raise DeclarationError(d["path"], d["lineno"], "insert_before（在原第几关之前）必须 >= 1")
             if d["sid"] // 100 % 10 == 0:
                 raise DeclarationError(d["path"], d["lineno"],
                                        "关 id %d 的百位是游戏类型，0 表示准备室 / 无类型，主线战斗关请用 1（歼灭）等" % d["sid"])

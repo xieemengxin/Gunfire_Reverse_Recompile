@@ -77,6 +77,7 @@ level(id=8100101, map=1110103,
   （相对 mod 根目录），原样带进产物，运行时直接读。依据与登记的表见 `modkit/docs/level_tables.md`。
 - 从原版关改起：`modkit/sdk/gfmod export level 1101177 -o mylevel`（读仓库里的 `extracted/`，`--extracted <目录>` 指定别处）导出这个关的记录、
   levelinfo 与它引用的全部线路 JSON，外加可直接改的 `level_example.py`。
+- `insert_before=k`（与 `slot=` 二选一）：在该幕原第 k 关之前**插入一个新关序**，原版流程完整保留、前面多出这一关；其后各关序与按关序的配置整体后移，存档里仍写原版关序。限制见 `modkit/docs/level_insert.md`。
 - `exclusive=True` 用来测试 / 剧情：让关卡池里只剩这一个 mod 关，装着时该幕该关序**每一局都必进它**（原版关全被挤掉）；同一个池里不能混用 exclusive 与非 exclusive 的 mod 关。
   日常玩法用 `exclusive=False` 加较大的 `weight`（池里原版关的权重是 10）。
 - 存档：mod 关 id 写进存档（存档点、战绩）之前会换成 `like` 关的 id，mod 移除后读档不会出错；mod 怪物的 SID 不进 Boss 击杀明细。

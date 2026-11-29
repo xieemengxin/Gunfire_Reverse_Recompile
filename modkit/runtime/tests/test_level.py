@@ -352,7 +352,11 @@ def test_example_stage_declarations_apply(game):
     cls = game.cl_wardata.CWarData.m_MonsterData[40011]
     assert cls.m_BaseAttrInfo[1]['HPMax'] == 120000 and cls.m_BaseAttrInfo[1]['MoveSpeed'] == 240 and cls.m_RunSpeedUpMul == 12000 and cls.m_DataSID == 2101
     assert game.cl_wardata.CWarData().GetMonsterData(40011).m_Shape == 50011 and game.cl_modeldefine.GetModelDefine(50011, 'Physx') == game.cl_modeldefine.GetModelDefine(2101, 'Physx')
-    assert 8100101 in pool(game)['NormalStore'] and pool(game)['LevelChooseWeight'][8100101] == 5 and pool(game)['LevelChooseWeight'][8100102] == 5000
+    # 试炼房间插在第 1 幕第 1 关之前：关序整体后移，原第 1 关的池（含 8100101，权重 10 与原版关相同）变成第 2 个关序
+    c = game.wm.CLevelCtrlElement.m_LevelCtrlConf[1]
+    assert c['CtrlSize'] == 3 and c['CtrlInfo'][1]['NormalStore'] == (8100102,)
+    assert 8100101 in c['CtrlInfo'][2]['NormalStore'] and c['CtrlInfo'][2]['LevelChooseWeight'][8100101] == 10
+    assert 1101177 in c['CtrlInfo'][2]['NormalStore']
     assert game.load.g_LevelConfig[8100101]['topology'] == [[11, 9]]
     hooks(game)
     data = game.load.GetLevelConfData(8100101)
