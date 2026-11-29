@@ -104,6 +104,13 @@ def _skill_known(iSkill):
     return False
 
 
+def _attack_base(iSkill):
+    for dDecl in _registry.declarations('attack'):
+        if dDecl['sid'] == iSkill:
+            return dDecl['base']
+    return None
+
+
 def _weapon_type(iSID):
     # 开局武器的类型：mod 武器按声明建出来的类，游戏武器按它自己的
     # 注意不能在这里把 mod 武器的类建出来：校验阶段它引用的 mod 技能还没登记，建类会因"技能不存在"失败。
@@ -176,11 +183,18 @@ def build(decl):
     lList = dBody.get('m_PerformList', getattr(oBase, 'm_PerformList', ()))
     dReplaced = {}
     for sSlot, iSkill in dSkills.items():
-        if sSlot not in dPerform:
-            raise ValueError('hero %d: skill slot %r does not exist in base hero %r (slots: %s)'
-                             % (sid, sSlot, decl['base'], ', '.join(repr(k) for k in sorted(dPerform))))
         if not _is_int(iSkill) or not _skill_known(iSkill):
             raise ValueError('hero %d: skill %r (slot %r) not found' % (sid, iSkill, sSlot))
+        if sSlot not in dPerform:
+            # 只在客户端英雄表里有的技能位（如苍玦的 ''：退出姿态用的 1334；逻辑层的 m_HeroPerform 没有这个键）。
+            # 逻辑层这边等价于"把 base 的那个技能换成自己的"：要换掉的是这个派生技能的 base，它必须在英雄的技能列表里。
+            iOld = _attack_base(iSkill)
+            if iOld is None or iOld not in lList:
+                raise ValueError('hero %d: skill slot %r does not exist in base hero %r (slots: %s), and skill %r is not derived from one of its skills'
+                                 % (sid, sSlot, decl['base'], ', '.join(repr(k) for k in sorted(dPerform)), iSkill))
+            lList = _replace_in(lList, iOld, iSkill)
+            dReplaced[sSlot] = (iOld, iSkill)
+            continue
         iOld = dPerform[sSlot]
         dPerform[sSlot] = iSkill
         lList = _replace_in(lList, iOld, iSkill)

@@ -198,8 +198,8 @@ def test_skill_slots_override(game):
     apply(game)
     new = game.cl_hero.GetHeroData(501)
     base = game.cl_hero.GetHeroData(220)
-    assert new.m_HeroPerform == {'Career': 1329, 'Throw': 1435, 'Left': 1330, 'Space': 9052, 'Reload': 9051, '': 1334}
-    assert new.m_PerformList == (1334, 1435, 1329, 1330, 9052, 9051)             # 原技能被换掉；新技能已在表里就不重复
+    assert new.m_HeroPerform == {'Career': 1329, 'Throw': 1435, 'Left': 1330, 'Right': 1336, 'Space': 9052, 'Reload': 9051}
+    assert new.m_PerformList == (1334, 1435, 1329, 1310, 4249, 1330, 1336, 9052, 5337, 9051)             # 原技能被换掉；新技能已在表里就不重复
     assert base.m_HeroPerform['Reload'] == 1331 and 1331 in base.m_PerformList
     assert game.cl_perform.GetPerformModule(9051).m_SID == 9051
 
@@ -524,7 +524,7 @@ def test_replace_non_slot_skills_and_lists(game):
     apply(game)
     new = game.cl_hero.GetHeroData(501)
     assert new.m_HeroPerform['Career'] == 9071 and new.m_HeroPerform['Throw'] == 9073
-    assert new.m_PerformList == (1334, 9072, 9071, 9073, 1330, 1332, 1331)
+    assert new.m_PerformList == (1334, 9072, 9071, 9073, 1310, 4249, 1330, 1336, 1332, 5337, 1331)
     assert game.hero_pc.g_Hero2HeroThrow[501] == [9073, 1439, 9072] and game.hero_pc.g_Hero2HeroThrow[220] == [1434, 1439, 1435, 9073, 9072]
     assert game.cl_hero.GetHeroData(220).m_PerformList[1] == 1435
     assert importlib.import_module('gfmod._hero').decl_of(501)['skill_map'] == {1329: 9071, 1434: 9073, 1435: 9072}
@@ -577,3 +577,22 @@ def test_skill_alias_leaves_vanilla_hero_alone(game):
     assert A.g_Calls == [('hero_switch', 'Career', 1329)]
     assert A.GetAttackerPerformAttr(A.FakeAttackSkill(oVan), 1329, 'Att') == 1329
     assert importlib.import_module('gfmod._hero').skill_map_of(None) == {}
+
+
+def test_client_only_slot_replaces_the_base_of_the_derived_skill(game):
+    # 实机启动时出过的错：苍玦的 '' 位（退出姿态用的 1334）只在客户端英雄表里，逻辑层的 m_HeroPerform 没有这个键
+    # （夹具里没有 1334 的技能模块，用同样不占逻辑层技能位的 1435 代替）
+    declare_attack(game, sid=9067, base=1435)
+    declare_hero(game, skills={'': 9067})
+    apply(game)
+    new = game.cl_hero.GetHeroData(501)
+    assert '' not in new.m_HeroPerform
+    assert new.m_PerformList[1] == 9067 and 1435 not in new.m_PerformList
+    assert importlib.import_module('gfmod._hero').decl_of(501)['skill_map'][1435] == 9067
+
+
+def test_unknown_slot_with_unrelated_skill_is_rejected(game):
+    declare_attack(game, sid=9069, base=9404)
+    declare_hero(game, skills={'Nope': 9069})
+    with pytest.raises(ValueError, match='slot'):
+        apply(game)
