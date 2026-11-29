@@ -211,6 +211,7 @@ def collect(decl):
                 raise ValueError('skill %d node %s: charge needs hold=True on @skill' % (iSID, dNode['name']))
     try:
         dShow = S.check_show('skill %d' % iSID, oShow, S.SHOW_EVENTS_SKILL)
+        S.check_hold_show('skill %d' % iSID, dShow, bool(bHold) or dAim is not None)
     except S.SpecError as e:
         raise ValueError(str(e))
     oBase = dAttrs.get('m_BaseAttrData', {})

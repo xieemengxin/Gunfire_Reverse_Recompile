@@ -597,6 +597,7 @@ def _skill(call, cls, path, lineno):
             if n["charge"]:
                 raise DeclarationError(path, n["lineno"], "skill %d 的节点 %s 写了 charge，但 @skill 没有 hold=True" % (sid, n["name"]))
     show = _spec_call(path, lineno, S.check_show, "skill %d" % sid, show, S.SHOW_EVENTS_SKILL)
+    _spec_call(path, lineno, S.check_hold_show, "skill %d" % sid, show, bool(hold) or aim is not None)
     if isinstance(base_attr, dict) and "ColdTime" in base_attr:
         if not _is_int(base_attr["ColdTime"]) or base_attr["ColdTime"] <= 0:
             raise DeclarationError(path, lineno, "m_BaseAttrData 的 ColdTime 必须是正整数（1/100 秒）")

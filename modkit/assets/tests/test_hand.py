@@ -1,0 +1,202 @@
+"""技能手：骨架工具、脚本字段解析、controller 状态表、导出（真实游戏文件，可跳过）、资源包核对（用入库的示例包）。"""
+import json
+import math
+import os
+import shutil
+import struct
+import subprocess
+
+import pytest
+
+from gfassets import export_hand, handskel, herocheck, paths
+
+MODKIT = os.path.dirname(paths.ASSETS_ROOT)
+EXAMPLE_BUNDLE = os.path.join(MODKIT, "examples", "example_brawler", "assets", "pugilist", "pugilist_arms.bundle")
+STATES = ["Hidden", "Enter", "FormIdle", "CannonFire", "ChargeStart", "ChargeLoop", "Punch", "Uppercut", "SlamRaise",
+          "SlamHold", "SlamLand", "UltRise", "UltHover", "UltDive", "UltLand", "Exit"]
+
+try:
+    import UnityPy  # noqa: F401
+    HAVE_UNITYPY = True
+except ImportError:
+    HAVE_UNITYPY = False
+
+
+# ---------------------------------------------------------------- 骨架常量与几何
+def test_weapon_bone_list():
+    b = handskel.WEAPON_FPP_BONES
+    assert len(b) == 68 and len(set(b)) == 68
+    assert all(n.startswith("Bip001") for n in b)
+    for need in ("Bip001 L Hand", "Bip001 R ForeTwist1", "Bip001 LUpArmTwist", "Bip001 R Finger32", "Bip001 Prop2"):
+        assert need in handskel.WEAPON_FPP_BONE_SET
+
+
+def _tree():
+    def node(name, path, pos, rot=(0, 0, 0, 1), children=(), layer=8):
+        return {"name": name, "path": path, "layer": layer, "active": True,
+                "local": {"position": list(pos), "rotation": list(rot), "scale": [1, 1, 1]}, "children": list(children)}
+    s = math.sqrt(0.5)
+    hand = node("Bip001 R Hand", "9/Bip001/Bip001 R Hand", (0, 0, 1))
+    bip = node("Bip001", "9/Bip001", (0, 1, 0), (0, 0, s, s), [hand])
+    line = node("SimLineStart", "9/SimLineStart", (0.1, 0.2, 0.3))
+    return node("9", "9", (5, 5, 5), children=[bip, line])
+
+
+def test_tree_to_nodes_and_world():
+    nodes = handskel.tree_to_nodes(_tree())
+    assert [n["path"] for n in nodes] == ["Bip001", "Bip001/Bip001 R Hand", "SimLineStart"]
+    assert nodes[1]["parent"] == "Bip001" and nodes[0]["parent"] == "" and nodes[2]["bone"] is False
+    W = handskel.world_matrices(nodes)
+    # 根自己的局部变换不参与（技能手根挂在相机下，相对根算）；Bip001 绕 Z 转 90°：局部 +Z 仍是 +Z
+    assert handskel.translation(W["Bip001/Bip001 R Hand"]) == pytest.approx([0, 1, 1], abs=1e-6)
+    W2 = handskel.world_matrices(nodes, {"Bip001": {"position": [0, 2, 0]}})
+    assert handskel.translation(W2["Bip001/Bip001 R Hand"]) == pytest.approx([0, 2, 1], abs=1e-6)
+    loc = handskel.full_locals(nodes, {"Bip001": {"rotation": [0, 0, 0, 2]}})
+    assert set(loc) == {"Bip001", "Bip001/Bip001 R Hand"} and loc["Bip001"]["rotation"] == [0, 0, 0, 1]
+
+
+def test_bindpose_errors():
+    nodes = handskel.tree_to_nodes(_tree())
+    W = handskel.world_matrices(nodes)
+    from gfassets import glb
+    good = glb.mat_inv(W["Bip001/Bip001 R Hand"])
+    errs = handskel.bindpose_errors(W, "SimLineStart", ["Bip001/Bip001 R Hand", None], [glb.mat_mul(good, W["SimLineStart"]), good])
+    assert errs[0] < 1e-9 and errs[1] == float("inf")
+
+
+# ---------------------------------------------------------------- 脚本字段（原始字节）
+def _mono_header():
+    return struct.pack("<iq", 0, 11) + bytes([1, 0, 0, 0]) + struct.pack("<iq", 0, 22) + struct.pack("<I", 0)
+
+
+def test_parse_skill_hand_controller():
+    raw = _mono_header() + b"".join(struct.pack("<iq", 0, pid) for pid in (101, 102, 0, 0, 0))
+    refs = export_hand.parse_skill_hand_controller(raw)
+    assert [r["m_PathID"] for r in refs] == [101, 102, 0, 0, 0]
+
+
+def test_parse_material_ctrl():
+    body = struct.pack("<i", 2) + struct.pack("<iq", 0, 7) + struct.pack("<iq", 0, 8)   # renderList
+    body += struct.pack("<i", 0)                                                           # matList
+    body += struct.pack("<i", 1) + struct.pack("<7f", 0, 1, 0, 0, 0, 0, 0)[:28] + struct.pack("<3i", 2, 2, 4)  # 1 键的曲线
+    body += struct.pack("<i", 0) + struct.pack("<3i", 2, 2, 4)                             # 空曲线
+    body += struct.pack("<f", 20.0) + bytes([0, 0, 0, 0]) + struct.pack("<f", 0.0)
+    body += struct.pack("<i", 2) + struct.pack("<2i", 1, 3) + struct.pack("<f", 1.0)
+    mc = export_hand.parse_material_ctrl(_mono_header() + body)
+    assert [r["m_PathID"] for r in mc["renderList"]] == [7, 8] and mc["matList"] == []
+    assert mc["curve_keys"] == [1, 0] and mc["OutLineInfluence"] == 20.0 and mc["NoElementEffects"] == [1, 3]
+    assert mc["DefaultAlpha"] == 1.0
+    with pytest.raises(ValueError):
+        export_hand.parse_material_ctrl(_mono_header() + body + b"\0\0\0\0")
+
+
+def test_state_clips():
+    tr = {"m_TOS": [[111, "null"], [222, "Punch"]],
+          "m_Controller": {"m_LayerArray": [{"data": {"m_StateMachineIndex": 0}}],
+                           "m_StateMachineArray": [{"data": {"m_DefaultState": 1, "m_StateConstantArray": [
+                               {"data": {"m_NameID": 222, "m_Speed": 1.5, "m_Loop": False,
+                                         "m_BlendTreeConstantArray": [{"data": {"m_NodeArray": [{"data": {"m_ClipID": 1}}]}}]}},
+                               {"data": {"m_NameID": 111, "m_BlendTreeConstantArray": [
+                                   {"data": {"m_NodeArray": [{"data": {"m_ClipID": 0}}]}}]}}]}}]}}
+    out = export_hand.state_clips(tr, ["hide", "punch"])
+    assert out[0] == {"layer": 0, "state": "Punch", "clip": "punch", "default": False, "speed": 1.5, "loop": False}
+    assert out[1]["state"] == "null" and out[1]["clip"] == "hide" and out[1]["default"]
+
+
+# ---------------------------------------------------------------- 资源包核对（入库的示例包）
+need_bundle = pytest.mark.skipif(not (HAVE_UNITYPY and os.path.exists(EXAMPLE_BUNDLE)), reason="没有 UnityPy 或示例包")
+
+
+@need_bundle
+def test_check_hand_bundle_example_passes():
+    assert herocheck.check_hand_bundle(EXAMPLE_BUNDLE, "pugilist_hand", 540, STATES) == []
+
+
+@need_bundle
+def test_check_hand_bundle_reports_problems():
+    errs = herocheck.check_hand_bundle(EXAMPLE_BUNDLE, "pugilist_hand", 541, STATES + ["Nope"])
+    assert any("hero_fpp_541_A_L" in e for e in errs) and any("hero_fpp_541_A_R" in e for e in errs)
+    assert any("Nope" in e for e in errs)
+    assert herocheck.check_hand_bundle(EXAMPLE_BUNDLE, "no_such_prefab", 540, STATES) == ["资源包里没有预制体 no_such_prefab"]
+    assert herocheck.check_hand_bundle(__file__, "x", 540, STATES)[0].startswith("读不了资源包")
+
+
+@need_bundle
+def test_check_hero_model(tmp_path, monkeypatch):
+    shutil.copy(EXAMPLE_BUNDLE, tmp_path / "pugilist_arms.bundle")
+    doc = {"format": 1, "kind": "hero",
+           "bundles": [{"file": "pugilist_arms.bundle", "prefabs": {"hand": "pugilist_hand"}},
+                       {"file": "missing.bundle", "prefabs": {"body": "b"}},
+                       {"file": "body/opt.bundle", "optional": True, "prefabs": {"body": "b"}}],
+           "hand": {"states": STATES, "default": "Hidden", "form_idle": "FormIdle"}}
+    monkeypatch.setattr(herocheck, "_body_checker", lambda: None)
+    assert herocheck.check_hero_model(str(tmp_path), doc, 540) == ["资源包不存在: missing.bundle"]
+    doc["bundles"] = doc["bundles"][:1] + [{"file": "pugilist_arms.bundle", "prefabs": {"teammate": "t"}}]
+    calls = []
+    monkeypatch.setattr(herocheck, "_body_checker", lambda: (lambda p, role, pf: calls.append((role, pf)) or ["坏了"]))
+    assert herocheck.check_hero_model(str(tmp_path), doc, 540) == ["pugilist_arms.bundle[t]: 坏了"]
+    assert calls == [("teammate", "t")]
+    doc["hand"]["default"] = "Idle"
+    monkeypatch.setattr(herocheck, "_body_checker", lambda: None)
+    assert herocheck.check_hero_model(str(tmp_path), doc, 540) == ["model.json 的 hand.default='Idle' 不在 hand.states 里"]
+
+
+def test_body_checker_optional(monkeypatch):
+    import builtins
+    real = builtins.__import__
+
+    def fake(name, globals=None, locals=None, fromlist=(), level=0):
+        if level and fromlist and "herocheck_body" in fromlist:
+            e = ModuleNotFoundError("No module named 'gfassets.herocheck_body'")
+            e.name = "gfassets.herocheck_body"
+            raise e
+        return real(name, globals, locals, fromlist, level)
+
+    monkeypatch.setattr(builtins, "__import__", fake)
+    assert herocheck._body_checker() is None
+
+
+# ---------------------------------------------------------------- 导出（真实游戏文件）
+HAVE_REAL = os.path.exists(paths.INDEX_PATH) and all(os.path.exists(os.path.join(paths.CACHE_DIR, b)) for b in ("data526", "data29"))
+
+
+@pytest.mark.skipif(not (HAVE_UNITYPY and HAVE_REAL), reason="真实游戏资源（索引/缓存 data526、data29）不可用")
+def test_real_export_hand_101(tmp_path):
+    from gfassets.index import Index
+
+    out = tmp_path / "hand101"
+    ex = export_hand.Exporter("101", str(out), Index.load(paths.INDEX_PATH), paths.CACHE_DIR)
+    man = ex.run()
+    assert man["problems"] == []
+    assert not (out / "model.json").exists() and (out / "reference" / "model_export.json").exists()
+    skel = json.load(open(out / "skeleton.json"))
+    bones = [n for n in skel["nodes"] if n["bone"]]
+    assert len(skel["nodes"]) == 72 and len(bones) == 68
+    assert [n["name"] for n in bones] == list(handskel.WEAPON_FPP_BONES)
+    assert all(n["layer"] == 8 for n in skel["nodes"])
+    assert skel["attach"] == ["SimLineStart", "SimLineMid"]
+    for side, first in (("L", "Bip001 L ForeTwist1"), ("R", "Bip001 R ForeTwist")):
+        r = skel["renderers"]["hero_fpp_101_A_%s" % side]
+        assert r["direct_child"] and len(r["bones"]) == 17 and r["bones"][0].endswith(first)
+        assert r["root_bone"].endswith("Bip001 %s Hand" % side) and r["glb"] == "meshes/hero_fpp_101_A_%s.glb" % side
+    shc = next(c for c in skel["components"] if (c.get("script") or {}).get("class") == "SkillHandController")
+    assert shc["fields"]["SimLineStart"] == "SimLineStart" and shc["fields"]["SimLineMid"] == "SimLineMid"
+    mc = next(c for c in skel["components"] if (c.get("script") or {}).get("class") == "MaterialCtrl")
+    assert mc["fields"]["renderList"] == ["hero_fpp_101_A_L", "hero_fpp_101_A_R"] and mc["fields"]["OutLineInfluence"] == 20.0
+    assert {s["state"] for s in skel["animator"]["states"]} >= {"null", "Throw", "SKill", "52009_charge"}
+    poses = json.load(open(out / "poses.json"))
+    hide, ready = poses["poses"]["hide"], poses["poses"]["ready"]
+    assert hide["clip"] == "101_default" and ready["clip"] == "112_skill_pre_loop_0"
+    assert hide["locals"]["Bip001"]["position"] == pytest.approx([0, -1.2431, -0.5885], abs=1e-3)
+    assert ready["locals"]["Bip001"]["position"] == pytest.approx([0, -1.2431, -0.3954], abs=1e-3)
+    assert len(hide["locals"]) == 68
+    W = handskel.world_matrices(skel["nodes"], hide["locals"])
+    rh = next(n["path"] for n in bones if n["name"] == "Bip001 R Hand")
+    assert handskel.translation(W[rh])[2] < -0.4               # 藏手：手在相机后方
+    assert (out / "blender_skeleton.py").exists() and (out / "meshes" / "hero_fpp_101_A_R.glb").exists()
+    blender = next((c for c in (shutil.which("blender"), "/Applications/Blender.app/Contents/MacOS/Blender") if c and os.path.exists(c)), None)
+    if blender:      # 起始脚本冒烟：建出来的骨架名字与关节位置对得上
+        r = subprocess.run([blender, "-b", "--factory-startup", "-P", str(out / "blender_skeleton.py"), "--",
+                            str(out / "skeleton.json"), "--poses", str(out / "poses.json"), "--pose", "ready"],
+                           capture_output=True, text=True, timeout=120)
+        assert "HANDSKEL bones=68 problems=[]" in r.stdout, r.stdout[-2000:] + r.stderr[-2000:]

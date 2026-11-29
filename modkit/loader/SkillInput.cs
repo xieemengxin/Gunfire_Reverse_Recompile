@@ -330,11 +330,13 @@ static class SkillInput
                     SkillDiag.Log("skill-charge-" + b.Row.Sid, $"skill charge-start sid={b.Row.Sid} key={b.KeyName}", 10);
                     if (aimed) AimIndicator.BeginPreview(b.Row);
                     HoldSlow.On(b.Row);
+                    HoldShow(b.Row);
                     break;
                 case SkillDecision.Cancel:
                     SkillDiag.Log("skill-cancel-" + b.Row.Sid, $"skill charge-cancel sid={b.Row.Sid} reason={why}", 10);
                     if (aimed) AimIndicator.EndPreview(false, why ?? "cancel");
                     HoldSlow.Off("cancel");
+                    if (b.Row.Show.ContainsKey("hold")) HandAnim.Settle($"hold{b.Row.Sid}-cancel");
                     break;
                 case SkillDecision.Fire:
                     HoldSlow.Off("release");
@@ -348,6 +350,18 @@ static class SkillInput
                     pendingAim.Remove(b.Row.Sid);
                     break;
             }
+        }
+    }
+
+    /// <summary>技能的 hold 时间线：按住蓄力 / 瞄准开始时执行（技能对象还没建，只有不需要它的步骤：hand_anim、fov）。</summary>
+    static void HoldShow(SkillRow row)
+    {
+        if (!row.Show.TryGetValue("hold", out var list)) return;
+        foreach (var st in list)
+        {
+            var delay = (float)st.Delay;
+            if (delay > 0) SkillTicker.Later(delay, () => { if (StillHolding(row.Sid)) StepRunner.DoStatic(st, "hold" + row.Sid); });
+            else StepRunner.DoStatic(st, "hold" + row.Sid);
         }
     }
 

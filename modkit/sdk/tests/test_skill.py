@@ -117,6 +117,8 @@ class K:
     ('"speed": [22, 32]', '"target": ["enemy", "all"]', "不能随蓄力变化"),
     ('{"do": "weapon_down"}', '{"do": "hand_anim"}', "必须写 state"),
     ('{"do": "weapon_down"}', '{"do": "hand_anim", "state": "a-b"}', "Animator 状态名"),
+    ('"end": [{"do": "weapon_up", "time": 0.3}]', '"hold": [{"do": "weapon_up"}]', "show[hold] 只能用"),
+    ('hold=True, ', '', "既没有 hold=True"),
     ('{"do": "weapon_down"}', '{"do": "effect", "path": "boom"}', "FX_ALIASES"),
     ('{"do": "weapon_down"}', '{"do": "explode"}', "未知的表现步骤"),
     ('{"do": "weapon_down"}', '{"do": "weapon_down", "speed": 3}', "没有参数"),
@@ -129,7 +131,11 @@ class K:
 ])
 def test_bad_declarations(tmp_path, old, new, msg):
     assert old in PUNCH
-    assert msg in err(tmp_path, PUNCH.replace(old, new))
+    src = PUNCH.replace(old, new)
+    if msg == "既没有 hold=True":
+        src = src.replace('"end": [{"do": "weapon_up", "time": 0.3}]', '"hold": [{"do": "hand_anim", "state": "ChargeLoop"}]').replace(
+            'charge = {"distance": [4.0, 12.0], "speed": [22, 32]}', 'distance = 4.0')
+    assert msg in err(tmp_path, src)
 
 
 def test_charge_needs_hold(tmp_path):

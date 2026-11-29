@@ -196,7 +196,9 @@ NODE_COMMON = {
 RESERVED_PRIMITIVES = ('PowerJump', 'EventTrigger')   # 留给以后的原语
 NODE_CALLBACKS = ('Hit', 'End', 'Trigger', 'Active')    # 节点类里作者可写的逻辑层回调（classmethod，参数 (cls, skill)）
 SKILL_CALLBACKS = ('Start', 'End', 'Halt')              # 技能类里作者可写的逻辑层回调（classmethod，参数 (cls, skill)）
-SHOW_EVENTS_SKILL = ('start', 'end')
+SHOW_EVENTS_SKILL = ('start', 'end', 'hold')
+# hold：按住蓄力 / 瞄准开始时（技能对象还没建，只能用不需要技能对象的步骤）；只对 hold=True 或有 aim= 的技能有意义。松开即 start，按住时被取消则技能手复位
+HOLD_STEPS = ('hand_anim', 'fov')
 SHOW_EVENTS_NODE = ('start', 'hit', 'end')     # 节点的 hit 时间线每个节点只执行一次（第一次命中时），不随命中数叠加
 
 # 表现步骤（只在施放者自己的客户端执行）：参数名 -> (类型, 缺省值, 范围)
@@ -321,6 +323,18 @@ def check_node(where, kind, params, charge):
             raise SpecError('%s 缺少参数 %s' % (where, sName))
         dFixed[sName] = oDefault
     return dFixed, dCharge
+
+
+def check_hold_show(where, show, holdable):
+    # show 已经过 check_show 规范化
+    lSteps = (show or {}).get('hold')
+    if not lSteps:
+        return
+    if not holdable:
+        raise SpecError('%s 的 show 写了 hold，但技能既没有 hold=True 也没有 aim=（不会有按住的阶段）' % where)
+    for dStep in lSteps:
+        if dStep['do'] not in HOLD_STEPS:
+            raise SpecError('%s 的 show[hold] 只能用 %s（按住时技能对象还没建），实际有 %r' % (where, ' / '.join(HOLD_STEPS), dStep['do']))
 
 
 def check_show(where, show, events):

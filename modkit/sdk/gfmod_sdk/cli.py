@@ -152,17 +152,18 @@ def cmd_install(args):
 
 
 def _load_gfassets(what="weapon"):
-    """gfassets 在仓库的 modkit/assets 下，且依赖 UnityPy；只在导出时才导入。what 是 "weapon" 或 "monster"，返回 (gfassets 里对应的导出模块, paths)。"""
+    """gfassets 在仓库的 modkit/assets 下，且依赖 UnityPy；只在导出时才导入。what 是 "weapon" / "monster" / "hand"，返回 (gfassets 里对应的导出模块, paths)。"""
     here = os.path.dirname(os.path.abspath(__file__))
     assets_dir = os.path.normpath(os.path.join(here, "..", "..", "assets"))
     if os.path.isdir(os.path.join(assets_dir, "gfassets")) and assets_dir not in sys.path:
         sys.path.insert(0, assets_dir)
     try:
-        from gfassets import export_monster, export_weapon, paths
+        import UnityPy  # noqa: F401  gfassets 的导出模块在函数里才导入它，这里先查，缺了给中文提示
+        from gfassets import export_hand, export_monster, export_weapon, paths
     except ImportError as e:
         raise BuildError("无法加载导出工具（%s）。导出需要仓库里的 modkit/assets/gfassets 和 UnityPy，"
                          "请先安装: pip install UnityPy" % e)
-    return {"weapon": export_weapon, "monster": export_monster}[what], paths
+    return {"weapon": export_weapon, "monster": export_monster, "hand": export_hand}[what], paths
 
 
 def cmd_export(args):
@@ -174,7 +175,10 @@ def cmd_export(args):
     except BuildError as e:
         return _fail("错误: %s" % e)
     rc = exporter.run(str(args.model), out, paths.INDEX_PATH, paths.CACHE_DIR)
-    if rc == 0:
+    if rc == 0 and args.what == "hand":
+        print("技能手参考: %s（skeleton.json 骨架描述、poses.json 参考姿态、blender_skeleton.py 是 Blender 起始脚本；"
+              "做法见 modkit/examples/example_brawler/tools/README_arms.md）" % out)
+    elif rc == 0:
         print("模型目录: %s（改里面的图片，然后在 @%s 里声明 model=\"<该目录相对 mod 根的路径>\"）" % (out, args.what))
     return rc
 
@@ -275,6 +279,10 @@ def main(argv=None):
     em.add_argument("model", type=int, help="模型号（modeldata 里 ModelFile 所在目录的编号），如 2101")
     em.add_argument("-o", "--output", required=True, help="模型目录")
     em.set_defaults(fn=cmd_export)
+    eh = esub.add_parser("hand", help="导出一个英雄的第一人称技能手（骨架描述、参考姿态、Blender 起始脚本、原版手臂网格）")
+    eh.add_argument("model", type=int, help="技能手模型号（modeldata 里 HandModelFile 所在目录的编号），如 101")
+    eh.add_argument("-o", "--output", required=True, help="输出目录")
+    eh.set_defaults(fn=cmd_export)
     el = esub.add_parser("level", help="导出一个原版关的记录、levelinfo 与线路 JSON")
     el.add_argument("level", type=int, help="关 id，如 1101177")
     el.add_argument("-o", "--output", required=True, help="输出目录")

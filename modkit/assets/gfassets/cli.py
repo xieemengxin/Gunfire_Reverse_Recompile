@@ -31,6 +31,12 @@ def main(argv=None) -> int:
     pm.add_argument("--index", default=paths.INDEX_PATH)
     pm.add_argument("--cache", default=paths.CACHE_DIR, help="本地缓存目录（整包拷贝到这里再处理）")
 
+    ph = esub.add_parser("hand", help="导出一个英雄的第一人称技能手（骨架描述、参考姿态、Blender 起始脚本、原版手臂网格）")
+    ph.add_argument("model", help="技能手模型号（modeldata 里 HandModelFile 所在目录的编号），如 101")
+    ph.add_argument("-o", "--output", default=None, help="输出目录（默认 %s/hand_<模型号>）" % paths.EXPORT_DIR)
+    ph.add_argument("--index", default=paths.INDEX_PATH)
+    ph.add_argument("--cache", default=paths.CACHE_DIR, help="本地缓存目录（整包拷贝到这里再处理）")
+
     a = ap.parse_args(argv)
     if a.cmd == "index":
         from . import index
@@ -51,4 +57,9 @@ def main(argv=None) -> int:
 
         out = a.output or os.path.join(paths.EXPORT_DIR, "monster_%s" % a.model)
         return export_monster.run(a.model, out, a.index, a.cache)
+    if a.cmd == "export" and a.what == "hand":
+        from . import export_hand
+
+        out = a.output or os.path.join(paths.EXPORT_DIR, "hand_%s" % a.model)
+        return export_hand.run(a.model, out, a.index, a.cache)
     return 2

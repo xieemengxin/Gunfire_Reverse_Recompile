@@ -152,6 +152,8 @@ def _bad_node_class(game):
     ({'nodes': [('J', 'PowerJump', {})]}, '预留'),
     ({'nodes': [('W', 'Timer', {'time': 1.0, 'show': {'hit': [{'do': 'hand_anim'}]}})]}, '必须写 state'),
     ({'nodes': [('W', 'Timer', {'time': 1.0, 'show': {'hit': [{'do': 'hand_anim', 'state': '1x'}]}})]}, 'Animator 状态名'),
+    ({'attrs': {'show': {'hold': [{'do': 'hand_anim', 'state': 'ChargeLoop'}]}}}, '既没有 hold=True'),
+    ({'hold': True, 'attrs': {'show': {'hold': [{'do': 'camera_shake'}]}}}, 'show\\[hold\\] 只能用'),
     ({'nodes': [('W', 'Timer', {'time': 1.0, 'show': {'hit': [{'do': 'effect', 'path': 'nope'}]}})]}, 'FX_ALIASES'),
     ({'nodes': [('W', 'Timer', {'time': 1.0, 'show': {'boom': []}})]}, '未知事件'),
     ({'attrs': {'m_SID': 1}}, 'cannot be set'),
