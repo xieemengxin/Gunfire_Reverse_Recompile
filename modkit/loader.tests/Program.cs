@@ -408,5 +408,32 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
     LevelProgress.Set(null);
 }
 
+// ---- 自定义幕的客户端（ActLayers）----
+{
+    const string rep = "{\"act_layers\":{\"layer_count\":3,\"layers\":{\"1\":{\"mod\":false,\"orig\":1},\"2\":{\"mod\":true,\"id\":\"trial\",\"name\":{\"English\":\"Trial\",\"SimpleCN\":\"试炼之幕\"},\"like\":1,\"orig\":1,\"after\":1},\"3\":{\"mod\":false,\"orig\":2}}}}";
+    var root = System.Text.Json.JsonDocument.Parse(rep).RootElement;
+    var parsed = ActLayers.Parse(root, out var count);
+    Check("回报解析：3 层，第 2 层是 mod 幕", count == 3 && parsed.Count == 3 && parsed[2].Mod && parsed[2].Id == "trial" && parsed[2].Like == 1 && !parsed[1].Mod && !parsed[3].Mod);
+    Check("回报解析：没有 / 残缺 -> 空", ActLayers.Parse(System.Text.Json.JsonDocument.Parse("{}").RootElement, out var c0).Count == 0 && c0 == 0 &&
+          ActLayers.Parse(System.Text.Json.JsonDocument.Parse("{\"act_layers\":{}}").RootElement, out _).Count == 0 &&
+          ActLayers.Parse(System.Text.Json.JsonDocument.Parse("{\"act_layers\":{\"layers\":{\"1\":{\"mod\":false}}}}").RootElement, out _).Count == 0);
+    Check("回报解析：名字可以是字符串", ActLayers.Parse(System.Text.Json.JsonDocument.Parse("{\"act_layers\":{\"layers\":{\"2\":{\"mod\":true,\"orig\":1,\"name\":\"T\"}}}}").RootElement, out _)[2].Name[""] == "T");
+    ActLayers.Set(null, 0);
+    Check("没有幕：不换、不是 mod、Any 为假", !ActLayers.Any && ActLayers.Alias(2) == 2 && !ActLayers.IsMod(2) && ActLayers.NameOf(2, "English") == null && ActLayers.AliasFields(2, 2, 2, 2) == (2, 2, 2));
+    ActLayers.Set(parsed, count);
+    Check("层号别名：顺延的原版幕换回原层，mod 幕换成 like，第 1 层不变", ActLayers.Alias(1) == 1 && ActLayers.Alias(2) == 1 && ActLayers.Alias(3) == 2 && ActLayers.Alias(9) == 9);
+    Check("三个层字段：只换等于实际层号的", ActLayers.AliasFields(3, 3, 3, 3) == (2, 2, 2) && ActLayers.AliasFields(3, 3, 2, 3) == (2, 2, 2) && ActLayers.AliasFields(3, 3, 7, 3) == (2, 7, 2));
+    Check("三个层字段：服务端已发 like 的（CurBaseLayer）不再换", ActLayers.AliasFields(2, 2, 1, 2) == (1, 1, 1) && ActLayers.AliasFields(1, 1, 1, 1) == (1, 1, 1));
+    Check("幕名：当前语言 / English / SimpleCN / 幕标识", ActLayers.NameOf(2, "SimpleCN") == "试炼之幕" && ActLayers.NameOf(2, "German") == "Trial" && ActLayers.NameOf(2, null) == "Trial" && ActLayers.NameOf(1, "English") == null && ActLayers.NameOf(3, "English") == null);
+    Check("幕名：没有名字时用幕标识", ActLayers.PickName(null, "English", "trial") == "trial" && ActLayers.PickName(new Dictionary<string, string>(), "English", "x") == "x" &&
+          ActLayers.PickName(new Dictionary<string, string> { ["French"] = "Épreuve" }, "English", "x") == "Épreuve");
+    Check("横幅文本：中文 / 英文 / Boss / 准备关与隐藏关不出", ActLayers.BannerText("试炼之幕", 2, 3, 2, "SimpleCN") == "试炼之幕 · 第 2 关" && ActLayers.BannerText("Trial", 2, 3, 2, "English") == "Trial · Stage 2" &&
+          ActLayers.BannerText("Trial", 3, 3, 4, "English") == "Trial · Boss" && ActLayers.BannerText("Trial", 3, 3, 2, "English") == "Trial · Boss" &&
+          ActLayers.BannerText("Trial", 0, 3, 1, "English") == null && ActLayers.BannerText("Trial", 1, 3, 3, "English") == null && ActLayers.BannerText("", 1, 3, 2, "English") == null);
+    Check("横幅透明度：渐入 / 停留 / 渐出 / 结束", ActLayers.BannerAlpha(-1) == 0 && Math.Abs(ActLayers.BannerAlpha(0.2f) - 0.5f) < 1e-4 && ActLayers.BannerAlpha(1f) == 1f &&
+          ActLayers.BannerAlpha(ActLayers.FadeIn + ActLayers.Hold + ActLayers.FadeOut / 2) is > 0.49f and < 0.51f && ActLayers.BannerAlpha(10f) == 0f);
+    ActLayers.Set(null, 0);
+}
+
 Console.WriteLine(failures == 0 ? "ALL PASSED" : $"{failures} FAILED");
 return failures == 0 ? 0 : 1;

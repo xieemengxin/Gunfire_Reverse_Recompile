@@ -144,7 +144,7 @@ static class LoadingProgressLoadPatch
 {
     static void Postfix(UIScript.SceneProNew_logic __instance)
     {
-        if (!LevelProgress.Any && !ShotService.Enabled && Plugin.BarMode != LevelBarPolicy.Mode.Always) return;
+        if (!LevelProgress.Any && !ActLayers.Any && !ShotService.Enabled && Plugin.BarMode != LevelBarPolicy.Mode.Always) return;
         try
         {
             LevelProgressUi.DumpOnce(__instance);
@@ -159,7 +159,7 @@ static class LoadingProgressLoadPatch
 
     static void Prefix(UIScript.SceneProNew_logic __instance)
     {
-        if (!LevelProgress.Any && !ShotService.Enabled && Plugin.BarMode != LevelBarPolicy.Mode.Always) return;
+        if (!LevelProgress.Any && !ActLayers.Any && !ShotService.Enabled && Plugin.BarMode != LevelBarPolicy.Mode.Always) return;
         try
         {
             var cur = LevelProgressUi.Current();
@@ -196,11 +196,12 @@ static class HudProgressPatch
 [HarmonyPatch(typeof(DataHelper.ThreeDObjData), nameof(DataHelper.ThreeDObjData.GetPrefabInfo))]
 static class BannerPatch
 {
-    static void Postfix(int __1, DataHelper.CWarNumberInfo __result)
+    static void Postfix(int __1, ref DataHelper.CWarNumberInfo __result)
     {
-        if (!LevelProgress.Any) return;
         try
         {
+            if (ActClient.CurrentIsMod()) { __result = null; return; }      // mod 幕不出原版"第 X-Y 关"横幅，由 ActBannerPatch 出文字横幅
+            if (!LevelProgress.Any) return;
             LevelProgressUi.FixBanner(__1, __result);
         }
         catch (Exception e)

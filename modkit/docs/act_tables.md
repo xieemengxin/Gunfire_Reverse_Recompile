@@ -1,7 +1,7 @@
 # 自定义幕（新增一整幕）
 
 `act(id, after, like, hall, slots, boss, name=None, grade_offset=0)`。依据来自 `decompiled_data1_full/clientlogic`（CL）与 `decompiled_data3_full/scriptclient`（SC），2026-11-28。
-**状态：逻辑层做完并在假游戏里测过；客户端按幕取资源的部分只查了表结构、没有做别名，见"客户端"。**
+**状态：逻辑层做完并在假游戏里测过；客户端按层号取资源的别名、文字横幅、自绘进度条已实现（未进游戏验证），见"客户端"。**
 
 ## 幕的数量与顺序
 
@@ -55,11 +55,32 @@ act(id="trial", after=1, like=1, hall=1100001,
   通关判定本身（`CheckFinishWar`）在逻辑层按实际最大层数走，通关结算的 `Type` 照原样上报。
 - 成就 / 图鉴 / 解锁进度按层统计的地方（`SC/achievement`、`unlockprogresscon` 的 `KMI`）没有按层号取值的写入点；与怪物的关系同"怪物变体"：按 DataSID 记，算在 base 种类上。
 
-## 客户端（未做）
+## 客户端（2026-11-28，已实现；未进游戏验证）
 
-- 包 63 的 `CurLayer` 占 2 字节（`cl_duonet/dn_cl_scene.py:44`），层号大于 4 本身不越界；`CurBaseLayer` 1 字节发的是 `GetBaseLayer(层)`（= like），客户端凡是用它的地方自然取到 like 幕。
-- 用 `CurLayer` 的地方（加载界面按幕选背景 `lay_N`、进关横幅 `levelnotifydata_3001`（按战场号 → 层号）、幕名文本、BGM、结算的幕进度）：层号 > 现有幕数或被顺延时会取错 / 缺行。**本次没有查完客户端侧，也没有加别名**；需要游戏内确认缺行时的表现，再按"把新层号映射到 like 层"补表。
-- 已知：顺延后原版第 2 幕变成第 3 层，客户端按层号取的资源会取到错的幕（背景 / 横幅）——这是目前最大的玩家可见差异。
+**取层号的地方**（`client_*.py` 反汇编扫描 `WarCache` 静态字段里的 `LevelInfo` 之后读 `+0x20 / +0x24 / +0x28`，约 90 个函数，清单见下）。`WarLevelInfo` 的三个层字段：`CurLayer`（+0x20）、`CurResLayer`（+0x24）、`CurTotalLayer`（+0x28）；进关包（`s2cwarop.GS2CMapSceneEnter`）里的 `CurLayer` / `CurBaseLayer` 读进它们（反汇编里 `CurLayer` 与 `CurResLayer` 来自同一个源，`CurBaseLayer` 具体进哪个字段没能确定，所以别名按"哪个字段等于实际层号就换哪个"处理）。绝大多数读取是**"按层选资源"**，没有一处按层号查"这一幕的关数"：
+
+| 类别（函数举例） | 读的字段 | 层号缺行 / 不对时 | 处理 |
+|---|---|---|---|
+| 加载界面：`LoadingSetPrefab.SetCurBG`（→ `GetLoadingBGPath` 选 `lay_N` / `lay_N_BOSS_*`）、`SceneProNew_logic.LoadScene`、`LoadingPanelNew_logic.GetProgress/IsInMainScene`、旧 `ScenePro_logic` | CurLayer | 取到错的幕的背景 / 取不到（字典键缺则无背景） | 别名（顺延幕 = 原幕背景；mod 幕 = like 幕背景） |
+| 进关横幅：`PCScenePerformanceManager.AddInStageTitle`（→ `ThreeDObjData.GetPrefabInfo(.., 幕)` → `levelnotifydata_3001[幕]`，`Fight[关序]` 缺项就不出横幅） | CurLayer、CurLevel | 缺行 = 不显示；层号错 = 显示别的幕的"第 X-Y 关" | 别名（顺延幕显示原样）；**mod 幕：`GetPrefabInfo` 返回空（拿掉原版横幅），改出自绘文字横幅"幕名 · 第 k 关"**（`ActClient.cs`，渐入 0.4 / 停留 2.2 / 渐出 0.8 秒，屏幕上方居中） |
+| BGM / 战斗音效：`SoundEffectManager.CheckWarlevelInfo` / `CheckSpecialMonster2DSound`（→ `LevelInfoData.GetLayerMusicEffect(战场, 层)`）、`ResetBattleState`、`OCMonsterSound.*StepRTPC` | CurLayer、CurLevel | 缺行 = 无音乐状态切换 | 别名 |
+| 场景渲染按层变体：`OctopusLayerCtrl`、`WeaponLayerCtrl`（光照探针）、`MaterialModifyCtrl`、`MatAlphaCtrl`、`SkinMeshMaterialModify`、`ParticleSystemModify`、`RendererPropCtrl`、`CameraSetting` | CurLayer | 光照 / 材质变体取错 | 别名 |
+| 资源变体：`MainManager.ServerSendLoadScene`、`OCMonster.BornView/startDissolve/endDissolve`、`Weapon1516_view`、`WeaponMatCtr`、`S6Tool.HandleChallengeStr` | CurResLayer | 变体取错 | 别名 |
+| 技能 / 特效按层变体：`CArgBase.GetNowLayer/SpecialChoose`、`CActionBase.AddHitEffect`、`SkillFunction.GetMonsterSkillView`、`OCServerMoveNS.*MoveTrack`、`ServerMoveOptimize.SetGroundPos` | CurLayer、CurTotalLayer | 取不到则用默认 | 别名 |
+| 流程判断：`WarCache.CheckLayer / IsLayer / IsResLayer / EnterNextLayer / CheckEnterEndless / WarFinishView / LevelNodeLoadStart`、`WP_Minimap_logic.SetLevelName/SetEndlessInfo`、`SaveGameManager.IsRecordInReadyRoom`、`PCWP_WarPanelEsc_Logic.IsRestRoom/OnExit` | CurLayer、CurTotalLayer | 与原版第几幕的判断一致才不出岔子 | 别名（mod 幕等同 like 幕、顺延幕等同原幕，客户端流程判断与没装 mod 时一样） |
+| 统计 / 杂项：`FPSBigData`、`FlawManager`、`OneBeacon`、`TraceGunMono`、`OwlQManager`、`PeakMonitor`、`S7_ModuleDrop_Desc`、`SuitInfoManager` 等 | 各字段 | 不影响显示 | 别名（顺带） |
+
+**别名在数据入口做**：`SeverLoadSceneManager.startLoad(info)` 前缀（`ActClient.Alias`，仅主线 `warno == 3001`、且回报里有自定义幕时）：把 `info.levelInfo` 的 `CurLayer / CurResLayer / CurTotalLayer` 中等于实际层号的换成 `ActLayers.Alias(实际层号)`（mod 幕 → `like`，被顺延的原版幕 → 原层号）。之后所有读取处自然取原版层号，不逐处补丁。真实层号按对象指针另存（`ActClient.RealLayerOf`），自绘进度条 / 文字横幅用它。包里 `CurBaseLayer` 本来就是 like / 原版层号，已是原版编号的字段不会被再换一次。
+**回报**：运行时 `_act.report()` → `report.json` 的 `act_layers`：`{layer_count, layers: {实际层号: {mod, id, name, like, orig, after}}}`（顺延的原版幕只有 `mod=false, orig=原层号`）；加载器读入 `ActLayers`。
+
+**幕名与加载界面**：原版加载界面没有"第几幕 / 共几幕"，只有关名（按 `LevelID` 取 `levelconfigdata`）与提示文字，所以不加幕号。mod 幕在自绘进度条上方用小字显示幕名（`name` 的当前语言 → English → SimpleCN → 幕标识）。幕名只进这里与文字横幅；游戏自己的"关名"文本仍由各关的 `level(..., name=)` 决定。
+**自绘进度条**：有自定义幕或关序插入的局（`LevelBar.Mode=auto`）整局用自绘条；小关数来自服务端 `MaxLevelCnt - 1`（所以任意关数的 mod 幕都对）；mod 幕不查关序插入回报（插入回报按原版层号键）。
+
+**没处理 / 已知差异**
+- 结算：`netwarreward_GS2CRewardFinishWar.CurLayer`（结束战报包）与"最近战绩"`iLayer`、存档列表 `MaxLayer` 是服务端写的字段，由逻辑层的存档 / 战报包装换成原版编号；**打通 mod 追加的最后一幕时，客户端按 like 幕的流程判断"是否通关 / 是否进下一幕"（`WarCache.EnterNextLayer/WarFinishView`）可能与逻辑层的通关判定不一致**，需游戏内确认。
+- 第 3、4 幕以外 mod 幕的"关名 / 小地图名称"取自各关的 `levelconfigdata` 行，没有别名。
+- 其它模式（`warno != 3001`）不做别名。
+- `levelnotifydata_3001` 的 `FightNew`（新模型变体）与 `GetIsNewLayer` 用别名后的层号，顺延幕与原版一致；mod 幕不出原版横幅，无影响。
 
 ## 运行时
 

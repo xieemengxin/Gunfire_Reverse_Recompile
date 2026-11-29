@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using TMPro;
 using UnityEngine.UI;
 
 namespace GFMod.Loader;
@@ -99,5 +100,55 @@ static class UiKit
     public static void Clear(Transform parent)
     {
         for (var i = parent.childCount - 1; i >= 0; i--) UnityEngine.Object.Destroy(parent.GetChild(i).gameObject);
+    }
+
+    static TMP_FontAsset tmpFont;
+
+    /// <summary>游戏里已加载的 TMP 字体资源（优先游戏正文用的 NotoSerifSC-Medium SDF，含中文）；没有返回 null。</summary>
+    public static TMP_FontAsset FindTmpFont()
+    {
+        if (tmpFont != null) return tmpFont;
+        TMP_FontAsset first = null;
+        foreach (var f in Resources.FindObjectsOfTypeAll<TMP_FontAsset>())
+        {
+            if (f == null) continue;
+            first ??= f;
+            if (f.name.StartsWith("NotoSerifSC-Medium SDF")) { tmpFont = f; return f; }
+        }
+
+        tmpFont = first;
+        return tmpFont;
+    }
+
+    /// <summary>建一个 TextMeshProUGUI（游戏自己的字体，能显示中文）。</summary>
+    public static TextMeshProUGUI NewTmp(Transform parent, string name, string content, float fontSize, Color color, Vector2 size, Vector2 pos)
+    {
+        var rt = NewRect(parent, name, size, pos);
+        var tmp = rt.gameObject.AddComponent<TextMeshProUGUI>();
+        var f = FindTmpFont();
+        if (f != null) tmp.font = f;
+        tmp.text = content;
+        tmp.fontSize = fontSize;
+        tmp.color = color;
+        tmp.alignment = TextAlignmentOptions.Center;
+        tmp.enableWordWrapping = false;
+        tmp.raycastTarget = false;
+        return tmp;
+    }
+
+    /// <summary>建一个全屏覆盖层 Canvas（最上层，随屏幕缩放到 1920x1080 参考分辨率），常驻不随场景销毁。</summary>
+    public static Canvas NewOverlayCanvas(string name, int sortingOrder)
+    {
+        var go = new GameObject(name);
+        UnityEngine.Object.DontDestroyOnLoad(go);
+        var canvas = go.AddComponent<Canvas>();
+        canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+        canvas.sortingOrder = sortingOrder;
+        var scaler = go.AddComponent<CanvasScaler>();
+        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+        scaler.referenceResolution = new Vector2(1920, 1080);
+        scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
+        scaler.matchWidthOrHeight = 0.5f;
+        return canvas;
     }
 }

@@ -53,5 +53,6 @@ public class Plugin : BasePlugin
         Diagnostics.Install(harmony);
         ResTrace.Install(harmony);
         AddComponent<LookUpdater>();
+        AddComponent<BannerTicker>();
     }
 }

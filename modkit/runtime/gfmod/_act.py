@@ -303,3 +303,21 @@ def inspect_act(sId):
                     'boss': sorted(c['BossInfo']['BossStore']), 'max_layer_bonus': act_count(),
                     'layers': sorted(_ctrl_class().m_LevelCtrlConf)}
     return {'found': False}
+
+
+def report():
+    """给客户端加载器的回报：实际层号 -> {是否 mod 幕、幕标识、名字、像哪个原版层 / 对应的原版层}，以及总层数。没有幕声明时是空字典。
+    orig：显示用的原版层——mod 幕取 like，被顺延的原版幕取它原来的层号（客户端按层号取资源 / 表时把实际层号换成它）。"""
+    dActs = g_Layout.get('acts') if g_Layout else None
+    if not dActs:
+        return {}
+    dNames = {d['sid']: d['meta'].get('name') for d in g_Acts}
+    iCount = len(g_Layout['orig_to_new']) + len(dActs)
+    dLayers = {}
+    for n in range(1, iCount + 1):
+        if n in dActs:
+            a = dActs[n]
+            dLayers[str(n)] = {'mod': True, 'id': a['id'], 'name': dNames.get(a['id']), 'like': a['like'], 'orig': a['like'], 'after': a['after']}
+        else:
+            dLayers[str(n)] = {'mod': False, 'orig': to_orig_layer(n)}
+    return {'layer_count': iCount, 'layers': dLayers}

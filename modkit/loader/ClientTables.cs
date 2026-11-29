@@ -285,6 +285,8 @@ static class ClientTables
     ///     当前语言的代号（SimpleCN / English / ...），即游戏文本表 TableData.normaltextdata_&lt;代号&gt; 的后缀。
     ///     游戏只给语言版本号和显示名，这里靠"当前语言的文本字典就是哪张表的数据"来反查，不维护对照表。
     /// </summary>
+    public static string CurrentLanguageCode() => CurrentLanguage();
+
     static string CurrentLanguage()
     {
         try

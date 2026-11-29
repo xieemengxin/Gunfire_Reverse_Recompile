@@ -65,21 +65,23 @@ static class LevelBarView
     {
         var mode = Plugin.BarMode;
         if (mode == LevelBarPolicy.Mode.Off) return;
-        if (mode == LevelBarPolicy.Mode.Auto && !LevelProgress.Any) return;
+        if (mode == LevelBarPolicy.Mode.Auto && !LevelProgress.Any && !ActLayers.Any) return;
         var root = panel.transform;
         var schedule = FindSchedule(root);
         var existing = root.Find(BarName);
         var info = WarCache.LevelInfo;
-        var verbose = LevelProgress.Any || mode == LevelBarPolicy.Mode.Always || ShotService.Enabled;
+        var verbose = LevelProgress.Any || ActLayers.Any || mode == LevelBarPolicy.Mode.Always || ShotService.Enabled;
         if (info == null)
         {
             if (verbose) Plugin.L.LogInfo("进度条[自绘] WarCache.LevelInfo 还没有，不处理");
             return;
         }
 
-        var layer = info.CurLayer;
-        var ins = LevelProgress.For(layer);
-        if (!LevelBarPolicy.ShouldUse(mode, ins != null, LevelProgress.IsCustom(layer)))
+        var layer = info.CurLayer;                                  // 已换成原版层号（ActClient），关序插入的回报按它查
+        var real = ActClient.RealLayerOf(info);                     // 进关包里的实际层号
+        var isMod = ActLayers.IsMod(real);
+        var ins = isMod ? null : LevelProgress.For(layer);
+        if (!LevelBarPolicy.ShouldUse(mode, ins != null, ActLayers.Any || LevelProgress.IsCustom(real)))
         {
             Suppress(schedule, false);
             if (existing != null) existing.gameObject.SetActive(false);
@@ -117,7 +119,14 @@ static class LevelBarView
         bar.SetAsLastSibling();
         UiKit.Clear(bar);
         var missing = Draw(bar, model, width);
-        Plugin.L.LogInfo($"进度条[自绘] 幕={layer} 当前关={info.CurLevel}（原版第 {LevelProgress.OriginalOf(layer, info.CurLevel)} 关） 服务端关数={info.MaxLevelCnt} 宽={width:0} 回报={LevelProgress.Describe()}{note}\n" +
+        if (isMod)
+        {
+            var name = ActLayers.NameOf(real, ClientTables.CurrentLanguageCode());
+            if (!string.IsNullOrEmpty(name))
+                UiKit.NewTmp(bar, "act_name", name, 26f, ModLit, new Vector2(600, 40), new Vector2(0, 48));
+        }
+
+        Plugin.L.LogInfo($"进度条[自绘] 实际层={real}{(isMod ? $"（mod 幕 {ActLayers.IdOf(real)}，借用原版第 {layer} 幕资源）" : "")} 幕={layer} 当前关={info.CurLevel}（原版第 {LevelProgress.OriginalOf(layer, info.CurLevel)} 关） 服务端关数={info.MaxLevelCnt} 宽={width:0} 回报={LevelProgress.Describe()}{note}\n" +
                          $"  {model.Describe()}\n  精灵：{string.Join(" ", AllSprites.Select(n => n + (Get(n) != null ? "=取到" : "=缺")))}{(missing.Count > 0 ? "；缺的用纯色方块代替：" + string.Join(",", missing) : "")}；原版进度条已屏蔽（CanvasGroup alpha=0）");
         ShotService.Request(0.5f, "levelbar");
     }

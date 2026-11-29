@@ -181,6 +181,11 @@ def _result(session):
             dState['inspect_maps'][str(iID)] = _map.inspect_map(iID)
     except Exception:
         dState['inspect_error'] = traceback.format_exc()
+    try:
+        dState['act_layers'] = _act.report()
+    except Exception:
+        dState['act_layers'] = {}
+        dState['inspect_error'] = traceback.format_exc()
     dState['inspect_acts'] = {}
     try:
         for sID in dState['acts']:

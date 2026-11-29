@@ -79,6 +79,24 @@ def test_base_layer_and_max_layer_hooks(game, moddir):
     assert mgr.GetMaxLayer() == 999999
 
 
+def test_report_for_client(game, moddir):
+    A = game.gfmod._act
+    assert A.report() == {}                                  # 没有幕：回报为空
+    free_levels(game, moddir)
+    act(game, name={'English': 'Trial', 'SimpleCN': '试炼之幕'})
+    apply(game)
+    r = A.report()
+    assert r['layer_count'] == 3 and sorted(r['layers']) == ['1', '2', '3']
+    assert r['layers']['1'] == {'mod': False, 'orig': 1}
+    assert r['layers']['2'] == {'mod': True, 'id': 'trial', 'name': {'English': 'Trial', 'SimpleCN': '试炼之幕'}, 'like': 1, 'orig': 1, 'after': 1}
+    assert r['layers']['3'] == {'mod': False, 'orig': 2}     # 被顺延的原版第 2 幕
+    import json
+    json.dumps(r)
+    game.gfmod._registry.clear()
+    apply(game)
+    assert A.report() == {}
+
+
 def test_restore_and_idempotent(game, moddir):
     before = tables(game)
     free_levels(game, moddir)
@@ -215,3 +233,4 @@ def test_boot_reports_acts(game, finder_mod, tmp_path, moddir):
     mods[0]['dir'] = moddir
     st = game.gfmod._boot(session(mods))
     assert st['ok'] and st['acts'] == ['trial'] and st['inspect_acts']['trial']['layer'] == 2, st['error']
+    assert st['act_layers']['layer_count'] == 3 and st['act_layers']['layers']['2']['mod'] and st['act_layers']['layers']['3']['orig'] == 2
