@@ -436,14 +436,28 @@ static class PathSafety
         var d = dir.normalized;
         var p1 = origin + Vector3.up * (0.4f + Radius);
         var p2 = origin + Vector3.up * 1.6f;
-        var hits = Physics.CapsuleCastAll(p1, p2, Radius, d, dist, Mask, QueryTriggerInteraction.Ignore);
+        // 游戏里 Physics.CapsuleCastAll 被裁掉了（实机：Method unstripping failed，异常让节点没启用，技能全部没位移没伤害）。
+        // 改用游戏里确实保留的 SphereCastAll，在胶囊的下端和上端各扫一次，取最近的阻挡。
+        // 路径保护只是保护：自己出任何异常都按"不收短"处理，绝不能让技能放不出来。
         double? best = null;
         Collider bestCol = null;
-        for (var k = 0; k < hits.Length; k++)
+        try
         {
-            var h = hits[k];
-            if (h.distance <= 0 || SkillMath.IsFloor(h.normal.y)) continue;
-            if (best == null || h.distance < best) { best = h.distance; bestCol = h.collider; }
+            for (var pass = 0; pass < 2; pass++)
+            {
+                var hits = Physics.SphereCastAll(pass == 0 ? p1 : p2, Radius, d, dist, Mask, QueryTriggerInteraction.Ignore);
+                for (var k = 0; k < hits.Length; k++)
+                {
+                    var h = hits[k];
+                    if (h.distance <= 0 || SkillMath.IsFloor(h.normal.y)) continue;
+                    if (best == null || h.distance < best) { best = h.distance; bestCol = h.collider; }
+                }
+            }
+        }
+        catch (Exception e)
+        {
+            SkillDiag.Log("skill-safety-error", $"skill path-safety error (ignored, distance kept): {e.GetType().Name}: {e.Message}", 2);
+            return dist;
         }
 
         if (best == null) return dist;
