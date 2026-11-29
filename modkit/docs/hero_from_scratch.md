@@ -36,7 +36,7 @@ class Pugilist:
 
 **登记**（`apply_hero`）：`g_Hero / g_PutHero / g_InternalPutHero / g_FormalPutHero` 照克隆形态；`g_HeroCareer2Hero[career] = [sid]`；
 另外显式写 ——
-- `g_Hero2HeroCareer[sid] = career_skills`、`g_Hero2HeroThrow[sid] = []`：缺键直接 KeyError（`cl_action` CommonChange*PerformAttr :979/1004/1017、UpdatePerformCD 定时器 :7244、`bulletchange/action.py:526`）；
+- `g_Hero2HeroCareer[sid] = career_skills`（有 `@skill(category="career")` 或 `career_skills` 时 = Career 槽 + 它们，见 `skill_category.md`）、`g_Hero2HeroThrow[sid] = []`：缺键直接 KeyError（`cl_action` CommonChange*PerformAttr :979/1004/1017、UpdatePerformCD 定时器 :7244、`bulletchange/action.py:526`）；
   `career_skills` 非空时同样写进 `g_Hero2SpecialCareer[sid]`（`CheckMainPerform`，`cl_evcon:397`）。
 - `cl_modeldefine.g_ModelDefine[shape]` = 1001 那一项的深拷贝：按模型号取碰撞胶囊 / 寻路 / 跳跃（缺了 `clientctrl.InitParams:745` 崩）。原版 23 个英雄模型同值；模型号被游戏占用就报错，自己上一轮写的不算（`g_Models`）。
 
@@ -222,7 +222,13 @@ SDK 的静态占用清单 `game_skill_sids.json` 来自 `g_PerformPath` + `p*.py
 **客户端表**（`AwakenTables.cs`，依据见 `modkit/dev/build/awaken/client/NOTES.md`）：`talentdata` 补行（`GetData / GetNormalData / GetPressData` 每次重新反序列化，客户端没有按 Career 的索引）：
 `ID, Name, IconID, Type = 树, Career = 英雄的 Career（不等时进"他职业觉醒"）, UpLevel = max_level - 1, TalentDescDic{级: {Level, Desc, UpCost 0, BriefDesc}}, Desc = 满级说明, Rare / PassiveMap / CommonTalent 0`。
 图标 `icondata` 键 `9300000 + sid`（声明了 icon 时）；没有就用所在树的图标，再没有用原版 2025 的。选择面板、背包格子、结算页对缺行不判空：所有客户端都必须装同一份 mod（mod 指纹保证）。
-`desc` 里的占位符由 SDK 按每级数值渲染：`{mulN}`（第 N 条修正的百分比变化，带符号）、`{addN}`、`{attr_addN}`、`{attr_pctN}`、`{level}`；客户端文本本身没有占位符（TMP 富文本，可写 `<color>`）。
+`desc` 里的占位符由 SDK 按每级数值渲染：`{mulN}`（第 N 条修正的百分比变化，带符号）、`{addN}`、`{attr_addN}`、`{attr_pctN}`、`{attr_rawN}`、`{level}`；客户端文本本身没有占位符（TMP 富文本，可写 `<color>`）。
+
+**属性单位**（实机第一轮订正：写 `HPMax add 800` 实际只加面板 8 点）：`attrs` 的 `add` 与 `@hero(attrs=)` / `m_BaseAttr` 一样是**游戏内部单位**；`HPMax` / `ShieldMax` / `ArmorMax` 的内部单位是**面板数 ×100**
+（逻辑层同步给客户端时 `TYPE_LONGD100` 发 `(v+99)//100`，`CL/cs_propdata.py:54/57/69`；原版天赋 2030"生命上限+20"写的是 `CommonChangeAttr('HPMax', 0, 2000)`，`talent/p2030.py:20`；
+等级被动 6051"生命值增加30" = 3000、6057"护盾上限+20" = 2000）。所以面板 +30 生命写 `{"attr": "HPMax", "add": 3000}`；英雄基础 `HPMax 7500` = 面板 75。
+`{attr_addN}` 按面板数显示（这三个属性是 add ÷ 100），`{attr_rawN}` 是写下的原数；SDK 对这三个属性不到面板 1 点（|add| < 100）的写法报错。
+`pct` 是百分比，不涉及单位。效果函数（`fx.shield` / `fx.overshield` / `ctx.heal` / `ctx.damage`）的数值都是面板数。
 
 **构建期校验**：hero 必须是本 mod 里没有 base 的英雄；每个英雄至少 3 个觉醒（金杯一次给 3 个，`mg_talent.py:137-141`）、每棵树最多 6 个（树面板的格子；多出的不显示）；修正项对照 `@skill / @resource`。
 

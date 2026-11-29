@@ -396,6 +396,12 @@ AWAKEN_TREE_MAX = 6          # 原版每棵树 6 个普通觉醒（树面板按�
 AWAKEN_HERO_MIN = 3          # 金杯一次给 3 个候选：少于 3 个抽不满
 
 
+# 属性加值的面板单位：这几个属性游戏内部是面板数 ×100（逻辑层同步给客户端时 TYPE_LONGD100 发 (v+99)//100，CL/cs_propdata.py:54/57/69；
+# 原版天赋 2030 "生命上限+20" 写的是 CommonChangeAttr('HPMax', 0, 2000)，cl_platformdata/pc/talent/p2030.py:20）。
+# attrs 的 add 写内部单位（与 @hero(attrs=) / m_BaseAttr 相同），desc 的 {attr_addN} 按面板数显示，{attr_rawN} 是写下的原数。
+PANEL_DIV = {"HPMax": 100, "ShieldMax": 100, "ArmorMax": 100}
+
+
 def _num_text(v):
     v = round(v, 2)
     return ("%d" % v) if v == int(v) else ("%g" % v)
@@ -403,7 +409,7 @@ def _num_text(v):
 
 def _render_desc(d):
     """desc 里的占位符按每级的 mods / attrs 渲染：{mulN} = 第 N 条修正的百分比变化（带符号，如 +15）、{addN} = 加量（带符号），
-    {attr_addN} / {attr_pctN} = 第 N 条属性的加值 / 百分比，{level} = 等级。"""
+    {attr_addN} / {attr_pctN} = 第 N 条属性的加值（面板数：HPMax / ShieldMax / ArmorMax 是 add ÷ 100）/ 百分比，{attr_rawN} = add 原数，{level} = 等级。"""
     out = {}
     for lang, texts in d["desc"].items():
         lst = []
@@ -413,7 +419,9 @@ def _render_desc(d):
                 vals["mul%d" % n] = "%+g" % round((m["mul"][i] - 1) * 100, 2)
                 vals["add%d" % n] = ("+" if m["add"][i] >= 0 else "") + _num_text(m["add"][i])
             for n, a in enumerate(d["attrs"]):
-                vals["attr_add%d" % n] = ("+" if a["add"][i] >= 0 else "") + _num_text(a["add"][i])
+                fPanel = a["add"][i] / float(PANEL_DIV.get(a["attr"], 1))
+                vals["attr_add%d" % n] = ("+" if fPanel >= 0 else "") + _num_text(fPanel)
+                vals["attr_raw%d" % n] = ("+" if a["add"][i] >= 0 else "") + _num_text(a["add"][i])
                 vals["attr_pct%d" % n] = "%+g" % round(a["pct"][i], 2)
             try:
                 lst.append(text.format(**vals))
@@ -438,6 +446,10 @@ def _check_attrs_decl(d):
                                    % (where, i, " / ".join(sorted(SCRATCH_BASE_ATTR))))
         out.append({"attr": a["attr"], "add": _spec_call_decl(d, S._mod_series, where, "add", a.get("add"), d["max_level"], 0.0),
                     "pct": _spec_call_decl(d, S._mod_series, where, "pct", a.get("pct"), d["max_level"], 0.0)})
+        iDiv = PANEL_DIV.get(a["attr"])
+        if iDiv and any(0 < abs(v) < iDiv for v in out[-1]["add"]):
+            raise DeclarationError(d["path"], d["lineno"], '%s[%d]：%s 的 add 是游戏内部单位（面板数 ×%d），%r 不到面板 1 点；面板 +N 请写 N×%d'
+                                   % (where, len(out) - 1, a["attr"], iDiv, out[-1]["add"], iDiv))
     return out
 
 

@@ -44,13 +44,13 @@ class LongReach:
 @awaken(sid=18502, hero=540, name="b", desc="冲刺 {mul0}%、冷却 {add1} 秒、生命 {attr_add0}（{level} 级）", max_level=3, tree=2)
 class B:
     mods = [{"skill": 9081, "param": "Dash.distance", "mul": [1.1, 1.25, 1.4]}, {"skill": 9081, "param": "cooldown", "add": [-0.5, -1, -1.5]}]
-    attrs = [{"attr": "HPMax", "add": [500, 1000, 1500]}]
+    attrs = [{"attr": "HPMax", "add": [500, 1000, 1500]}]         # 内部单位：面板 +5 / +10 / +15
 
 @awaken(sid=18503, hero=540, name="c", tree=3)
 class C:
     pass
 
-@grade(sid=18521, hero=540, level=1, name="体魄", desc="生命 {attr_add0}")
+@grade(sid=18521, hero=540, level=1, name="体魄", desc="生命 {attr_add0}（{attr_raw0}）")
 class G1:
     attrs = [{"attr": "HPMax", "add": 800}]
 
@@ -72,8 +72,8 @@ def test_client_entry(tmp_path):
     c = build_src(tmp_path)
     a = c["awakens"][0]
     assert (a["sid"], a["hero"], a["max_level"], a["weight"], a["tree"]) == (18501, 540, 3, 12, 1)
-    assert c["awakens"][1]["desc"] == {"default": ["冲刺 +10%、冷却 -0.5 秒、生命 +500（1 级）", "冲刺 +25%、冷却 -1 秒、生命 +1000（2 级）",
-                                                   "冲刺 +40%、冷却 -1.5 秒、生命 +1500（3 级）"]}
+    assert c["awakens"][1]["desc"] == {"default": ["冲刺 +10%、冷却 -0.5 秒、生命 +5（1 级）", "冲刺 +25%、冷却 -1 秒、生命 +10（2 级）",
+                                                   "冲刺 +40%、冷却 -1.5 秒、生命 +15（3 级）"]}
     assert a["desc"] == {"SimpleCN": ["一级", "二级", "三级"]} and a["icon"] is None
     m0, m1, m2, m3 = a["mods"]
     assert m0 == {"target": "skill", "id": 9081, "param": "Dash.distance", "add": [0.0, 0.0, 0.0], "mul": [1.15, 1.3, 1.5],
@@ -85,7 +85,7 @@ def test_client_entry(tmp_path):
     assert h["trees"] == [{"name": {"SimpleCN": "拳劲"}, "desc": {"default": "近身"}}, {"name": {"default": "炮火"}, "desc": {}},
                           {"name": {"default": "怒意"}, "desc": {}}]
     assert h["grades"] == [
-        {"sid": 18521, "level": 1, "name": {"default": "体魄"}, "desc": {"default": ["生命 +800"]}, "mods": []},
+        {"sid": 18521, "level": 1, "name": {"default": "体魄"}, "desc": {"default": ["生命 +8（+800）"]}, "mods": []},
         {"sid": 18522, "level": 3, "name": {"default": "炮膛"}, "desc": {"default": ["手炮冷却 -10%"]},
          "mods": [{"target": "skill", "id": 9091, "param": "cooldown", "add": [0.0], "mul": [0.9], "type": "float", "min": 0.1, "max": 600.0}]}]
 
@@ -93,6 +93,7 @@ def test_client_entry(tmp_path):
 @pytest.mark.parametrize("old,new,msg", [
     ('sid=18501', 'sid=18503', "重复"),
     ('sid=18501', 'sid=9111', "超出觉醒区间"),
+    ('"add": [500, 1000, 1500]}]  ', '"add": [5, 10, 15]}]  ', "不到面板 1 点"),
     ('sid=18522, hero=540, level=3', 'sid=18522, hero=540, level=1', "已经有等级被动"),
     ('desc="冲刺 {mul0}%', 'desc="冲刺 {mul7}%', "占位符"),
     ('attrs = [{"attr": "HPMax", "add": [500, 1000, 1500]}]', 'attrs = [{"attr": "Hp", "add": [500, 1000, 1500]}]', "attrs"),
