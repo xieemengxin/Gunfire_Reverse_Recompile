@@ -449,10 +449,14 @@ public static class GFModMapGen
         var shaderPaths = new List<string>();
         foreach (var guid in AssetDatabase.FindAssets("t:Shader", new[] { PlaceholderDir }))
             shaderPaths.Add(AssetDatabase.GUIDToAssetPath(guid));
+        // 包名必须每张地图不同：Unity 用包名派生包内文件名（CAB-…），两个同名的包不能同时加载——
+        // 两张 mod 地图连着进时，后一张的资源包会被拒绝（"another AssetBundle with the same files is already loaded"）。
+        // 构建时用带地图号的名字，产出后再改回固定的文件名（包内文件名已定，改外部文件名不影响）。
+        string sceneBundle = "gfmap_" + id + "_scene.bundle", assetsBundle = "gfmap_" + id + "_assets.bundle";
         var builds = new List<AssetBundleBuild>
         {
-            new AssetBundleBuild { assetBundleName = "scene.bundle", assetNames = new[] { scenePath } },
-            new AssetBundleBuild { assetBundleName = "assets.bundle", assetNames = assetPaths.ToArray(), addressableNames = addrs.ToArray() },
+            new AssetBundleBuild { assetBundleName = sceneBundle, assetNames = new[] { scenePath } },
+            new AssetBundleBuild { assetBundleName = assetsBundle, assetNames = assetPaths.ToArray(), addressableNames = addrs.ToArray() },
         };
         if (shaderPaths.Count > 0)
             builds.Add(new AssetBundleBuild { assetBundleName = PlaceholderBundle, assetNames = shaderPaths.ToArray() });
@@ -463,9 +467,9 @@ public static class GFModMapGen
         Directory.CreateDirectory(tmp);
         var manifest = BuildPipeline.BuildAssetBundles(tmp, builds.ToArray(), BuildAssetBundleOptions.ChunkBasedCompression, BuildTarget.StandaloneWindows64);
         if (manifest == null) throw new Exception("BuildAssetBundles returned null");
-        foreach (var name in new[] { "scene.bundle", "assets.bundle" })
+        foreach (var pair in new[] { new[] { sceneBundle, "scene.bundle" }, new[] { assetsBundle, "assets.bundle" } })
         {
-            string built = Path.Combine(tmp, name), dest = Path.Combine(outDir, name);
+            string built = Path.Combine(tmp, pair[0]), dest = Path.Combine(outDir, pair[1]);
             if (!File.Exists(built)) throw new Exception("bundle not produced: " + built);
             if (File.Exists(dest)) File.Delete(dest);
             File.Move(built, dest);
