@@ -57,7 +57,13 @@ public class Plugin : BasePlugin
 
         Bootstrap.WriteSession();
         var harmony = new Harmony("gfmod.loader");
-        harmony.PatchAll();
+        // 逐个类打补丁：某一个补丁出错（方法重载有歧义、方法在这个版本里不存在）时只丢掉它自己并记日志。
+        // 用 PatchAll() 的话一个出错会中断后面所有补丁和初始化，表现为一堆互不相关的功能同时失效（实机出过）。
+        foreach (var type in typeof(Plugin).Assembly.GetTypes())
+        {
+            try { harmony.CreateClassProcessor(type).Patch(); }
+            catch (System.Exception e) { L.LogError($"PATCHFAIL {type.FullName}: {e.Message}"); }
+        }
         Diagnostics.Install(harmony);
         ResTrace.Install(harmony);
         AddComponent<LookUpdater>();

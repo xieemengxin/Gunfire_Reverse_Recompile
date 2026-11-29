@@ -165,7 +165,7 @@ static class SmithInitPatch { static void Postfix(UIScript.PCInscriptionShop_log
 [HarmonyPatch(typeof(UIScript.PCInscriptionShop_logic), "RefreshPanel")]
 static class SmithRefreshPatch { static void Postfix(UIScript.PCInscriptionShop_logic __instance) => SmithThirdPatches.Safe(__instance, "RefreshPanel"); }
 
-[HarmonyPatch(typeof(UIScript.PCInscriptionShop_logic), "ItemPropChange")]
+[HarmonyPatch(typeof(UIScript.PCInscriptionShop_logic), "ItemPropChange", new[] { typeof(Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<Il2CppSystem.Object>) })]   // 有重载，必须写参数类型，否则 PatchAll 抛“Ambiguous match”
 static class SmithItemPropPatch { static void Postfix(UIScript.PCInscriptionShop_logic __instance) => SmithThirdPatches.Safe(__instance, "ItemPropChange"); }
 
 [HarmonyPatch(typeof(UIScript.PCInscriptionShop_logic), "OnDisable")]

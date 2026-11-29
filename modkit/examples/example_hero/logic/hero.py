@@ -10,7 +10,8 @@ from gfmod import hero, weapon
         desc={"SimpleCN": "GFMod 示例开局武器：弹匣只有 4 发，每发都是带溅射的爆炸弹。",
               "English": "GFMod sample starting weapon: 4 rounds per magazine, each one an explosive shell with splash."},
         skills={0: {"skill": 9063, "trigger": "TRIGGER_SINGLE"}},
-        effects=1404)       # 爆炸特效沿用狂鲨的
+        effects=1404,       # 爆炸特效沿用狂鲨的
+        inscribable=True, start_inscriptions=2)     # 初始武器位也能带铭刻、被工匠升级与蚀刻
 class QuakeCannon:
     m_ItemAttr = {'Att': 30000, 'AttSpeed': 120, 'Radius': 4, 'BulletSpeed': 35}
     m_ComponentAttr = {'Bullet': {'MaxBullet': 4}}

@@ -129,7 +129,8 @@
         }
       },
       "effects": 1404,
-      "model": null
+      "model": null,
+      "inscribable": true
     }
   ],
   "monsters": [],
