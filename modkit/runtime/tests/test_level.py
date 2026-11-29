@@ -340,21 +340,27 @@ def test_level_reports_use_like_level(game, moddir):
 
 
 def test_example_stage_declarations_apply(game):
-    """示例 mod 的源码原样执行一遍，用假游戏里同名地图 / 关卡 / 怪物走完登记。"""
-    ex = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'examples', 'example_stage')
-    game.gfmod._registry.set_mod_dirs([{'id': 'example_stage', 'dir': ex}])
+    """示例 mod 的源码原样执行一遍（目录用打包产物 examples/build/example_stage：线路、地图清单都在里面），用假游戏里同名地图 / 关卡 / 怪物走完登记。"""
+    exs = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'examples')
+    ex = os.path.join(exs, 'example_stage')
+    game.gfmod._registry.set_mod_dirs([{'id': 'example_stage', 'dir': os.path.join(exs, 'build', 'example_stage')}])
     for name in ('monsters', 'stages'):
         with open(os.path.join(ex, 'logic', name + '.py'), encoding='utf-8') as f:
             src = f.read()
         exec(compile(src, name + '.py', 'exec'), {'__name__': 'gfmods.example_stage.' + name})
-    assert game.gfmod._registry.apply() == [40011, 8100101]
+    assert game.gfmod._registry.apply() == [40011, 8000101, 8100101, 8100102]
     cls = game.cl_wardata.CWarData.m_MonsterData[40011]
     assert cls.m_BaseAttrInfo[1]['HPMax'] == 120000 and cls.m_BaseAttrInfo[1]['MoveSpeed'] == 240 and cls.m_RunSpeedUpMul == 12000 and cls.m_DataSID == 2101
     assert game.cl_wardata.CWarData().GetMonsterData(40011).m_Shape == 50011 and game.cl_modeldefine.GetModelDefine(50011, 'Physx') == game.cl_modeldefine.GetModelDefine(2101, 'Physx')
-    assert 8100101 in pool(game)['NormalStore'] and pool(game)['LevelChooseWeight'][8100101] == 1000
+    assert 8100101 in pool(game)['NormalStore'] and pool(game)['LevelChooseWeight'][8100101] == 5 and pool(game)['LevelChooseWeight'][8100102] == 5000
     assert game.load.g_LevelConfig[8100101]['topology'] == [[11, 9]]
     hooks(game)
     data = game.load.GetLevelConfData(8100101)
     spawns = data['line']['gfmod_example_stage_levels_9_1100001']['monsterspawn']
     sids = {ai['MonsterSID'] for e in spawns for b, ai in e['CustomAI'].items() if b == '2101'}
     assert sids == {40011}
+    room = game.load.GetLevelConfData(8100102)
+    assert game.load.g_LevelConfig[8100102]['map'] == 8000101 and sorted(game.load.g_LevelConfig[8100102]['arealine']) == [1, 99]
+    spawn = room['line']['gfmod_example_stage_levels_room']['monsterspawn']
+    assert {ai['MonsterSID'] for e in spawn for ai in e['CustomAI'].values()} == {40011}
+    assert room['map']['newconfig'] == 1
