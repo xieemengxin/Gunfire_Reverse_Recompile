@@ -159,8 +159,7 @@ Timer 另有 `progress`（屏幕中下方倒计时条）、`view`（`normal` / `
 | `tracer` | `time`（0.08）、`width`（0.08）、`color`（[1, 0.8, 0.35]） | 从手的位置（主相机视口右下）到本节点终点的一道快速光线（头部 time 秒到达，尾部随后淡出）；纯表现 |
 | `hitstop` | `time`（0.06 秒）、`scale`（0.05） | 顿帧：`CActionBase.SetAnimatorSpeedRecover(skill, scale, time × 100, 1, AttackHand)` 与 `Vit`（受击方）各一次，把施放者手部与受击者的动画放慢到 `scale`，到点还原。不动全局时间（不再写 `Time.timeScale`，那会拖慢整个客户端的计时与特效）；形态进出的时间线没有技能对象，跳过 |
 | `jump` | `height`（2 米） | `HMMJS.SetJumperHeight(h)` + `CharacterMotionManager.OnStartJump(true, 0, …)`，按普通跳跃上报（JUMP 状态），逻辑层不校验速度。1.2 秒后 `ReSetJumperHeight` |
-
-`hand_anim` 是预留的，声明了会报错。
+| `hand_anim` | `state`（必填，Animator 状态名）、`fade`（0.08 秒） | 从零英雄自带的技能手（`HeroHandSkinCtrl.HeroHandTrans`）上的 Animator `CrossFade(state, fade / 当前状态长度, 0)`（游戏没保留 `CrossFadeInFixedTime`）。状态名必须在英雄模型 `model.json` 的 `hand.states` 里（`gfmod build` 核对）；没有自带技能手的英雄上记一条 `GFDIAG hand-anim skip` 后跳过。形态进出的时间线也能用。复位规则见 `hero_from_scratch.md`「技能手」 |
 
 音效别名（事件所在的音效包按 `StreamingAssets/wwise/*.pck` 解析核对过）：`sound_hit` = `commoneffect/WeaponHit_Common_Body_1p`、`sound_hit_rock` = `…RockBody_1p`、`sound_headshot` = `commoneffect/HitHeadSound1`、`sound_shotgun` = `ShotgunCasterSound1`（war 包）、`sound_explosion` = `HeroSkill_1302_Explode_1p`（外壳英雄 205 的职业技，hero 包）、`sound_slam` = `HeroSkill_1410_Explode`（205 的投掷）、`sound_shot` = `Weapon_1202_1p_Shot`（205 的初始枪；它的 AkEvent 只有 `Restart` 触发，不会自己响，靠上面的保底 Post）。
 原来的 `ExploseSound1` 是手雷表 `grenadeeffectsdata` 1–4 号（旧手雷）的 `BoomSound`，事件在 war 包里也存在；实机无声的原因静态没能完全定下来，最可能的两条：① `CreateObjectAsync` 第一次加载某个资源走异步，先返回一个没有 `AkEvent` 的空占位物体；② 从对象池克隆出来的物体 `Start()` 早已跑过，"Start" 触发不会再来（`AkTriggerHandler.Start` → `SoundEffectManager.AddTrigger` → LateUpdate 里 `ExecTrigger`）。保底 Post 两种都覆盖，`sound result` 那行会说明是哪一种。节点的 `hit` 时间线每个节点只执行一次（第一次命中时），一拳打中五只怪也只震一次屏。
@@ -503,12 +502,11 @@ interop 程序集是按 Unity 的完整托管库生成的，游戏打包时裁�
 
 ## 没做的部分
 
-- 自有英雄壳和自有 Career：示例英雄借的是 205 的模型和职业。
-- 第一人称手臂动画（`hand_anim`）。
+- 自有英雄壳和自有 Career：见 `hero_from_scratch.md`（`example_brawler` 已改成无 base 的英雄）。
 - 原语 `PowerJump`、`EventTrigger`，以及 `DirectPos` 的圆柱等形状。
 - 落点指示器的原版预制体按 2 × 半径缩放是推测（预制体原始尺寸没核对）；精确边界以 LineRenderer 为准。
 - 俯视镜头只改渲染（onPreCull / onPostRender），没有接游戏的第三人称镜头模式；准星与落点仍按第一人称算。
-- 第一人称手臂动画（`hand_anim`）；顿帧只放慢动画，不冻结受击者的位移。
+- 顿帧只放慢动画，不冻结受击者的位移。
 - 技能栏用的是自绘格子，没有复用原版 E / Q 的图标控件（冷却转圈、动画状态机）；原版 HUD 只是隐藏。
 - 循环节点：同一个节点建多次、序号大于 0。
 - 落地震屏和尘土特效。

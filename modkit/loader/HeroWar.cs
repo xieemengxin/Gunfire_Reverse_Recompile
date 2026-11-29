@@ -13,13 +13,21 @@ namespace GFMod.Loader;
 
 static class HeroAlias
 {
+    /// <summary>克隆英雄 -> base；从零的英雄（Base = 0）没有可以冒充的原版英雄，返回自己（按英雄号写死的比较全不命中 = 普通英雄）。</summary>
     public static int BaseOf(int sid)
     {
         if (!Plugin.Active || sid == 0) return sid;
         foreach (var mod in Plugin.Scan.Mods)
         foreach (var h in mod.Heroes)
-            if (h.Sid == sid) return h.Base;
+            if (h.Sid == sid) return h.Scratch ? sid : h.Base;
         return sid;
+    }
+
+    /// <summary>有 base 的 mod 英雄（只有它们需要编号别名）。</summary>
+    public static HeroRow FindClone(int sid)
+    {
+        var h = FindMod(sid);
+        return h != null && !h.Scratch ? h : null;
     }
 
     public static HeroRow FindMod(int sid)
@@ -54,9 +62,11 @@ static class HeroWar
         try
         {
             diagCount.Clear();
+            HandAnim.Forget();
             Active = HeroAlias.FindMod(CharaterData.CurFightheroSID);
             if (Active != null)
-                Plugin.L.LogMessage($"GFDIAG war-begin hero={Active.Sid} base={Active.Base} ({where})");
+                Plugin.L.LogMessage($"GFDIAG war-begin hero={Active.Sid} base={Active.Base} ({where})" +
+                                    (Active.Scratch ? $" GFDIAG hero-scratch war-begin career={Active.Career} shape={Active.Shape}" : ""));
         }
         catch (Exception e)
         {
@@ -347,7 +357,8 @@ static class SidScope
         try
         {
             var own = prop != null ? prop.SID : com != null ? com.SID : 0;
-            var h = HeroAlias.FindMod(own);
+            // 从零的英雄不进：它没有 base，换成 0 会让手部节点名落进 101 分支（HeroHandSkinCtrl.Init：SID 0 -> hero_fpp_101_A）
+            var h = HeroAlias.FindClone(own);
             if (h == null) return null;
             var st = new State { Prop = prop, Own = own };
             if (prop != null && prop.SID == own) prop.SID = h.Base;
@@ -389,7 +400,7 @@ static class SetHeroCtrlScopePatch
         __state = SidScope.Enter(playerobj?.playerProp, playerobj, null, "SetHeroCtrl");
 
     // 兜底：创建本地英雄时抛异常会让后面的初始化全部跳过，玩家卡在局内（鼠标焦点、Esc 菜单都坏）。mod 英雄时记下异常并吞掉，让调用方继续往下走。
-    static Exception Finalizer(Exception __exception, SidScope.State __state)
+    static Exception Finalizer(Exception __exception, SidScope.State __state, NewPlayerObject playerobj)
     {
         SidScope.Leave(__state);
         if (__state != null)
@@ -398,6 +409,16 @@ static class SetHeroCtrlScopePatch
             if (__exception != null)
             {
                 Plugin.L.LogError($"GFDIAG SetHeroCtrl-exception（mod 英雄 {__state.Own}，已吞掉，后续初始化可能不完整）: {__exception}");
+                return null;
+            }
+        }
+        else if (__exception != null)
+        {
+            int sid = 0;
+            try { sid = playerobj?.playerProp?.SID ?? 0; } catch { }
+            if (HeroScratch.Find(sid) != null)
+            {
+                Plugin.L.LogError($"GFDIAG hero-scratch SetHeroCtrl-exception（mod 英雄 {sid}，已吞掉，后续初始化可能不完整）: {__exception}");
                 return null;
             }
         }

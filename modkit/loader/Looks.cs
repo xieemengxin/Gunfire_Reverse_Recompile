@@ -669,7 +669,7 @@ static class LookResourcePatches
     [HarmonyPrefix, HarmonyPatch(nameof(GameCoder.Engine.DYResourceManager.LoadSubSpriteInAtlas))]
     static bool AtlasPrefix(string __0, ref Sprite __result)
     {
-        var sprite = Looks.IconFor(__0);
+        var sprite = Looks.IconFor(__0) ?? ModIcons.For(__0);
         if (sprite == null) return true;
         __result = sprite;
         return false;
@@ -678,7 +678,7 @@ static class LookResourcePatches
     [HarmonyPrefix, HarmonyPatch(nameof(GameCoder.Engine.DYResourceManager.LoadSubSprite))]
     static bool SubSpritePrefix(string __0, string __1, ref Sprite __result)
     {
-        var sprite = Looks.IconFor(__1) ?? Looks.IconFor(__0);
+        var sprite = Looks.IconFor(__1) ?? Looks.IconFor(__0) ?? ModIcons.For(__1) ?? ModIcons.For(__0);
         if (sprite == null) return true;
         __result = sprite;
         return false;
@@ -703,6 +703,7 @@ static class IconTablePatch
     static void Inject(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.icondataclass> table)
     {
         if (!Plugin.Active || table == null) return;
+        ModIcons.Inject(table);          // @skill 与从零英雄的图标行
         try
         {
             Looks.EnsureRegistered();

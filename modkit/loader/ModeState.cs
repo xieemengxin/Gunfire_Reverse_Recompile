@@ -132,13 +132,23 @@ static class ModeState
     /// <summary>形态的进出表现：没有技能对象，只做不需要技能对象的步骤（收枪 / 抬枪直接调 HeroMotionCtrl，FOV、顿帧、起跳）。</summary>
     static void Steps(string ev)
     {
-        if (currentRow == null || !currentRow.Show.TryGetValue(ev, out var list)) return;
-        foreach (var st in list)
+        var hand = false;
+        if (currentRow != null && currentRow.Show.TryGetValue(ev, out var list))
+            foreach (var st in list)
+            {
+                var delay = (float)st.Delay;
+                if (delay > 0) SkillTicker.Later(delay, () => StepRunner.DoStatic(st, "mode-" + ev));
+                else StepRunner.DoStatic(st, "mode-" + ev);
+                if (ev == "enter" && st.Do == "weapon_down") Holstered = true;
+                if (st.Do == "hand_anim") hand = true;
+            }
+
+        // 形态的进出没写 hand_anim：技能手直接切到形态待机 / 缺省状态（自带技能手的英雄才有效果）
+        if (!hand && currentRow != null)
         {
-            var delay = (float)st.Delay;
-            if (delay > 0) SkillTicker.Later(delay, () => StepRunner.DoStatic(st, "mode-" + ev));
-            else StepRunner.DoStatic(st, "mode-" + ev);
-            if (ev == "enter" && st.Do == "weapon_down") Holstered = true;
+            var m = HeroWar.Active?.Model;
+            var target = ev == "enter" ? m?.HandFormIdle : m?.HandDefault;
+            if (target != null) HandAnim.Play(target, 0.15f, "mode-" + ev + "-auto");
         }
     }
 
@@ -148,7 +158,11 @@ static class ModeState
         ApplyForbid();
     }
 
-    public static void Clear(string why) => Set(null, why);
+    public static void Clear(string why)
+    {
+        Set(null, why);
+        HandAnim.Reset(why);         // 死亡 / 复活 / 换关：技能手回到缺省状态（不淡入）
+    }
 }
 
 /// <summary>不依赖技能对象的表现步骤（形态进出用）。</summary>
@@ -173,6 +187,9 @@ static class StepRunner
                     FovTween.To((float)N(st, "delta", 8), (float)N(st, "time", 0.1));
                     var back = (float)N(st, "back", 0);
                     SkillTicker.Later((float)N(st, "time", 0.1) + (back > 0 ? back : 0.3f), () => FovTween.Release(0.15f));
+                    break;
+                case "hand_anim":
+                    HandAnim.Play(st.Str.TryGetValue("state", out var hs) ? hs : "", (float)N(st, "fade", 0.08), where);
                     break;
                 case "hitstop":
                     SkillDiag.Log("mode-step-skip-hitstop", $"mode step-skip do=hitstop at={where} (needs a skill object)", 3);
@@ -205,6 +222,14 @@ static class InputGate
 
     static bool Decide(string action, bool isUp)
     {
+        // 从零的英雄没有原版 E / Q / 单位技能的输入对象（OCPlayerBase 的 PlayerSkillAttInfo / ThrowAttInfo / PlayerUnitSkillInfo 为空），原版入口一律不进
+        if ((action == "active" || action == "grenade" || action == "unit") && HeroScratch.LocalActive)
+        {
+            HeroScratch.Diag("gate-" + action, $"vanilla {action} {(isUp ? "up" : "down")} blocked (hero has no original input object)", 3);
+            if (isUp) press.Remove(action);
+            return false;
+        }
+
         if (!SkillInput.Overriding) return true;
         bool allow;
         string src;
@@ -313,6 +338,7 @@ static class HudHide
 
     static bool Uses(HeroRow hero, string key)
     {
+        if (hero.Scratch) return true;                  // 从零的英雄没有原版 E / Q（输入对象为空），原版 HUD 一律隐藏
         if (hero.Keys.ContainsKey(key)) return true;
         foreach (var m in hero.Modes)
         {

@@ -100,7 +100,7 @@ static class ModSkills
 
     static bool OwnedRow(DataHelper.attackdataclass r) => r != null && ownRowObjects.Contains(r.Pointer);
 
-    public static void InjectAttackRows(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.attackdataclass> table, string source)
+    public static void InjectAttackRows(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.attackdataclass> table, string source, Func<int, bool> only = null)
     {
         if (!Plugin.Active || table == null || Rows.Count == 0) return;
         try
@@ -109,6 +109,7 @@ static class ModSkills
             var added = 0;
             foreach (var row in Rows.Values)
             {
+                if (only != null && !only(row.Sid)) continue;
                 if (table.ContainsKey(row.Sid))
                 {
                     // 表里已有这一行：是我们自己先前补的就跳过；否则是游戏的行（技能号被游戏占用），mod 技能的图标 / 说明 / 禁止规则会用游戏的
@@ -175,7 +176,7 @@ static class ModSkills
         r.SecondaryPerformCD = 0;
         r.AttackSpeedRatio = 0;
         r.SkillDis = 0;
-        r.IconID = 0;
+        r.IconID = ModIcons.SkillIconId(row.Sid);    // icondata 里有这一行（ModIcons）：选人界面 / 背包技能页按它取图标，缺行空引用
         r.SyncPerformCnt = 0;
         r.PerformType = "";
         r.PassRule = new Il2CppSystem.Collections.Generic.List<int>();
@@ -317,7 +318,7 @@ sealed class SkillRun
 
     readonly List<(float At, SkillStep Step, string Where)> later = new();
     readonly Dictionary<int, int> hits = new();
-    bool weaponDown, fovUsed, jumpUsed;
+    bool weaponDown, fovUsed, jumpUsed, handUsed;
     float? savedGravity;           // 悬停节点（Timer hover）改过本机重力：节点结束 / 技能结束时还原
     bool hovering;
     public Vector3? LastDashDir;   // 最近一次 JumpAttack 的方向（DirectPos facing="dash" 用）
@@ -1024,6 +1025,9 @@ sealed class SkillRun
                     try { CActionBase.SetAnimatorSpeedRecover(Skill, hsScale, hsTime, 1f, GO_ENUM.TARGET_TYPE.Vit); }
                     catch (Exception e) { SkillDiag.Log($"skill-hitstop-vit-{Row.Sid}", $"skill hitstop vit-skip sid={Row.Sid}: {e.Message}", 3); }
                     break;
+                case "hand_anim":
+                    if (Ctrl && HandAnim.Play(st.Str.TryGetValue("state", out var hs) ? hs : "", (float)N(st, "fade", 0.08), $"skill{Row.Sid}-{where}")) handUsed = true;
+                    break;
                 case "jump":
                     var motor = CharacterMotionManager.HMMJS;
                     if (motor != null) motor.SetJumperHeight((float)N(st, "height", 2));
@@ -1083,6 +1087,8 @@ sealed class SkillRun
             ForbidMove(false, "finish:" + why);                // 任何结束路径都把移动输入还给玩家
             if (Ctrl && weaponDown && !ModeState.Holstered) CActionBase.AllWeaponUp(Skill, 20f, false);
             if (fovUsed) FovTween.Release(0.15f);
+            // 技能手：正常结束时以作者的时间线为准（一次性状态在 controller 里按 exit time 回形态待机）；被打断 / 超时 / 离开战斗时复位
+            if (handUsed && why != "end") HandAnim.Settle($"skill{Row.Sid}-{why}");
             if (jumpUsed) SkillTicker.Later(0.6f, ResetJump);
             if (savedGravity != null) Hover(false, -1);
             if (AimIndicator.MarkOwner == this) AimIndicator.EndMark(this, "skill-" + why);

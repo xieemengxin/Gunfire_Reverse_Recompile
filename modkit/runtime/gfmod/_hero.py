@@ -33,6 +33,26 @@ g_DiagCount = {}     # 诊断日志每个键最多写几次（GFDIAG 关键字�
 DIAG_MAX = 20
 g_Own = set()        # 本模块登记过的英雄 SID（重复 apply 时认得出是自己的）
 
+# ---- 从零的英雄（@hero 不写 base）：自己的 SID / Career / 模型号，不借任何原版英雄。依据见 modkit/docs/hero_from_scratch.md ----
+SHAPE_OFFSET = 10000                 # 模型号缺省 = SID + 10000（10500–10999；SDK / 运行时 / 加载器三处同值）
+SHAPE_MIN, SHAPE_MAX = 8000, 49999   # 原版 modeldata 最大 7065，怪物 mod 模型号 50010 起；网络里 Shape 是 2 字节
+CAREER_MIN, CAREER_MAX = 500, 65535  # Career 不进网络包；原版 101–150、201
+SCRATCH_PERFORMS = (1310, 4249)      # 全体英雄都带：冲刺（PF_SHIFT）与英雄通用被动
+SCRATCH_START_WEAPON = 1202          # 熔炉
+SCRATCH_MODEL_TEMPLATE = 1001        # cl_modeldefine.g_ModelDefine 照抄哪个英雄模型号的碰撞 / 寻路定义（原版 23 个英雄模型同值）
+RECORD_HERO = 205                    # 近期战绩里无 base 的 mod 英雄记成 DEFAULT_HERO（卸载 mod 后按英雄号查表不出错）
+SLOT_NAMES = ('Career', 'Throw')     # 无 base 英雄必须声明的展示技能位（客户端选人 / 技能面板按这两个键取表行）
+# 属性模板：键集合与缺省值照原版 205（cl_hero/pc/h205.py），作者用 attrs= 覆盖。SDK 的 gfmod_sdk.build.SCRATCH_BASE_ATTR 同值（测试断言）
+SCRATCH_BASE_ATTR = {
+    'HPMax': 6500, 'RHP': 0, 'ArmorMax': 0, 'ShieldMax': 6500, 'RShield': 10, 'ShieldRecoverTime': 300, 'AccuracyProb': 0,
+    'StruckIgnoreFrame': 0, 'DefKnockBack': 0, 'KnockBackFrame': 0, 'DefThump': 0, 'ThumpFrame': 0, 'Att': 0, 'MoveSpeed': 500,
+    'AttSpeed': 0, 'Toughness': 0, 'TurnSpeed': 0, 'TurnThresholdAngle': 0, 'TurnInterval': 0, 'AdsorbDis': 500, 'HardEff': 0,
+    'SaveTime': 300, 'DodgeProb': 0, 'IntervalTime': 0, 'EnergyMax': 0, 'REnergy': 0, 'SpecialMHPWeight': 0, 'MaxDeviceEnergy': 0,
+    'RDeviceEnergy': 0,
+}
+DEFEND_TRENDS = {'shield': 1, 'armor': 2, 'none': 0}   # cl_cscommondef/cs_fight.py:415-417；客户端 herodata.DefendTrend 同值
+g_Models = set()     # 本模块登记过的模型号（cl_modeldefine.g_ModelDefine 里自己写的键）
+
 
 def _a():
     from . import _apply
@@ -70,9 +90,102 @@ def decl_of(sid):
 
 
 def base_of(sid):
-    # mod 英雄的 base（原版英雄 SID）；不是 mod 英雄返回 None
+    # mod 英雄的 base（原版英雄 SID）；不是 mod 英雄、或是无 base 的英雄返回 None
     dDecl = decl_of(sid)
     return dDecl['base'] if dDecl is not None else None
+
+
+def is_scratch_decl(decl):
+    return decl.get('base') is None
+
+
+def is_scratch(sid):
+    # 从零的 mod 英雄（声明里没有 base）
+    dDecl = decl_of(sid)
+    return dDecl is not None and is_scratch_decl(dDecl)
+
+
+def career_of(decl):
+    iCareer = (decl.get('meta') or {}).get('career')
+    return decl['sid'] if iCareer is None else iCareer
+
+
+def shape_of(decl):
+    iShape = (decl.get('meta') or {}).get('shape')
+    return decl['sid'] + SHAPE_OFFSET if iShape is None else iShape
+
+
+def _model_define():
+    return _a()._game('cl_modeldefine')
+
+
+def _check_scratch(oPkg, decl):
+    # 无 base 英雄的声明校验（只读，不写表）
+    sid = decl['sid']
+    dMeta = decl['meta']
+    if dMeta.get('skills') or dMeta.get('replace'):
+        raise ValueError('hero %d: skills= / replace= replace skills of a base hero; a hero without base declares its own skills '
+                         '(extra_skills / modes / keys / slots)' % sid)
+    iCareer = career_of(decl)
+    if not _is_int(iCareer) or not (CAREER_MIN <= iCareer <= CAREER_MAX):
+        raise ValueError('hero %d: career %r out of range %d-%d' % (sid, iCareer, CAREER_MIN, CAREER_MAX))
+    dCareer2Hero = getattr(oPkg, 'g_HeroCareer2Hero', {}) or {}
+    if iCareer in dCareer2Hero and any(x not in g_Own and not is_mod_hero(x) for x in dCareer2Hero[iCareer]):
+        raise ValueError('hero %d: career %d is already used by a game hero' % (sid, iCareer))
+    for dOther in _registry.declarations('hero'):
+        if dOther is not decl and dOther['sid'] != sid and is_scratch_decl(dOther) and career_of(dOther) == iCareer:
+            raise ValueError('hero %d: career %d is also used by mod hero %d' % (sid, iCareer, dOther['sid']))
+    iShape = shape_of(decl)
+    if not _is_int(iShape) or not (SHAPE_MIN <= iShape <= SHAPE_MAX):
+        raise ValueError('hero %d: shape %r out of range %d-%d' % (sid, iShape, SHAPE_MIN, SHAPE_MAX))
+    dDefine = _model_define().g_ModelDefine
+    if iShape in dDefine and iShape not in g_Models:
+        raise ValueError('hero %d: model number %d is already used by the game' % (sid, iShape))
+    if SCRATCH_MODEL_TEMPLATE not in dDefine:
+        raise ValueError('hero %d: hero model definition %d missing in cl_modeldefine (game version changed?)' % (sid, SCRATCH_MODEL_TEMPLATE))
+    for dOther in _registry.declarations('hero'):
+        if dOther is not decl and dOther['sid'] != sid and is_scratch_decl(dOther) and shape_of(dOther) == iShape:
+            raise ValueError('hero %d: model number %d is also used by mod hero %d' % (sid, iShape, dOther['sid']))
+    dSlots = dMeta.get('slots')
+    if not isinstance(dSlots, dict) or set(dSlots) != set(SLOT_NAMES):
+        raise ValueError('hero %d: a hero without base must declare slots={"Career": @skill sid, "Throw": @skill sid} '
+                         '(the client\'s hero panels read both)' % sid)
+    for sSlot in SLOT_NAMES:
+        if not _is_int(dSlots[sSlot]) or _skill.find_decl(dSlots[sSlot]) is None:
+            raise ValueError('hero %d: slots[%r] = %r must be a @skill sid' % (sid, sSlot, dSlots[sSlot]))
+    dAttrs = dMeta.get('attrs') or {}
+    if not isinstance(dAttrs, dict) or any(not isinstance(k, str) or isinstance(v, bool) or not isinstance(v, (int, float))
+                                           for k, v in dAttrs.items()):
+        raise ValueError('hero %d: attrs must be {attribute name: number}' % sid)
+    if dMeta.get('defend', 'shield') not in DEFEND_TRENDS:
+        raise ValueError('hero %d: defend must be one of %s' % (sid, '/'.join(sorted(DEFEND_TRENDS))))
+    lCareerSkills = dMeta.get('career_skills') or []
+    if not isinstance(lCareerSkills, (list, tuple)) or any(not _is_int(x) or _skill.find_decl(x) is None for x in lCareerSkills):
+        raise ValueError('hero %d: career_skills must be a list of @skill sids' % sid)
+    if 'm_BaseAttr' in decl['cls'].__dict__:
+        raise ValueError('hero %d: a hero without base sets its attributes with attrs=, not m_BaseAttr' % sid)
+
+
+def _scratch_body(decl):
+    # 无 base 英雄的数据类缺省值（基类 CBaseHeroData 缺 m_InitWeapon / m_StateUseTransFactor，其余缺省值也不能用）
+    dMeta = decl['meta']
+    dAttr = copy.deepcopy(SCRATCH_BASE_ATTR)
+    dAttr.update(dMeta.get('attrs') or {})
+    dSlots = dMeta['slots']
+    lList = list(SCRATCH_PERFORMS)
+    for sSlot in SLOT_NAMES:
+        if dSlots[sSlot] not in lList:
+            lList.append(dSlots[sSlot])
+    return {
+        'm_HeroName': 'hero%d' % decl['sid'], 'm_Shape': shape_of(decl), 'm_Career': career_of(decl),
+        'm_InitGrade': 0, 'm_MaxGrade': 0, 'm_GradeInfo': {}, 'm_AttPerform': 0,
+        'm_DefendTrend': DEFEND_TRENDS[dMeta.get('defend', 'shield')],
+        'm_InitWeapon': SCRATCH_START_WEAPON,
+        'm_PerformList': tuple(lList),
+        # 逻辑层只给 Career 位：遗物 5865 / 幸存者模式等不判空地读 GetCareerPerform().m_SID；Throw 位不给（遗物 5762 要 CalAttr('BulletSID')，@skill 没有）
+        'm_HeroPerform': {'Career': dSlots['Career']},
+        'm_BaseAttr': dAttr, 'm_CustomConArgs': {}, 'm_StateUseTransFactor': (),
+    }
 
 
 def _check_range(sid):
@@ -86,6 +199,9 @@ def _check_free(oPkg, sid):
 
 
 def _base_cls(oPkg, decl):
+    if is_scratch_decl(decl):
+        _check_scratch(oPkg, decl)
+        return _a()._game('cl_hero').CBaseHeroData
     iBase = decl['base']
     if _is_int(iBase) and (iBase in g_Own or is_mod_hero(iBase)):
         raise ValueError('hero %d: base %r is itself a mod hero; use a game hero as base' % (decl['sid'], iBase))
@@ -177,15 +293,19 @@ def build(decl):
     if decl.get('built') and decl.get('built_key') == tKey:
         return decl['built']
     oAuthor = decl['cls']
-    dBody = {}
+    bScratch = is_scratch_decl(decl)
+    dBody = _scratch_body(decl) if bScratch else {}
     for k, v in oAuthor.__dict__.items():
         if k in A.SKIP_ATTRS or (k.startswith('__') and k.endswith('__')):
             continue
         if k in FORBIDDEN_ATTRS:
+            if bScratch:
+                raise ValueError('hero %d: %s cannot be set in the class body (use career= / shape= on @hero)' % (sid, k))
             raise ValueError('hero %d: %s cannot be set (a mod hero keeps its base hero\'s %s)'
                              % (sid, k, 'model' if k == 'm_Shape' else 'career' if k == 'm_Career' else 'sid'))
-        if isinstance(v, dict) and isinstance(getattr(oBase, k, None), dict):
-            v = A._merge(getattr(oBase, k), v)
+        oDefault = dBody[k] if bScratch and k in dBody else getattr(oBase, k, None)
+        if isinstance(v, dict) and isinstance(oDefault, dict):
+            v = A._merge(oDefault, v)
         else:
             v = copy.deepcopy(v)
         dBody[k] = v
@@ -306,6 +426,8 @@ def build(decl):
     sName = A._pick_name(dMeta.get('name'))
     if sName is not None:
         dBody['m_HeroName'] = sName
+    if bScratch:
+        decl['career_skills'] = list(dMeta.get('career_skills') or [])
     dBody['__module__'] = HERO_MODULE % (A._platform_name(), sid)
     oCls = type('CHeroData', (oBase,), dBody)
     decl['built'] = oCls
@@ -335,8 +457,10 @@ def apply_hero(decl):
     _tables.set_item(P, 'g_PutHero', sid, 1)
     _tables.add_member(P, 'g_InternalPutHero', sid)
     _tables.set_item(P, 'g_FormalPutHero', sid, 1)
-    # 与 base 同 Career：觉醒 / 祝福 / 升华按 Career 归属，所以克隆英雄自动继承
+    # 与 base 同 Career：觉醒 / 祝福 / 升华按 Career 归属，所以克隆英雄自动继承；无 base 英雄是自己的 Career（这些表里没有它 = 没有专属觉醒 / 祝福 / 套装）
     _tables.add_to_group(P, 'g_HeroCareer2Hero', oCls.m_Career, sid)
+    if is_scratch_decl(decl):
+        _apply_scratch_tables(P, decl, oCls)
     dReplaced = decl.get('replaced') or {}
     dMap = decl.get('skill_map') or {}
     for sTable in ('g_Hero2HeroCareer', 'g_Hero2HeroThrow'):
@@ -368,6 +492,23 @@ def apply_hero(decl):
     g_Own.add(sid)
 
 
+def _apply_scratch_tables(P, decl, oCls):
+    # 无 base 英雄：按英雄 SID 取的两张"全部技能"表缺键就 KeyError（cl_action CommonChange*PerformAttr、UpdatePerformCD 定时器、
+    # bulletchange BulletChangeThrowInfiniteFire），写空列表或自己的"职业技能"；碰撞胶囊 / 寻路按模型号取（cl_modeldefine）
+    sid = decl['sid']
+    lCareer = list(decl.get('career_skills') or [])
+    _tables.set_item(P, 'g_Hero2HeroCareer', sid, lCareer)
+    _tables.set_item(P, 'g_Hero2HeroThrow', sid, [])
+    if lCareer:
+        _tables.set_item(P, 'g_Hero2SpecialCareer', sid, list(lCareer))
+    oDefine = _model_define()
+    iShape = oCls.m_Shape
+    _tables.set_item(oDefine, 'g_ModelDefine', iShape, copy.deepcopy(oDefine.g_ModelDefine[SCRATCH_MODEL_TEMPLATE]))
+    g_Models.add(iShape)
+    diag('hero-scratch-register', 'sid=%d career=%d shape=%d perform_list=%r hero_perform=%r career_skills=%r init_weapon=%r' % (
+        sid, oCls.m_Career, iShape, tuple(oCls.m_PerformList), oCls.m_HeroPerform, lCareer, oCls.m_InitWeapon))
+
+
 def _drop_cache():
     # 数据类对象换了：游戏按 SID 缓存的实例（cl_hero.g_HeroMoudleObj）要丢掉，下次取时重新实例化
     oHero = _a()._game('cl_hero')
@@ -388,7 +529,9 @@ def inspect_hero(sid):
     if oData is None:
         return dInfo
     dInfo['name'] = oData.m_HeroName
-    dInfo['base'] = oData.__class__.__mro__[1].m_SID
+    dDecl = decl_of(sid)
+    dInfo['scratch'] = dDecl is not None and is_scratch_decl(dDecl)
+    dInfo['base'] = None if dInfo['scratch'] else oData.__class__.__mro__[1].m_SID
     dInfo['career'] = oData.m_Career
     dInfo['shape'] = oData.m_Shape
     dInfo['init_weapon'] = oData.m_InitWeapon
@@ -401,6 +544,8 @@ def inspect_hero(sid):
     dInfo['listed'] = sid in oPut.GetAllPutHero() if hasattr(oPut, 'GetAllPutHero') else None
     dInfo['career_heroes'] = list(P.g_HeroCareer2Hero.get(oData.m_Career, []))
     dInfo['throw_list'] = list(P.g_Hero2HeroThrow.get(sid, []))
+    dInfo['career_list'] = list(P.g_Hero2HeroCareer[sid]) if sid in P.g_Hero2HeroCareer else None
+    dInfo['model_define'] = oData.m_Shape in _model_define().g_ModelDefine
     dInfo['dlc'] = sid in (A._game('cl_dlcdata').GetHero2Dlc() if _has('cl_dlcdata') else {})
     return dInfo
 
@@ -416,7 +561,15 @@ def _has(sName):
 # ---- 局内：数据类换入、客户端 SID、战报 / 存档点 / 开局武器 ----
 
 def _init_hero(orig, self, iHeroGrade, iPlayerGrade, iHeroSID):
-    # 局内英雄对象用 base 的 SID（专属机制、按 SID 的表都按 base 走），读数据时换进 mod 英雄的数据类
+    # 局内英雄对象用 base 的 SID（专属机制、按 SID 的表都按 base 走），读数据时换进 mod 英雄的数据类。
+    # 无 base 的英雄：局内 m_SID 就是自己的号（按英雄号写死的比较全不命中 = 普通英雄），只需先记下 m_ModHero
+    if is_scratch(iHeroSID):
+        self.m_ModHero = iHeroSID
+        oRet = orig(self, iHeroGrade, iPlayerGrade, iHeroSID)
+        diag('hero-scratch-init', 'mod=%d logic_sid=%s career=%s shape=%s perform_list=%r hero_perform=%r' % (
+            iHeroSID, getattr(self, 'm_SID', None), getattr(self, 'm_Career', None), getattr(self, 'm_Shape', None),
+            tuple(getattr(self, 'm_PerformList', ())), getattr(self, 'm_HeroPerform', None)))
+        return oRet
     iBase = base_of(iHeroSID)
     if iBase is None:
         return orig(self, iHeroGrade, iPlayerGrade, iHeroSID)
@@ -602,7 +755,9 @@ def _player_hero_data(orig, self, iHero, *args, **kwargs):
 
 
 def hero_for_record(iHero):
-    # 近期战绩里的英雄：mod 英雄换成它的 base（卸载后客户端按它查英雄不会出错）
+    # 近期战绩里的英雄：mod 英雄换成它的 base（卸载后客户端按它查英雄不会出错）；无 base 的换成 RECORD_HERO（205）
+    if is_scratch(iHero):
+        return RECORD_HERO
     iBase = base_of(iHero)
     return iHero if iBase is None else iBase
 
@@ -617,8 +772,8 @@ def shell_blocked(oHero, iSID):
     if not iMod:
         return None
     dDecl = decl_of(iMod)
-    if dDecl is None:
-        return None
+    if dDecl is None or is_scratch_decl(dDecl):
+        return None                          # 无 base 的英雄没有外壳：m_HeroPerform['Career'] 是它自己的 @skill
     dPerform = getattr(oHero, 'm_HeroPerform', None) or {}
     from . import _mode
     bInMode = bool(dDecl.get('modes_resolved')) and _mode.mode_of(oHero) is not None
@@ -641,8 +796,75 @@ def _use_perform(orig, oAttack, pfobj, dData, *args, **kwargs):
     return orig(oAttack, pfobj, dData, *args, **kwargs)
 
 
+# ---- 不判空就读英雄 Career / Throw 技能的三处（CL 里确认的全部，见 modkit/docs/hero_from_scratch.md）：对任何没有该技能的英雄都安全 ----
+class _PerformStub(object):
+    # 只有 m_SID 的技能替身（幸存者模式选奖励时暂停 / 恢复"职业技能"冷却用）
+    def __init__(self, iSID):
+        self.m_SID = iSID
+
+
+def _guard_career_check(orig, oListener, oEventCB, *args, **kwargs):
+    # cl_evcon.CheckFromCareerPerform：oListener.GetCareerPerform().m_SID（遗物 5865"殊途同归"等，放任何技能都触发）
+    fn = getattr(oListener, 'GetCareerPerform', None)
+    if fn is not None and fn() is None:
+        diag('hero-scratch-guard', 'CheckFromCareerPerform listener=%s has no career perform -> False' % getattr(oListener, 'm_ID', '?'))
+        return False
+    return orig(oListener, oEventCB, *args, **kwargs)
+
+
+def _guard_bullet_wield(orig, oWarrior, oEventCB, *args, **kwargs):
+    # cl_evact.PassiveCBChangeBulletWieldType：oWarrior.GetThrowPerform().CalAttr('BulletSID')（遗物 5762"子弹银行"，捡弹药时）
+    fn = getattr(oWarrior, 'GetThrowPerform', None)
+    if fn is not None and fn() is None:
+        diag('hero-scratch-guard', 'PassiveCBChangeBulletWieldType warrior=%s has no throw perform -> skip' % getattr(oWarrior, 'm_ID', '?'))
+        return None
+    return orig(oWarrior, oEventCB, *args, **kwargs)
+
+
+def _guard_survivor(orig, self, oHero, *args, **kwargs):
+    # 幸存者模式 CSurvivorElement.Open/CloseChooseReward：oHero.GetCareerPerform().m_SID（暂停 / 恢复职业技能冷却）
+    fn = getattr(oHero, 'GetCareerPerform', None)
+    if fn is None or fn() is not None:
+        return orig(self, oHero, *args, **kwargs)
+    diag('hero-scratch-guard', 'survivor choose-reward hero=%s has no career perform -> stand-in %d' % (getattr(oHero, 'm_ID', '?'), SCRATCH_PERFORMS[0]))
+    oHero.GetCareerPerform = lambda: _PerformStub(SCRATCH_PERFORMS[0])
+    try:
+        return orig(self, oHero, *args, **kwargs)
+    finally:
+        oHero.__dict__.pop('GetCareerPerform', None)
+
+
+NULL_GUARDS = (
+    ('cl_evcon', 'CheckFromCareerPerform', _guard_career_check),
+    ('cl_evact', 'PassiveCBChangeBulletWieldType', _guard_bullet_wield),
+    ('cl_evact.ev_passive', 'PassiveCBChangeBulletWieldType', _guard_bullet_wield),
+    ('cl_warmgr.survivorelement', 'CSurvivorElement.OpenChooseReward', _guard_survivor),
+    ('cl_warmgr.survivorelement', 'CSurvivorElement.CloseChooseReward', _guard_survivor),
+)
+
+
+def _resolvable(sModule, sAttr):
+    try:
+        oOwner = importlib.import_module(sModule)
+    except ImportError:
+        return False
+    for sPart in sAttr.split('.'):
+        if not hasattr(oOwner, sPart):
+            return False
+        oOwner = getattr(oOwner, sPart)
+    return True
+
+
+def install_null_guards():
+    from . import _hooks
+    for sModule, sAttr, fn in NULL_GUARDS:
+        if _resolvable(sModule, sAttr):          # 游戏版本不同 / 测试的假游戏里没有这个模块就跳过
+            _hooks.wrap(sModule, sAttr)(fn)
+
+
 def install():
     from . import _hooks
+    install_null_guards()
     _hooks.wrap('cl_war', 'UsePerform')(_use_perform)
     _hooks.wrap('cl_hero', 'CBaseHero.InitHero')(_init_hero)
     _hooks.wrap('cl_hero', 'CBaseHero.GetInitWeaponSID')(_init_weapon_sid)

@@ -17,7 +17,8 @@ _WEAPON_PARAMS = ("sid", "base", "name", "desc", "skills", "effects", "model", "
 _ATTACK_PARAMS = ("sid", "base", "name")
 _PATCH_PARAMS = ("sid", "name", "desc", "skills", "effects")
 _MONSTER_PARAMS = ("sid", "base", "name", "model")
-_HERO_PARAMS = ("sid", "base", "name", "desc", "skills", "start_weapon", "extra_skills", "replace", "modes", "keys")
+_HERO_PARAMS = ("sid", "base", "name", "desc", "skills", "start_weapon", "extra_skills", "replace", "modes", "keys",
+                "career", "shape", "model", "slots", "attrs", "defend", "career_skills")   # 与运行时 gfmod.hero 的参数次序相同
 _MODE_PARAMS = ("id", "enter", "keys", "exit_key", "forbid", "show")   # 与运行时 gfmod.mode 的参数次序相同
 _LEVEL_PARAMS = ("id", "map", "rooms", "layer", "slot", "weight", "exclusive", "like", "info", "topology", "name", "insert_before")
 _GAME_MAP_PARAMS = ("id", "dir")
@@ -253,7 +254,8 @@ def _attack(call, cls, path, lineno):
 
 
 def _hero(call, cls, path, lineno):
-    args = _parse_args("hero", _HERO_PARAMS, ("sid", "base", "name"), call, path, lineno)
+    args = _parse_args("hero", _HERO_PARAMS, ("sid", "name"), call, path, lineno)
+    scratch = args.get("base") is None          # 不写 base：从零的英雄（docs/hero_from_scratch.md）
     desc = args.get("desc")
     skills = args.get("skills")
     if skills is not None:
@@ -295,11 +297,25 @@ def _hero(call, cls, path, lineno):
     for item in cls.body:
         if (isinstance(item, ast.Assign) and len(item.targets) == 1 and isinstance(item.targets[0], ast.Name)
                 and item.targets[0].id in ("m_SID", "m_Shape", "m_Career")):
+            if scratch:
+                raise DeclarationError(path, item.lineno, "hero 不能在类体里设置 %s（用 @hero 的 career= / shape=）" % item.targets[0].id)
             raise DeclarationError(path, item.lineno, "hero 不能设置 %s（模型与职业沿用 base 英雄）" % item.targets[0].id)
+        if (scratch and isinstance(item, ast.Assign) and len(item.targets) == 1 and isinstance(item.targets[0], ast.Name)
+                and item.targets[0].id == "m_BaseAttr"):
+            raise DeclarationError(path, item.lineno, "没有 base 的 hero 用 attrs= 设置属性，不要在类体里写 m_BaseAttr")
+    extra_fields = {}
+    if scratch:
+        extra_fields = _scratch_fields(args, path, lineno)
+    else:
+        for k in ("career", "shape", "model", "slots", "attrs", "career_skills"):
+            if args.get(k) is not None:
+                raise DeclarationError(path, lineno, "hero 的 %s 只对没有 base 的英雄有意义（写了 base 的英雄沿用 base 的模型、职业与属性）" % k)
+        if args.get("defend", "shield") != "shield":
+            raise DeclarationError(path, lineno, "hero 的 defend 只对没有 base 的英雄有意义")
     return {
         "kind": "hero",
         "sid": args["sid"],
-        "base": args["base"],
+        "base": args.get("base"),
         "name": _text_map(args["name"], path, lineno, "name"),
         "desc": {} if desc is None else _text_map(desc, path, lineno, "desc"),
         "skills": {} if skills is None else dict(skills),
@@ -310,7 +326,39 @@ def _hero(call, cls, path, lineno):
         "replace": {} if replace is None else dict(replace),
         "class_name": cls.name,
         "lineno": lineno,
+        **extra_fields,
     }
+
+
+SCRATCH_SLOTS = ("Career", "Throw")       # 无 base 英雄必填的展示技能位（运行时 _hero.SLOT_NAMES 同值）
+DEFEND_TRENDS = {"shield": 1, "armor": 2, "none": 0}   # 运行时 _hero.DEFEND_TRENDS 同值
+
+
+def _scratch_fields(args, path, lineno):
+    if args.get("skills") or args.get("replace"):
+        raise DeclarationError(path, lineno, "没有 base 的 hero 不能用 skills= / replace=（它们是换 base 英雄的技能位）；技能用 extra_skills / modes / keys / slots")
+    slots = args.get("slots")
+    if not isinstance(slots, dict) or set(slots) != set(SCRATCH_SLOTS) or not all(_is_int(v) for v in slots.values()):
+        raise DeclarationError(path, lineno, '没有 base 的 hero 必须写 slots={"Career": @skill 的 SID, "Throw": @skill 的 SID}'
+                                             "（客户端选人 / 技能面板按这两个位取技能表行）")
+    for k in ("career", "shape"):
+        if args.get(k) is not None and not _is_int(args[k]):
+            raise DeclarationError(path, lineno, "hero 的 %s 必须是整数" % k)
+    attrs = args.get("attrs")
+    if attrs is not None and (not isinstance(attrs, dict) or not all(isinstance(k, str) and not isinstance(v, bool) and isinstance(v, (int, float))
+                                                                     for k, v in attrs.items())):
+        raise DeclarationError(path, lineno, "hero 的 attrs 必须是 {属性名: 数字}")
+    defend = args.get("defend", "shield")
+    if defend not in DEFEND_TRENDS:
+        raise DeclarationError(path, lineno, "hero 的 defend 必须是 %s 之一" % " / ".join(sorted(DEFEND_TRENDS)))
+    cs = args.get("career_skills")
+    if cs is not None and (not isinstance(cs, (list, tuple)) or not all(_is_int(x) for x in cs)):
+        raise DeclarationError(path, lineno, "hero 的 career_skills 必须是 @skill SID 的列表")
+    model = args.get("model")
+    if model is not None and (not isinstance(model, str) or not model):
+        raise DeclarationError(path, lineno, "hero 的 model 必须是模型目录（相对 mod 根的路径字符串）")
+    return {"career": args.get("career"), "shape": args.get("shape"), "model": model, "slots": dict(slots),
+            "attrs": dict(attrs or {}), "defend": defend, "career_skills": list(cs or [])}
 
 
 def _hero_modes(value, path, lineno):

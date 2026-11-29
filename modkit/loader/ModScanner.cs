@@ -72,7 +72,16 @@ public sealed class AttackRow
 public sealed class HeroRow
 {
     public int Sid;
-    public int Base;
+    public int Base;                                                              // 0：从零的英雄（不借任何原版英雄，docs/hero_from_scratch.md）
+    public bool Scratch => Base == 0;
+    // ---- 只对从零的英雄有值（client.json 由 SDK 填好缺省值） ----
+    public int Career;                                                            // 缺省 = SID
+    public int Shape;                                                             // 模型号，缺省 = SID + 10000（modeldata 的键）
+    public SortedDictionary<string, int> Slots = new(StringComparer.Ordinal);    // herodata.Skill："Career" / "Throw" / ""（冲刺 1310）
+    public Dictionary<string, float> BaseAttr = new(StringComparer.Ordinal);     // herodata.BaseAttr：Hp / Shield / ShieldRate / ShieldInterval / MoveSpeed / Armor
+    public int Defend = 1;                                                        // herodata.DefendTrend（1 护盾 / 2 护甲 / 0 无）
+    public List<int> CareerSkills = new();
+    public HeroModelSpec Model;                                                   // 英雄模型目录（kind: hero），null 表示没有
     public Dictionary<string, string> Name = new();
     public Dictionary<string, string> Desc = new();
     public SortedDictionary<string, int> Skills = new(StringComparer.Ordinal);   // 技能槽（Career / Throw / Left / Right / Space / Reload / ""）-> 技能 SID
@@ -226,6 +235,8 @@ public sealed class ScanResult
 public static class ModScanner
 {
     public const int Protocol = 1;
+    public const int HeroShapeOffset = 10000, HeroShapeMin = 8000, HeroShapeMax = 49999, HeroCareerMin = 500;   // 从零的英雄（SDK HERO_SHAPE_* 同值）
+    public static readonly string[] HeroSlotNames = { "Career", "Throw", "" };
     public const int HeroSidMin = 500, HeroSidMax = 999;   // mod 英雄 SID 区间（SDK 的 HERO_SID_RANGE、运行时的 _hero.SID_MIN/MAX 同值；逻辑层英雄 SID 在网络里是 2 字节）
     public const int MapIdMin = 8000000, MapIdMax = 8999999;   // mod 地图号区间（SDK 的 MAP_ID_RANGE、运行时的 MAP_ID_MIN/MAX 同值）
     public const int MonsterModelOffset = 10000;   // 自带模型的怪物：模型号 = SID + 10000（SDK 的 MONSTER_MODEL_OFFSET、运行时 MODEL_OFFSET 同值）
@@ -353,7 +364,7 @@ public static class ModScanner
                     var row = new HeroRow
                     {
                         Sid = h.GetProperty("sid").GetInt32(),
-                        Base = h.GetProperty("base").GetInt32(),
+                        Base = h.TryGetProperty("base", out var hb) && hb.ValueKind == JsonValueKind.Number ? hb.GetInt32() : 0,
                         Name = StrMap(h, "name"),
                         Desc = StrMap(h, "desc"),
                         StartWeapon = h.TryGetProperty("start_weapon", out var sw) && sw.ValueKind == JsonValueKind.Number ? sw.GetInt32() : 0
@@ -365,6 +376,7 @@ public static class ModScanner
                             row.ExtraSkills.Add((e.GetProperty("key").GetString(), e.GetProperty("skill").GetInt32()));
                     row.Modes = StrList(h, "modes");
                     ReadKeyBinds(h, "keys", row.Keys);
+                    if (row.Scratch) ReadScratchHero(h, row, mod.Dir);
                     mod.Heroes.Add(row);
                 }
 
@@ -535,6 +547,20 @@ public static class ModScanner
         return list.ToArray();
     }
 
+    static void ReadScratchHero(JsonElement h, HeroRow row, string modDir)
+    {
+        row.Career = h.TryGetProperty("career", out var c) && c.ValueKind == JsonValueKind.Number ? c.GetInt32() : row.Sid;
+        row.Shape = h.TryGetProperty("shape", out var sh) && sh.ValueKind == JsonValueKind.Number ? sh.GetInt32() : row.Sid + HeroShapeOffset;
+        if (h.TryGetProperty("slots", out var sl) && sl.ValueKind == JsonValueKind.Object)
+            foreach (var slot in sl.EnumerateObject()) row.Slots[slot.Name] = slot.Value.GetInt32();
+        if (h.TryGetProperty("base_attr", out var ba) && ba.ValueKind == JsonValueKind.Object)
+            foreach (var a in ba.EnumerateObject()) row.BaseAttr[a.Name] = a.Value.GetSingle();
+        if (h.TryGetProperty("defend", out var d) && d.ValueKind == JsonValueKind.Number) row.Defend = d.GetInt32();
+        if (h.TryGetProperty("career_skills", out var cs) && cs.ValueKind == JsonValueKind.Array)
+            foreach (var x in cs.EnumerateArray()) row.CareerSkills.Add(x.GetInt32());
+        if (h.TryGetProperty("model", out var m) && m.ValueKind == JsonValueKind.Object) row.Model = HeroModelSpec.Read(m, modDir);
+    }
+
     static ModelSpec ReadModel(JsonElement m)
     {
         var model = new ModelSpec { Motion = m.GetProperty("motion").GetInt32(), Icon = Str(m, "icon") };
@@ -577,6 +603,23 @@ public static class ModScanner
                 Skill = slot.Value.GetProperty("skill").GetInt32(),
                 Trigger = Str(slot.Value, "trigger")
             };
+    }
+
+    /// <summary>从零的英雄：区间、展示技能位（Career / Throw 必须是 @skill，"" 是冲刺）、BaseAttr.MoveSpeed &gt; 0（移动速度换算的除数）、模型号与怪物模型不冲突。</summary>
+    public static string CheckScratchHero(HeroRow row, IReadOnlyDictionary<int, SkillRow> skillRows)
+    {
+        if (row.Career < HeroCareerMin) return $"Career {row.Career} 小于 {HeroCareerMin}（原版 Career 是 101–150 与 201）";
+        if (row.Shape < HeroShapeMin || row.Shape > HeroShapeMax) return $"模型号 {row.Shape} 不在 {HeroShapeMin}-{HeroShapeMax} 内";
+        foreach (var slot in HeroSlotNames)
+            if (!row.Slots.ContainsKey(slot)) return $"缺少技能位 '{slot}'（herodata.Skill 必须有 Career / Throw / \"\" 三个键）";
+        foreach (var slot in new[] { "Career", "Throw" })
+            if (!skillRows.ContainsKey(row.Slots[slot])) return $"技能位 {slot} 的 {row.Slots[slot]} 不是 @skill 技能";
+        foreach (var k in row.CareerSkills)
+            if (!skillRows.ContainsKey(k)) return $"career_skills 里的 {k} 不是 @skill 技能";
+        if (!row.BaseAttr.TryGetValue("MoveSpeed", out var ms) || ms <= 0) return "base_attr.MoveSpeed 必须大于 0";
+        // 没有模型就没有技能手（手部节点 hero_fpp_<Career>_A_L/R 找不到，换武器时 ChangeHandSkin 空引用）与队友模型
+        if (row.Model == null) return "没有 model（无 base 的英雄要自带模型目录：技能手、第三人称身体）";
+        return row.Model.Check();
     }
 
     static readonly string[] ReservedKeys = { "W", "A", "S", "D", "E", "Q", "R", "F" };   // 与 SDK / 运行时同值
@@ -656,6 +699,8 @@ public static class ModScanner
             if (!resRows.ContainsKey(r)) return $"主动技能 {row.Sid} 的 cost 用到的资源 '{r}' 没有声明";
 
         var heroOwner = new Dictionary<int, string>();
+        var scratchCareer = new Dictionary<int, int>();
+        var scratchShape = new Dictionary<int, int>();
         foreach (var mod in mods)
         foreach (var row in mod.Heroes)
         {
@@ -690,6 +735,16 @@ public static class ModScanner
             {
                 if (!ExtraKeyOk(key)) return $"mod '{mod.Id}' 英雄 {row.Sid} 的额外技能键 '{key}' 不可用";
                 if (!keys.Add(key)) return $"mod '{mod.Id}' 英雄 {row.Sid} 的额外技能键 '{key}' 重复";
+            }
+
+            if (row.Scratch)
+            {
+                var bad = CheckScratchHero(row, skillRows);
+                if (bad != null) return $"mod '{mod.Id}' 英雄 {row.Sid}（无 base）: {bad}";
+                if (scratchCareer.TryGetValue(row.Career, out var oc)) return $"英雄 {row.Sid} 的 Career {row.Career} 与英雄 {oc} 重复";
+                if (scratchShape.TryGetValue(row.Shape, out var os)) return $"英雄 {row.Sid} 的模型号 {row.Shape} 与英雄 {os} 重复";
+                scratchCareer[row.Career] = row.Sid;
+                scratchShape[row.Shape] = row.Sid;
             }
         }
 

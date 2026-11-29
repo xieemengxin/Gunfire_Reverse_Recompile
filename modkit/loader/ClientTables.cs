@@ -115,7 +115,8 @@ static class ClientTables
                 if (lst == null) continue;
                 foreach (var mod in Plugin.Scan.Mods)
                 foreach (var h in mod.Heroes)
-                    if (lst.Contains(h.Base) && !lst.Contains(h.Sid)) { lst.Add(h.Sid); added++; }
+                    if (!h.Scratch && lst.Contains(h.Base) && !lst.Contains(h.Sid)) { lst.Add(h.Sid); added++; }
+                added += HeroScratch.AddToSeason(lst);      // 从零的英雄：每个赛季（含经典模式）都可用
             }
 
             if (added > 0) Plugin.L.LogMessage($"客户端赛季表 newseasondata（{source}）：可用英雄列表补入 {added} 项");
@@ -133,10 +134,11 @@ static class ClientTables
         {
             var lang = CurrentLanguage();
             var added = 0;
+            HeroScratch.InjectHeroData(table, source, lang);     // 从零的英雄：无参构造整行
             foreach (var mod in Plugin.Scan.Mods)
             foreach (var h in mod.Heroes)
             {
-                if (table.ContainsKey(h.Sid)) continue;
+                if (h.Scratch || table.ContainsKey(h.Sid)) continue;
                 if (!table.ContainsKey(h.Base))
                 {
                     Plugin.L.LogError($"mod '{mod.Id}' 英雄 {h.Sid}: 客户端英雄表里没有 base {h.Base}");
@@ -276,6 +278,7 @@ static class ClientTables
         if (!Plugin.Active || table == null) return;
         try
         {
+            HeroScratch.InjectModelData(table, source, CurrentLanguage());   // 从零的英雄（键 = 英雄的模型号）
             var added = 0;
             foreach (var mod in Plugin.Scan.Mods)
             foreach (var m in mod.Monsters)

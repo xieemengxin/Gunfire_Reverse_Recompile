@@ -30,6 +30,23 @@ LEVEL_ID_RANGE = (8000000, 8999999)
 MAP_ID_RANGE = (8000000, 8999999)
 ID_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 
+# ---- 从零的英雄（@hero 不写 base），依据见 modkit/docs/hero_from_scratch.md；下列值与运行时 gfmod._hero 同值（测试断言） ----
+HERO_SHAPE_OFFSET = 10000            # 模型号缺省 = SID + 10000
+HERO_SHAPE_RANGE = (8000, 49999)
+HERO_CAREER_RANGE = (500, 65535)
+HERO_START_WEAPON = 1202
+HERO_DASH_SKILL = 1310               # 客户端 herodata.Skill[""]：全体英雄共用的冲刺
+SCRATCH_BASE_ATTR = {
+    "HPMax": 6500, "RHP": 0, "ArmorMax": 0, "ShieldMax": 6500, "RShield": 10, "ShieldRecoverTime": 300, "AccuracyProb": 0,
+    "StruckIgnoreFrame": 0, "DefKnockBack": 0, "KnockBackFrame": 0, "DefThump": 0, "ThumpFrame": 0, "Att": 0, "MoveSpeed": 500,
+    "AttSpeed": 0, "Toughness": 0, "TurnSpeed": 0, "TurnThresholdAngle": 0, "TurnInterval": 0, "AdsorbDis": 500, "HardEff": 0,
+    "SaveTime": 300, "DodgeProb": 0, "IntervalTime": 0, "EnergyMax": 0, "REnergy": 0, "SpecialMHPWeight": 0, "MaxDeviceEnergy": 0,
+    "RDeviceEnergy": 0,
+}
+# 客户端 herodata.BaseAttr（选人界面显示、移动速度换算）的字段 <- 逻辑层属性
+CLIENT_BASE_ATTR = (("Hp", "HPMax"), ("Shield", "ShieldMax"), ("ShieldRate", "RShield"), ("ShieldInterval", "ShieldRecoverTime"),
+                    ("MoveSpeed", "MoveSpeed"), ("Armor", "ArmorMax"))
+
 
 def _is_int(v):
     return isinstance(v, int) and not isinstance(v, bool)
@@ -119,7 +136,7 @@ def _validate(decls):
                 raise BuildError("缺少游戏已占用技能号清单 %s（python3 -m gfmod_sdk.game_ids --src <反编译目录>/clientlogic 生成）" % game_ids.DATA_PATH)
             if d["sid"] in occupied:
                 raise DeclarationError(d["path"], d["lineno"], "技能号 %d 已被游戏占用（游戏的 g_PerformPath / 技能模块里有它），请换一个空号" % d["sid"])
-        if d["kind"] not in ("level", "game_map", "skill") and not _is_int(d["base"]):
+        if d["kind"] not in ("level", "game_map", "skill") and not _is_int(d["base"]) and not (d["kind"] == "hero" and d["base"] is None):
             raise DeclarationError(d["path"], d["lineno"], "base 必须是整数")
         if d["sid"] in seen[d["kind"]]:
             raise DeclarationError(d["path"], d["lineno"],
@@ -163,6 +180,7 @@ def _validate(decls):
                 raise DeclarationError(d["path"], d["lineno"],
                                        "weapon %d 声明了 inscribable，但它的 base 链没有通到 %d（只有基础武器能这样用）" % (d["sid"], BASE_WEAPON_SID))
     _check_extra_skills(decls)
+    _check_scratch_heroes(decls)
     _check_modes(decls)
     _check_resources(decls)
     for d in decls:
@@ -195,6 +213,64 @@ def _check_extra_skills(decls):
                 if key in keys:
                     raise DeclarationError(d["path"], d["lineno"], "extra_skills 的键 %r 重复（技能 %d 与 %d）" % (key, keys[key], sid))
                 keys[key] = sid
+
+
+def hero_career(d):
+    return d["sid"] if d.get("career") is None else d["career"]
+
+
+def hero_shape(d):
+    return d["sid"] + HERO_SHAPE_OFFSET if d.get("shape") is None else d["shape"]
+
+
+def _check_scratch_heroes(decls):
+    """没有 base 的英雄：Career / 模型号的区间与唯一性；slots / career_skills 引用本 mod 的技能时必须是 @skill；attrs 的属性名必须认识。"""
+    attacks = {d["sid"] for d in decls if d["kind"] == "attack"}
+    careers, shapes = {}, {}
+    for d in decls:
+        if d["kind"] != "hero" or d["base"] is not None:
+            continue
+        c, sh = hero_career(d), hero_shape(d)
+        if not HERO_CAREER_RANGE[0] <= c <= HERO_CAREER_RANGE[1]:
+            raise DeclarationError(d["path"], d["lineno"], "hero %d 的 career %d 超出区间 [%d, %d]（原版 Career 是 101–150 与 201）" % ((d["sid"], c) + HERO_CAREER_RANGE))
+        if not HERO_SHAPE_RANGE[0] <= sh <= HERO_SHAPE_RANGE[1]:
+            raise DeclarationError(d["path"], d["lineno"], "hero %d 的 shape（模型号）%d 超出区间 [%d, %d]" % ((d["sid"], sh) + HERO_SHAPE_RANGE))
+        if c in careers:
+            raise DeclarationError(d["path"], d["lineno"], "hero %d 的 career %d 与英雄 %d 重复" % (d["sid"], c, careers[c]))
+        if sh in shapes:
+            raise DeclarationError(d["path"], d["lineno"], "hero %d 的模型号 %d 与英雄 %d 重复" % (d["sid"], sh, shapes[sh]))
+        careers[c], shapes[sh] = d["sid"], d["sid"]
+        for what, sids in (("slots", list(d["slots"].values())), ("career_skills", d["career_skills"])):
+            for sid in sids:
+                if sid in attacks:
+                    raise DeclarationError(d["path"], d["lineno"], "hero %d 的 %s 引用的 %d 是 @attack 派生的技能，只能用 @skill" % (d["sid"], what, sid))
+        unknown = sorted(set(d["attrs"]) - set(SCRATCH_BASE_ATTR))
+        if unknown:
+            raise DeclarationError(d["path"], d["lineno"], "hero %d 的 attrs 里有不认识的属性: %s（可用：%s）"
+                                   % (d["sid"], ", ".join(unknown), ", ".join(sorted(SCRATCH_BASE_ATTR))))
+        if d["start_weapon"] is None:
+            d["start_weapon"] = HERO_START_WEAPON
+        if d.get("model") is None:
+            raise DeclarationError(d["path"], d["lineno"], "hero %d 没有 base，必须写 model=（英雄模型目录：技能手、第三人称身体；见 docs/hero_from_scratch.md）" % d["sid"])
+
+
+def _hero_client(d):
+    """client.json 里一个英雄的条目。没有 base 的英雄带上客户端从零构造 herodata / modeldata 行所需的全部字段。"""
+    out = {"sid": d["sid"], "base": d["base"], "name": d["name"], "desc": d["desc"],
+           "skills": {k: d["skills"][k] for k in sorted(d["skills"])}, "start_weapon": d["start_weapon"],
+           "extra_skills": d["extra_skills"], **({"modes": d["modes"]} if d["modes"] else {}), **({"keys": d["keys"]} if d["keys"] else {})}
+    if d["base"] is None:
+        attrs = dict(SCRATCH_BASE_ATTR)
+        attrs.update(d["attrs"])
+        out.update({
+            "career": hero_career(d), "shape": hero_shape(d),
+            "slots": {"Career": d["slots"]["Career"], "Throw": d["slots"]["Throw"], "": HERO_DASH_SKILL},
+            "base_attr": {k: attrs[v] for k, v in CLIENT_BASE_ATTR},
+            "defend": {"shield": 1, "armor": 2, "none": 0}[d["defend"]],
+            "career_skills": list(d["career_skills"]),
+            "model": d.get("hero_model"),
+        })
+    return out
 
 
 def _check_resources(decls):
@@ -678,6 +754,164 @@ def _load_model(src_dir, model_rel, kind="weapon"):
     return result, files, generated
 
 
+HERO_ROLES = ("hand", "teammate", "body", "show", "show_home", "selecthome")     # 加载器 HeroModelSpec.Roles 同值
+HERO_REQUIRED_ROLES = ("hand", "teammate")
+HERO_ICON_KEYS = ("head", "head_big", "head_shop", "head_locked", "addition", "benediction")
+
+
+def _default_hero_check(model_dir, doc, career):
+    """离线核对英雄资源包（modkit/assets/gfassets/herocheck.py，需要 UnityPy）。返回错误清单。"""
+    import sys
+    assets = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "assets"))
+    if os.path.isdir(os.path.join(assets, "gfassets")) and assets not in sys.path:
+        sys.path.insert(0, assets)
+    try:
+        from gfassets import herocheck
+    except ImportError as e:
+        raise BuildError("英雄模型的离线核对需要仓库里的 modkit/assets/gfassets 与 UnityPy（pip install UnityPy）：%s" % e)
+    return herocheck.check_hero_model(model_dir, doc, career)
+
+
+def _load_hero_model(src_dir, model_rel, career, hero_check):
+    """英雄模型目录（model.json kind: hero）。返回 (client.json 里的 model 项, 要复制的文件（相对 mod 根）)。
+
+    bundles 按顺序登记，后面的包覆盖前面的同名角色；optional 的包不存在时跳过（例如不入库的 Y Bot 身体包）。
+    hero_check(model_dir, doc, career) 是资源包的离线核对（骨名、bindpose、clip 路径、层、tag、必需组件），有错就整个构建失败。
+    """
+    mrel = _inside(src_dir, model_rel, "model", "mod 目录")
+    mdir = os.path.join(src_dir, mrel)
+    mj = os.path.join(mdir, "model.json")
+    if not os.path.isfile(mj):
+        raise _ModelError("找不到 %s/model.json" % mrel)
+    try:
+        with open(mj, encoding="utf-8") as f:
+            doc = json.load(f)
+    except (ValueError, OSError) as e:
+        raise _ModelError("无法读取 %s/model.json: %s" % (mrel, e))
+    where = "%s/model.json" % mrel
+    if not isinstance(doc, dict) or doc.get("kind") != "hero":
+        raise _ModelError("%s 必须是 kind 为 \"hero\" 的 JSON 对象" % where)
+    unknown = sorted(set(doc) - {"format", "kind", "bundles", "hand", "icons"})
+    if unknown:
+        raise _ModelError("%s 里有不认识的键: %s" % (where, ", ".join(unknown)))
+    if doc.get("format") != MODEL_FORMAT:
+        raise _ModelError("%s 的 format 必须是 %d" % (where, MODEL_FORMAT))
+    files = []
+    bundles = []
+    roles = set()
+    if not isinstance(doc.get("bundles"), list) or not doc["bundles"]:
+        raise _ModelError("%s 的 bundles 必须是非空列表" % where)
+    for i, b in enumerate(doc["bundles"]):
+        if not isinstance(b, dict) or set(b) - {"file", "optional", "prefabs"} or not isinstance(b.get("prefabs"), dict) or not b["prefabs"]:
+            raise _ModelError("%s 的 bundles[%d] 必须是 {file, prefabs: {角色: 预制体名}, optional?}" % (where, i))
+        norm = _inside(mdir, b.get("file"), "%s 的 bundles[%d].file" % (where, i))
+        optional = b.get("optional", False)
+        if not isinstance(optional, bool):
+            raise _ModelError("%s 的 bundles[%d].optional 必须是 true/false" % (where, i))
+        for role, name in b["prefabs"].items():
+            if role not in HERO_ROLES:
+                raise _ModelError("%s 的 bundles[%d] 有不认识的角色 %r（可用：%s）" % (where, i, role, ", ".join(HERO_ROLES)))
+            if not isinstance(name, str) or not name:
+                raise _ModelError("%s 的 bundles[%d].prefabs[%r] 必须是预制体名" % (where, i, role))
+        full = os.path.join(mdir, norm)
+        if not os.path.isfile(full):
+            if optional:
+                continue
+            raise _ModelError("%s 的资源包不存在: %s" % (where, norm))
+        path = "%s/%s" % (mrel, norm)
+        files.append(path)
+        roles.update(b["prefabs"])
+        bundles.append(dict({"file": path, "prefabs": dict(sorted(b["prefabs"].items()))}, **({"optional": True} if optional else {})))
+    missing = [r for r in HERO_REQUIRED_ROLES if r not in roles]
+    if missing:
+        raise _ModelError("%s 没有提供角色 %s 的预制体" % (where, ", ".join(missing)))
+    hand = doc.get("hand") or {}
+    if not isinstance(hand, dict) or set(hand) - {"states", "default", "form_idle"}:
+        raise _ModelError("%s 的 hand 必须是 {states, default, form_idle}" % where)
+    states = hand.get("states") or []
+    if not isinstance(states, list) or not all(isinstance(x, str) and x for x in states) or len(set(states)) != len(states):
+        raise _ModelError("%s 的 hand.states 必须是不重复的状态名列表" % where)
+    for k in ("default", "form_idle"):
+        if hand.get(k) is not None and hand[k] not in states:
+            raise _ModelError("%s 的 hand.%s=%r 不在 hand.states 里" % (where, k, hand[k]))
+    icons_out = {}
+    icons = doc.get("icons") or {}
+    if not isinstance(icons, dict) or set(icons) - set(HERO_ICON_KEYS) - {"talent"}:
+        raise _ModelError("%s 的 icons 只能有 %s、talent" % (where, "、".join(HERO_ICON_KEYS)))
+    for k in HERO_ICON_KEYS:
+        if icons.get(k) is None:
+            continue
+        norm = _inside(mdir, icons[k], "%s 的 icons.%s" % (where, k))
+        _check_png(os.path.join(mdir, norm), norm, "icons.%s" % k)
+        icons_out[k] = "%s/%s" % (mrel, norm)
+        files.append(icons_out[k])
+    if icons.get("talent") is not None:
+        if not isinstance(icons["talent"], list) or len(icons["talent"]) != 3:
+            raise _ModelError("%s 的 icons.talent 必须是 3 张图（觉醒 1–3）" % where)
+        icons_out["talent"] = []
+        for j, t in enumerate(icons["talent"]):
+            norm = _inside(mdir, t, "%s 的 icons.talent[%d]" % (where, j))
+            _check_png(os.path.join(mdir, norm), norm, "icons.talent[%d]" % j)
+            icons_out["talent"].append("%s/%s" % (mrel, norm))
+            files.append(icons_out["talent"][-1])
+    errs = list(hero_check(mdir, doc, career) or []) if hero_check is not None else []
+    if errs:
+        raise _ModelError("%s 的资源包核对没通过（%d 处）:\n  %s" % (where, len(errs), "\n  ".join(errs)))
+    result = {"bundles": bundles, "hand": {"states": list(states), "default": hand.get("default"), "form_idle": hand.get("form_idle")},
+              "icons": icons_out}
+    return result, files
+
+
+def _collect_hero_models(src_dir, decls, hero_check):
+    out = set()
+    for d in decls:
+        if d["kind"] != "hero" or d["base"] is not None:
+            continue
+        try:
+            d["hero_model"], files = _load_hero_model(src_dir, d["model"], hero_career(d), hero_check)
+        except _ModelError as e:
+            raise DeclarationError(d["path"], d["lineno"], str(e))
+        out.update(files)
+    return out
+
+
+def _hand_steps(show):
+    for steps in (show or {}).values():
+        for st in steps:
+            if st.get("do") == "hand_anim":
+                yield st["state"]
+
+
+def _check_hand_states(decls):
+    """无 base 英雄用到的技能 / 形态里的 hand_anim 状态，必须在它的模型 hand.states 里（加载器只认这些状态名）。"""
+    skills = {d["sid"]: d for d in decls if d["kind"] == "skill"}
+    modes = {d["sid"]: d for d in decls if d["kind"] == "mode"}
+    for h in decls:
+        if h["kind"] != "hero" or h["base"] is not None or not h.get("hero_model"):
+            continue
+        states = set(h["hero_model"]["hand"]["states"])
+        used = []                                    # (哪里, 状态)
+        sids = set(h["slots"].values()) | set(h["career_skills"]) | {o["skill"] for o in h["extra_skills"]}
+        sids |= {b["skill"] for b in h["keys"].values() if b["skill"] is not None}
+        for mid in h["modes"]:
+            m = modes.get(mid)
+            if m is None:
+                continue
+            sids |= {m["enter"]} | {b["skill"] for b in m["keys"].values()}
+            used += [("mode %s" % mid, s) for s in _hand_steps(m["show"])]
+        for sid in sorted(sids):
+            d = skills.get(sid)
+            if d is None:
+                continue
+            used += [("skill %d" % sid, s) for s in _hand_steps(d["show"])]
+            for n in d["nodes"]:
+                used += [("skill %d 节点 %s" % (sid, n["name"]), s) for s in _hand_steps(n["show"])]
+        bad = sorted(set((w, s) for w, s in used if s not in states))
+        if bad:
+            raise DeclarationError(h["path"], h["lineno"], "hero %d 的技能手没有这些状态（model.json 的 hand.states：%s）: %s"
+                                   % (h["sid"], ", ".join(sorted(states)), "；".join("%s 用了 %r" % x for x in bad)))
+
+
 def _collect_models(src_dir, decls):
     """给每个声明了 model 的武器 / 怪物读好模型目录，写进 d["model_data"]；返回 (要复制的文件（相对 mod 根）, {产物路径: 生成的字节})。
 
@@ -697,7 +931,8 @@ def _collect_models(src_dir, decls):
     return sorted(out), generated
 
 
-def build(src_dir, out_dir, compile_file=None):
+def build(src_dir, out_dir, compile_file=None, hero_check=_default_hero_check):
+    """hero_check：无 base 英雄的资源包离线核对（缺省用 gfassets.herocheck；测试可换成桩，None 表示不核对）。"""
     if compile_file is None:
         compile_file = _default_compile
     src_dir = str(src_dir)
@@ -720,7 +955,9 @@ def build(src_dir, out_dir, compile_file=None):
 
     modules = sorted(m for m in (_module_name(rel) for _, rel in sources) if m)
     assets, generated = _collect_models(src_dir, decls)
-    assets = sorted(set(assets) | set(_collect_levels(src_dir, decls)) | set(_collect_skill_icons(src_dir, decls)))
+    assets = sorted(set(assets) | set(_collect_levels(src_dir, decls)) | set(_collect_skill_icons(src_dir, decls))
+                    | _collect_hero_models(src_dir, decls, hero_check))
+    _check_hand_states(decls)
     map_products = _build_maps(src_dir, decls)
     final_meta = dict(meta)
     final_meta["modules"] = modules
@@ -758,12 +995,7 @@ def build(src_dir, out_dir, compile_file=None):
             for d in sorted((d for d in decls if d["kind"] == "level"), key=lambda d: d["sid"])
         ],
     }
-    heroes = [
-        {"sid": d["sid"], "base": d["base"], "name": d["name"], "desc": d["desc"],
-         "skills": {k: d["skills"][k] for k in sorted(d["skills"])}, "start_weapon": d["start_weapon"],
-         "extra_skills": d["extra_skills"], **({"modes": d["modes"]} if d["modes"] else {}), **({"keys": d["keys"]} if d["keys"] else {})}
-        for d in sorted((d for d in decls if d["kind"] == "hero"), key=lambda d: d["sid"])
-    ]
+    heroes = [_hero_client(d) for d in sorted((d for d in decls if d["kind"] == "hero"), key=lambda d: d["sid"])]
     skills = [
         # 客户端那一半：节点图（种类、固定参数、蓄力区间、表现）、按键、冷却、图标。逻辑层回调（Hit 等）不进 client.json
         {"sid": d["sid"], "key": d["key"], "name": d["name"], "desc": d["desc"], "icon": d["icon"], "cooldown": d["cooldown"],

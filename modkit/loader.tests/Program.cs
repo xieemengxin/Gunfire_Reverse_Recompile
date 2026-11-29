@@ -488,6 +488,61 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
     Check("英雄：额外技能键判定", ModScanner.ExtraKeyOk("Z") && ModScanner.ExtraKeyOk("Mouse4") && ModScanner.ExtraKeyOk("Alpha5") && !ModScanner.ExtraKeyOk("Alpha1") && !ModScanner.ExtraKeyOk("R") && !ModScanner.ExtraKeyOk(null));
     root = NewRoot(); Mod(root, "a", "a");
     Check("英雄：没有 heroes 的 mod 英雄列表为空", ModScanner.Scan(root).Mods[0].Heroes.Count == 0);
+
+    // ---- 从零的英雄（没有 base） ----
+    const string model = ",\"model\":{\"bundles\":[{\"file\":\"assets/p/arms.bundle\",\"prefabs\":{\"hand\":\"p_hand\"}}," +
+                         "{\"file\":\"assets/p/body.bundle\",\"prefabs\":{\"teammate\":\"p_tm\",\"show\":\"p_show\"}}," +
+                         "{\"file\":\"assets/p/body/ybot.bundle\",\"optional\":true,\"prefabs\":{\"teammate\":\"y_tm\"}}]," +
+                         "\"hand\":{\"states\":[\"Hidden\",\"FormIdle\",\"Punch\"],\"default\":\"Hidden\",\"form_idle\":\"FormIdle\"}," +
+                         "\"icons\":{\"head\":\"assets/p/icons/head.png\",\"talent\":[\"a.png\",\"b.png\",\"c.png\"]}}";
+    const string slots0 = "{\"Career\":9090,\"Throw\":9084,\"\":1310}";
+    const string attr0 = "{\"Hp\":6500,\"Shield\":6500,\"ShieldRate\":10,\"ShieldInterval\":300,\"MoveSpeed\":500,\"Armor\":0}";
+    string S(int sid, string mdl = model, int career = 0, int shape = 0, string slots = slots0, string cs = "[9090]", string attr = attr0) =>
+        $"{{\"sid\":{sid},\"base\":null,\"name\":{{\"SimpleCN\":\"拳师\"}},\"desc\":{{}},\"skills\":{{}},\"start_weapon\":1202,\"extra_skills\":[]," +
+        $"\"career\":{(career == 0 ? sid : career)},\"shape\":{(shape == 0 ? sid + 10000 : shape)},\"slots\":{slots}," +
+        $"\"base_attr\":{attr},\"defend\":1,\"career_skills\":{cs}{mdl}}}";
+    var scratchSkills = SkillJson(9090, "X") + "," + SkillJson(9084, "V");
+    root = NewRoot(); HeroMod(root, "a", "a", S(540), scratchSkills);
+    var sc = ModScanner.Scan(root);
+    var sh = sc.Ok ? sc.Mods[0].Heroes[0] : null;
+    Check("从零英雄：解析 base=null / career / shape / slots / base_attr / defend / career_skills", sh != null && sh.Scratch && sh.Base == 0 && sh.Career == 540 &&
+          sh.Shape == 10540 && sh.Slots.Count == 3 && sh.Slots["Throw"] == 9084 && sh.Slots[""] == 1310 && sh.BaseAttr["MoveSpeed"] == 500f && sh.Defend == 1 &&
+          sh.CareerSkills.Count == 1 && sh.StartWeapon == 1202, sc.Error);
+    Check("从零英雄：模型目录解析", sh?.Model != null && sh.Model.Bundles.Count == 3 && sh.Model.Bundles[2].Optional && sh.Model.HandStates.Count == 3 &&
+          sh.Model.HandDefault == "Hidden" && sh.Model.HandFormIdle == "FormIdle" && sh.Model.Icons["head"] == "assets/p/icons/head.png" && sh.Model.TalentIcons.Count == 3 &&
+          sh.Model.Dir != null);
+    var res = sh?.Model?.Resolve(f => !f.Contains("ybot"));
+    var res2 = sh?.Model?.Resolve(_ => true);
+    Check("从零英雄：可选包不存在时跳过、存在时覆盖同名角色", res != null && res["teammate"].Prefab == "p_tm" && res["hand"].File == "assets/p/arms.bundle" &&
+          res2["teammate"].Prefab == "y_tm" && res2["show"].Prefab == "p_show");
+    Check("从零英雄：资源路径约定", HeroModelSpec.PathOf(10540, "hand") == "Res/Characters/Hero/10540/10540" &&
+          HeroModelSpec.PathOf(10540, "show_home") == "Res/Characters/Hero/10540/10540_Show_Home" &&
+          HeroModelSpec.RoleOf("Res/Characters/Hero/10540/10540_Selecthome", 10540) == "selecthome" &&
+          HeroModelSpec.RoleOf("Assets/Res/Characters/Hero/10540/10540_teammate.prefab", 10540) == "teammate" &&
+          HeroModelSpec.RoleOf("Res/Characters/Hero/10540/10540", 10540) == "hand" &&
+          HeroModelSpec.RoleOf("Res/Characters/Hero/10540/10540_Ragdoll", 10540) == null &&
+          HeroModelSpec.RoleOf("Res/Characters/Hero/1054/1054", 10540) == null && HeroModelSpec.RoleOf(null, 10540) == null);
+    foreach (var (json, want) in new (string, string)[]
+             {
+                 (S(540, career: 118), "Career 118"),
+                 (S(540, shape: 2101), "模型号 2101"),
+                 (S(540, slots: "{\"Career\":9090,\"Throw\":9084}"), "技能位"),
+                 (S(540, slots: "{\"Career\":9090,\"Throw\":1410,\"\":1310}"), "Throw 的 1410"),
+                 (S(540, cs: "[1302]"), "career_skills"),
+                 (S(540, attr: "{\"MoveSpeed\":0}"), "MoveSpeed"),
+                 (S(540, mdl: ""), "没有 model"),
+                 (S(540, mdl: ",\"model\":{\"bundles\":[{\"file\":\"a.bundle\",\"prefabs\":{\"hand\":\"h\"}}]}"), "teammate"),
+                 (S(540, mdl: model.Replace("\"default\":\"Hidden\"", "\"default\":\"Nope\"")), "缺省状态"),
+             })
+    {
+        root = NewRoot(); HeroMod(root, "a", "a", json, scratchSkills);
+        var bad = ModScanner.Scan(root);
+        Check($"从零英雄：非法声明（{want}）-> 整套不启用", !bad.Ok && bad.Error.Contains(want), bad.Error);
+    }
+
+    root = NewRoot(); HeroMod(root, "a", "a", S(540)); HeroMod(root, "b", "b", S(541, career: 540), scratchSkills);
+    var dupCareer = ModScanner.Scan(root);
+    Check("从零英雄：跨 mod Career 重复", !dupCareer.Ok && dupCareer.Error.Contains("Career 540"), dupCareer.Error);
 }
 
 // ---- 背包三武器版式（BagUiModel）与武器的 inscribable 声明 ----

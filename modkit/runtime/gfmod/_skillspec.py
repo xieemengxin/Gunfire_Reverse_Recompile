@@ -215,6 +215,8 @@ STEPS = {
     'sound': {'path': ('str', 'sound_explosion', None), 'at': ('enum', 'end', ('self', 'end', 'hits'))},   # hits：霰弹每发命中敌人的点（其它节点 = end）
     # 曳光：从屏幕右下（手的位置）到本节点终点的一道快速光线（纯表现，命中仍是瞬时的）
     'tracer': {'time': ('float', 0.08, (0.02, 1.0)), 'width': ('float', 0.08, (0.01, 1.0)), 'color': ('vec3', [1.0, 0.8, 0.35], (0.0, 1.0))},
+    # 技能手动画：从零英雄的技能手 Animator 切到 state（模型目录 model.json 的 hand.states 之一），fade 秒交叉淡入。只对自带技能手的英雄有效
+    'hand_anim': {'state': ('state', None, None), 'fade': ('float', 0.08, (0.0, 1.0))},
 }
 STEP_DELAY = ('float', 0.0, (0.0, 10.0))
 
@@ -231,7 +233,8 @@ AIM = {
     'tap_time': ('float', 0.2, (0.05, 1.0)),
     'move_scale': ('float', 1.0, (0.05, 1.0)),      # 按住瞄准期间移动速度乘的倍数（1 = 不减速；松开 / 取消立即恢复）
 }
-RESERVED_STEPS = ('hand_anim',)
+RESERVED_STEPS = ()
+STATE_RE = r'^[A-Za-z][A-Za-z0-9_]*$'
 # 特效 / 音效的别名（游戏里通用、不依赖某个英雄资源包的资源）
 FX_ALIASES = {
     'explosion': 'Res/Effects/Prefabs/hero/1409/1409_explosion',        # 手雷爆炸（effectdata 1179，手雷 2001–2003 共用）
@@ -353,7 +356,13 @@ def check_show(where, show, events):
                 if sKey not in dSpec:
                     raise SpecError('%s：步骤 %s 没有参数 %r' % (where, sDo, sKey))
                 sType, _, oRange = dSpec[sKey]
-                if sType == 'str':
+                if sType == 'state':
+                    import re
+                    v = dStep[sKey]
+                    if not isinstance(v, str) or not re.match(STATE_RE, v):
+                        raise SpecError('%s：步骤 %s 的 %s 必须是 Animator 状态名（字母开头，字母 / 数字 / 下划线），实际为 %r' % (where, sDo, sKey, v))
+                    dNorm[sKey] = v
+                elif sType == 'str':
                     v = dStep[sKey]
                     if not isinstance(v, str) or not v or (v not in FX_ALIASES and not v.startswith('Res/')):
                         raise SpecError('%s：步骤 %s 的 %s 必须是 FX_ALIASES 里的别名（%s）或以 Res/ 开头的资源路径，实际为 %r'
@@ -369,6 +378,8 @@ def check_show(where, show, events):
                 else:
                     dNorm[sKey] = _check_value(where, sKey, (sType, None, False, oRange), dStep[sKey])
             for sKey in sorted(dSpec):
+                if sKey not in dNorm and dSpec[sKey][0] == 'state':
+                    raise SpecError('%s：步骤 %s 必须写 %s' % (where, sDo, sKey))
                 if sKey not in dNorm:
                     oDefault = dSpec[sKey][1]
                     dNorm[sKey] = list(oDefault) if isinstance(oDefault, list) else oDefault
