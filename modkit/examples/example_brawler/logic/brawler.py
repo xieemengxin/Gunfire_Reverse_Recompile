@@ -1,5 +1,5 @@
 # 示例英雄"拳师"：平时是普通的第一人称持枪英雄，E 变身进入"拳法形态"（没有持续时间，F 退出；死亡 / 复活 / 换关自动退出）。
-# 形态内禁用武器（开火、换枪、开镜、装填、投掷都不交给原版），按键改为：
+# 形态内禁用武器（开火、开镜、装填、投掷、武器技能、丢枪都不交给原版；切枪照常——枪保持收起，手炮按切到的那把算），按键改为：
 #   右键 = 崩拳（按住蓄力、松开冲拳：冲刺命中第一个敌人即停 -> 拳击把面前的敌人沿出拳方向打飞；空中出拳更快更远，没打中时带着动量继续飞）
 #   Shift = 冲天拳（挑飞面前的敌人、自己快速升空到同高并短暂滞空，0.15 秒后可接崩拳 / 砸地 / 手炮）；冷却中时 Shift 交还原版冲刺
 #   E = 砸地（按住瞄准：落点处向前铺开的宽扇形指示器（含脚下近身圈）跟准星、最远 25 米；松开后弧线突进扑向落点，落地冲击：敌人原地被短暂挑起、落地后击晕（不击退）；轻点砸向前方一半距离；
@@ -12,7 +12,7 @@
 # 自带被动（@hero(passives=)）：硬气功（形态内技能每命中一个敌人得到一份短暂的临时护盾）、乘势（对被击飞 / 击退 / 击晕中的敌人伤害提高）。
 # 觉醒：三棵树各 6 个（2 个一级的新机制、2 个三级且满级有质变、2 个三级纯数值），数值都在下面的 AWK_VAL 表里，见文件末尾。
 # 技能归类：崩拳 / 砸地 / 冲天拳是主要技能（category="career"：吃"主要技能次数 / 冷却"类秘卷）；毁天灭地与手炮是普通技能（吃"技能伤害"类加成），
-# 手炮的伤害按主武器（变身时手持的那把）的每秒输出定量、按武器伤害结算（节点 damage={"kind": "weapon", "base": "dps", …}）。
+# 手炮的伤害按当前手持的主武器的每秒输出定量（形态内可以切枪，切完下一发就按新的那把）、按武器伤害结算（节点 damage={"kind": "weapon", "base": "dps", …}）。
 # 数值单位：生命 / 护盾 / 护甲类属性（HPMax / ShieldMax / ArmorMax）写游戏内部单位 = 面板数 ×100（@hero attrs 的 HPMax 7500 = 面板 75）；
 # fx.shield / fx.overshield / ctx.heal 等效果函数的数值是面板数。
 # 从零的英雄（@hero 不写 base）：自己的 SID / Career（540）/ 模型号（10540），不借任何原版英雄的壳。
@@ -58,7 +58,7 @@ CANNON = {                          # 手炮（形态内左键，霰弹）：4 �
     "distance": 45.0,                                 # 射程（米）
     "pellets": 12, "spread": 4.5,                     # 弹丸数、散布半角（度）：准星周围圆形散布，近处几乎全中，远处散开
     "falloff": 0.3,                                   # 伤害随距离线性衰减到射程处的这个倍数
-    # 伤害按主武器（变身时手持的那把，形态内不变）的输出算：一发（12 颗全中）= 主武器 dps_seconds 秒的输出（W("DPS")：一枪 × 每秒枪数，
+    # 伤害按当前手持的主武器（形态内切枪后下一发就按新的那把）的输出算：一发（12 颗全中）= 主武器 dps_seconds 秒的输出（W("DPS")：一枪 × 每秒枪数，
     # 吃武器的等级、铭刻 / 秘卷改的攻击 / 射速 / 弹道），每颗 = 一发 / 12 × 距离衰减。持续开火每 1.6 秒一发 -> 1.4 / 1.6 ≈ 主武器持续输出的 88%
     # （贴脸全中、不算换弹；弹丸没有弱点暴击、远处散开衰减，实际更低）；4 格充能连发约 1 秒打出 4 × 1.4 = 5.6 秒的输出，是起手爆发，打空后要等。
     "dps_seconds": 1.4,
@@ -421,9 +421,10 @@ class SkywardFist:
 @skill(sid=9091, icon="assets/icons/skills/9091.png", cooldown=CANNON["recover"], charges=CANNON["charges"], interval=CANNON["interval"], blocking=False,
        name={"SimpleCN": "手炮", "TraditionCN": "手炮", "English": "Hand Cannon"},
        desc={"SimpleCN": "拳法形态下的左键：一发霰弹，准星周围散开十几颗弹丸，贴脸全中、远了散开衰减。4 发充能，逐发恢复。"
-                         "伤害随变身时手持的主武器成长：一发全中约等于它 1.4 秒的输出，并享受它的铭刻与武器加成；没有主武器时按固定伤害。",
+                         "伤害按当前手持的主武器计算（拳法形态内可以切枪，切换后下一发就按新的那把）：一发全中约等于它 1.4 秒的输出，并享受它的铭刻与武器加成；没有主武器时按固定伤害。",
              "English": "Fist Stance LMB: a shotgun blast of a dozen pellets around the crosshair: devastating up close, spreading and weakening with range. 4 charges, refilled one by one. "
-                        "Scales with the main weapon you held when entering the stance: a full blast is about 1.4 s of its output and benefits from its inscriptions and weapon bonuses; "
+                        "Scales with the main weapon currently in hand (you can switch weapons in Fist Stance; the next blast uses the new one): a full blast is about 1.4 s of its output "
+                        "and benefits from its inscriptions and weapon bonuses; "
                         "fixed damage without a main weapon."})
 class HandCannon:
     m_BaseAttrData = {"Att": 40000}                    # 没有可用主武器时的底数（× CANNON["fallback_att"]）
@@ -573,7 +574,7 @@ class FistStanceToggle:                               # 形态的 enter 切换�
 
 
 @mode(id="fist", enter=9090, exit_key="F",
-      forbid=["fire", "reload", "switch_weapon", "aim", "weapon_skill", "grenade", "drop_weapon"],
+      forbid=["fire", "reload", "aim", "weapon_skill", "grenade", "drop_weapon"],    # 不禁切枪：手炮按当前那把算；切完枪保持收起（加载器形态内推迟切枪的举枪动作）
       keys={"Mouse0": 9091, "Mouse1": 9081, "LeftShift": {"skill": 9083, "fallback": "vanilla"}, "E": 9082, "Q": 9084},
       show={"enter": [{"do": "weapon_down", "time": 0.15}, {"do": "fov", "delta": -4.0, "time": 0.15, "back": 0.2},
                       {"do": "hand_anim", "state": "Enter", "fade": 0.05}],            # 举起拳套（接 FormIdle）

@@ -16,7 +16,7 @@ from . import _netcheck
 from . import _registry
 from . import _skill
 from . import _mode
-from . import _wdamage          # 节点伤害按主武器输出（声明式 damage）；导入时登记形态的进入 / 退出通知（变身时定下主武器）
+from . import _wdamage          # 节点伤害按主武器输出（声明式 damage）：施放那一刻手持的主武器（形态内也是，切枪后下一发就按新的）
 from . import _resource
 from . import ui          # mod 自定义界面（from gfmod import ui）
 from . import csharp      # 与本 mod 的 C# 插件通信（from gfmod import csharp）

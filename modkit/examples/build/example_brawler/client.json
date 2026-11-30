@@ -747,8 +747,8 @@
         "English": "Hand Cannon"
       },
       "desc": {
-        "SimpleCN": "拳法形态下的左键：一发霰弹，准星周围散开十几颗弹丸，贴脸全中、远了散开衰减。4 发充能，逐发恢复。伤害随变身时手持的主武器成长：一发全中约等于它 1.4 秒的输出，并享受它的铭刻与武器加成；没有主武器时按固定伤害。",
-        "English": "Fist Stance LMB: a shotgun blast of a dozen pellets around the crosshair: devastating up close, spreading and weakening with range. 4 charges, refilled one by one. Scales with the main weapon you held when entering the stance: a full blast is about 1.4 s of its output and benefits from its inscriptions and weapon bonuses; fixed damage without a main weapon."
+        "SimpleCN": "拳法形态下的左键：一发霰弹，准星周围散开十几颗弹丸，贴脸全中、远了散开衰减。4 发充能，逐发恢复。伤害按当前手持的主武器计算（拳法形态内可以切枪，切换后下一发就按新的那把）：一发全中约等于它 1.4 秒的输出，并享受它的铭刻与武器加成；没有主武器时按固定伤害。",
+        "English": "Fist Stance LMB: a shotgun blast of a dozen pellets around the crosshair: devastating up close, spreading and weakening with range. 4 charges, refilled one by one. Scales with the main weapon currently in hand (you can switch weapons in Fist Stance; the next blast uses the new one): a full blast is about 1.4 s of its output and benefits from its inscriptions and weapon bonuses; fixed damage without a main weapon."
       },
       "icon": "assets/icons/skills/9091.png",
       "cooldown": 1.6,
@@ -885,7 +885,6 @@
       "forbid": [
         "fire",
         "reload",
-        "switch_weapon",
         "aim",
         "weapon_skill",
         "grenade",

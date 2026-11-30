@@ -59,6 +59,11 @@ static class ModCrosshair
     static readonly List<StateView> views = new();
     static StateView current;
     static Sprite barSprite, barGlowSprite, blobSprite;
+    static RectTransform toast;                          // 切枪提示：准星下方的武器图标 + 名字，淡入、停留、淡出
+    static CanvasGroup toastGroup;
+    static Image toastIcon;
+    static TextMeshProUGUI toastName;
+    static float toastAt = float.NaN;
     static Image dotOutline, dot;
     static readonly List<Image> ticks = new();
     static readonly List<Seg> segs = new();
@@ -192,6 +197,8 @@ static class ModCrosshair
                 try { views.Add(BuildState(st)); }
                 catch (Exception e) { SkillDiag.Error("crosshair build-state " + st.Key, e); }
             }
+
+            BuildToast();
 
             builtFor = spec;
             canvas.gameObject.SetActive(false);
@@ -332,6 +339,57 @@ static class ModCrosshair
         img.fillClockwise = true;
         img.fillAmount = (float)(spanDeg / 360.0);
         return img;
+    }
+
+    // ---- 切枪提示 ----
+
+    static void BuildToast()
+    {
+        toast = null;
+        try
+        {
+            var y = -(float)(spec.Size + spec.Thickness / 2 + spec.Outline) - 44f;      // 在倍率箭头的下方
+            toast = UiKit.NewRect(root, "weapon_toast", new Vector2(160, 70), new Vector2(0, y));
+            toastGroup = toast.gameObject.AddComponent<CanvasGroup>();
+            toastGroup.alpha = 0f;
+            toastIcon = UiKit.NewImage(toast, "icon", null, Color.white, new Vector2(120, 40), new Vector2(0, 8));
+            toastIcon.preserveAspect = true;
+            toastName = UiKit.NewTmp(toast, "name", "", 18, new Color(1f, 0.96f, 0.86f, 1f), new Vector2(240, 24), new Vector2(0, -22));
+            toastAt = float.NaN;
+        }
+        catch (Exception e)
+        {
+            toast = null;
+            SkillDiag.Error("crosshair build-toast", e);
+        }
+    }
+
+    /// <summary>形态内切了枪：准星下方短暂显示切到的武器（原版图标与名字：ItemData / IconData，同背包卡片的取法）。</summary>
+    public static void ShowWeapon(int sid, int itemId)
+    {
+        try
+        {
+            if (spec == null || toast == null) return;
+            var item = Item.ItemManager.GetItemByID(itemId);
+            var path = BagData.WeaponIconPath(item, sid);
+            var name = BagData.WeaponName(sid);
+            toastIcon.enabled = !string.IsNullOrEmpty(path);
+            if (toastIcon.enabled) UIFunction.ItemUIFunction.SetImageSpriteByPath(toastIcon, path);
+            toastName.text = name ?? "";
+            toastAt = Time.time;
+            SkillDiag.Log($"crosshair-weapon-{sid}", $"crosshair weapon-toast sid={sid} item={itemId} name={name} icon={(string.IsNullOrEmpty(path) ? "-" : path)}", 40);
+        }
+        catch (Exception e)
+        {
+            SkillDiag.Error("crosshair weapon-toast", e);
+        }
+    }
+
+    static void TickToast(float now)
+    {
+        if (toast == null || toastGroup == null) return;
+        var a = (float)CrosshairModel.ToastAlpha(now - toastAt);
+        if (Math.Abs(toastGroup.alpha - a) > 0.001f) toastGroup.alpha = a;
     }
 
     // ---- 按技能状态换上的准星 ----
@@ -577,7 +635,11 @@ static class ModCrosshair
         }
 
         if (canvas.gameObject.activeSelf != show) canvas.gameObject.SetActive(show);
-        try { TickState(Time.time); }
+        try
+        {
+            TickState(Time.time);
+            TickToast(Time.time);
+        }
         catch (Exception e)
         {
             if (stateErrors++ < 3) SkillDiag.Error("crosshair state", e);

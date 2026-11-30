@@ -977,6 +977,9 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
               ult.Nodes.Exists(n => n.Kind == "Timer" && n.Num.TryGetValue("mark", out var mk) && mk > 0 && !SkillMath.MarkLine(n)), ex.Error);
         Check("示例 example_brawler：砸地的浮空加成（离地高度 0 -> 1 倍、5 米及以上 1.5 倍）", slam != null && slam.Gauges.TryGetValue("slam_mult", out var sm) && sm.From == "height" &&
               GaugeMath.Curve(sm.Curve, 0) == 1.0 && GaugeMath.Curve(sm.Curve, 2.5) == 1.25 && GaugeMath.Curve(sm.Curve, 20) == 1.5, ex.Error);
+        var fm = ex.Ok ? ex.Mods[0].ModeRows[0] : null;
+        Check("示例 example_brawler：拳法形态内可以切枪（手炮按当前那把算），开火 / 开镜 / 装填等仍禁", fm != null && ModeLogic.VanillaAllowed("switch", fm) &&
+                                                                                        !ModeLogic.VanillaAllowed("fire", fm) && !ModeLogic.VanillaAllowed("secondary", fm) && !fm.Forbid.Contains("switch_weapon"), ex.Error);
         var xh = ex.Ok ? ex.Mods[0].ModeRows[0].Crosshair : null;
         Check("示例 example_brawler：拳法形态的准星是圆环、绑手炮 9091、按充能格数分段", xh != null && xh.Style == "ring" && xh.Skill == 9091 && xh.Segments == 0, ex.Error);
         var xs = xh?.While.Find(s => s.Key == "9082:aim");
@@ -1044,6 +1047,35 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
     Check("没有绑定时：形态外放行；形态内按 forbid；E / Q 在形态内总不放行",
           ModeLogic.VanillaAllowed("fire", null) && !ModeLogic.VanillaAllowed("fire", m) && !ModeLogic.VanillaAllowed("secondary", m) && !ModeLogic.VanillaAllowed("switch", m) &&
           ModeLogic.VanillaAllowed("reload", m) && ModeLogic.VanillaAllowed("unit", m) && !ModeLogic.VanillaAllowed("active", m) && !ModeLogic.VanillaAllowed("grenade", m) && ModeLogic.VanillaAllowed("interact", m));
+    {
+        // 形态不禁切枪（拳师）：原版切枪放行、客户端禁止项里没有 1004 / 1023；开火 / 右键 / 装填仍禁
+        var allowSwitch = new ModeRow { Id = "fist", Forbid = { "fire", "reload", "aim", "weapon_skill", "grenade", "drop_weapon" } };
+        var types = ModeLogic.ForbidTypes(allowSwitch);
+        Check("形态内允许切枪、其它武器操作仍禁止", ModeLogic.VanillaAllowed("switch", allowSwitch) && !ModeLogic.VanillaAllowed("fire", allowSwitch) &&
+                                                  !ModeLogic.VanillaAllowed("secondary", allowSwitch) && !ModeLogic.VanillaAllowed("reload", allowSwitch) &&
+                                                  !types.Contains(1004) && !types.Contains(1023) && types.Contains(1001) && types.Contains(1002) && types.Contains(1007));
+
+        // 切枪动作：只在属性同步触发的那次（PropCurWeaponChange 内）、形态内、收着枪时推迟；退出时补做最后一次，换关 / 复活丢掉
+        var ss = new StanceSwitchState();
+        Check("切枪动作：形态外 / 没收枪 / 不是属性同步触发的（出生、换关重建）照常播", !ss.Defer(true, null, true, 1, 1, 10) && !ss.Defer(true, "fist", false, 1, 1, 10) &&
+                                                                              !ss.Defer(false, "fist", true, 1, 1, 10) && ss.Pending == null);
+        Check("切枪动作：形态内收着枪时推迟、记下最后一次", ss.Defer(true, "fist", true, 101, 1, 1002) && ss.Defer(true, "fist", true, 102, 2, 1201) && ss.Pending == (102, 2, 1201));
+        Check("退出形态：补做最后一次切枪（拔出切到的那把），取出即清空", ss.TakeOnExit("toggle") == (102, 2, 1201) && ss.TakeOnExit("toggle") == null);
+        ss.Defer(true, "fist", true, 103, 1, 1002);
+        Check("退出形态：死亡也补做（模型与手里的武器一致）", ss.TakeOnExit("die") == (103, 1, 1002));
+        ss.Defer(true, "fist", true, 104, 1, 1002);
+        var lv = ss.TakeOnExit("level");
+        ss.Defer(true, "fist", true, 105, 1, 1002);
+        var rl = ss.TakeOnExit("relife");
+        ss.Defer(true, "fist", true, 107, 1, 1002);
+        Check("退出形态：换关 / 复活由游戏重建武器视图、离开战斗时英雄视图已拆，丢掉", lv == null && rl == null && ss.TakeOnExit("out-war") == null && ss.Pending == null);
+        ss.Defer(true, "fist", true, 106, 1, 1002);
+        ss.Reset();
+        Check("进入形态时清空上一轮的", ss.Pending == null && ss.TakeOnExit("toggle") == null);
+        Check("切枪提示：淡入、停留到 1 秒、0.4 秒淡出；没显示过为 0", CrosshairModel.ToastAlpha(double.NaN) == 0 && CrosshairModel.ToastAlpha(-1) == 0 &&
+                                                                 Math.Abs(CrosshairModel.ToastAlpha(0.04) - 0.5) < 1e-9 && CrosshairModel.ToastAlpha(0.5) == 1 &&
+                                                                 Math.Abs(CrosshairModel.ToastAlpha(1.2) - 0.5) < 1e-9 && CrosshairModel.ToastAlpha(1.41) == 0);
+    }
     Check("形态广播格式", ModeMsg.TryParse("gfmod:mode:fist:1", out var mid, out var on) && mid == "fist" && on && ModeMsg.TryParse("gfmod:mode:fist:0", out _, out var off) && !off &&
           !ModeMsg.TryParse("gfmod:mode:fist:2", out _, out _) && !ModeMsg.TryParse("gfmod:mode::1", out _, out _) && !ModeMsg.TryParse("gfmod:launch:1:1", out _, out _));
     Check("资源广播格式", ResourceMsg.TryParse("gfmod:res:rage:57:100", out var rid, out var rv, out var rm) && rid == "rage" && rv == 57 && rm == 100 &&

@@ -393,6 +393,16 @@ public static class CrosshairModel
         return fmt.Substring(0, a) + s + fmt.Substring(b + 1);
     }
 
+    public const double ToastHold = 1.0, ToastFade = 0.4, ToastIn = 0.08;
+
+    /// <summary>切枪提示（准星下方的武器名与图标）在显示后 dt 秒的不透明度：ToastIn 秒淡入、保持到 ToastHold、ToastFade 秒淡出；没显示过（dt 为负 / NaN）为 0。</summary>
+    public static double ToastAlpha(double dt)
+    {
+        if (double.IsNaN(dt) || dt < 0 || dt >= ToastHold + ToastFade) return 0;
+        if (dt < ToastIn) return dt / ToastIn;
+        return dt <= ToastHold ? 1 : 1 - (dt - ToastHold) / ToastFade;
+    }
+
     public static bool HasShake(string empty) => empty == "shake" || empty == "both";
     public static bool HasFlash(string empty) => empty == "flash" || empty == "both";
 

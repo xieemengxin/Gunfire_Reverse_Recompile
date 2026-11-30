@@ -331,7 +331,7 @@ def test_weapon_value_helper(game):
     assert seen == [(None, None, None, None)]                # 没有可用的主武器
 
 
-# ---- 形态：变身时手持的那把定下，形态内不变 ----
+# ---- 形态内：按施放那一刻手持的主武器（切枪后下一发就按新的那把） ----
 
 def _enter(game, hero, sId='fist'):
     M = importlib.import_module('gfmod._mode')
@@ -342,32 +342,52 @@ def _leave(game, hero):
     return importlib.import_module('gfmod._mode').leave(hero, 'test')
 
 
-def test_stance_locks_weapon_at_enter(game, hits):
+def test_stance_uses_weapon_held_at_each_cast(game, hits):
     oMod = _cannon(game, {'base': 'att', 'scale': 12.0})          # 每颗 = Att（12 颗 × Att / 12）
     a, b = FakeWeapon(501, att=10000), FakeWeapon(502, att=30000, sid=1201)
     hero = FakeHero(a, b)
     _enter(game, hero)
-    hero.m_WieldCon.held = b                                     # 形态内当前武器因故变了：仍用变身时那把
     _fire(oMod, hero, at=0.0, n=1)
     assert hits[-1][2:4] == (10000, 501)
-    assert oMod.CPerform.GetMyItem(types.SimpleNamespace(m_Owner=7, m_Game=types.SimpleNamespace(GetObject=lambda i: hero), m_Item=0,
-                                                         m_UseCurWeapon=1)) is a     # 技能缓存 / 事件合并的也是那把（GetMyItem）
-    hero.m_WieldCon.items.remove(a)                              # 那把不在了：回退到技能自己的 Att（不换成当前那把）
+    hero.m_WieldCon.held = b                                     # 形态内切枪：下一发就按新的那把
     _fire(oMod, hero, at=0.0, n=1)
-    assert hits[-1][2:4] == (int(round(40000 * 1.0 / 12)), None)
-    _leave(game, hero)
-    _fire(oMod, hero, at=0.0, n=1)                               # 形态外：当前武器
     assert hits[-1][2:4] == (30000, 502)
+    assert oMod.CPerform.GetMyItem(types.SimpleNamespace(m_Owner=7, m_Game=types.SimpleNamespace(GetObject=lambda i: hero), m_Item=0,
+                                                         m_UseCurWeapon=1)) is b     # 技能缓存 / 事件合并的也是这把（GetMyItem）
+    hero.m_WieldCon.held = a                                     # 切回来
+    _fire(oMod, hero, at=0.0, n=1)
+    assert hits[-1][2:4] == (10000, 501)
+    _leave(game, hero)
+    hero.m_WieldCon.held = b
+    _fire(oMod, hero, at=0.0, n=1)                               # 形态外：同样是当前武器
+    assert hits[-1][2:4] == (30000, 502)
+
+
+def test_switch_mid_cast_keeps_this_cast(game, hits):
+    # 每次施放在 Action 开头定下一次：这一发的 12 颗都按施放时那把，中途切枪只影响下一发
+    oMod = _cannon(game, {'base': 'att', 'scale': 12.0})
+    a, b = FakeWeapon(501, att=10000), FakeWeapon(502, att=30000, sid=1201)
+    hero = FakeHero(a, b)
+    _enter(game, hero)
+    skill = _fire(oMod, hero, at=0.0, n=1)
+    hero.m_WieldCon.held = b
+    S = importlib.import_module('gfmod._wdamage')
+    assert S.value(skill, 'Att', 9091) == 10000                  # 同一次施放的快照不变
+    _leave(game, hero)
 
 
 def test_stance_without_main_weapon_falls_back(game, hits):
     oMod = _cannon(game, {'base': 'att', 'scale': 12.0})
     hero = FakeHero()
     _enter(game, hero)
-    hero.m_WieldCon.items.append(FakeWeapon(503))
-    hero.m_WieldCon.held = hero.m_WieldCon.items[0]              # 变身时手里没有主武器：形态内拿到的也不算
+    hero.m_WieldCon.items.append(FakeWeapon(509, typ=4))
+    hero.m_WieldCon.held = hero.m_WieldCon.items[0]              # 手里是基础武器位（不能作为来源）：回退到技能自己的 Att
     _fire(oMod, hero, at=0.0, n=1)
     assert hits[-1][2:4] == (int(round(40000 / 12.0)), None)
+    hero.m_WieldCon.items.append(FakeWeapon(503))
+    hero.m_WieldCon.held = hero.m_WieldCon.items[1]              # 切到主武器：下一发按它
+    _fire(oMod, hero, at=0.0, n=1)
+    assert hits[-1][3] == 503
     _leave(game, hero)
 
 

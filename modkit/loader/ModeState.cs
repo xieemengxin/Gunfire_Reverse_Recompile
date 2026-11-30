@@ -99,6 +99,7 @@ static class ModeState
         }
 
         Holstered = false;
+        StanceWeapon.Reset();
         Steps("enter");
         ApplyForbid();
         SkillDiag.Log("mode-enter-" + currentRow.Id, $"mode enter id={currentRow.Id} forbid=[{string.Join(",", ModeLogic.ForbidTypes(currentRow))}] holstered={Holstered}", 20);
@@ -111,14 +112,16 @@ static class ModeState
         var row = currentRow;
         currentRow = null;
         forbidList = null;
+        var redo = StanceWeapon.TakeOnExit(why);       // 形态内切过枪：退出时补做切枪动作（拔出切到的那把），代替 weapon_up
         if (row != null)
         {
             var saved = currentRow;
             currentRow = row;
-            Steps("exit");
+            Steps("exit", redo != null);
             currentRow = saved;
         }
 
+        if (redo is { } r) StanceWeapon.Redo(r, row, why);
         Holstered = false;
         SkillDiag.Log("mode-exit-" + row?.Id + "-" + why, $"mode exit id={row?.Id} why={why}", 20);
     }
@@ -130,13 +133,19 @@ static class ModeState
         catch (Exception e) { SkillDiag.Error("mode forbid", e); }
     }
 
-    /// <summary>形态的进出表现：没有技能对象，只做不需要技能对象的步骤（收枪 / 抬枪直接调 HeroMotionCtrl，FOV、顿帧、起跳）。</summary>
-    static void Steps(string ev)
+    /// <summary>形态的进出表现：没有技能对象，只做不需要技能对象的步骤（收枪 / 抬枪直接调 HeroMotionCtrl，FOV、顿帧、起跳）。skipWeaponUp：退出时补做切枪（它本身拔枪）。</summary>
+    static void Steps(string ev, bool skipWeaponUp = false)
     {
         var hand = false;
         if (currentRow != null && currentRow.Show.TryGetValue(ev, out var list))
             foreach (var st in list)
             {
+                if (skipWeaponUp && st.Do == "weapon_up")
+                {
+                    SkillDiag.Log("mode-step-skip-weapon-up", $"mode step-skip do=weapon_up at=mode-{ev} (switched weapon is pulled out instead)", 10);
+                    continue;
+                }
+
                 var delay = (float)st.Delay;
                 if (delay > 0) SkillTicker.Later(delay, () => StepRunner.DoStatic(st, "mode-" + ev));
                 else StepRunner.DoStatic(st, "mode-" + ev);
@@ -315,6 +324,92 @@ static class GateReload { static bool Prefix() => InputGate.Up("reload"); }
 
 [HarmonyPatch(typeof(HeroAttackCtrl), nameof(HeroAttackCtrl.OnSwitchWeapon), new[] { typeof(int), typeof(bool) })]
 static class GateSwitchWeapon { static bool Prefix() => InputGate.Up("switch"); }
+
+/// <summary>形态内切枪（见 SkillModel.cs 的 StanceSwitchState）：推迟原版的切枪动作，退出形态时补做；切完在形态准星下方短暂显示武器名与图标。日志 GFDIAG mode switch-weapon …</summary>
+static class StanceWeapon
+{
+    static readonly StanceSwitchState state = new();
+    public static bool InPropChange;
+
+    public static void Reset() => state.Reset();
+
+    public static (int Id, int Pos, int Shape)? TakeOnExit(string why) => state.TakeOnExit(why);
+
+    /// <summary>HeroMotionCtrl.SetCurWeapon / SwitchCurWeapon 的前缀：返回 false = 这一次不播（推迟）。</summary>
+    public static bool Allow(string via, int id, int pos, int shape)
+    {
+        try
+        {
+            if (!state.Defer(InPropChange, ModeState.Current, ModeState.Holstered, id, pos, shape)) return true;
+            SkillDiag.Log($"mode-switch-defer-{via}", $"mode switch-weapon deferred via={via} weapon={id} pos={pos} shape={shape} mode={ModeState.Current} (kept holstered)", 40);
+            return false;
+        }
+        catch (Exception e)
+        {
+            SkillDiag.Error("switch-weapon defer", e);
+            return true;
+        }
+    }
+
+    /// <summary>退出形态时补做：forceSet 的 SetCurWeapon（放下 / 隐藏旧枪、拔出切到的那把），拔枪时长取形态 exit 里 weapon_up 的 time（没有用 0.25 秒）。</summary>
+    public static void Redo((int Id, int Pos, int Shape) r, ModeRow row, string why)
+    {
+        try
+        {
+            var up = 0.25;
+            if (row != null && row.Show.TryGetValue("exit", out var list))
+                foreach (var st in list)
+                    if (st.Do == "weapon_up" && st.Num.TryGetValue("time", out var t)) up = t;
+            CharacterMotionManager.heroMotionCtrl?.SetCurWeapon(r.Id, r.Pos, r.Shape, 0.05f, (float)Math.Max(0.05, up), true);
+            SkillDiag.Log($"mode-switch-redo-{why}", $"mode switch-weapon redo weapon={r.Id} pos={r.Pos} shape={r.Shape} pull={up:0.00}s why={why}", 40);
+        }
+        catch (Exception e)
+        {
+            SkillDiag.Error("switch-weapon redo", e);
+        }
+    }
+
+    /// <summary>属性同步的切枪做完（OC1stPlayer.PropCurWeaponChange 之后）：形态内在准星下方提示切到的武器。</summary>
+    public static void Switched(OC1stPlayer p)
+    {
+        try
+        {
+            if (ModeState.Current == null || p == null) return;
+            var sid = p.CurWeaponSID;
+            var itemId = p.CurWeaponID;
+            SkillDiag.Log($"mode-switch-done-{sid}", $"mode switch-weapon done weapon={itemId} sid={sid} mode={ModeState.Current} deferred={state.Pending != null}", 40);
+            ModCrosshair.ShowWeapon(sid, itemId);
+        }
+        catch (Exception e)
+        {
+            SkillDiag.Error("switch-weapon done", e);
+        }
+    }
+}
+
+[HarmonyPatch(typeof(OC1stPlayer), nameof(OC1stPlayer.PropCurWeaponChange))]
+static class StanceWeaponProp
+{
+    static void Prefix() => StanceWeapon.InPropChange = true;
+
+    static void Postfix(OC1stPlayer __instance)
+    {
+        StanceWeapon.InPropChange = false;
+        StanceWeapon.Switched(__instance);
+    }
+
+    static Exception Finalizer(Exception __exception)
+    {
+        StanceWeapon.InPropChange = false;
+        return __exception;
+    }
+}
+
+[HarmonyPatch(typeof(HeroMotionCtrl), nameof(HeroMotionCtrl.SetCurWeapon), new[] { typeof(int), typeof(int), typeof(int), typeof(float), typeof(float), typeof(bool) })]
+static class StanceWeaponSet { static bool Prefix(int __0, int __1, int __2) => StanceWeapon.Allow("set", __0, __1, __2); }
+
+[HarmonyPatch(typeof(HeroMotionCtrl), nameof(HeroMotionCtrl.SwitchCurWeapon), new[] { typeof(int), typeof(int), typeof(int) })]
+static class StanceWeaponSwitch { static bool Prefix(int __0, int __1, int __2) => StanceWeapon.Allow("switch", __0, __1, __2); }
 
 // 死亡 / 复活 / 换关 / 离开战斗：本地退出形态（逻辑层自己也在死亡、离开场景时退出）
 [HarmonyPatch(typeof(HeroCtrlMgr), nameof(HeroCtrlMgr.BeKillView), new[] { typeof(int) })]

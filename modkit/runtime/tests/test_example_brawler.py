@@ -30,6 +30,18 @@ def test_brawler_tables_categories_and_units(game, finder_mod, tmp_path):
     assert '"HPMax", "add": 3000' in src and '"ShieldMax", "add": 2000' in src          # 面板 +30 / +20（内部 ×100）
 
 
+def test_brawler_fist_mode_allows_switching_weapons_only(game, finder_mod, tmp_path):
+    # 拳法形态：切枪不禁（手炮按当前那把算），开火 / 装填 / 开镜 / 武器技能 / 投掷 / 丢枪仍禁
+    _boot(game, finder_mod, tmp_path)
+    M = importlib.import_module('gfmod._mode')
+    F = importlib.import_module('cl_forbid')
+    S = importlib.import_module('gfmod._skillspec')
+    banned = set(F.g_Rule2Forbid[M.g_Rules['fist']])
+    assert not banned & set(S.MODE_FORBID['switch_weapon'])
+    for name in ('fire', 'reload', 'aim', 'weapon_skill', 'grenade', 'drop_weapon'):
+        assert set(S.MODE_FORBID[name]) <= banned, name
+
+
 def test_brawler_iron_shirt_and_press(game, finder_mod, tmp_path):
     _boot(game, finder_mod, tmp_path)
     w = FakeGame()
@@ -54,7 +66,7 @@ def test_brawler_iron_shirt_and_press(game, finder_mod, tmp_path):
 
 
 def test_brawler_hand_cannon_scales_with_main_weapon(game, finder_mod, tmp_path, monkeypatch):
-    # 手炮：一发（12 颗全中）= 变身时手持主武器 1.4 秒的输出（W("DPS")），每颗 = 一发 / 12 × 距离衰减；没有主武器时 = 技能 Att 40000 × 6
+    # 手炮：一发（12 颗全中）= 当前手持主武器 1.4 秒的输出（W("DPS")），每颗 = 一发 / 12 × 距离衰减；没有主武器时 = 技能 Att 40000 × 6；形态内切枪后下一发按新的那把
     from test_weapon_damage import FakeHero, FakeWeapon, _fire
     _boot(game, finder_mod, tmp_path)
     oMod = module(game, 9091)
@@ -67,7 +79,6 @@ def test_brawler_hand_cannon_scales_with_main_weapon(game, finder_mod, tmp_path,
     hero = FakeHero(gun)
     M = importlib.import_module('gfmod._mode')
     M.enter(hero, 'fist', 'test')
-    hero.m_WieldCon.held = FakeWeapon(502, att=99999)        # 形态内当前武器变了：仍按变身时那把
     _fire(oMod, hero, at=0.0, n=12)
     assert out == [(int(round(80000 * 1.4 / 12)), 501)] * 12
     del out[:]
@@ -75,7 +86,13 @@ def test_brawler_hand_cannon_scales_with_main_weapon(game, finder_mod, tmp_path,
     _fire(oMod, hero, at=0.0, n=1)
     assert out == [(int(round(160000 * 1.4 / 12)), 501)]
     del out[:]
-    hero.m_WieldCon.items.remove(gun)                        # 那把不在了：固定伤害（旧数值）
+    other = FakeWeapon(502, att=6400)                        # 形态内切到另一把（攻击是 1002 的一半）：下一发就按它
+    hero.m_WieldCon.items.append(other)
+    hero.m_WieldCon.held = other
+    _fire(oMod, hero, at=0.0, n=1)
+    assert out == [(int(round(40000 * 1.4 / 12)), 502)]
+    del out[:]
+    hero.m_WieldCon.held = None                              # 手里没有主武器：固定伤害（技能 Att × 6）
     _fire(oMod, hero, at=0.0, n=1)
     assert out == [(int(round(40000 * 6.0 / 12)), None)]
     M.leave(hero, 'test')

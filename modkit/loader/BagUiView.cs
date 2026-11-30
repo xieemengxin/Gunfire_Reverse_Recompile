@@ -65,6 +65,15 @@ static class BagData
         catch { return ""; }
     }
 
+    /// <summary>武器的图标路径（皮肤图标优先）与名字：形态内切枪的提示复用（ModCrosshair.ShowWeapon）。</summary>
+    public static string WeaponIconPath(ItemObject item, int sid) => IconPathOf(item, sid);
+
+    public static string WeaponName(int sid)
+    {
+        try { return Singleton<DataHelper.ItemData>.Instance?.GetAvailableWeaponData(sid)?.Name ?? NameOfSid(sid); }
+        catch { return ""; }
+    }
+
     static string IconPathOfSid(int sid)
     {
         try

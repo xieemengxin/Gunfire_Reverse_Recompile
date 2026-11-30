@@ -663,6 +663,35 @@ public static class GaugeMath
     }
 }
 
+/// <summary>
+///     形态内切枪（形态没禁 switch_weapon）的客户端规则：原版切枪由逻辑层的属性同步触发（OC1stPlayer.PropCurWeaponChange 0x180e24af0），
+///     它在数据更新之后调 HeroMotionCtrl.SetCurWeapon 0x1817caca0（放下旧枪、拔出新枪的 CurQieQiangState；暂停时 HideWeaponImmedia + SwitchCurWeapon 0x1817ca210）。
+///     形态收着枪时把这一步推迟（只记下最后一次的 武器号 / 位置 / 外形），枪保持收起、技能手不受影响；退出形态时用 SetCurWeapon(forceSet) 补做一次，
+///     把切到的那把拔出来（它本身就是举枪动作，所以这时不再执行 weapon_up）。换关 / 复活由游戏重建武器视图（BornView）、离开战斗时英雄视图已拆，丢掉。
+/// </summary>
+public sealed class StanceSwitchState
+{
+    public (int Id, int Pos, int Shape)? Pending;
+
+    /// <summary>原版要播切枪动作时：是不是推迟（在属性同步触发的切枪里、处在形态内、形态收着枪）。推迟就记下这一次（覆盖之前的）。</summary>
+    public bool Defer(bool inPropChange, string mode, bool holstered, int id, int pos, int shape)
+    {
+        if (!inPropChange || mode == null || !holstered) return false;
+        Pending = (id, pos, shape);
+        return true;
+    }
+
+    /// <summary>退出形态：要补做的切枪（没有 / 换关 / 复活 / 离开战斗为 null），取出即清空。</summary>
+    public (int Id, int Pos, int Shape)? TakeOnExit(string why)
+    {
+        var p = Pending;
+        Pending = null;
+        return p != null && why != "level" && why != "relife" && why != "out-war" ? p : null;
+    }
+
+    public void Reset() => Pending = null;
+}
+
 public static class SkillInputLogic
 {
     /// <summary>

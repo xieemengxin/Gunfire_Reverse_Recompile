@@ -53,6 +53,8 @@ class RicochetCannon:
 - `W("属性", scale=1, add=0, default=None)`：节点参数绑到武器属性，两层同一公式。`W("ShotDamage") / W("DPS") / W("Att")` 只能写在 `damage` 里。
 - 伤害：回调里 `fx.weapon_damage(skill, pct, explosion)`，或节点声明 `damage="weapon"`（武器伤害：武器向铭刻 / 秘卷生效、能打碎秘境门）/ `"skill"`，
   或声明式 `damage={"kind": "weapon", "base": "dps", "scale": 0.7}`（见 skill_from_scratch.md「按主武器的输出定量」）。
+  英雄技能（如示例拳师的手炮）用声明式时，来源是**施放那一刻手持的主武器**（形态内也是）；形态的 forbid 不写 `switch_weapon` 就能在形态内切枪，切完下一发按新的那把，
+  枪保持收起（加载器推迟切枪的举枪动作，退出形态时补做），准星下方短暂显示切到的武器。
 - 表现：`weapon_anim`、`effect` / `sound` 的 `at="muzzle"`；武器技能的表现缺省 `for="all"`（队友也看得到）。
 - 掉落池：template 武器缺省**不进**掉落池，`drop=True` 才进武器箱 / 商店；不进池的用 `scripts/drop_weapon.py` 拿到手测试。
 - 暂不支持：`aim`（开镜沿用模板）、`ShowInfo`（详情页文字沿用模板）。

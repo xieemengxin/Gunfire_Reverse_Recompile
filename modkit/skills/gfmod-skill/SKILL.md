@@ -74,7 +74,7 @@ class CollapsingFist:
 
 - 节点 `damage="skill"`（`PerformDamage`，技能伤害）/ `"weapon"`（`WeaponDamage`，武器向铭刻 / 秘卷 / 秘境门生效）；回调里 `cls.deal(skill, 伤害)`（游戏内部数）。
 - 声明式：`damage={"kind": "weapon", "base": "att" | "shot" | "dps" | "skill", "scale": 0.7, "fallback": 3.0}` 或 `damage = W("DPS", scale=0.7)`——"主武器输出 × 倍数"，
-  形态内取变身时手持的那把（skill_from_scratch.md「按主武器的输出定量」）；读数 `cls.weapon_value(skill, "DPS")`。
+  取施放那一刻手持的主武器（形态内也是；形态 forbid 不写 `switch_weapon` 就能切枪，切完下一发按新的那把，枪保持收起；skill_from_scratch.md「按主武器的输出定量」）；读数 `cls.weapon_value(skill, "DPS")`。
 - `category="career"`：算作英雄的"主要技能"，原版秘卷 / 祝福里"主要技能次数 / 冷却 / 使用主要技能时"对它生效。哪些生效、哪些做不到：[skill_category.md](../../docs/skill_category.md)。
 - 参数修正管线：`@awaken` 的 `mods`（`"节点名.参数"`、`cooldown`、`charges`、`charge_time`、`hold_move_scale`、`aim.<参数>`、`{"resource": id, "param": "gain"}`），
   值 = 基础 × mul + add 后夹到参数范围，两层同一公式（`gfmod-hero`「觉醒」）。

@@ -1607,7 +1607,7 @@ def build(decl):
         # ElementType 被技能自己的 AttrCache（DAM_TYPE_NORMAL）盖掉，声明式 damage 结算时换回来源武器的（settle_weapon）
         dBody['m_UseCurWeapon'] = 1
     if damage_from_weapon(dSpec):
-        # 按主武器输出定量：GetMyItem 返回输出来源那把（形态内 = 变身时手持的；见 _wdamage），缓存 / 事件 / 理由的 Item 都跟它
+        # 按主武器输出定量：GetMyItem 返回输出来源那把（施放那一刻手持的主武器，形态内也是；见 _wdamage），缓存 / 事件 / 理由的 Item 都跟它
         from . import _wdamage
         dBody['GetMyItem'] = _wdamage.make_get_my_item(oPerformBase)
         dBody['_gf_wdamage'] = True

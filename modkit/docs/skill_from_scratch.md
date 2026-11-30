@@ -143,11 +143,23 @@ class Shot(node.RayCast):
   客户端的射速公式（`ASAutoShoot.SetMainPerformCD`：`1 / ((AttSpeed + HeatGunActSpeed + MagazinClipActSpeed) × 0.01 × AttackSpeedRatio)`）多出热能枪 / 弹匣机制的客户端量，不算进来——逻辑层冷却是权威。
   不算换弹、不算暴击；按"每发打 100% Att"估一枪（爆炸弹的直击 + 爆炸、蓄力、持续光束不是这个形状，DPS 只是近似）。
 - 一下的伤害 = 底数 × `scale` ×（`RayCast` 霰弹）1 / **声明的** `pellets` × 距离衰减（`pellet_scale`）× 倍率；觉醒加的弹丸是额外加伤害（同原版：多出来的弹道每条打满）。
-- `fallback`：没有可用的主武器时底数 = 技能自己的 `Att` × fallback（缺省 1）。不可用：没拿主武器、基础武器位（`Type() & EQUIP_TYPE_MAINWEAPON` 不全，初始 / 锻造的那把）、`Att` 或 `AttSpeed` 不大于 0、形态开始时那把已不在。
-- **哪一把**：施放时（`Action`，与 `CSkill.Init` 合并 `GetMyItem()` 同一帧）定下快照。英雄技能取当前手持的主武器（`GetCurWeapon()`）；
-  在 `@mode` 形态内取**变身时手持的那把**（`_mode` 的进入通知记下物品号），形态内不变——当前武器因故变了也仍用那把，那把不在了就回退到技能自己的 Att（不换成当前那把）。
-  收枪（`weapon_down`）只是客户端动作（`CActionBase.AllWeaponDown` → `HeroMotionCtrl.AllDown_MianWeapon`，不发包），逻辑层的手持武器不变；形态里禁了换枪（`FORBID_SWITCHWEAPON`）。
+- `fallback`：没有可用的主武器时底数 = 技能自己的 `Att` × fallback（缺省 1）。不可用：没拿主武器、基础武器位（`Type() & EQUIP_TYPE_MAINWEAPON` 不全，初始 / 锻造的那把）、`Att` 或 `AttSpeed` 不大于 0。
+- **哪一把**：每次施放时（`Action`，与 `CSkill.Init` 合并 `GetMyItem()` 同一帧）定下快照，取**此刻手持的主武器**（`GetCurWeapon()`），`@mode` 形态内也一样。
+  形态可以不禁切枪（forbid 里不写 `switch_weapon`，示例拳师就是这样）：逻辑层的切枪（p1201 `SwitchWeaponCartoon` 到点调 `SwitchWeapon` → `CItemContainer.SetCurWeapon` 换 Hold，
+  `crt_switchweapon.py:66`、`itemcon.py:583`）换掉手持武器，下一次施放就按新的那把；同一次施放的快照不变（12 颗弹丸都按施放时那把）。
+  以前是"变身时那把、形态内不变"，已改掉（用户要求：以当前手持的为准）。收枪（`weapon_down`）只是客户端动作（`CActionBase.AllWeaponDown` → `HeroMotionCtrl.AllDown_MianWeapon`，不发包），逻辑层的手持武器不变。
   武器技能（`kind="shoot"` 等）取开火的那把（`m_Base['Weapon']`）。
+- **形态内切枪的客户端**（形态收着枪时）：原版切枪的链路是 输入 `HeroAttackCtrl.OnSwitchWeapon` 0x1811d40b0（`CheckCanOp(1004)`）→ `TrySwitchPos` → 切枪技能 1201 发给逻辑层 →
+  逻辑层换 Hold、同步 `CurWeapon` 属性 → `OC1stPlayer.PropCurWeaponChange` 0x180e24af0：更新位置 / 武器事件 / 准星 / 音效，并调 `HeroMotionCtrl.SetCurWeapon` 0x1817caca0
+  （`CurQieQiangState`：放下旧枪、拔出新枪；暂停时 `HideWeaponImmedia` + `SwitchCurWeapon` 0x1817ca210）。形态收着枪时加载器**只推迟最后这一步**（`PropCurWeaponChange` 里的
+  `SetCurWeapon` / `SwitchCurWeapon` 前缀返回 false，记下最后一次的武器号 / 位置 / 外形），数据、事件、准星照常更新——枪一直收着，技能手 / 拳套不受影响、不闪；
+  出生 / 换关重建武器视图（`BornView` 里的 `SwitchCurWeapon`）不在 `PropCurWeaponChange` 里，不受影响。退出形态时用 `SetCurWeapon(…, forceSet: true)` 补做一次（拔出切到的那把，
+  时长取形态 exit 里 `weapon_up` 的 `time`），这时不再执行 `weapon_up`；换关 / 复活（游戏重建武器视图）、离开战斗（英雄视图已拆）退出时丢掉。纯逻辑在 `SkillModel.cs` 的 `StanceSwitchState`（loader.tests 覆盖）。
+  形态准星不受影响（原版新准星面板挂在 `SightCanvas` 下，被同一个 alpha 0 盖住）。切完在形态准星下方淡入淡出地显示切到的武器图标与名字（`ItemData.GetAvailableWeaponData` / `IconData`，
+  同背包卡片的取法，`ItemUIFunction.SetImageSpriteByPath`），约 1.4 秒。
+  **切枪不打断技能**：按住蓄力 / 瞄准（崩拳、砸地）是加载器的本地按键状态，切枪不碰它，松开照常放出（放出的那一发按切到的那把算）；
+  逻辑层的切枪技能只查 `FORBID_SWITCHWEAPON`（`switchweapon.py` 的 `m_CheckForbid`），不收掉别的技能；mod 技能缺省的禁止规则 1044 只禁吃药（`cl_forbid.py:45`），
+  与原版冲刺 1310 同一条规则，原版冲刺期间同样能切枪。所以选"不打断"：技能期间切枪只换下一次施放用的武器。
 - **原版规则怎么认"这一下来自那把枪"**（反编译依据）：
   - 技能类的 `GetMyItem` 返回来源那把：`CSkill.Init` 用它合并缓存与事件（`cl_perform/skill.py:124-137`），理由里的 `Item` 也取它（`cl_warrior.py:225-239 AttReason`）。
     武器铭刻的监听挂在武器的 Perform 组件上（`cl_action/__init__.py:382-403 CommonListenSnapshotMsg` → `AddTransEvent`），随 `EventCache` 进技能的 `m_Event`，`MSG_WAR_ATTACK` / `MAIN_ATTACK` / `KILL` 等由 `SkillCacheEvent` 触发（`cl_msgcenter/mobject.py:581-595, 643-656`）；
@@ -162,8 +174,11 @@ class Shot(node.RayCast):
     霰弹逐发结算时它读到的是游戏自己那条中心射线的命中点（每发都一样，中心射线打中 15 米外的怪时 12 发一起减）。所以霰弹每发结算期间把它置 0，逐发距离衰减只看节点的 `falloff`（字符串写法同样修正）。
 - 读数：节点回调里 `cls.weapon_value(skill, "DPS")`（`Att` / `Trajectory` / `ShotDamage` / `ShotsPerSecond` / `DPS`，没有可用主武器时 `None`）。
 - `W("ShotDamage")` / `W("DPS")` / `W("Att")` 只能写在 `damage` 里：伤害只在逻辑层结算；绑到客户端也用的节点参数上（射程、速度……）两层就不是同一个值，SDK 与运行时都拦。
-- 日志：`GFDIAG wdamage stance-lock hero= mode= weapon=<SID>/<物品号>|none`（变身时定下）、`wdamage snapshot sid= weapon= from=stance|current|firing att= trajectory= shots/s= shot= dps= elem=`、
-  `wdamage fallback sid= weapon= from=current|stance(weapon-N-gone)|stance(no-main-weapon-at-enter) why=no-weapon|not-main-weapon(type=…)|no-damage(…)`、`wdamage deal sid= node= kind= base= src=weapon:<SID>|fallback:… total= share=1/12 falloff= ratio= att=`。
+- 日志：每次施放一条 `GFDIAG wdamage snapshot sid= weapon=<SID>/<物品号> from=current|current(mode=fist)|firing att= trajectory= shots/s= shot= dps= elem=`
+  或 `wdamage snapshot sid= weapon= from=… fallback why=no-weapon|not-main-weapon(type=…)|no-damage(…)`（上限 400 条）、`wdamage deal sid= node= kind= base= src=weapon:<SID>|fallback:… total= share=1/12 falloff= ratio= att=`。
+  形态内切枪（客户端）：`GFDIAG mode switch-weapon deferred via=set|switch weapon=<物品号> pos= shape= mode=fist (kept holstered)`、`mode switch-weapon done weapon= sid= mode= deferred=True`、
+  `crosshair weapon-toast sid= item= name= icon=`、退出时 `mode switch-weapon redo weapon= pos= shape= pull=0.25s why=` 与 `mode step-skip do=weapon_up …`。
+  实机判据：形态内按数字键 / 滚轮切枪后，下一发手炮的 `wdamage snapshot … weapon=` 换成新武器、`deal … src=weapon:<新 SID>`；枪不出现，准星下方闪一下新武器的图标与名字；退出形态时拔出的是新武器。
 
 **霰弹**（`RayCast` 的 `pellets` > 1）：`pellets`（1，弹丸数）、`spread`（4.5，散布半角，度）、`falloff`（1，伤害随距离线性衰减到射程处的这个倍数）。
 - 游戏的 `RayCast` 只有一条射线、没有原生的多弹丸参数（`lib_cartoon` 里的 `DiffuseRay` 是另一个原语，没接）；也不在一帧里建多个射线节点（节点号与包量都会翻倍）。做法是两层各自按同一个散布公式（Vogel 螺旋：第 0 发在准星，最后一发在散布边缘；`_skillspec.pellet_dirs` / `SkillMath.PelletDir`，两边测试断言同一组数）展开：
@@ -440,6 +455,8 @@ class FistStance:
 - `keys`：形态内的按键 → 技能。键可以是原版已占用的 `Mouse0 / Mouse1 / E / Q / LeftShift / F / R`（按玩家当前键位设置，`SettingManager.GetMySettingVal`），也可以是普通额外键。
   值是 SID，或 `{"skill": SID, "fallback": "swallow" | "vanilla"}`：技能此刻不能放（冷却、被禁止、别的 mod 技能在放）时，`swallow` 仍吃掉这个键，`vanilla` 交还原版（冲天拳冷却时 Shift 照常冲刺）。
 - `forbid`：形态内禁止的原版操作：`fire / reload / switch_weapon / aim / weapon_skill / grenade / dash / jump / drop_weapon`。
+  不写 `switch_weapon` = 形态内可以切枪：进形态时收了枪（enter 里有 `weapon_down`）的话，加载器推迟原版的举枪动作、退出时补做（见「按主武器的输出定量」里"形态内切枪的客户端"），
+  按主武器定量的技能（声明式 `damage`）下一次施放就按切到的那把。示例拳师不禁切枪。
 - 英雄 `keys`：形态外的按键覆盖；值为 `None` 表示只吃掉这个原版键（mod 英雄本来就没有原版 E / Q）。形态内只有形态的按键表与退出键生效，额外技能键（`extra_skills`）只在形态外生效。
 - 形态的 enter 技能、按键里的技能、英雄 `keys` 里的技能自动加进英雄的技能列表。`@skill` 的 `key` 可以不写（只经形态 / 按键覆盖绑定）。
 - 退出键 F 与原版"交互"冲突：**面前有可交互对象（`TriggerManager.instance.CheckOP()` 为假，即会出现交互提示）时 F 照常交互，否则 F 退出形态**。退出键可在 `@mode(exit_key=...)` 改。

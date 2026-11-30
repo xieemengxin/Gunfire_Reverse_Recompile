@@ -8,17 +8,20 @@
 #   * "来自武器"的秘卷 / 状态看 m_Base['Weapon']（cl_evcon/__init__.py:322-337 CheckFromWeapon、:3716-3730 CheckEventWeapon）：
 #     结算这一击期间把它设成来源武器（同原版开枪：C2GSSkillStart 把武器号写进 Weapon，cl_perform/net.py:224-246），结算完还原——
 #     不能整个施放都设：英雄的 GetPerform(pfid, Weapon) 会去武器的技能表里找（cl_hero/__init__.py:1243-1257），节点里按它取技能对象的地方会找不到。
-#   * 形态（@mode）内：变身时手持的主武器定下，形态内不变（_mode 的进入 / 退出通知）；那把不在了就回退到技能自己的 Att。
-#     收枪（weapon_down）只是客户端动作（CActionBase.AllWeaponDown -> HeroMotionCtrl.AllDown_MianWeapon），逻辑层的手持武器不变；形态禁换枪（FORBID_SWITCHWEAPON）。
-# 日志：GFDIAG wdamage …
+#   * 来源一律是施放那一刻手持的主武器（m_WieldCon.GetCurWeapon），形态（@mode）内也一样：形态可以不禁切枪（forbid 里不写 switch_weapon），
+#     切换后下一次施放就按新的那把算（逻辑层的切枪 p1201 SwitchWeaponCartoon 到点调 SwitchWeapon -> CItemContainer.SetCurWeapon 换 Hold，
+#     crt_switchweapon.py:66 / itemcon.py:583）。不能作为来源（没有主武器 / 基础武器位 / 不造成伤害）就回退到技能自己的 Att × fallback。
+#     收枪（weapon_down）只是客户端动作（CActionBase.AllWeaponDown -> HeroMotionCtrl.AllDown_MianWeapon），逻辑层的手持武器不变。
+#   * 每次施放在 Action 开头定下一次（snapshot），这一发之后的切枪不影响它。
+# 日志：GFDIAG wdamage …（每次施放一条 snapshot weapon= / fallback）
 import traceback
 
 from . import _log
 from . import _skillspec as S
 
-LOCK_ATTR = '_gfmod_mode_weapon'       # 英雄身上：(形态 id, 变身时手持的主武器物品号；0 = 没有)
 CACHE = 'wout'                         # 技能缓存（_skill._cache）里的输出快照
 DIAG_MAX = 6
+SNAP_DIAG_MAX = 400                    # 每次施放一条 snapshot / fallback（上限防刷屏）
 g_Diag = {}
 
 
@@ -35,7 +38,7 @@ def diag(key, text, limit=DIAG_MAX):
     _log.write('GFDIAG wdamage %s' % text)
 
 
-# ---- 形态：变身时定下主武器 ----
+# ---- 手持的主武器 ----
 def _cur_weapon(oHero):
     oCon = getattr(oHero, 'm_WieldCon', None)
     if oCon is None:
@@ -44,28 +47,6 @@ def _cur_weapon(oHero):
         return oCon.GetCurWeapon()
     except Exception:
         return None
-
-
-def _on_mode(oHero, sId, bOn):
-    if bOn:
-        oItem = _cur_weapon(oHero)
-        iID = getattr(oItem, 'm_ID', 0) if oItem is not None else 0
-        setattr(oHero, LOCK_ATTR, (sId, iID))
-        _log.write('GFDIAG wdamage stance-lock hero=%s mode=%s weapon=%s' % (getattr(oHero, 'm_ID', '?'), sId, _name(oItem)))
-    elif hasattr(oHero, LOCK_ATTR):
-        try:
-            delattr(oHero, LOCK_ATTR)
-        except Exception:
-            setattr(oHero, LOCK_ATTR, None)
-
-
-def install():
-    from . import _mode
-    if _on_mode not in _mode.g_Listeners:
-        _mode.g_Listeners.append(_on_mode)
-
-
-install()
 
 
 # ---- 输出来源：哪把武器、能不能用 ----
@@ -104,19 +85,12 @@ def unusable(oItem):
 
 
 def source_of(oHero):
-    """英雄技能的输出来源：(物品或 None, 来源说明)。形态内是变身时手持的那把（不在了 -> None），否则是当前手持的主武器。"""
+    """英雄技能的输出来源：(物品或 None, 来源说明)。一律是此刻手持的主武器（形态内也是：切枪后下一次施放就按新的那把）。"""
     if oHero is None:
         return None, 'no-hero'
     from . import _mode
-    tLock = getattr(oHero, LOCK_ATTR, None)
     sMode = _mode.mode_of(oHero)
-    if sMode is not None and tLock and tLock[0] == sMode:
-        if not tLock[1]:
-            return None, 'stance(no-main-weapon-at-enter)'
-        oCon = getattr(oHero, 'm_WieldCon', None)
-        oItem = oCon.GetItemByID(tLock[1]) if oCon is not None else None
-        return oItem, 'stance' if oItem is not None else 'stance(weapon-%s-gone)' % tLock[1]
-    return _cur_weapon(oHero), 'current'
+    return _cur_weapon(oHero), 'current' if sMode is None else 'current(mode=%s)' % sMode
 
 
 def usable_source(oHero):
@@ -214,13 +188,13 @@ def snapshot(oSkill, iSID=0, bWeaponKind=False):
             diag('output-error', 'output-error sid=%s weapon=%s\n%s' % (iSID, _name(oItem), traceback.format_exc()), 3)
     if dOut is not None:
         dOut['from'] = sFrom
-        diag('snap-%s-%s' % (iSID, dOut['sid']), 'snapshot sid=%s hero=%s weapon=%s from=%s att=%d trajectory=%.2f shots/s=%.3f shot=%d dps=%d elem=%s'
+        diag('snap-%s' % iSID, 'snapshot sid=%s hero=%s weapon=%s from=%s att=%d trajectory=%.2f shots/s=%.3f shot=%d dps=%d elem=%s'
              % (iSID, getattr(oHero, 'm_ID', '?'), _name(oItem), sFrom, dOut['Att'], dOut['Trajectory'], dOut['ShotsPerSecond'],
-                dOut['ShotDamage'], dOut['DPS'], dOut['elem']))
+                dOut['ShotDamage'], dOut['DPS'], dOut['elem']), SNAP_DIAG_MAX)
     else:
         dState['wout_why'] = '%s %s' % (sFrom, sWhy)
-        diag('fallback-%s-%s' % (iSID, sWhy.split('(')[0]), 'fallback sid=%s hero=%s weapon=%s from=%s why=%s (using the skill\'s own Att)'
-             % (iSID, getattr(oHero, 'm_ID', '?'), _name(oItem), sFrom, sWhy))
+        diag('fallback-%s' % iSID, 'snapshot sid=%s hero=%s weapon=%s from=%s fallback why=%s (using the skill\'s own Att)'
+             % (iSID, getattr(oHero, 'm_ID', '?'), _name(oItem), sFrom, sWhy), SNAP_DIAG_MAX)
     dState[CACHE] = dOut
     return dOut
 
