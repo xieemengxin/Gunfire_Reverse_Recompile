@@ -6,13 +6,14 @@
     "client：client.json 的已知结构。keys = 规范化路径（数组项记 []，maps 里的对象的子键记 *）；maps = 键是名字的对象（值为 null 表示键随意，列表表示已知键）；values = 枚举字段的已知取值；opaque = 不细分的子树。",
     "规则：新增 GFMod.Api 接口、client.json 字段 / 取值、mod.json 键、逻辑层接口 => 递增 loader_version（新增接口同时递增 api_version 并在 api 里登记），在 features 里登记 since = 新版本，再更新 sdk/tests/test_loader_features.py 的快照。"
   ],
-  "loader_version": "0.3.0",
-  "api_version": "1.1",
+  "loader_version": "0.4.0",
+  "api_version": "1.2",
   "structure": 1,
   "floor": "0.2.0",
   "api": {
     "1.0": "0.2.0",
-    "1.1": "0.3.0"
+    "1.1": "0.3.0",
+    "1.2": "0.4.0"
   },
   "features": [
     {
@@ -251,6 +252,84 @@
       "path": "language_fallback",
       "since": "0.3.0",
       "what": "mod.json 的文本回退语言 language_fallback"
+    },
+    {
+      "where": "client",
+      "path": "skills[].timeout",
+      "since": "0.4.0",
+      "what": "技能超时 @skill(timeout=秒数)（0.3.0 的加载器固定 20 秒收尾）"
+    },
+    {
+      "where": "client",
+      "path": "skills[].hold_exclusive",
+      "since": "0.4.0",
+      "what": "按住类技能互斥 @skill(hold_exclusive=)"
+    },
+    {
+      "where": "client",
+      "path": "skills[].show.halt",
+      "since": "0.4.0",
+      "what": "技能收尾时间线 halt（非正常结束时由 mod 收尾）"
+    },
+    {
+      "where": "client",
+      "path": "skills[].show.cancel",
+      "since": "0.4.0",
+      "what": "技能收尾时间线 cancel（按住时被取消）"
+    },
+    {
+      "where": "client",
+      "path": "skills[].show.*[].optional",
+      "since": "0.4.0",
+      "what": "hand_anim 可选状态 optional（技能级时间线）"
+    },
+    {
+      "where": "client",
+      "path": "skills[].nodes[].show.*[].optional",
+      "since": "0.4.0",
+      "what": "hand_anim 可选状态 optional（节点时间线）"
+    },
+    {
+      "where": "client",
+      "path": "skills[].show.*[].until",
+      "since": "0.4.0",
+      "what": "fov 步骤按持有者撤销 until（技能级时间线）"
+    },
+    {
+      "where": "client",
+      "path": "skills[].nodes[].show.*[].until",
+      "since": "0.4.0",
+      "what": "fov 步骤按持有者撤销 until（节点时间线）"
+    },
+    {
+      "where": "client",
+      "path": "modes[].show.*[].until",
+      "since": "0.4.0",
+      "what": "fov 步骤按持有者撤销 until（形态 enter / exit）"
+    },
+    {
+      "where": "api",
+      "path": "GFMod.Api.IGFModContext::get_Camera",
+      "since": "0.4.0",
+      "what": "插件上下文 ctx.Camera（PushFov / PopFov）"
+    },
+    {
+      "where": "api",
+      "path": "GFMod.Api.ICameraControl",
+      "since": "0.4.0",
+      "what": "按持有者的视野偏移 ICameraControl"
+    },
+    {
+      "where": "api",
+      "path": "GFMod.Api.IGFModContext::get_Crosshair",
+      "since": "0.4.0",
+      "what": "插件上下文 ctx.Crosshair（HideVanilla / RestoreVanilla / VanillaHidden）"
+    },
+    {
+      "where": "api",
+      "path": "GFMod.Api.ICrosshairControl",
+      "since": "0.4.0",
+      "what": "按持有者隐藏原版准星 ICrosshairControl"
     }
   ],
   "client": {
@@ -280,7 +359,9 @@
       "skills[].show": [
         "end",
         "hold",
-        "start"
+        "start",
+        "halt",
+        "cancel"
       ],
       "skills[].nodes[].show": [
         "end",
@@ -592,6 +673,7 @@
       "modes[].show.*[].fade",
       "modes[].show.*[].state",
       "modes[].show.*[].time",
+      "modes[].show.*[].until",
       "monsters",
       "monsters[].base",
       "monsters[].elite",
@@ -688,6 +770,7 @@
       "skills[].gauges.*.curve",
       "skills[].gauges.*.from",
       "skills[].hold",
+      "skills[].hold_exclusive",
       "skills[].hold_move_scale",
       "skills[].host",
       "skills[].icon",
@@ -695,6 +778,7 @@
       "skills[].interval",
       "skills[].key",
       "skills[].kind",
+      "skills[].max_time",
       "skills[].name",
       "skills[].name.*",
       "skills[].nodes",
@@ -729,6 +813,7 @@
       "skills[].nodes[].show.*[].fade",
       "skills[].nodes[].show.*[].for",
       "skills[].nodes[].show.*[].length",
+      "skills[].nodes[].show.*[].optional",
       "skills[].nodes[].show.*[].path",
       "skills[].nodes[].show.*[].radius",
       "skills[].nodes[].show.*[].range",
@@ -738,6 +823,7 @@
       "skills[].nodes[].show.*[].state",
       "skills[].nodes[].show.*[].time",
       "skills[].nodes[].show.*[].trigger",
+      "skills[].nodes[].show.*[].until",
       "skills[].nodes[].show.*[].width",
       "skills[].per_trajectory",
       "skills[].pf_type",
@@ -754,13 +840,16 @@
       "skills[].show.*[].do",
       "skills[].show.*[].fade",
       "skills[].show.*[].for",
+      "skills[].show.*[].optional",
       "skills[].show.*[].path",
       "skills[].show.*[].scale",
       "skills[].show.*[].speed",
       "skills[].show.*[].state",
       "skills[].show.*[].time",
       "skills[].show.*[].trigger",
+      "skills[].show.*[].until",
       "skills[].sid",
+      "skills[].timeout",
       "states",
       "states[].desc",
       "states[].desc.*",
@@ -934,6 +1023,15 @@
           "dash",
           "jump",
           "drop_weapon"
+        ]
+      },
+      {
+        "paths": [
+          "skills[].hold_exclusive"
+        ],
+        "known": [
+          "refuse",
+          "replace"
         ]
       }
     ]

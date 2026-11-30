@@ -33,7 +33,7 @@ mod 除了 Python 逻辑与资源，还可以带 C# 插件程序集（`BepInEx/m
 
 ## 2. 接口（`GFMod.Api`）
 
-单独的小程序集，只有接口与特性（`modkit/api/GFModApi.cs`），版本 `ApiInfo.Version`（= 程序集版本，来源 `sdk/gfmod_sdk/data/loader_features.json` 的 `api_version`，当前 1.1；`static readonly`，插件里读到的是运行时实际加载的那一份，不会被内联成编译时的值）；只做向后兼容的新增，**新增成员必须递增 `api_version` 与 `loader_version` 并登记进功能表**（`gfmod-platform-dev`「版本与功能表」）。插件编译时引用它（`Private=false`，不随 mod 携带——加载器拒绝与平台同名的程序集）。
+单独的小程序集，只有接口与特性（`modkit/api/GFModApi.cs`），版本 `ApiInfo.Version`（= 程序集版本，来源 `sdk/gfmod_sdk/data/loader_features.json` 的 `api_version`，当前 1.2；`static readonly`，插件里读到的是运行时实际加载的那一份，不会被内联成编译时的值）；只做向后兼容的新增，**新增成员必须递增 `api_version` 与 `loader_version` 并登记进功能表**（`gfmod-platform-dev`「版本与功能表」）。插件编译时引用它（`Private=false`，不随 mod 携带——加载器拒绝与平台同名的程序集）。
 
 ```csharp
 [GFModPlugin("example_csharp", "orbit", "0.1.0")]        // 必须：mod id（必须是所在 mod 的 id）、插件 id、版本
@@ -116,7 +116,7 @@ BepInEx/mods/<id>/
   `mscorlib`、`netstandard`、`Newtonsoft.Json`、`Sirenix*`、`TMPro`、`DOTween` 等（`CsharpRules.Reserved`，SDK `csharp.RESERVED_*` 同值），以及本机 `BepInEx/core`、`BepInEx/interop`、加载器目录里实际有的名字。
   跨 mod 的程序集名也必须唯一（建议带 mod id 前缀）。
 - `nodes`：插件注册的自定义节点名（`^[a-z][a-z0-9_]*$`，不带 mod 前缀）；SDK 核对 `@skill` 里 `node.Custom` 用的名字都在这里，加载器核对 `OnLoad` 之后都已注册。
-- `min_loader`：**不用写**。`gfmod build` 按功能表推算：插件编译时引用的 `GFMod.Api` 版本（程序集引用的版本：1.0 → 0.2.0、1.1 → 0.3.0）、用到的接口成员（`Own` / `ObjectIdOf` / `OverlapObjects` / `ObjectContact` / `LoaderVersion` → 0.3.0，防止旧版本号编出的程序集用了新成员）、`node.Custom`（0.3.0）等，写进产物 `mod.json` 顶层的 `min_loader`，并把 `csharp.min_loader` 写成同一个值（0.2.0 的加载器只认这一处）。源 `mod.json` 里写了（顶层或 `csharp.min_loader`）且比推算的低就构建失败并列出原因；写得更高用写的。有 `csharp` 段的 mod 至少 0.2.0（`CsharpRules.MinCsharpLoader`）。
+- `min_loader`：**不用写**。`gfmod build` 按功能表推算：插件编译时引用的 `GFMod.Api` 版本（程序集引用的版本：1.0 → 0.2.0、1.1 → 0.3.0、1.2 → 0.4.0）、用到的接口成员（`Own` / `ObjectIdOf` / `OverlapObjects` / `ObjectContact` / `LoaderVersion` → 0.3.0，`Camera` / `Crosshair` → 0.4.0，防止旧版本号编出的程序集用了新成员）、`node.Custom`（0.3.0）等，写进产物 `mod.json` 顶层的 `min_loader`，并把 `csharp.min_loader` 写成同一个值（0.2.0 的加载器只认这一处）。源 `mod.json` 里写了（顶层或 `csharp.min_loader`）且比推算的低就构建失败并列出原因；写得更高用写的。有 `csharp` 段的 mod 至少 0.2.0（`CsharpRules.MinCsharpLoader`）。
 - **依赖**：插件可以引用 `GFMod.Api`、BepInEx 核心、Harmony、interop 程序集（都从默认上下文解析到平台 / BepInEx 的那一份），以及它 `requires`（传递闭包）里的 mod 的插件程序集
   （按名字解析到那个 mod 已加载的那一份）；不在依赖里的 mod 的程序集看不到（加载失败，报"类型取不到"）。
 - **指纹**：指纹本来就按 mod 目录下全部文件的内容算（`ModScanner.Fingerprint`），程序集自然在内：联机双方的 dll 必须逐字节一致。

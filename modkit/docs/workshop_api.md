@@ -114,7 +114,7 @@ demo/mod.json  demo/client.json  demo/logic/*.pyc  demo/assets/...  demo/preview
 ## 版本与兼容
 
 * **版本号单一来源**：`sdk/gfmod_sdk/data/loader_features.json`（`loader_version` / `api_version` / `structure`）。加载器与 `GFMod.Api` 编译时由 `loader/GFModVersion.props` 从它生成
-  （`LoaderVersionInfo`：`[BepInPlugin]` 版本、`CsharpRules.LoaderVersion`、`Workshop.LoaderVersion`、User-Agent、`ctx.LoaderVersion`；`GFMod.Api` 的程序集版本 = `ApiInfo.Version`），别处不另写。当前：加载器 **0.3.0**、接口 **1.1**、结构版本 **1**。
+  （`LoaderVersionInfo`：`[BepInPlugin]` 版本、`CsharpRules.LoaderVersion`、`Workshop.LoaderVersion`、User-Agent、`ctx.LoaderVersion`；`GFMod.Api` 的程序集版本 = `ApiInfo.Version`），别处不另写。当前：加载器 **0.4.0**、接口 **1.2**、结构版本 **1**。
 * **功能表**（同一份文件的 `features`）：某个功能从哪个加载器版本起才有——client.json 的键 / 取值、mod.json 的键、逻辑层用到的 `gfmod` 接口、C# 插件引用的 `GFMod.Api` 版本与成员。
   `gfmod build` 按 mod **实际用到的**功能算出需要的最低版本，写进产物 `mod.json` 顶层的 `min_loader`（与结构版本 `"gfmod": 1`）；作者在源 `mod.json` 写得更高用作者的，写得比算出的低就报错并列出是哪些功能要求的。
   带 C# 插件的 mod 同时把 `csharp.min_loader` 写成同一个值（0.2.0 的加载器只认它）。`gfmod pack` 取同一个值（`features.for_build_dir`）。

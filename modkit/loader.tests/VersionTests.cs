@@ -37,7 +37,10 @@ static class VersionTests
         // ---- 版本号单一来源：功能表 -> 编译时生成的常量；GFMod.Api 的程序集版本
         Check("加载器版本来自功能表（GFModVersion.props 生成），各处同值", LoaderVersionInfo.Loader == t.GetProperty("loader_version").GetString() &&
               CsharpRules.LoaderVersion == LoaderVersionInfo.Loader && LoaderCompat.Version == LoaderVersionInfo.Loader, LoaderVersionInfo.Loader);
-        Check("本次升到 0.3.0、GFMod.Api 1.1、结构版本 1", LoaderVersionInfo.Loader == "0.3.0" && LoaderVersionInfo.Api == "1.1" && LoaderCompat.Structure == t.GetProperty("structure").GetInt32() && LoaderCompat.Structure == 1);
+        Check("本次升到 0.4.0、GFMod.Api 1.2、结构版本 1", LoaderVersionInfo.Loader == "0.4.0" && LoaderVersionInfo.Api == "1.2" && LoaderCompat.Structure == t.GetProperty("structure").GetInt32() && LoaderCompat.Structure == 1);
+        Check("GFMod.Api 1.2：ctx.Camera / ctx.Crosshair（按持有者的视野偏移与原版准星显隐）",
+              typeof(GFMod.Api.IGFModContext).GetProperty("Camera") != null && typeof(GFMod.Api.IGFModContext).GetProperty("Crosshair") != null &&
+              typeof(PluginContext).GetProperty("Camera") != null && typeof(PluginContext).GetProperty("Crosshair") != null);
         var verField = typeof(GFMod.Api.ApiInfo).GetField("Version", BindingFlags.Public | BindingFlags.Static);
         Check("ApiInfo.Version 是 static readonly（不会被内联进插件），值 = 实际加载的 GFMod.Api 的程序集版本 = 功能表 api_version",
               verField != null && verField.IsInitOnly && !verField.IsLiteral && GFMod.Api.ApiInfo.Version == t.GetProperty("api_version").GetString(), GFMod.Api.ApiInfo.Version);

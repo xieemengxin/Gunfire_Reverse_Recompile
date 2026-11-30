@@ -8,7 +8,7 @@
 |---|---|
 | `[GFModPlugin(modId, pluginId, version)]` | 必须；`modId` = 所在 mod 的 id |
 | `IGFModPlugin` | `OnLoad(IGFModContext ctx)`、`OnUnload()` |
-| `ApiInfo.Version` | 接口版本（当前 `"1.1"`；`static readonly`，读的是运行时实际加载的 `GFMod.Api`） |
+| `ApiInfo.Version` | 接口版本（当前 `"1.2"`：1.2 加了 `Camera` / `Crosshair`；`static readonly`，读的是运行时实际加载的 `GFMod.Api`） |
 
 ## `IGFModContext`
 

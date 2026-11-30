@@ -16,6 +16,7 @@ MODKIT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file_
 #   改了表 -> 递增 loader_version（新增接口同时递增 api_version 并登记进 api），再把新版本与新摘要加到这里（旧的保留，作为历史）。
 SNAPSHOTS = {
     "0.3.0": "00634e5834c5cba0aa2f73590c87ea3146afac0fd29efd355b5b93824bd95cbd",
+    "0.4.0": "5373530338be67b464d94d0b236badec92a13d0376c19f2475c6e05d60504c86",
 }
 
 SKILL = '''from gfmod import node, skill
@@ -63,6 +64,9 @@ def test_table_is_consistent():
     api = {f["path"] for f in t["features"] if f["where"] == "api"}
     assert {"GFMod.Api.INodeContext::Own", "GFMod.Api.INodeContext::ObjectIdOf", "GFMod.Api.INodeContext::OverlapObjects",
             "GFMod.Api.IGFModContext::get_LoaderVersion"} <= api
+    # GFMod.Api 1.2：按持有者的视野偏移与原版准星显隐
+    assert {"GFMod.Api.IGFModContext::get_Camera", "GFMod.Api.ICameraControl", "GFMod.Api.IGFModContext::get_Crosshair",
+            "GFMod.Api.ICrosshairControl"} <= api
 
 
 def test_api_source_declares_the_registered_members():
