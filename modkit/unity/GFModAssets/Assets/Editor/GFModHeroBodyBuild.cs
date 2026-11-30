@@ -99,6 +99,7 @@ public static class GFModHeroBodyBuild
             if (le == null) throw new Exception("layout.json has no role " + role);
             string addr = prefix + "_" + role;
             var go = MakePrefab(role, addr, le, body, mesh, mats, clips);
+            GFModMaterials.VanillaRenderers(go, x => Debug.Log("GFModHeroBodyBuild " + x));
             string path = Gen + "/" + addr + ".prefab";
             PrefabUtility.SaveAsPrefabAsset(go, path);
             UnityEngine.Object.DestroyImmediate(go);
@@ -156,7 +157,8 @@ public static class GFModHeroBodyBuild
         foreach (var m in body.materials)
         {
             var shader = GFModMaterials.Resolve(string.IsNullOrEmpty(m.shader) ? CharacterShader : m.shader, Src, KeptShaders, log);
-            // 色块贴图：点采样、不压缩、不要 mipmap（贴图小，块与块之间不能混色）
+            // 色块贴图（不超过 GFModMaterials.PaletteMaxSize 像素）：点采样、不压缩、不要 mipmap（块与块之间不能混色）；
+            // 作者自己的贴图按普通贴图导入（压缩、mip、Repeat、双线性，同原版）——以前一律按色板导入，2048 的身体贴图成了 RGB24 / Clamp / 无 mip
             var texs = new Dictionary<string, string>();
             var all = new List<SlotSpec>();
             if (!string.IsNullOrEmpty(m.texture)) all.Add(new SlotSpec { slot = "_MainTex", file = m.texture });
@@ -164,7 +166,7 @@ public static class GFModHeroBodyBuild
             foreach (var t in all)
             {
                 var dst = CopyIn(specDir, t.file);
-                GFModMaterials.ImportTexture(dst, t.slot, 2048, true);
+                GFModMaterials.ImportTexture(dst, t.slot, 2048, GFModMaterials.IsPalette(dst));
                 texs[t.slot] = dst;
             }
             var cols = new Dictionary<string, Color> { { "_Color", Color.white } };

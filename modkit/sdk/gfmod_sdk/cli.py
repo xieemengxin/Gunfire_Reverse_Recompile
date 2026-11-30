@@ -141,7 +141,53 @@ def cmd_build(args):
         print("关卡 id: %s" % ", ".join(str(s) for s in levels))
     if game_maps:
         print("地图号: %s" % ", ".join(str(s) for s in game_maps))
+    if getattr(args, "preview_materials", False):
+        try:
+            for f in preview_materials(os.path.join(out, meta["id"]), client, os.path.join(out, "preview", meta["id"])):
+                print("材质预览: %s" % f)
+        except BuildError as e:
+            return _fail(str(e))
     return 0
+
+
+def preview_materials(mod_out, client, dest, vanilla="res/characters/hero/101/101_show_home"):
+    """gfmod build --preview-materials：每个资源包里的预制体按游戏角色 shader 的公式离线渲染一张对比图（gfassets.matpreview，需要 UnityPy / numpy）。
+    英雄：大厅展示（show_home，没有就 show / body）与原版 101 并排；武器 / 怪物的资源包：只画 mod 的。返回生成的图片路径。"""
+    here = os.path.dirname(os.path.abspath(__file__))
+    assets_dir = os.path.normpath(os.path.join(here, "..", "..", "assets"))
+    if os.path.isdir(os.path.join(assets_dir, "gfassets")) and assets_dir not in sys.path:
+        sys.path.insert(0, assets_dir)
+    try:
+        import numpy  # noqa: F401
+        import UnityPy  # noqa: F401
+        from gfassets import matpreview
+    except ImportError as e:
+        raise BuildError("材质预览需要仓库里的 modkit/assets/gfassets、UnityPy 与 numpy（pip install UnityPy numpy）：%s" % e)
+    jobs = []
+    for h in client.get("heroes", []):
+        for b in (h.get("model") or {}).get("bundles", []):
+            pf = b.get("prefabs") or {}
+            role = next((r for r in ("show_home", "show", "body", "teammate") if r in pf), None)
+            if role:
+                jobs.append(("hero_%s_%s" % (h["sid"], role), b, pf[role], vanilla, "hero"))
+    for kind in ("weapons", "monsters"):
+        for w in client.get(kind, []):
+            b = (w.get("model") or {}).get("bundle")
+            for tpl, name in sorted(((b or {}).get("prefabs") or {}).items()):
+                jobs.append(("%s_%s_%s" % (kind[:-1], w["sid"], tpl), b, name, None, kind[:-1]))
+    out = []
+    for tag, b, prefab, van, owner in jobs:
+        bundle = os.path.join(mod_out, b["file"])
+        if not os.path.exists(bundle):
+            continue                                       # optional 的包不在
+        models = [("mod " + prefab, matpreview.load_model(bundle, prefab, b, owner=owner))]
+        if van:
+            try:
+                models.append(("vanilla " + van.rsplit("/", 1)[-1], matpreview.load_vanilla(van)))
+            except (SystemExit, Exception) as e:          # 没有游戏资源索引：只画 mod 的
+                print("材质预览：原版对照读不了（%s），只画 mod 的" % e)
+        out.append(matpreview.render_sheet(models, os.path.join(dest, tag + ".png")))
+    return out
 
 
 def cmd_build_map(args):
@@ -345,6 +391,8 @@ def make_parser():
     b = sub.add_parser("build", help="构建 mod")
     b.add_argument("src_dir", nargs="?", default=".")
     b.add_argument("-o", "--out")
+    b.add_argument("--preview-materials", action="store_true",
+                   help="构建后按游戏角色 shader 的公式离线渲染资源包模型（大厅 / 局内两种光照，英雄与原版 101 并排），图在 <产物>/preview/<mod id>/")
     b.set_defaults(fn=cmd_build)
     bm = sub.add_parser("build-map", help="只生成地图的逻辑层数据（调地图描述用）")
     bm.add_argument("map_dir", help="地图目录（里面有 map.json）")

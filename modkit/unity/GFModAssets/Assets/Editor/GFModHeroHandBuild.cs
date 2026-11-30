@@ -350,6 +350,7 @@ public static class GFModHeroHandBuild
         mc.NoElementEffects = new List<MaterialCtrl.SHADER_STATE>();
 
         var prefabPath = gen + prefabName + ".prefab";
+        GFModMaterials.VanillaRenderers(root, x => Debug.Log("GFModHeroHandBuild " + x));
         PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
         UnityEngine.Object.DestroyImmediate(root);
         UnityEngine.Object.DestroyImmediate(inst);

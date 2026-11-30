@@ -96,12 +96,14 @@ def test_scratch_bundle_material_decl(tmp_path):
     m["bundles"][1]["material_props"] = {"*": {"_EnableShield": 0, "keywords": {"_EMISSION": False}},
                                          "skin": {"_Glossiness": 0.3, "_Color": [1, 0.9, 0.9, 1], "render": "cutout"}}
     m["bundles"][1]["effect_textures"] = "keep"
-    m["bundles"][1]["normalize"] = {"shield_off": False}
+    m["bundles"][1]["normalize"] = {"shield_off": False, "pbr_defaults": False, "lighting": "vanilla", "light_probes": "keep"}
+    m["bundles"][1]["material_props"]["cape"] = {"profile": "cloth"}
     b = build_src(tmp_path, model=m)["heroes"][0]["model"]["bundles"][1]
+    assert b["material_props"]["cape"] == {"profile": "cloth"}
     assert b["outline_width"] == {"show": 0, "teammate": 0.015}
     assert b["material_props"]["skin"] == {"_Color": [1.0, 0.9, 0.9, 1.0], "_Glossiness": 0.3, "render": "cutout"}
     assert b["material_props"]["*"] == {"_EnableShield": 0, "keywords": {"_EMISSION": False}}
-    assert b["effect_textures"] == "keep" and b["normalize"] == {"shield_off": False}
+    assert b["effect_textures"] == "keep" and b["normalize"] == {"light_probes": "keep", "lighting": "vanilla", "pbr_defaults": False, "shield_off": False}
     assert "material_props" not in build_src(tmp_path / "again", model=MODEL)["heroes"][0]["model"]["bundles"][1]
 
 
@@ -115,6 +117,10 @@ def test_scratch_bundle_material_decl(tmp_path):
     ("material_props", {"skin": {"keywords": {"_EMISSION": 1}}}, "keywords"),
     ("effect_textures", "none", "effect_textures"),
     ("normalize", {"shield": True}, "normalize"),
+    ("normalize", {"lighting": "bright"}, "normalize"),
+    ("normalize", {"light_probes": "on"}, "normalize"),
+    ("normalize", {"pbr_defaults": "yes"}, "normalize"),
+    ("material_props", {"skin": {"profile": "plastic"}}, "profile"),
 ])
 def test_scratch_bundle_material_decl_errors(tmp_path, field, value, msg):
     m = json.loads(json.dumps(MODEL))

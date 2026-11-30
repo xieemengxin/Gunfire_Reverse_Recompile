@@ -23,6 +23,7 @@ public sealed class MaterialRules
         public string Bundle, Asset;
         public HashSet<string> Keywords = new(StringComparer.Ordinal);
         public Dictionary<string, string> Properties = new(StringComparer.Ordinal);   // 属性名 -> Float / Range / Color / Vector / Texture（游戏 shader 表照抄）
+        public List<HashSet<string>> Variants = new();                                // 编进前向 pass 的材质关键字组合
     }
 
     public sealed class Move
@@ -50,6 +51,25 @@ public sealed class MaterialRules
     public float HandOutline = 0.004f;
     public string DefaultEffectTextures = "game";
     public bool DefaultShieldOff = true;
+    // 编进去的关键字组合（variant_rules）
+    public HashSet<string> VariantKeywords = new(StringComparer.Ordinal), VariantNeverAdd = new(StringComparer.Ordinal), VariantKeep = new(StringComparer.Ordinal);
+    public Dictionary<string, string[]> VariantNeedsTexture = new(StringComparer.Ordinal);
+    public Dictionary<string, MaterialProps> VariantOnAdd = new(StringComparer.Ordinal);
+    public bool DefaultPbr = true;
+    public string DefaultLighting = "vanilla";
+    public string DefaultLightProbes = "off";
+    public HashSet<string> ProbeSkipOwners = new(StringComparer.Ordinal);
+    public Dictionary<string, float> LightingVanillaFloats = new(StringComparer.Ordinal);
+    public List<string> LightingVanillaKeywords = new();
+    public HashSet<string> LightingVanillaOwners = new(StringComparer.Ordinal);
+    // 角色 shader 的打包贴图（packed_map）
+    public HashSet<string> PackedShaders = new(StringComparer.Ordinal);
+    public string PackedSlot = "_OcclusionMap", PackedMirror = "_MetallicGlossMap", EmissionKeyword = "_EMISSION";
+    public List<string> PackedKeywords = new();
+    public string GlossScale = "_GlossMapScale", OcclusionStrength = "_OcclusionStrength";
+    // 材质预设
+    public Dictionary<string, Dictionary<string, float>> Profiles = new(StringComparer.Ordinal);
+    public List<(string Profile, string[] Names)> ProfileNames = new();
 
     static MaterialRules @default;
 
@@ -75,6 +95,9 @@ public sealed class MaterialRules
         {
             var info = new GameShaderInfo { Bundle = kv.Value.GetProperty("bundle").GetString(), Asset = kv.Value.GetProperty("asset").GetString() };
             foreach (var k in kv.Value.GetProperty("keywords").EnumerateArray()) info.Keywords.Add(k.GetString());
+            if (kv.Value.TryGetProperty("variants", out var vars))
+                foreach (var v in vars.EnumerateArray())
+                    info.Variants.Add(new HashSet<string>(v.EnumerateArray().Select(x => x.GetString()), StringComparer.Ordinal));
             if (kv.Value.TryGetProperty("properties", out var props))
                 foreach (var p in props.EnumerateObject()) info.Properties[p.Name] = p.Value.GetString();
             rules.Shaders[kv.Name] = info;
@@ -106,6 +129,46 @@ public sealed class MaterialRules
         rules.HandOutline = (float)d.GetProperty("hand_outline_width").GetDouble();
         rules.DefaultEffectTextures = d.GetProperty("effect_textures").GetString();
         rules.DefaultShieldOff = d.GetProperty("shield_off").GetBoolean();
+        var vr = root.GetProperty("variant_rules");
+        foreach (var k in vr.GetProperty("keywords").EnumerateArray()) rules.VariantKeywords.Add(k.GetString());
+        foreach (var k in vr.GetProperty("never_add").EnumerateArray()) rules.VariantNeverAdd.Add(k.GetString());
+        foreach (var k in vr.GetProperty("keep").EnumerateArray()) rules.VariantKeep.Add(k.GetString());
+        foreach (var kv in vr.GetProperty("needs_texture").EnumerateObject())
+            rules.VariantNeedsTexture[kv.Name] = kv.Value.EnumerateArray().Select(x => x.GetString()).ToArray();
+        foreach (var kv in vr.GetProperty("on_add").EnumerateObject())
+            rules.VariantOnAdd[kv.Name] = MaterialProps.Read(kv.Value);
+        rules.DefaultPbr = d.GetProperty("pbr_defaults").GetBoolean();
+        rules.DefaultLighting = d.GetProperty("lighting").GetString();
+        rules.DefaultLightProbes = d.GetProperty("light_probes").GetString();
+        foreach (var k in root.GetProperty("renderer_vanilla").GetProperty("skip_owners").EnumerateArray()) rules.ProbeSkipOwners.Add(k.GetString());
+        var lv = root.GetProperty("lighting_vanilla");
+        foreach (var kv in lv.GetProperty("floats").EnumerateObject()) rules.LightingVanillaFloats[kv.Name] = (float)kv.Value.GetDouble();
+        foreach (var k in lv.GetProperty("keywords_on").EnumerateArray()) rules.LightingVanillaKeywords.Add(k.GetString());
+        foreach (var k in lv.GetProperty("owners").EnumerateArray()) rules.LightingVanillaOwners.Add(k.GetString());
+        var pm = root.GetProperty("packed_map");
+        foreach (var k in pm.GetProperty("shaders").EnumerateArray()) rules.PackedShaders.Add(k.GetString());
+        rules.PackedSlot = pm.GetProperty("slot").GetString();
+        rules.PackedMirror = pm.GetProperty("mirror_slot").GetString();
+        foreach (var k in pm.GetProperty("keywords").EnumerateArray()) rules.PackedKeywords.Add(k.GetString());
+        rules.EmissionKeyword = pm.GetProperty("emission_keyword").GetString();
+        rules.GlossScale = pm.GetProperty("gloss_scale").GetString();
+        rules.OcclusionStrength = pm.GetProperty("occlusion_strength").GetString();
+        var pr = root.GetProperty("profiles");
+        foreach (var kv in pr.EnumerateObject())
+        {
+            if (kv.Name == "basis" || kv.Name == "names_order") continue;
+            if (kv.Name == "names")
+            {
+                foreach (var n in kv.Value.EnumerateObject())
+                    rules.ProfileNames.Add((n.Name, n.Value.EnumerateArray().Select(x => x.GetString()).ToArray()));
+                continue;
+            }
+
+            var vals = new Dictionary<string, float>(StringComparer.Ordinal);
+            foreach (var v in kv.Value.EnumerateObject()) vals[v.Name] = (float)v.Value.GetDouble();
+            rules.Profiles[kv.Name] = vals;
+        }
+
         return rules;
     }
 
@@ -124,10 +187,91 @@ public sealed class MaterialRules
     {
         Shaders.TryGetValue(targetShader ?? "", out var info);
         var outList = new List<string>();
+        var packed = IsPacked(targetShader);
         foreach (var slot in slots)
+        {
+            // 角色 shader：金属光泽 / 遮蔽 / 自发光的关键字由打包贴图规则决定（PlanPacked），_EmissionMap 不被采样，不能按槽开 _EMISSION
+            if (packed && (slot == PackedSlot || slot == PackedMirror || slot == "_SpecGlossMap" || slot == "_EmissionMap")) continue;
             if (SlotKeywords.TryGetValue(slot, out var kw) && !outList.Contains(kw) && (info == null || info.Keywords.Contains(kw)))
                 outList.Add(kw);
+        }
         return outList;
+    }
+
+    // ---------------------------------------------------------------- 角色 shader 的打包贴图
+
+    public bool IsPacked(string targetShader) => targetShader != null && PackedShaders.Contains(targetShader);
+
+    /// <summary>打包贴图的处理计划（角色 shader）。</summary>
+    public sealed class PackedPlan
+    {
+        public bool MirrorToPacked;        // 只有 _MetallicGlossMap（Standard / URP 的 R 金属、A 光滑）：接到 _OcclusionMap 上
+        public bool ZeroOcclusion;         // 那张图的 G 不是遮蔽：_OcclusionStrength 写 0
+        public bool KeywordsOn;            // 开 _METALLICSPECGLOSSMAP + _OCCLUSIONMAP（编进去的变体里两者总是一起）
+        public bool EmissionOff;           // 开着 _EMISSION 却没有作者的打包贴图：B 遮罩取白贴图（整个模型自发光）或 _MetallicGlossMap 的 B（不是遮罩），关掉
+        public bool UseFloats;             // 没有打包贴图：金属度 / 光滑度走浮点（_Metallic / _Glossiness）
+    }
+
+    /// <summary>
+    ///     角色 shader 的打包贴图：前向 pass 只采样 _OcclusionMap（R 金属、G 遮蔽、B 自发光遮罩、A 光滑），_MetallicGlossMap / _EmissionMap 不采样。
+    ///     hasPacked：_OcclusionMap 有贴图；hasMetalGloss：_MetallicGlossMap 有贴图；emissionOn：材质开着 _EMISSION。
+    /// </summary>
+    public static PackedPlan PlanPacked(bool hasPacked, bool hasMetalGloss, bool emissionOn)
+    {
+        var p = new PackedPlan();
+        // 自发光遮罩只认作者给的打包贴图：没有打包贴图（B 取白贴图）或借来的 _MetallicGlossMap（B 不是遮罩）时开着的 _EMISSION 都关掉
+        p.EmissionOff = emissionOn && !hasPacked;
+        if (!hasPacked && hasMetalGloss) { p.MirrorToPacked = true; p.ZeroOcclusion = true; hasPacked = true; }
+        p.KeywordsOn = hasPacked;
+        p.UseFloats = !hasPacked;
+        return p;
+    }
+
+    /// <summary>材质预设：写了的（skin / cloth / metal / glossy / default）> auto 按材质名猜 > default。返回 (预设名, 金属度 / 光滑度)。</summary>
+    public (string Name, Dictionary<string, float> Values) ProfileFor(string materialName, string declared)
+    {
+        if (declared != null && declared != "auto" && Profiles.TryGetValue(declared, out var v)) return (declared, v);
+        var n = BaseName(materialName).ToLowerInvariant();
+        foreach (var (profile, names) in ProfileNames)
+            if (names.Any(x => n.Contains(x)) && Profiles.TryGetValue(profile, out var pv)) return (profile, pv);
+        return ("default", Profiles["default"]);
+    }
+
+    // ---------------------------------------------------------------- 编进去的关键字组合
+
+    /// <summary>
+    ///     材质关键字补齐到目标 shader 编进前向 pass 的组合（variant_rules）。enabled：材质现在开着的关键字；hasTexture(槽)：这个槽接了贴图；
+    ///     declared：作者在 material_props 里写了开 / 关的关键字（不改它们）。优先只加（加得最少、按表的顺序），加不了再去掉（去得最少，保留 declared 开着的与 keep）。
+    ///     返回 null：没有这个 shader 的组合表，或已经是编进去的组合；否则 (要开的, 要关的)，两者都空表示找不到可用的组合（只记提示）。
+    /// </summary>
+    public (List<string> Add, List<string> Remove)? SnapVariant(string shader, ICollection<string> enabled, Func<string, bool> hasTexture,
+                                                                IDictionary<string, bool> declared)
+    {
+        if (shader == null || !Shaders.TryGetValue(shader, out var info) || info.Variants.Count == 0) return null;
+        var cur = new HashSet<string>(enabled.Where(VariantKeywords.Contains), StringComparer.Ordinal);
+        if (info.Variants.Any(v => v.SetEquals(cur))) return null;
+        bool CanAdd(string k) =>
+            !VariantNeverAdd.Contains(k) && !(declared != null && declared.TryGetValue(k, out var on) && !on) &&
+            (!VariantNeedsTexture.TryGetValue(k, out var slots) || slots.Any(hasTexture));
+        List<string> best = null;
+        foreach (var v in info.Variants)
+        {
+            if (!cur.IsSubsetOf(v)) continue;
+            var add = v.Where(k => !cur.Contains(k)).OrderBy(k => k, StringComparer.Ordinal).ToList();
+            if (add.All(CanAdd) && (best == null || add.Count < best.Count)) best = add;
+        }
+
+        if (best != null) return (best, new List<string>());
+        List<string> drop = null;
+        foreach (var v in info.Variants)
+        {
+            if (!v.IsSubsetOf(cur)) continue;
+            var rem = cur.Where(k => !v.Contains(k)).OrderBy(k => k, StringComparer.Ordinal).ToList();
+            if (rem.Any(k => VariantKeep.Contains(k) || (declared != null && declared.TryGetValue(k, out var on) && on))) continue;
+            if (drop == null || rem.Count < drop.Count) drop = rem;
+        }
+
+        return drop != null ? (new List<string>(), drop) : (new List<string>(), new List<string>());
     }
 
     // ---------------------------------------------------------------- 渲染模式
@@ -202,8 +346,9 @@ public sealed class MaterialProps
     public Dictionary<string, float[]> Vectors = new(StringComparer.Ordinal);
     public Dictionary<string, bool> Keywords = new(StringComparer.Ordinal);
     public string Render;                                         // opaque / cutout / transparent；null 表示不改
+    public string Profile;                                        // auto / default / skin / cloth / metal / glossy；null = auto
 
-    public bool Empty => Floats.Count == 0 && Vectors.Count == 0 && Keywords.Count == 0 && Render == null;
+    public bool Empty => Floats.Count == 0 && Vectors.Count == 0 && Keywords.Count == 0 && Render == null && Profile == null;
 
     /// <summary>b 覆盖 a（同名的以 b 为准）。</summary>
     public static MaterialProps Merge(MaterialProps a, MaterialProps b)
@@ -216,6 +361,7 @@ public sealed class MaterialProps
             foreach (var kv in src.Vectors) m.Vectors[kv.Key] = kv.Value;
             foreach (var kv in src.Keywords) m.Keywords[kv.Key] = kv.Value;
             if (src.Render != null) m.Render = src.Render;
+            if (src.Profile != null) m.Profile = src.Profile;
         }
 
         return m;
@@ -228,6 +374,7 @@ public sealed class MaterialProps
             if (kv.Name == "keywords" && kv.Value.ValueKind == JsonValueKind.Object)
                 foreach (var k in kv.Value.EnumerateObject()) p.Keywords[k.Name] = k.Value.ValueKind == JsonValueKind.True;
             else if (kv.Name == "render" && kv.Value.ValueKind == JsonValueKind.String) p.Render = kv.Value.GetString();
+            else if (kv.Name == "profile" && kv.Value.ValueKind == JsonValueKind.String) p.Profile = kv.Value.GetString();
             else if (kv.Value.ValueKind == JsonValueKind.Number) p.Floats[kv.Name] = (float)kv.Value.GetDouble();
             else if (kv.Value.ValueKind == JsonValueKind.Array) p.Vectors[kv.Name] = kv.Value.EnumerateArray().Select(x => (float)x.GetDouble()).ToArray();
         return p;
@@ -240,6 +387,7 @@ public sealed class MaterialProps
         parts.AddRange(Vectors.OrderBy(k => k.Key, StringComparer.Ordinal).Select(kv => $"{kv.Key}=({string.Join(",", kv.Value.Select(x => x.ToString("0.###")))})"));
         parts.AddRange(Keywords.OrderBy(k => k.Key, StringComparer.Ordinal).Select(kv => (kv.Value ? "+" : "-") + kv.Key));
         if (Render != null) parts.Add("render=" + Render);
+        if (Profile != null) parts.Add("profile=" + Profile);
         return string.Join(",", parts);
     }
 }
@@ -252,6 +400,9 @@ public sealed class MaterialDecl
     public Dictionary<string, MaterialProps> Props = new(StringComparer.Ordinal); // "*" 或材质名 -> 覆盖
     public string EffectTextures;                                                  // game / keep；null = 规则缺省
     public bool? ShieldOff;                                                        // normalize.shield_off；null = 规则缺省
+    public bool? Pbr;                                                              // normalize.pbr_defaults；null = 规则缺省（true）
+    public string Lighting;                                                        // normalize.lighting：vanilla / keep；null = 规则缺省（英雄 vanilla，其余 keep）
+    public string LightProbes;                                                     // normalize.light_probes：off / keep；null = 规则缺省（off，同原版）
 
     public static readonly MaterialDecl Empty = new();
 
@@ -271,9 +422,16 @@ public sealed class MaterialDecl
             foreach (var kv in mp.EnumerateObject())
                 if (kv.Value.ValueKind == JsonValueKind.Object) d.Props[kv.Name] = MaterialProps.Read(kv.Value);
         if (b.TryGetProperty("effect_textures", out var et) && et.ValueKind == JsonValueKind.String) d.EffectTextures = et.GetString();
-        if (b.TryGetProperty("normalize", out var nz) && nz.ValueKind == JsonValueKind.Object &&
-            nz.TryGetProperty("shield_off", out var so) && (so.ValueKind == JsonValueKind.True || so.ValueKind == JsonValueKind.False))
-            d.ShieldOff = so.ValueKind == JsonValueKind.True;
+        if (b.TryGetProperty("normalize", out var nz) && nz.ValueKind == JsonValueKind.Object)
+        {
+            if (nz.TryGetProperty("shield_off", out var so) && (so.ValueKind == JsonValueKind.True || so.ValueKind == JsonValueKind.False))
+                d.ShieldOff = so.ValueKind == JsonValueKind.True;
+            if (nz.TryGetProperty("pbr_defaults", out var pb) && (pb.ValueKind == JsonValueKind.True || pb.ValueKind == JsonValueKind.False))
+                d.Pbr = pb.ValueKind == JsonValueKind.True;
+            if (nz.TryGetProperty("lighting", out var lt) && lt.ValueKind == JsonValueKind.String) d.Lighting = lt.GetString();
+            if (nz.TryGetProperty("light_probes", out var lp) && lp.ValueKind == JsonValueKind.String) d.LightProbes = lp.GetString();
+        }
+
         return d;
     }
 
@@ -309,6 +467,30 @@ public sealed class MaterialDecl
     public bool UseGameEffectTextures(MaterialRules rules) => (EffectTextures ?? rules.DefaultEffectTextures) != "keep";
 
     public bool ShieldOffFor(MaterialRules rules) => ShieldOff ?? rules.DefaultShieldOff;
+
+    public bool PbrDefaultsFor(MaterialRules rules) => Pbr ?? rules.DefaultPbr;
+
+    /// <summary>光照档位取原版：写了 vanilla 的任何资源；没写时按规则缺省，只对 lighting_vanilla.owners（英雄）生效——依据是英雄身体材质的普查。</summary>
+    public bool VanillaLighting(MaterialRules rules, string owner)
+    {
+        if (Lighting != null) return Lighting == "vanilla";
+        var kind = owner == null ? "" : owner.Split(':')[0];
+        return rules.DefaultLighting == "vanilla" && rules.LightingVanillaOwners.Contains(kind);
+    }
+
+    /// <summary>渲染器关光照探针（同原版）：owner 是 hero:540 这样的；地图（场景物件）不动。</summary>
+    public bool LightProbesOff(MaterialRules rules, string owner)
+    {
+        var kind = owner == null ? "" : owner.Split(':')[0];
+        return !rules.ProbeSkipOwners.Contains(kind) && (LightProbes ?? rules.DefaultLightProbes) == "off";
+    }
+
+    /// <summary>作者在 material_props 里给这个材质写了这个属性（"*" 或同名）：缺省规范化不碰它。</summary>
+    public bool Declares(string materialName, string prop)
+    {
+        var p = PropsFor(materialName);
+        return p != null && (p.Floats.ContainsKey(prop) || p.Vectors.ContainsKey(prop) || p.Keywords.ContainsKey(prop));
+    }
 }
 
 /// <summary>
@@ -429,4 +611,48 @@ public static class MaterialDiag
 
     /// <summary>贴图寻址：clamp 夹到 [0,1]，repeat 取小数部分（与 GPU 一致，负数也对）。</summary>
     public static float Wrap(float x, bool clamp) => clamp ? Math.Clamp(x, 0f, 1f) : x - (float)Math.Floor(x);
+}
+
+/// <summary>网格的法线与绕序统计（mat-sample 用；纯逻辑）。</summary>
+public static class MeshDiag
+{
+    /// <summary>
+    ///     法线：个数、长度为 0 的比例（着色器 normalize(0) = NaN）、长度范围、朝外的比例（相对包围盒中心）；
+    ///     绕序：三角形面法线 cross(b-a, c-a) 与三个顶点法线之和同向的比例（Unity 的正面；比例接近 0 = 绕序整个反了，Cull Back 剔掉的是外表面）。
+    /// </summary>
+    public static (int Normals, float ZeroFrac, float MinLen, float MaxLen, float OutwardFrac, float WindingFrac) Stats(
+        IReadOnlyList<(float X, float Y, float Z)> pos, IReadOnlyList<(float X, float Y, float Z)> nrm, IReadOnlyList<int> tris)
+    {
+        if (nrm == null || nrm.Count == 0) return (0, 1, 0, 0, 0, 0);
+        float cx = 0, cy = 0, cz = 0;
+        foreach (var p in pos) { cx += p.X; cy += p.Y; cz += p.Z; }
+        if (pos.Count > 0) { cx /= pos.Count; cy /= pos.Count; cz /= pos.Count; }
+        int zero = 0, outward = 0;
+        float minL = float.MaxValue, maxL = 0;
+        for (var i = 0; i < nrm.Count; i++)
+        {
+            var n = nrm[i];
+            var l = (float)Math.Sqrt(n.X * n.X + n.Y * n.Y + n.Z * n.Z);
+            minL = Math.Min(minL, l); maxL = Math.Max(maxL, l);
+            if (l < 1e-6f) zero++;
+            if (i < pos.Count && (pos[i].X - cx) * n.X + (pos[i].Y - cy) * n.Y + (pos[i].Z - cz) * n.Z > 0) outward++;
+        }
+
+        int agree = 0, total = 0;
+        for (var t = 0; t + 2 < (tris?.Count ?? 0); t += 3)
+        {
+            int a = tris[t], b = tris[t + 1], c = tris[t + 2];
+            if (a >= pos.Count || b >= pos.Count || c >= pos.Count || a >= nrm.Count || b >= nrm.Count || c >= nrm.Count) continue;
+            float ux = pos[b].X - pos[a].X, uy = pos[b].Y - pos[a].Y, uz = pos[b].Z - pos[a].Z;
+            float vx = pos[c].X - pos[a].X, vy = pos[c].Y - pos[a].Y, vz = pos[c].Z - pos[a].Z;
+            float fx = uy * vz - uz * vy, fy = uz * vx - ux * vz, fz = ux * vy - uy * vx;
+            float sx = nrm[a].X + nrm[b].X + nrm[c].X, sy = nrm[a].Y + nrm[b].Y + nrm[c].Y, sz = nrm[a].Z + nrm[b].Z + nrm[c].Z;
+            var d = fx * sx + fy * sy + fz * sz;
+            if (d == 0) continue;
+            total++;
+            if (d > 0) agree++;
+        }
+
+        return (nrm.Count, zero / (float)nrm.Count, minL, maxL, outward / (float)nrm.Count, total == 0 ? 0 : agree / (float)total);
+    }
 }

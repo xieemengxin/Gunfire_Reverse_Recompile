@@ -169,6 +169,18 @@ static class ShowHomeDiag
 
         var ours = Snapshot(m);
         var theirs = Snapshot(van);
+        // 前向 pass 光照读的属性的完整取值（相同的也列）：无关键字变体读 _Metallic / _Glossiness；_METALLICSPECGLOSSMAP + _OCCLUSIONMAP 变体改从打包贴图读
+        var lit = new List<string>();
+        foreach (var k in MaterialDiag.LitProperties)
+            if (ours.ContainsKey(k) || theirs.ContainsKey(k))
+            {
+                ours.TryGetValue(k, out var a);
+                theirs.TryGetValue(k, out var b);
+                lit.Add($"{k}={a ?? "-"}|{b ?? "-"}");
+            }
+
+        lit.Sort(StringComparer.Ordinal);
+        Out($"mat-lit role={role} material={m.name} vanilla={van.name} (ours|vanilla) {string.Join(" ", lit)}");
         var diff = MaterialDiag.Diff(ours, theirs);
         Out($"mat-diff role={role} renderer={r.name} material={m.name} vanilla={van.name} ({VanillaPath(role)}) shader={shader} props={ours.Count} different={diff.Count}");
         var n = 0;
@@ -192,6 +204,21 @@ static class ShowHomeDiag
             Out($"mat-sample role={role} renderer={r.name} mesh={mesh.name} readable=no vertices={mesh.vertexCount} bounds=({F(b.center.x)},{F(b.center.y)},{F(b.center.z)})±({F(b.extents.x)},{F(b.extents.y)},{F(b.extents.z)})");
             return;
         }
+
+        // 法线与绕序（着色器把插值后的法线 normalize：长度 0 -> NaN；绕序反了 Cull Back 剔掉外表面）
+        var verts = mesh.vertices;
+        var norms = mesh.normals;
+        var triIdx = mesh.triangles;
+        var pl = new List<(float, float, float)>(verts.Length);
+        for (var i = 0; i < verts.Length; i++) pl.Add((verts[i].x, verts[i].y, verts[i].z));
+        var nl = new List<(float, float, float)>(norms.Length);
+        for (var i = 0; i < norms.Length; i++) nl.Add((norms[i].x, norms[i].y, norms[i].z));
+        var tl = new List<int>(triIdx.Length);
+        for (var i = 0; i < triIdx.Length; i++) tl.Add(triIdx[i]);
+        var ms = MeshDiag.Stats(pl, nl, tl);
+        Out($"mat-mesh role={role} renderer={r.name} mesh={mesh.name} vertices={verts.Length} triangles={triIdx.Length / 3} normals={ms.Normals} zero_normals={F(ms.ZeroFrac)} " +
+            $"normal_len=[{F(ms.MinLen)}..{F(ms.MaxLen)}] outward={F(ms.OutwardFrac)} winding_ok={F(ms.WindingFrac)} tangents={mesh.tangents.Length} " +
+            $"colors={mesh.colors.Length} uv2={mesh.uv2.Length} bindposes={mesh.bindposes.Length} blendshapes={mesh.blendShapeCount}");
 
         var raw = mesh.uv;
         var uvs = new List<(float, float)>(raw.Length);

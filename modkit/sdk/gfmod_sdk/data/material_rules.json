@@ -111,7 +111,62 @@
     "_Use2UV": "Float",
     "_AnimationBlendFunc": "Float",
     "_ZTest": "Float"
-   }
+   },
+   "variants": [
+    [],
+    [
+     "_EMISSION"
+    ],
+    [
+     "_RECEIVE_SHADOWS_OFF"
+    ],
+    [
+     "_EMISSION",
+     "_METALLICSPECGLOSSMAP"
+    ],
+    [
+     "_METALLICSPECGLOSSMAP",
+     "_OCCLUSIONMAP"
+    ],
+    [
+     "_RECEIVE_SHADOWS_OFF",
+     "_SPECULAR_SETUP"
+    ],
+    [
+     "_EMISSION",
+     "_METALLICSPECGLOSSMAP",
+     "_OCCLUSIONMAP"
+    ],
+    [
+     "_METALLICSPECGLOSSMAP",
+     "_OCCLUSIONMAP",
+     "_RECEIVE_SHADOWS_OFF"
+    ],
+    [
+     "_EMISSION",
+     "_GLOSSYREFLECTIONS_OFF",
+     "_RECEIVE_SHADOWS_OFF",
+     "_SPECULARHIGHLIGHTS_OFF"
+    ],
+    [
+     "_EMISSION",
+     "_METALLICSPECGLOSSMAP",
+     "_OCCLUSIONMAP",
+     "_RECEIVE_SHADOWS_OFF"
+    ],
+    [
+     "_EMISSION",
+     "_METALLICSPECGLOSSMAP",
+     "_OCCLUSIONMAP",
+     "_SPECULAR_SETUP"
+    ],
+    [
+     "_EMISSION",
+     "_METALLICSPECGLOSSMAP",
+     "_RECEIVE_SHADOWS_OFF",
+     "_SPECULAR_SETUP"
+    ]
+   ]
   },
   "Lightweight Render Pipeline/M1/TempCharacter": {
    "bundle": "data468",
@@ -199,7 +254,26 @@
     "_AnimationColor": "Color",
     "_Use2UV": "Float",
     "_AnimationBlendFunc": "Float"
-   }
+   },
+   "variants": [
+    [],
+    [
+     "_EMISSION",
+     "_METALLICSPECGLOSSMAP"
+    ],
+    [
+     "_EMISSION",
+     "_METALLICSPECGLOSSMAP",
+     "_OCCLUSIONMAP"
+    ],
+    [
+     "_EMISSION",
+     "_METALLICSPECGLOSSMAP",
+     "_NORMALMAP",
+     "_OCCLUSIONMAP",
+     "_RECEIVE_SHADOWS_OFF"
+    ]
+   ]
   },
   "Lightweight Render Pipeline/M1/Scene": {
    "bundle": "data468",
@@ -279,7 +353,48 @@
     "_AnimationBlendFunc": "Float",
     "_Ztest": "Float",
     "_RenderQueueOffset": "Float"
-   }
+   },
+   "variants": [
+    [],
+    [
+     "_ALPHATEST_ON"
+    ],
+    [
+     "_EMISSION"
+    ],
+    [
+     "_METALLICSPECGLOSSMAP"
+    ],
+    [
+     "_ALPHATEST_ON",
+     "_RECEIVE_SHADOWS_OFF"
+    ],
+    [
+     "_EMISSION",
+     "_METALLICSPECGLOSSMAP"
+    ],
+    [
+     "_METALLICSPECGLOSSMAP",
+     "_OCCLUSIONMAP"
+    ],
+    [
+     "_METALLICSPECGLOSSMAP",
+     "_NORMALMAP",
+     "_OCCLUSIONMAP"
+    ],
+    [
+     "_ALPHATEST_ON",
+     "_EMISSION",
+     "_METALLICSPECGLOSSMAP",
+     "_OCCLUSIONMAP"
+    ],
+    [
+     "_EMISSION",
+     "_METALLICSPECGLOSSMAP",
+     "_NORMALMAP",
+     "_OCCLUSIONMAP"
+    ]
+   ]
   }
  },
  "property_moves": [
@@ -418,6 +533,255 @@
  "defaults": {
   "hand_outline_width": 0.004,
   "effect_textures": "game",
-  "shield_off": true
+  "shield_off": true,
+  "pbr_defaults": true,
+  "lighting": "vanilla",
+  "light_probes": "off"
+ },
+ "lighting_vanilla": {
+  "basis": "原版英雄身体主材质（游戏资源包普查，14 个英雄）：一半（101、104、112、113、116、117、118）是 _MainLightIntensity 0.83 / _ReflectionRatio 1.3，另一半是 1 / 1；14 个里 10 个开 _RECEIVE_SHADOWS_OFF（_ReceiveShadows 0）；_Cull 12 个是 2（同 Unity 缺省，不改）。取参考英雄 101 的这一档；_OcclusionStrength / _EmissionColor 只在有打包贴图时起作用（由打包贴图规则管），这里不写",
+  "owners": [
+   "hero"
+  ],
+  "floats": {
+   "_MainLightIntensity": 0.83,
+   "_ReflectionRatio": 1.3,
+   "_ReceiveShadows": 0.0
+  },
+  "keywords_on": [
+   "_RECEIVE_SHADOWS_OFF"
+  ]
+ },
+ "packed_map": {
+  "basis": "M1/Character 与 M1/TempCharacter 的前向 pass（data468 D3D11 反汇编）只采样 _OcclusionMap 这一张打包贴图：R 金属度、G 遮蔽（按 _OcclusionStrength 插值）、B 自发光遮罩（_EMISSION 变体：底色 × B × _EmissionColor.b）、A 光滑度（× _GlossMapScale）；_MetallicGlossMap、_EmissionMap 从不采样（M1/Scene 才分开采样）。原版身体材质把同一张 _s 贴图同时接在 _OcclusionMap 和 _MetallicGlossMap 上，关键字 _METALLICSPECGLOSSMAP + _OCCLUSIONMAP（编进去的变体里这两个总是一起出现，或与 _EMISSION 一起）",
+  "shaders": [
+   "Lightweight Render Pipeline/M1/Character",
+   "Lightweight Render Pipeline/M1/TempCharacter"
+  ],
+  "slot": "_OcclusionMap",
+  "mirror_slot": "_MetallicGlossMap",
+  "channels": {
+   "metallic": "r",
+   "occlusion": "g",
+   "emission": "b",
+   "smoothness": "a"
+  },
+  "keywords": [
+   "_METALLICSPECGLOSSMAP",
+   "_OCCLUSIONMAP"
+  ],
+  "emission_keyword": "_EMISSION",
+  "emission_scale": "_EmissionColor",
+  "gloss_scale": "_GlossMapScale",
+  "occlusion_strength": "_OcclusionStrength"
+ },
+ "profiles": {
+  "basis": "default 取原版英雄身体打包贴图在网格 UV 处的平均（101_Body：R 0.162 / A 0.519，sRGB 存储，金属度解码后约 0.02；103_body：R 0.000–0.075 / A 0.510–0.557）；其余是按部位的经验值，没有原版对应统计",
+  "default": {
+   "_Metallic": 0.0,
+   "_Glossiness": 0.5
+  },
+  "skin": {
+   "_Metallic": 0.0,
+   "_Glossiness": 0.45
+  },
+  "cloth": {
+   "_Metallic": 0.0,
+   "_Glossiness": 0.3
+  },
+  "metal": {
+   "_Metallic": 0.8,
+   "_Glossiness": 0.6
+  },
+  "glossy": {
+   "_Metallic": 0.0,
+   "_Glossiness": 0.75
+  },
+  "names": {
+   "metal": [
+    "metal",
+    "armor",
+    "armour",
+    "steel",
+    "iron",
+    "gauntlet",
+    "plate",
+    "gun",
+    "blade",
+    "weapon"
+   ],
+   "glossy": [
+    "glass",
+    "gem",
+    "crystal",
+    "lens",
+    "visor",
+    "eye"
+   ],
+   "cloth": [
+    "cloth",
+    "fabric",
+    "cape",
+    "cloak",
+    "shirt",
+    "pants",
+    "coat",
+    "scarf",
+    "hood",
+    "robe"
+   ],
+   "skin": [
+    "skin",
+    "body",
+    "face",
+    "head"
+   ]
+  },
+  "names_order": "按 metal、glossy、cloth、skin 的顺序找第一个命中的子串（材质名转小写）"
+ },
+ "pbr_sources": {
+  "basis": "构建期转换（gfassets.pbr）认的贴图来源：槽名或文件名（转小写、去掉 _ - 空格 .）落在哪一组就是哪种；文件名末段是单个字母时按 file_suffix。property_moves 里的贴图改名与这里同组（测试核对）",
+  "kinds": {
+   "base": [
+    "maintex",
+    "basemap",
+    "basecolormap",
+    "basecolor",
+    "albedo",
+    "albedomap",
+    "diffuse",
+    "diffusemap",
+    "maintexture",
+    "basetexture",
+    "color"
+   ],
+   "metallic": [
+    "metallic",
+    "metalness",
+    "metallicmap",
+    "metal"
+   ],
+   "roughness": [
+    "roughness",
+    "roughnessmap",
+    "rough"
+   ],
+   "smoothness": [
+    "smoothness",
+    "glossiness",
+    "gloss",
+    "glossmap",
+    "smoothnessmap"
+   ],
+   "specular": [
+    "specular",
+    "specglossmap",
+    "specularmap",
+    "spec"
+   ],
+   "normal": [
+    "bumpmap",
+    "normalmap",
+    "normal",
+    "bump",
+    "nrm"
+   ],
+   "occlusion": [
+    "occlusionmap",
+    "ao",
+    "occlusion",
+    "ambientocclusion"
+   ],
+   "emission": [
+    "emissionmap",
+    "emission",
+    "emissive",
+    "emissivecolormap",
+    "emissiontex",
+    "glow"
+   ],
+   "metallicgloss": [
+    "metallicglossmap"
+   ],
+   "orm": [
+    "orm",
+    "ormmap",
+    "occlusionroughnessmetallic"
+   ],
+   "mra": [
+    "mra",
+    "mramap",
+    "metallicroughnessao"
+   ],
+   "mask": [
+    "maskmap",
+    "mask"
+   ]
+  },
+  "file_suffix": {
+   "c": "base",
+   "m": "metallic",
+   "r": "roughness",
+   "n": "normal",
+   "e": "emission"
+  },
+  "normal_green_default": "opengl"
+ },
+ "texture_import": {
+  "basis": "原版角色贴图（hero_body_101_A_c：DXT1 1024、mip 11、Repeat、双线性、sRGB；打包贴图 hero_body_101_A_s：DXT5、sRGB）；Unity 入口 GFModMaterials.ImportTexture 按这个导入，PaletteMaxSize 与 palette_max_size 由测试核对同值",
+  "palette_max_size": 64,
+  "min_mip_size": 128
+ },
+ "renderer_vanilla": {
+  "basis": "原版渲染器的 m_LightProbeUsage（游戏资源包普查）：英雄 body / show / show_home / selecthome / teammate / 第一人称手 300 多个渲染器几乎全是 0（Off，只有少数挂件是 1），武器 126+56 个 0 对 10 个 1，怪物 202 个 0 对 23 个 1；Unity 新建渲染器缺省是 1（BlendProbes）。大厅 / 选人 / 组队场景有烘焙的光照探针，开着它模型的环境光取探针（很亮）而不是场景环境色，整体发白。反射探针用法原版与缺省都是 1，不改",
+  "light_probe_usage": 0,
+  "skip_owners": [
+   "map"
+  ]
+ },
+ "variant_rules": {
+  "basis": "shaders[].variants：编进 LightweightForward 的关键字组合（data468 反汇编，只看 keywords 里这些材质关键字）。材质开的组合不在表里时 Unity 退到别的变体（结果不可预期，例如 TempCharacter 没有不带 _EMISSION 的 _METALLICSPECGLOSSMAP + _OCCLUSIONMAP），加载器补齐到最近的编进去的组合：优先只加关键字（加得最少的），加不了再去掉（保留作者声明的与 _ALPHATEST_ON）",
+  "keywords": [
+   "_ALPHATEST_ON",
+   "_EMISSION",
+   "_GLOSSYREFLECTIONS_OFF",
+   "_METALLICSPECGLOSSMAP",
+   "_NORMALMAP",
+   "_OCCLUSIONMAP",
+   "_RECEIVE_SHADOWS_OFF",
+   "_SPECULARHIGHLIGHTS_OFF",
+   "_SPECULAR_SETUP"
+  ],
+  "never_add": [
+   "_ALPHATEST_ON",
+   "_GLOSSYREFLECTIONS_OFF",
+   "_SPECULARHIGHLIGHTS_OFF",
+   "_SPECULAR_SETUP"
+  ],
+  "needs_texture": {
+   "_METALLICSPECGLOSSMAP": [
+    "_OcclusionMap",
+    "_MetallicGlossMap"
+   ],
+   "_NORMALMAP": [
+    "_BumpMap"
+   ]
+  },
+  "on_add": {
+   "_EMISSION": {
+    "_EmissionColor": [
+     0,
+     0,
+     0,
+     1
+    ]
+   },
+   "_RECEIVE_SHADOWS_OFF": {
+    "_ReceiveShadows": 0
+   }
+  },
+  "keep": [
+   "_ALPHATEST_ON"
+  ]
  }
 }

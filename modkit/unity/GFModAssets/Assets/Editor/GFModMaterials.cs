@@ -49,6 +49,54 @@ public static class GFModMaterials
         return to;
     }
 
+    /// <summary>
+    ///     游戏角色 shader（替身同名）：前向 pass 只采样打包贴图 _OcclusionMap（R 金属、G 遮蔽、B 自发光遮罩、A 光滑），_MetallicGlossMap / _EmissionMap 不采样
+    ///     （modkit/docs/character_shader_interface.md；规则 sdk/gfmod_sdk/data/material_rules.json 的 packed_map，测试核对同值）。
+    ///     这些 shader 上：接了 _OcclusionMap 就同时接到 _MetallicGlossMap（同原版）并开 _METALLICSPECGLOSSMAP + _OCCLUSIONMAP；不按槽开 _EMISSION。
+    /// </summary>
+    public static readonly HashSet<string> PackedShaders = new HashSet<string>
+    {
+        "Lightweight Render Pipeline/M1/Character", "Lightweight Render Pipeline/M1/TempCharacter",
+    };
+    public static readonly string[] PackedKeywords = { "_METALLICSPECGLOSSMAP", "_OCCLUSIONMAP" };
+    static readonly HashSet<string> PackedSlots = new HashSet<string> { "_OcclusionMap", "_MetallicGlossMap", "_SpecGlossMap", "_EmissionMap" };
+
+    /// <summary>
+    ///     渲染器设置同原版：原版英雄 / 武器 / 怪物的渲染器 m_LightProbeUsage 几乎全是 0（Off），Unity 新建的缺省是 BlendProbes——
+    ///     大厅、选人、组队场景里烘焙的光照探针很亮，开着就整体发白（规则 material_rules.json 的 renderer_vanilla，加载器运行时同样关掉）。
+    /// </summary>
+    public static void VanillaRenderers(GameObject root, Action<string> log)
+    {
+        var n = 0;
+        foreach (var r in root.GetComponentsInChildren<Renderer>(true))
+        {
+            r.lightProbeUsage = UnityEngine.Rendering.LightProbeUsage.Off;
+            n++;
+        }
+        if (log != null) log("renderers " + root.name + ": light probes off x" + n + " (same as vanilla)");
+    }
+
+    /// <summary>色板贴图（身体的简易人偶 / 改绑出来的两色色板）：两边都不超过这个像素数时按点采样、不压缩、不要 mip 导入；其余按普通贴图。</summary>
+    public const int PaletteMaxSize = 64;
+
+    /// <summary>PNG 的宽高（读 IHDR），读不出返回 (0, 0)。</summary>
+    public static int[] PngSize(string path)
+    {
+        try
+        {
+            var b = System.IO.File.ReadAllBytes(path);
+            if (b.Length < 24 || b[1] != 'P' || b[2] != 'N' || b[3] != 'G') return new[] { 0, 0 };
+            return new[] { (b[16] << 24) | (b[17] << 16) | (b[18] << 8) | b[19], (b[20] << 24) | (b[21] << 16) | (b[22] << 8) | b[23] };
+        }
+        catch (Exception) { return new[] { 0, 0 }; }
+    }
+
+    public static bool IsPalette(string path)
+    {
+        var s = PngSize(path);
+        return s[0] > 0 && s[0] <= PaletteMaxSize && s[1] <= PaletteMaxSize;
+    }
+
     /// <summary>存数据而不是颜色的贴图槽：线性导入（sRGB 关）。</summary>
     public static readonly HashSet<string> LinearSlots = new HashSet<string>
     {
@@ -102,8 +150,9 @@ public static class GFModMaterials
         }
         else
         {
-            ti.mipmapEnabled = true; ti.wrapMode = TextureWrapMode.Repeat;
-            ti.textureCompression = TextureImporterCompression.CompressedHQ;
+            // 与原版角色贴图一致：DXT1 / DXT5（法线 DXT5nm）、生成 mip、Repeat、双线性
+            ti.mipmapEnabled = true; ti.wrapMode = TextureWrapMode.Repeat; ti.filterMode = FilterMode.Bilinear;
+            ti.textureCompression = TextureImporterCompression.Compressed;
         }
         ti.SaveAndReimport();
     }
@@ -116,6 +165,7 @@ public static class GFModMaterials
         var on = new List<string>();
         var emissionMap = false;
         var emissionColor = false;
+        var packed = PackedShaders.Contains(shader.name);
         foreach (var kv in textures ?? new Dictionary<string, string>())
         {
             var slot = Slot(mat, kv.Key, log);
@@ -124,6 +174,18 @@ public static class GFModMaterials
             if (tex == null) throw new Exception("texture not loaded: " + kv.Value);
             mat.SetTexture(slot, tex);
             if (slot == "_EmissionMap") emissionMap = true;
+            if (packed && slot == "_OcclusionMap")
+            {
+                if (mat.HasProperty("_MetallicGlossMap")) mat.SetTexture("_MetallicGlossMap", tex);     // 同原版：同一张打包贴图两个槽都接
+                foreach (var pk in PackedKeywords) if (!on.Contains(pk)) on.Add(pk);
+            }
+            if (packed && PackedSlots.Contains(slot))
+            {
+                if (slot == "_EmissionMap" || slot == "_MetallicGlossMap" || slot == "_SpecGlossMap")
+                    log("WARN material " + name + ": " + shader.name + " does not sample " + slot + " (only the packed _OcclusionMap: R metal, G occlusion, B emission mask, A smoothness); " +
+                        "convert with python3 -m gfassets.pbr convert <desc>");
+                continue;
+            }
             string kw;
             if (SlotKeywords.TryGetValue(slot, out kw) && !on.Contains(kw)) on.Add(kw);
         }
@@ -133,7 +195,7 @@ public static class GFModMaterials
             if (mat.HasProperty(prop)) { mat.SetColor(prop, kv.Value); if (prop == "_EmissionColor") emissionColor = true; }
             else log("material " + name + ": no color property " + kv.Key + ", skipped");
         }
-        if (emissionMap && mat.HasProperty("_EmissionColor") && !emissionColor)
+        if (emissionMap && !packed && mat.HasProperty("_EmissionColor") && !emissionColor)
             mat.SetColor("_EmissionColor", Color.white);
         foreach (var kv in floats ?? new Dictionary<string, float>())
             if (mat.HasProperty(kv.Key)) mat.SetFloat(kv.Key, kv.Value);

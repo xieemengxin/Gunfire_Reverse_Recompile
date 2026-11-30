@@ -411,8 +411,14 @@ def _texture_mean(b: "_Bundle", sf, te: dict, uvs: List[Tuple[float, float]]) ->
         im = tex.image.convert("RGB")
     except Exception:
         return None
+    try:
+        tt = r[1].read_typetree()
+    except Exception:
+        tt = {}
+    ts = tt.get("m_TextureSettings") or {}
     info = {"name": getattr(tex, "m_Name", "?"), "w": im.width, "h": im.height,
-            "srgb": getattr(tex, "m_ColorSpace", 1) != 0}
+            "srgb": getattr(tex, "m_ColorSpace", 1) != 0, "mips": tt.get("m_MipCount", 1), "format": tt.get("m_TextureFormat"),
+            "wrap": ts.get("m_WrapU", ts.get("m_WrapMode", 0)), "filter": ts.get("m_FilterMode", 1)}
     sc = te.get("m_Scale") or {"x": 1, "y": 1}
     of = te.get("m_Offset") or {"x": 0, "y": 0}
     pts = uvs[:: max(1, len(uvs) // 4000)] if uvs else []
@@ -463,11 +469,20 @@ def material_value_notes(b: "_Bundle", sf, mt: dict, uvs: List[Tuple[float, floa
     if c and max(c[:3]) > 1.0 + 1e-3:
         out.append("材质 %s 的 _Color=%s 超过 1（HDR）：底色被整体放大，模型发白。底色用贴图表达，_Color 保持 (1,1,1)%s" % (
             name, "/".join("%.2f" % x for x in c[:3]), fix))
-    em = co.get("_EmissionColor")
-    if "_EMISSION" in kws and em and max(em[:3]) > 0.5 and "_EmissionMap" not in tex:
-        out.append("材质 %s 开了 _EMISSION、_EmissionColor=%s 却没有自发光贴图：缺省白贴图 × 这个颜色，整个模型自发光。"
-                   "不要自发光就关掉 _EMISSION 或把 _EmissionColor 设成黑色，要局部发光就接 _EmissionMap%s" % (
-                       name, "/".join("%.2f" % x for x in em[:3]), fix))
+    packed = MATERIAL_RULES["packed_map"]
+    if shader_for(entry, name) in packed["shaders"]:
+        # 角色 shader 只采样打包贴图 _OcclusionMap（R 金属、G 遮蔽、B 自发光遮罩、A 光滑）；_EmissionMap / _MetallicGlossMap 不采样
+        if "_EmissionMap" in tex and "_OcclusionMap" not in tex:
+            out.append("材质 %s 接了 _EmissionMap：游戏角色 shader 不采样它，自发光取打包贴图 _OcclusionMap 的 B 通道（遮罩，颜色 = 底色 × _EmissionColor 的 b）。"
+                       "用 python3 -m gfassets.pbr 在构建前把自发光转成打包贴图（或 material_props 关掉 _EMISSION）" % name)
+        if "_EMISSION" in kws and "_OcclusionMap" not in tex and "_EMISSION" not in ((props.get("keywords") or {})):
+            out.append("材质 %s 开了 _EMISSION 但没有打包贴图 _OcclusionMap：B 遮罩取缺省白贴图 = 整个模型按底色自发光；加载器会关掉它（GFDIAG mat … normalized=[…_EMISSION:on->off]）" % name)
+    else:
+        em = co.get("_EmissionColor")
+        if "_EMISSION" in kws and em and max(em[:3]) > 0.5 and "_EmissionMap" not in tex:
+            out.append("材质 %s 开了 _EMISSION、_EmissionColor=%s 却没有自发光贴图：缺省白贴图 × 这个颜色，整个模型自发光。"
+                       "不要自发光就关掉 _EMISSION 或把 _EmissionColor 设成黑色，要局部发光就接 _EmissionMap%s" % (
+                           name, "/".join("%.2f" % x for x in em[:3]), fix))
     if "_MainTex" in tex:
         got = _texture_mean(b, sf, tex["_MainTex"], uvs)
         if got:
@@ -475,6 +490,20 @@ def material_value_notes(b: "_Bundle", sf, mt: dict, uvs: List[Tuple[float, floa
             if not info["srgb"]:
                 out.append("材质 %s 的底色贴图 %s 是按线性导入的（sRGB 关）：游戏按线性空间渲染，颜色会整体发白发灰。"
                            "底色 / 自发光贴图导入时勾 sRGB（Color Texture），只有法线 / 金属度 / 遮蔽这类数据贴图才关" % (name, info["name"]))
+            ti = MATERIAL_RULES["texture_import"]
+            if max(info["w"], info["h"]) > ti["palette_max_size"]:
+                bad = []
+                if info["mips"] <= 1 and max(info["w"], info["h"]) >= ti["min_mip_size"]:
+                    bad.append("没有 mip")
+                if info["wrap"] == 1:
+                    bad.append("Clamp")
+                if info["filter"] == 0:
+                    bad.append("点采样")
+                if bad:
+                    out.append("材质 %s 的底色贴图 %s（%d×%d）导入设置是 %s——这是色板贴图的导入方式：原版角色贴图是 DXT1/DXT5、有 mip、Repeat、双线性；"
+                               "没有 mip 的大贴图缩小时闪烁、颗粒感重、颜色偏亮。用平台的 Unity 入口重新打包（只有不超过 %d 像素的色板才按点采样导入），"
+                               "自己的 Unity 工程里导入时勾 Generate Mip Maps、Wrap Mode 选 Repeat、Filter 选 Bilinear" % (
+                                   name, info["name"], info["w"], info["h"], "、".join(bad), ti["palette_max_size"]))
             lum = 0.2126 * mean[0] + 0.7152 * mean[1] + 0.0722 * mean[2]
             if lum > WHITE_MEAN:
                 out.append("材质 %s 的底色贴图 %s 在网格用到的区域平均颜色是 %s（几乎白色）：游戏里模型就是白的。"

@@ -103,6 +103,8 @@ grep -E "^ARMS|Error|Traceback|不一致|缺|不存在|没有|之外" "$OUT/blen
 DESC="$(ls "$OUT"/*_build.json 2>/dev/null | head -1)"
 [ -n "$DESC" ] && grep -q "^ARMS done" "$OUT/blender.log" || { echo "Blender 没有产出（看 $OUT/blender.log）"; exit 1; }
 NAME="$("$PY" -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["bundle"])' "$DESC")"
+# 材质贴图转成游戏角色 shader 的槽（金属 / 粗糙 / 遮蔽 / 自发光 -> 打包贴图 _OcclusionMap；规则 material_rules.json 的 packed_map）
+PYTHONPATH="$MODKIT/assets${PYTHONPATH:+:$PYTHONPATH}" "$PY" -m gfassets.pbr convert "$DESC"
 TEX=($("$PY" -c 'import json,sys; d=json.load(open(sys.argv[1], encoding="utf-8")); m=d.get("materials") or [d["material"]]; print(" ".join(sorted({t for x in m for t in x.get("textures", {}).values()} | set(d.get("shader_sources", [])))))' "$DESC"))
 [ "$UNITY" = 1 ] || { echo "FBX 与描述：$OUT"; exit 0; }
 

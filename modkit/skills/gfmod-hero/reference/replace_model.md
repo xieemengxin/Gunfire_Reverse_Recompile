@@ -47,9 +47,8 @@ modkit/examples/example_brawler/tools/build_body.sh --ybot <模型.fbx>
    - 或者在 `bl_ybot_rebind.py` 的对应表（`MAP` / `WMAP` / `JMAP` / `AMAP` / `CHILD`，约第 86–125 行）里加一套这个骨架的名字。改脚本的话要保持对 Y Bot 的行为不变。
 3. 对应关系的要点（来自现有表）：骨盆 → `Bip001 Pelvis`；三段脊柱并成 `Bip001 Spine`/`Spine1`；肩/上臂/前臂/手 → `Clavicle`/`UpperArm`/`Forearm`/`Hand`；大腿/小腿/脚/脚趾 → `Thigh`/`Calf`/`Foot`/`Toe0`；手指 1–3 节对 `Finger0..3`，小指并入无名指；没有对应的骨（扭转骨、配饰骨）的权重并到最近的父骨。
 4. 模型若带不随骨架走的配件（武器、背饰、披风物理骨），要么删掉，要么把它们的顶点权重刷到最近的身体骨上。
-5. 多张贴图：构建规格（`tools/bodyspec.py`）的材质 `texture` 是漫反射（`_MainTex`），另可带 `textures: [{slot, file}]` 接游戏角色 shader 的其余贴图槽
-   （`_EmissionMap` 自发光、`_MetallicGlossMap`、`_OcclusionMap`；只接规格目录里存在的文件，接了自动开对应关键字，规则见 `GFModAssets/Assets/Editor/GFModMaterials.cs`）。
-   `M1/Character` 没有法线贴图槽（`TempCharacter` 有 `_BumpMap`）。多材质的模型要么在 Blender 里合并成一张图集，要么在规格里写多个材质。
+5. 贴图：构建规格（`tools/bodyspec.py`）的材质 `texture` 是底色，另可带 `textures: [{slot, file}]` 放常规 PBR 贴图（金属度、粗糙度、AO、自发光、ORM……，
+   槽名或文件名按下面「2.1 材质」的来源表认），`build_body.sh` 会先跑 `gfassets.pbr convert` 转成游戏要的打包贴图。多材质的模型要么在 Blender 里合并成一张图集，要么在规格里写多个材质。
 6. 面数：身体建议控制在 3 万三角形以内（原版英雄量级），多了在 Blender 里减面。
 
 产物：`assets/pugilist/body/pugilist_ybot.bundle`。`model.json` 里它是 `"optional": true` 的一项，存在时优先于基础版，不存在时回退到基础版；可选包**不计入 mod 指纹**，所以不用入库。如果要换一个文件名，在 `model.json` 里加一项同样结构的可选条目。
@@ -59,6 +58,67 @@ modkit/examples/example_brawler/tools/build_body.sh --ybot <模型.fbx>
 - 预览图：`modkit/dev/build/pugilist_body/renders/<版本>_stand.png`、`_poses.png`。**看图**确认站立、跑、倒地、爬、救人、结算动作没有严重扭曲，比例正常，人物朝向正确。
 
 已知限制：站位按角色在 `gfassets.herobody.ROLE_SPECS` 里对齐；新模型身高差别大时，主界面/选人的站位可能要在那里微调。
+
+## 2.1 材质：只给常规 PBR 贴图（或只给底色），平台自动转换
+
+作者不需要懂游戏的 shader：照常导出底色贴图，有金属度 / 粗糙度 / AO / 自发光 / 法线贴图就一起带上，没有也行。平台分两层处理，规则只有一份
+（`modkit/sdk/gfmod_sdk/data/material_rules.json`，构建期、加载器、Unity 入口、离线预览同读，测试核对）。
+
+**游戏角色 shader 实际读什么**（`modkit/docs/character_shader_interface.md` 第 2 节「前向 pass 的颜色」）：底色 `_MainTex` × `_Color`；
+一张打包贴图 `_OcclusionMap`——**R 金属度、G 遮蔽、B 自发光遮罩、A 光滑度**，关键字 `_METALLICSPECGLOSSMAP + _OCCLUSIONMAP`（原版把同一张也接在 `_MetallicGlossMap` 上）；
+自发光 = 底色 × B 遮罩 × `_EmissionColor` 的 b。`_MetallicGlossMap`、`_EmissionMap` 不被采样；`M1/Character` 没有法线贴图槽（`M1/TempCharacter` 有 `_BumpMap`）。
+
+**构建期**（`python3 -m gfassets.pbr convert <构建描述>`；`build_body.sh`、`build_arms.sh`、`build_arms_external.sh` 已自动跑，`inspect` 只列不改）：
+
+| 来源（槽名或文件名，大小写 / 下划线不敏感） | 转成 |
+|---|---|
+| 底色 `_MainTex` `_BaseMap` `_BaseColor(Map)` `_Albedo(Map)` `_Diffuse(Map)` `_MainTexture` `_BaseTexture`；文件名 `basecolor` `albedo` `diffuse` `color`、末段 `_c` | `_MainTex`（sRGB） |
+| 金属度 `_Metallic` `_Metalness` `_MetallicMap`；`metal`、末段 `_m` | 打包贴图 R |
+| 粗糙度 `_Roughness`；`rough`、末段 `_r` | 打包贴图 A = 1 − 粗糙度 |
+| 光滑度 `_Smoothness` `_Glossiness` `_Gloss(Map)` | 打包贴图 A |
+| 高光 `_Specular` `_SpecGlossMap` `_SpecularMap` | 没有光滑度来源时按亮度近似成 A、金属度 0（给提示，有金属 / 粗糙贴图更准） |
+| 遮蔽 `_OcclusionMap` `_AO` `_Occlusion` `_AmbientOcclusion` | 打包贴图 G（`_OcclusionStrength` 1；没有 AO 时 G 白、强度 0） |
+| 自发光 `_EmissionMap` `_Emission` `_Emissive(ColorMap)` `_EmissionTex`；`glow`、末段 `_e` | 打包贴图 B = 亮度归一化的遮罩，开 `_EMISSION`、`_EmissionColor` 白（颜色取底色，贴图自己的颜色不保留，给提示） |
+| Unity Standard `_MetallicGlossMap`（R 金属 A 光滑） | 打包贴图 R / A |
+| `ORM`（R 遮蔽 G 粗糙 B 金属）、`MRA`（R 金属 G 粗糙 B 遮蔽）、HDRP `_MaskMap` / `mask`（R 金属 G 遮蔽 A 光滑） | 按通道重排进打包贴图 |
+| 法线 `_BumpMap` `_NormalMap` `_Normal` `_Bump`；`nrm`、末段 `_n` | `TempCharacter`：`_BumpMap` + `_NORMALMAP`；按 OpenGL 约定，文件名带 `dx` / `directx` 或材质写 `"normal_green": "directx"` 时绿通道取反；`M1/Character` 没有槽，提示后不用 |
+
+打包贴图写在构建描述旁边（`<材质>_packed.png`），Unity 入口按数据贴图（线性）导入；注册的 mod 自带 shader（`GFMod/…`）的材质不转。
+
+**运行时**（加载器 `ModMaterials`；自己 Unity 工程打的包、旧包也生效）：`_BaseMap` 等改名搬到游戏槽；只有 `_MetallicGlossMap` 时接到 `_OcclusionMap`、`_OcclusionStrength` 写 0；
+开着 `_EMISSION` 却没有打包贴图时关掉；没有打包贴图时 `_Metallic` / `_Glossiness` 按材质预设；英雄的光照档位取原版 101 那一档；渲染器关光照探针（同原版）；`_EnableShield` 写 0；
+最后把关键字补齐到 shader 编进去的组合（不在表里的组合 Unity 会退到别的变体；例如 `TempCharacter` 的打包贴图要连 `_EMISSION` 一起开，补开的 `_EMISSION` 把 `_EmissionColor` 写黑）。
+分开的金属 / 粗糙 / AO 贴图运行时合并不了（游戏里贴图不可读），要走构建期。
+
+**材质预设**（只在没有打包贴图时用；`material_props` 的值里写 `"profile"` 覆盖，缺省 `auto` 按材质名猜：依次找 metal、glossy、cloth、skin 的关键词）：
+
+| 预设 | `_Metallic` | `_Glossiness` | 材质名关键词 | 依据 |
+|---|---|---|---|---|
+| `default` | 0 | 0.5 | （都没命中） | 原版身体打包贴图在网格 UV 处的平均：`101_Body` R 0.162（sRGB 存储，金属度 ≈ 0.02）/ A 0.519，`103_body` R 0–0.075 / A 0.510–0.557 |
+| `skin` | 0 | 0.45 | skin body face head | 经验值 |
+| `cloth` | 0 | 0.3 | cloth fabric cape cloak shirt pants coat scarf hood robe | 经验值 |
+| `metal` | 0.8 | 0.6 | metal armor armour steel iron gauntlet plate gun blade weapon | 经验值 |
+| `glossy` | 0 | 0.75 | glass gem crystal lens visor eye | 经验值 |
+
+**`normalize`**（包条目里写，都可省略）：`shield_off` true（缺省）；`pbr_defaults` true（缺省，按预设写金属度 / 光滑度）；
+`lighting` `vanilla`（英雄缺省：`_MainLightIntensity` 0.83、`_ReflectionRatio` 1.3、`_RECEIVE_SHADOWS_OFF` + `_ReceiveShadows` 0——14 个原版英雄身体有一半是这一档、一半是 1 / 1，取参考英雄 101 的）/ `keep`；
+`light_probes` `off`（缺省，原版英雄 / 武器 / 怪物的渲染器几乎全关）/ `keep`。`material_props` 里写了的属性和关键字，缺省规范化一律不碰。
+
+**贴图导入**（平台的 Unity 入口）：底色 / 自发光 sRGB，数据贴图（打包、法线、AO）线性；与原版一致的压缩（DXT1 / DXT5，法线 DXT5nm）、生成 mip、Repeat、双线性。
+只有不超过 64 像素的色板贴图按点采样、不压缩、不要 mip、Clamp（以前身体入口一律按色板导入，2048 的身体贴图成了 RGB24 / Clamp / 无 mip，现已改）。
+自己的 Unity 工程打的包，`gfmod build` 对按色板方式导入的大底色贴图、线性导入的底色贴图给提示。
+
+**离线预览**：不进游戏看出发白 / 发黑 / 过亮——按游戏前向 pass 的公式在近似的大厅 / 局内光照下软件渲染，与原版 101 并排：
+
+```
+modkit/sdk/gfmod build <mod 目录> --preview-materials        # 每个英雄的展示预制体一张：<产物>/preview/<mod id>/hero_<号>_show_home.png
+PYTHONPATH=modkit/assets python3 -m gfassets.matpreview <包> <预制体名> -o <图.png> [--entry '<包条目 JSON>'] [--vanilla none]
+```
+
+近似程度：着色公式照抄（金属 / 光滑 / 遮蔽 / 自发光 / 护盾边缘、半兰伯特主光、BRDF2 高光、按 `_ReflectionRatio` 的环境反射），光照是近似的（大厅 = 弱方向光 + 暖色主光 + 冷色补光 + 半球环境光，
+局内 = 白色方向光 + 环境光；没有阴影、雾、泛光 / 色调映射），绑定姿势、正交投影、不画法线贴图和描边。看的是相对原版的亮暗，不是实机截图。需要 numpy、UnityPy，并排原版还需要 `gfassets index`。
+
+**诊断**：`GFDIAG mat owner=hero:<号> role=<角色> … light_probes_off=N profile=[skinx1] normalized=[body._Glossiness:0.8->0.45,…] converted=[body:_MetallicGlossMap->_OcclusionMap]`。
 
 ## 3. 换第一人称手臂
 
@@ -77,7 +137,7 @@ modkit/examples/example_brawler/tools/build_body.sh --ybot <模型.fbx>
 - 缩放：`hero_fpp_540_A_L/R` 的节点与它们蒙的骨在静止姿态的世界缩放必须是 1（导出前对骨架与网格 Apply Scale）；动作里手臂骨（肩以下）只转、不移动、不缩放。
   持枪时武器动作把这些骨固定成模板骨长与缩放 1，违反的话拿枪时手变细 / 变粗、变身时手伸得远（见「常见问题」3、4）。`gfmod build` 两条都查。
 - 材质换成哪个游戏 shader 由 `model.json` 的包条目决定：缺省 `Lightweight Render Pipeline/M1/Character`；个别材质要别的，写 `"materials": {"<材质名>": "<shader 名>"}`（名字要在游戏 shader 表里）。
-  工程里材质用同名替身（`Assets/Shaders/Placeholders/`，属性表照抄游戏的），贴图槽名与游戏 shader 一致（`_MainTex`，自发光 `_EmissionMap`）；构建描述 `materials[]` 的写法见 `README_arms.md`「Unity 构建入口」。
+  工程里材质用同名替身（`Assets/Shaders/Placeholders/`，属性表照抄游戏的）；构建描述 `materials[]` 的 `textures` 放常规 PBR 贴图即可，构建脚本先跑 `gfassets.pbr convert`（见「2.1 材质」），写法见 `README_arms.md`「Unity 构建入口」。
 - 状态机：16 个状态，名字必须和 `model.json` 的 `hand.states` 一致：
   `Hidden`（默认，手在相机后下方，看不见）、`Enter`、`FormIdle`、`CannonFire`、`ChargeStart`、`ChargeLoop`、`Punch`、`Uppercut`、`SlamRaise`、`SlamHold`、`SlamLand`、`UltRise`、`UltHover`、`UltDive`、`UltLand`、`Exit`。各状态时长、是否循环、下一个状态见 `README_arms.md` 的表。每个 clip 要打满 68 根骨，并带渲染器开关曲线（`Hidden` 里拳套关、普通右手开；其余状态相反）。
 
@@ -151,8 +211,25 @@ modkit/examples/example_brawler/tools/build_body.sh --ybot <模型.fbx>
   - `GFDIAG mat-diff role=… prop=… lit=yes|no ours=… vanilla=…`：我们的材质与原版 101 同角色身体材质（`101_Show_Home` / `101_Body` 里的 `101_Body`）全部 shader 属性、关键字、渲染队列逐项对比，只列不同的；
     `lit=yes` 是前向 pass 光照真正读的（`_MainTex`、`_Color`、`_Glossiness`、`_Metallic`、`_ReflectionRatio`、`_MainLightIntensity`，`_METALLICSPECGLOSSMAP` 变体的 `_GlossMapScale`，
     `_OCCLUSIONMAP` 变体的 `_OcclusionMap` / `_OcclusionStrength`，自发光，护盾边缘光四项）。原版接了而我们是缺省值的 `lit=yes` 项，在 `material_props` 里照原版写。
+  - `GFDIAG mat-lit role=… material=… vanilla=… (ours|vanilla) _Glossiness=0.5|0.5 _Metallic=0|0 …`：前向 pass 光照读的属性的完整取值（相同的也列）。
+    注意无关键字变体读 `_Metallic` / `_Glossiness`，原版的 `_METALLICSPECGLOSSMAP + _OCCLUSIONMAP` 变体改读打包贴图（R / A）× `_GlossMapScale`，两边的浮点相同不代表结果相同。
+  - `GFDIAG mat-mesh role=… zero_normals=… normal_len=[..] outward=… winding_ok=… tangents=…`：法线长度为 0 的比例（着色时 normalize(0) 出 NaN）、绕序与法线是否同向（接近 0 = 绕序整个反了）。
   - `GFDIAG mat-env role=… layer=… light=… camera=… vanilla_in_scene=…`：渲染器的层、场景里的灯、渲染这一层的相机；同场景有原版英雄时再对比一次。
-    渲染器的光照探针 / 反射探针 / 接收阴影、环境光设置在游戏里被裁剪了读不到。
+    渲染器的光照探针 / 反射探针 / 接收阴影、环境光设置在游戏里被裁剪了读不到（setter 在，平台照原版写）。
+
+#### 1c. 贴图和 UV 都正常（`mat-sample` 的 avg 不白、distinct 很多）、材质取值也对得上原版，整体还是发白
+
+- **核实过的**（游戏资源普查，离线）：
+  - **不是金属度 / 光滑度**：没有金属光泽贴图时无关键字变体用 `_Metallic` 0 / `_Glossiness` 0.5；原版身体从打包贴图读，网格 UV 处平均金属度 ≈ 0.02、光滑度 ≈ 0.52——几乎一样。
+  - **不是光照档位**：14 个原版英雄身体有一半是 `_MainLightIntensity` 1 / `_ReflectionRatio` 1（103、110 等），和 mod 材质的缺省一样。
+  - **不是底色太亮**：原版英雄底色贴图在 UV 处的平均亮度（存储值）是 0.39–0.76，多数 ≈ 0.5。
+  - **渲染器的光照探针不同**：原版英雄（身体 / 展示 / 选人 / 队友 / 第一人称手）、武器、怪物的渲染器几乎全是 `m_LightProbeUsage` = 0（Off）；Unity 新建的渲染器缺省是 BlendProbes。
+    开着时环境光取场景里烘焙的光照探针（大厅、选人、组队场景都有），而不是场景环境色——这是剩下唯一的系统性差别，判为最可能的原因（未实机对照）。
+- **平台已改**：加载器给 mod 模型的渲染器关光照探针（`normalize.light_probes`，缺省 `off`，地图不动；日志 `GFDIAG mat … light_probes_off=N`）；
+  平台的 Unity 入口新打的包也关掉（`GFModMaterials.VanillaRenderers`）。英雄的光照档位缺省取原版 101 那一档（`normalize.lighting` = `vanilla`）。
+- **给模型作者的建议**：导出金属度 / 粗糙度（或光滑度）贴图和 AO，平台转成打包贴图（「2.1 材质」）；没有这些贴图时在 `material_props` 里写 `profile`（`skin` / `cloth` / `metal` / `glossy`），
+  或直接写 `_Metallic` / `_Glossiness`。大面积浅色 / 白色的衣物在大厅的暖色点光下本来就亮，先看 `--preview-materials` 的对比图。
+- **判据**：重新装机后 `GFDIAG mat owner=hero:<号> role=show_home … light_probes_off=N`，N 等于该预制体的渲染器数；大厅里和原版英雄并排时亮度相当。
 - **判据**：`gfmod build` 没有上面五类提示（json 里已经覆盖了的、缺省会关掉的 `_EnableShield` 不再提示）；日志的 `show-home` 行里 `shield=0`、`color=1/1/1/1`、`main=` 是你的贴图、`kw=` 里没有不需要的 `_EMISSION`。
 
 ### 2. 第一人称（变身形态）模型边缘有很厚的黑边

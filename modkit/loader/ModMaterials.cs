@@ -15,9 +15,11 @@
 // 按角色的取值（描边）：同一个包里别的角色取值不同时，这个角色的副本换成克隆的材质再改，共享材质不动（MaterialDecl.NeedsClone）。
 // 日志：GFDIAG mat owner=<类型>:<号> role=<角色> … 每个副本一行汇总；细节（shader-load / shader-missing / shader-props / material-no-maintex …）走作业的诊断出口。
 using System;
+using System.Linq;
 using System.Collections.Generic;
 using System.Globalization;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace GFMod.Loader;
 
@@ -39,9 +41,12 @@ sealed class MaterialJob
 /// <summary>一次处理的结果（日志汇总、待修判定）。</summary>
 sealed class MaterialResult
 {
-    public int Fixed, Missing, Kept, Moved, Keywords, Render, Effects, ShieldOff, Props, Outline, Clones, NoMainTex;
+    public int Fixed, Missing, Kept, Moved, Keywords, Render, Effects, ShieldOff, Props, Outline, Clones, NoMainTex, ProbesOff;
     public readonly Dictionary<string, int> Targets = new(StringComparer.Ordinal);
+    public readonly Dictionary<string, int> Profiles = new(StringComparer.Ordinal);
     public readonly List<string> Notes = new();
+    public readonly List<string> Normalized = new();     // 规范化改了的值：材质.属性:旧->新
+    public readonly List<string> Converted = new();      // 通道转换：材质:源->目标
     public float? OutlineWidth;
     public bool Cloned;
 
@@ -51,7 +56,15 @@ sealed class MaterialResult
         foreach (var kv in Targets) t.Add($"{Short(kv.Key)}x{kv.Value}");
         return $"shaders=[{string.Join(",", t)}] fixed={Fixed} kept={Kept} missing={Missing} moved={Moved} keywords={Keywords} render={Render} " +
                $"effects={Effects} shield_off={ShieldOff} props={Props} outline={(OutlineWidth == null ? "-" : OutlineWidth.Value.ToString("0.####", CultureInfo.InvariantCulture))}" +
-               $"x{Outline} cloned={(Cloned ? "yes" : "no")}x{Clones} no_maintex={NoMainTex}";
+               $"x{Outline} cloned={(Cloned ? "yes" : "no")}x{Clones} no_maintex={NoMainTex} light_probes_off={ProbesOff} profile=[{Join(Profiles)}] " +
+               $"normalized=[{string.Join(",", Normalized)}] converted=[{string.Join(",", Converted)}]";
+    }
+
+    static string Join(Dictionary<string, int> d)
+    {
+        var parts = new List<string>();
+        foreach (var kv in d) parts.Add($"{kv.Key}x{kv.Value}");
+        return string.Join(",", parts);
     }
 
     static string Short(string s)
@@ -95,6 +108,15 @@ static class ModMaterials
             try { FixShared(m, job, res); }
             catch (Exception e) { job.Diag("mat-error", $"{job.Owner} role={job.Role} material={m.name}: {e.Message}", 5); }
         }
+
+        // 渲染器同原版：关光照探针（原版英雄 / 武器 / 怪物的渲染器几乎全是 Off；Unity 缺省 BlendProbes，大厅烘焙的探针很亮 -> 整体发白）。
+        // getter 被裁剪（读不到当前值），setter 在游戏里，每次都写
+        if (job.Decl.LightProbesOff(Rules, job.Owner))
+            foreach (var r in renderers)
+            {
+                try { r.lightProbeUsage = LightProbeUsage.Off; res.ProbesOff++; }
+                catch (Exception e) { job.Diag("mat-error", $"{job.Owner} role={job.Role} renderer={r.name} light probes: {e.Message}", 3); break; }
+            }
 
         // 按角色的取值：描边
         var width = job.Decl.OutlineFor(job.Role, Rules);
@@ -192,6 +214,8 @@ static class ModMaterials
         res.Targets.TryGetValue(target, out var cnt);
         res.Targets[target] = cnt + 1;
         SlotKeywords(m, target, res);
+        Packed(m, target, job, res);
+        Lighting(m, job, res);
         EffectTextures(m, job, res);
         if (job.Decl.ShieldOffFor(Rules) && m.HasProperty("_EnableShield") && m.GetFloat("_EnableShield") != 0f)
         {
@@ -200,6 +224,7 @@ static class ModMaterials
         }
 
         ApplyProps(m, job, res, target);
+        Variant(m, target, job, res);
         if (m.HasProperty("_MainTex") && m.GetTexture("_MainTex") == null)
         {
             res.NoMainTex++;
@@ -284,6 +309,114 @@ static class ModMaterials
             if (m.IsKeywordEnabled(kw)) continue;
             m.EnableKeyword(kw);
             res.Keywords++;
+        }
+    }
+
+    // ---------------------------------------------------------------- 角色 shader 的打包贴图、金属度 / 光滑度缺省、光照档位
+
+    static string F(float v) => v.ToString("0.###", CultureInfo.InvariantCulture);
+
+    static void SetNormalized(Material m, string prop, float value, MaterialJob job, MaterialResult res)
+    {
+        if (!m.HasProperty(prop) || job.Decl.Declares(m.name, prop)) return;
+        var old = m.GetFloat(prop);
+        if (Math.Abs(old - value) < 1e-4f) return;
+        m.SetFloat(prop, value);
+        res.Normalized.Add($"{MaterialRules.BaseName(m.name)}.{prop}:{F(old)}->{F(value)}");
+    }
+
+    /// <summary>
+    ///     角色 shader（M1/Character、TempCharacter）只采样打包贴图 _OcclusionMap（R 金属、G 遮蔽、B 自发光遮罩、A 光滑）：
+    ///     只有 _MetallicGlossMap（Standard / URP 习惯）就接到 _OcclusionMap、遮蔽强度写 0；有打包贴图开 _METALLICSPECGLOSSMAP + _OCCLUSIONMAP；
+    ///     开着 _EMISSION 却没有打包贴图（B 遮罩取白贴图 = 整个模型按底色自发光）就关掉；没有打包贴图时金属度 / 光滑度按材质预设（pbr_defaults）。
+    /// </summary>
+    static void Packed(Material m, string target, MaterialJob job, MaterialResult res)
+    {
+        if (!Rules.IsPacked(target)) return;
+        var slot = Rules.PackedSlot;
+        var mirror = Rules.PackedMirror;
+        var hasPacked = m.HasProperty(slot) && m.GetTexture(slot) != null;
+        var hasMg = m.HasProperty(mirror) && m.GetTexture(mirror) != null;
+        var emission = m.IsKeywordEnabled(Rules.EmissionKeyword);
+        var plan = MaterialRules.PlanPacked(hasPacked, hasMg, emission);
+        var name = MaterialRules.BaseName(m.name);
+        if (plan.MirrorToPacked)
+        {
+            m.SetTexture(slot, m.GetTexture(mirror));
+            m.SetTextureScale(slot, m.GetTextureScale(mirror));
+            m.SetTextureOffset(slot, m.GetTextureOffset(mirror));
+            res.Converted.Add($"{name}:{mirror}->{slot}");
+        }
+
+        if (plan.ZeroOcclusion) SetNormalized(m, Rules.OcclusionStrength, 0f, job, res);
+        if (plan.KeywordsOn)
+            foreach (var kw in Rules.PackedKeywords)
+                if (!m.IsKeywordEnabled(kw)) { m.EnableKeyword(kw); res.Keywords++; }
+        if (plan.EmissionOff && !job.Decl.Declares(m.name, Rules.EmissionKeyword))
+        {
+            m.DisableKeyword(Rules.EmissionKeyword);
+            res.Normalized.Add($"{name}.{Rules.EmissionKeyword}:on->off");
+            res.Notes.Add($"material={m.name}: 角色 shader 的自发光取打包贴图 _OcclusionMap 的 B 通道作遮罩（_EmissionMap 不被采样），没有打包贴图时开 _EMISSION 会让整个模型按底色自发光，已关掉；" +
+                          "要局部发光把遮罩做进打包贴图的 B 通道（gfassets.pbr 构建期转换会做）");
+        }
+
+        if (plan.UseFloats && job.Decl.PbrDefaultsFor(Rules))
+        {
+            var (profile, values) = Rules.ProfileFor(m.name, job.Decl.PropsFor(m.name)?.Profile);
+            res.Profiles.TryGetValue(profile, out var n);
+            res.Profiles[profile] = n + 1;
+            foreach (var kv in values) SetNormalized(m, kv.Key, kv.Value, job, res);
+        }
+    }
+
+    /// <summary>normalize.lighting = vanilla（英雄缺省）：光照档位取原版 101_Body 的（_MainLightIntensity 0.83、_ReflectionRatio 1.3、不接收阴影）。</summary>
+    static void Lighting(Material m, MaterialJob job, MaterialResult res)
+    {
+        if (!job.Decl.VanillaLighting(Rules, job.Owner)) return;
+        foreach (var kv in Rules.LightingVanillaFloats) SetNormalized(m, kv.Key, kv.Value, job, res);
+        foreach (var kw in Rules.LightingVanillaKeywords)
+            if (!job.Decl.Declares(m.name, kw) && !m.IsKeywordEnabled(kw))
+            {
+                m.EnableKeyword(kw);
+                res.Normalized.Add($"{MaterialRules.BaseName(m.name)}.{kw}:off->on");
+            }
+    }
+
+    /// <summary>关键字补齐到目标 shader 编进去的组合（规则 variant_rules；例如 TempCharacter 的打包贴图要连 _EMISSION 一起开，补开的 _EMISSION 把 _EmissionColor 写黑）。</summary>
+    static void Variant(Material m, string target, MaterialJob job, MaterialResult res)
+    {
+        var declared = job.Decl.PropsFor(m.name)?.Keywords;
+        var enabled = new List<string>();
+        foreach (var k in Rules.VariantKeywords)
+            if (m.IsKeywordEnabled(k)) enabled.Add(k);
+        var snap = Rules.SnapVariant(target, enabled, slot => m.HasProperty(slot) && m.GetTexture(slot) != null, declared);
+        if (snap == null) return;
+        var (add, remove) = snap.Value;
+        var name = MaterialRules.BaseName(m.name);
+        if (add.Count == 0 && remove.Count == 0)
+        {
+            res.Notes.Add($"material={m.name}: 关键字 [{string.Join(",", enabled)}] 不是 {target} 编进去的组合，也补不齐（作者声明的关键字不改），Unity 会退到别的变体");
+            return;
+        }
+
+        foreach (var k in add)
+        {
+            m.EnableKeyword(k);
+            res.Normalized.Add($"{name}.{k}:off->on(variant)");
+            if (!Rules.VariantOnAdd.TryGetValue(k, out var side)) continue;
+            foreach (var kv in side.Floats) SetNormalized(m, kv.Key, kv.Value, job, res);
+            foreach (var kv in side.Vectors)
+                if (m.HasProperty(kv.Key) && !job.Decl.Declares(m.name, kv.Key))
+                {
+                    m.SetVector(kv.Key, new Vector4(At(kv.Value, 0), At(kv.Value, 1), At(kv.Value, 2), At(kv.Value, 3, 1f)));
+                    res.Normalized.Add($"{name}.{kv.Key}:->[{string.Join("/", kv.Value.Select(F))}]");
+                }
+        }
+
+        foreach (var k in remove)
+        {
+            m.DisableKeyword(k);
+            res.Normalized.Add($"{name}.{k}:on->off(variant)");
         }
     }
 

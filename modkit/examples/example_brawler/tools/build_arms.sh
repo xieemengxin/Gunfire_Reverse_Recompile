@@ -41,12 +41,15 @@ echo "== 1. 贴图"
 echo "== 2. Blender"
 "$BLENDER" -b --factory-startup -P "$HERE/arms_blender.py" -- "$REF" "$OUT" 2>&1 | grep -E "^ARMS|Error|Traceback" || true
 [ -f "$OUT/$NAME.fbx" ] && [ "$OUT/$NAME.fbx" -nt "$OUT/${NAME}_c.png" ] || { echo "Blender 没有产出 FBX"; exit 1; }
+# 材质贴图转成游戏角色 shader 的槽：自发光贴图 -> 打包贴图 _OcclusionMap 的 B 遮罩（角色 shader 不采样 _EmissionMap）
+PYTHONPATH="$MODKIT/assets${PYTHONPATH:+:$PYTHONPATH}" "$PY" -m gfassets.pbr convert "$OUT/${NAME}_build.json"
 
 echo "== 3. Unity（${HOST}:${WIN}\\${PROJ}）"
 rsync -a --delete --exclude Library --exclude Temp --exclude Logs --exclude obj --exclude /Assets/GFModHand \
   "$MODKIT/unity/GFModAssets/" "$SMB/$PROJ/"
 mkdir -p "$SMB/$PROJ/$SRC_REL"
 cp "$OUT/$NAME.fbx" "$OUT/${NAME}_build.json" "$OUT/${NAME}_c.png" "$OUT/${NAME}_e.png" "$REF/skeleton.json" "$SMB/$PROJ/$SRC_REL/"
+for f in "$OUT"/*_packed.png; do [ -f "$f" ] && cp "$f" "$SMB/$PROJ/$SRC_REL/"; done
 # mod 自带 shader 的源文件（构建描述的 shader_sources，在 tools/shaders/）：随描述进 Unity，原样打进包里
 for f in $("$PY" -c 'import json,sys; print(" ".join(json.load(open(sys.argv[1], encoding="utf-8")).get("shader_sources", [])))' "$OUT/${NAME}_build.json"); do
   cp "$HERE/shaders/$f" "$SMB/$PROJ/$SRC_REL/"

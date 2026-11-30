@@ -203,6 +203,10 @@ Unity 构建入口 `GFModMaterials.cs` 的同义表与贴图槽关键字由测�
 1. 目标 shader（上面的优先级；武器 / 怪物见 `modkit/assets/README.md`「model.json 的 bundle」）。游戏的按表取；取不到的计 missing，副本标成待修，下次取用时重试（间隔 1 秒，`MaterialFixState`）。
 2. 同义属性搬运（源 shader 还在时）并开对应关键字。
 3. 接了贴图的槽开关键字：`_EmissionMap` → `_EMISSION`、`_MetallicGlossMap` / `_SpecGlossMap` → `_METALLICSPECGLOSSMAP`、`_OcclusionMap` → `_OCCLUSIONMAP`、`_BumpMap` → `_NORMALMAP`，只开目标 shader 编进去了的。
+   角色 shader（`M1/Character` / `TempCharacter`）的金属光泽 / 遮蔽 / 自发光不按槽开，按打包贴图规则（`packed_map`，`character_shader_interface.md` 第 2 节「前向 pass 的颜色」）：
+   前向 pass 只采样 `_OcclusionMap`（R 金属、G 遮蔽、B 自发光遮罩、A 光滑），有它开 `_METALLICSPECGLOSSMAP + _OCCLUSIONMAP`；只有 `_MetallicGlossMap` 就接过去、`_OcclusionStrength` 写 0；
+   开着 `_EMISSION` 却没有打包贴图就关掉（否则整体按底色自发光）；没有打包贴图时 `_Metallic` / `_Glossiness` 按材质预设（`normalize.pbr_defaults`，缺省 true；`material_props` 里的 `profile`）。
+   英雄的光照档位取原版 101 那一档（`normalize.lighting`，英雄缺省 `vanilla`：`_MainLightIntensity` 0.83、`_ReflectionRatio` 1.3、`_RECEIVE_SHADOWS_OFF` + `_ReceiveShadows` 0）。
 4. 渲染模式：源材质的关键字（`_ALPHATEST_ON`、`_ALPHABLEND_ON` / `_ALPHAPREMULTIPLY_ON` / `_SURFACE_TYPE_TRANSPARENT`）> 换上后读到的 `_Surface` / `_AlphaClip` > 渲染队列（2450–2999 裁剪、≥ 3000 半透明）。
    半透明写原版队友材质同样的值（`_Surface` 1、`_SrcBlend` 5、`_DstBlend` 10、`_ZWrite` 0、队列 3000）。裁剪：`M1/Scene` 用 alpha test（`_ALPHATEST_ON`、队列 2450）；
    **角色 shader 没有 alpha test 变体**（`M1/Character` / `TempCharacter` 的关键字表里没有 `_ALPHATEST_ON`，前向 pass 也不读 `_Cutoff`），裁剪退成写深度的半透明并在 `GFDIAG hero-scratch mat-note` 里警告；
@@ -212,11 +216,16 @@ Unity 构建入口 `GFModMaterials.cs` 的同义表与贴图槽关键字由测�
    护盾 `ShowShield` 只改 `_EnableShield` / `_EdgeColor` / `_FresnelAniRatio`，不写贴图，没有它护盾边缘光是一层平涂。`keep` 不补。
 6. `normalize.shield_off`（缺省 true）：`_EnableShield` 写 0。原版材质全是 0，游戏在护盾时由 `ShowShield` 打开、`HideShield` 关回；材质上非 0 会让整个模型常亮成剪影
    （前向 pass：颜色 + `_EnableShield` × `_EdgeColor` ×（1 + 边缘），与光照无关）。缺省开，因为没有哪种正常用法需要它在材质上常开。
-7. `material_props`（最后做，以它为准）。
+7. `material_props`（以它为准；上面的缺省规范化不碰这里写了的属性 / 关键字）。之后把关键字补齐到目标 shader 编进前向 pass 的组合（`variant_rules`、
+   `game shaders[].variants`，`data468` 反汇编）：不在表里的组合 Unity 会退到别的变体。优先只加（加得最少），补开的 `_EMISSION` 把 `_EmissionColor` 写黑、`_RECEIVE_SHADOWS_OFF` 把 `_ReceiveShadows` 写 0；
+   加不了（`_METALLICSPECGLOSSMAP` 没有打包贴图、`_NORMALMAP` 没有 `_BumpMap`、高光工作流 / 关反射这类从不自动加）再去掉，作者声明的与 `_ALPHATEST_ON` 不去。
+   例：`TempCharacter` 没有不带 `_EMISSION` 的 `_METALLICSPECGLOSSMAP + _OCCLUSIONMAP`，法线变体只有和打包贴图、不接收阴影一起的那个。
+   另外渲染器关光照探针（`normalize.light_probes`，缺省 `off`；原版英雄 / 武器 / 怪物的渲染器几乎全是 Off，Unity 缺省 BlendProbes 在大厅取烘焙探针会整体发白；地图不动）。
 8. 按角色的取值（描边）：同一个包里别的角色取值不同时，该角色的副本换成克隆的材质（名字带 ` (GFMod <角色>)`）再改，共享材质不动。
    例如手臂与身体打在同一个包里：技能手的 0.004 只写进技能手的克隆，队友 / 展示模型保持 0.015——远端客户端不加载技能手，两端看到的一样。
 
-日志：`GFDIAG mat owner=hero:<号> role=<角色> shaders=[Characterx3] fixed= kept= missing= moved= keywords= render= effects= shield_off= props= outline=<宽>x<个数> cloned=yes|no no_maintex=`（每个副本一行），
+日志：`GFDIAG mat owner=hero:<号> role=<角色> shaders=[Characterx3] fixed= kept= missing= moved= keywords= render= effects= shield_off= props= outline=<宽>x<个数> cloned=yes|no no_maintex=
+light_probes_off=<渲染器数> profile=[skinx1,…] normalized=[<材质>.<属性>:<旧>-><新>,…] converted=[<材质>:_MetallicGlossMap->_OcclusionMap,…]`（每个副本一行），
 英雄的细节行照旧是 `GFDIAG hero-scratch shader-load / shader-missing / shader-props / material-no-maintex / mat-note …`，`res-hit-<角色> … shaders_missing= pending=retry attempt=`。
 
 **材质声明**（包条目里写，SDK 校验后写进 `client.json`；武器 / 怪物的 `bundle` 同样支持，角色换成模板预制体名）：
@@ -226,14 +235,17 @@ Unity 构建入口 `GFModMaterials.cs` 的同义表与贴图槽关键字由测�
  "outline_width": {"hand": 0.004, "teammate": 0.015},
  "material_props": {"*": {"_EnableShield": 0}, "skin": {"_Glossiness": 0.3, "_Color": [1, 1, 1, 1], "keywords": {"_EMISSION": false}, "render": "opaque"}},
  "effect_textures": "game",
- "normalize": {"shield_off": true}}
+ "normalize": {"shield_off": true, "pbr_defaults": true, "lighting": "vanilla", "light_probes": "off"}}
 ```
 
 - `outline_width`：数（全部角色）或 {角色: 数}；世界米，0–1，0 = 不画描边。不写：技能手 0.004（原版第一人称，`character_shader_interface.md` 第 2 节「描边」），其余不动材质上的值。
 - `material_props`：键是 `"*"`（这个包的全部材质）或材质名（同键以材质名的为准）；值里数 → Float / Range 属性，`[r, g, b, a]` → Color / Vector 属性，
   `keywords` 开关关键字，`render` 是 `opaque` / `cutout` / `transparent`。属性名与类型按目标 shader 的属性表（`game_shaders.json`）核对，写错构建失败并给相近的名字；贴图不在这里换。
   素材里的取值不对（发白、太亮、要关自发光）不用回 Unity 重新打包，在这里改。
-- `effect_textures`：`game`（缺省）/ `keep`。`normalize`：`{"shield_off": true | false}`。
+  值里还可以写 `"profile"`：`auto`（缺省，按材质名猜）/ `default` / `skin` / `cloth` / `metal` / `glossy`，只在没有打包贴图时决定 `_Metallic` / `_Glossiness`（表见 `replace_model.md`「材质」）。
+- `effect_textures`：`game`（缺省）/ `keep`。
+- `normalize`（都可省略）：`shield_off` true（缺省）/ false；`pbr_defaults` true（缺省）/ false；`lighting` `vanilla`（英雄缺省）/ `keep`（武器 / 怪物缺省）；
+  `light_probes` `off`（缺省）/ `keep`。
 
 **2. mod 自带 shader（注册类）**
 

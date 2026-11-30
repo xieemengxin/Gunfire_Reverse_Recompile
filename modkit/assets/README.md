@@ -11,7 +11,14 @@ python3 modkit/assets/gfassets.py export monster <模型号> [-o 模型目录]
 modkit/sdk/gfmod export weapon <外形号> -o <模型目录>      # 作者用的入口，同一个导出
 modkit/sdk/gfmod export monster <模型号> -o <模型目录>
 python3 -m pytest modkit/assets/tests
+PYTHONPATH=modkit/assets python3 -m gfassets.pbr convert|inspect <构建描述.json> [--shader character|tempcharacter] [--normal-green opengl|directx]
+PYTHONPATH=modkit/assets python3 -m gfassets.matpreview <资源包> <预制体名> -o <图.png> [--entry '<包条目 JSON>'] [--vanilla <原版预制体路径>|none]
 ```
+
+- `gfassets/pbr.py`：构建期把常见来源的 PBR 贴图（金属度 / 粗糙度 / 光滑度 / 高光 / AO / 自发光 / ORM / MRA / MaskMap / Unity `_MetallicGlossMap` / 法线）
+  转成游戏角色 shader 的槽（打包贴图 `_OcclusionMap`：R 金属、G 遮蔽、B 自发光遮罩、A 光滑），就地改写构建描述（技能手 `_build.json`、身体规格 `body.json`）。
+  来源命名在 `sdk/gfmod_sdk/data/material_rules.json` 的 `pbr_sources`，通道在 `packed_map`。来源表与转换规则：`skills/gfmod-hero/reference/replace_model.md`「2.1 材质」。
+- `gfassets/matpreview.py`：按游戏前向 pass 的公式在近似的大厅 / 局内光照下软件渲染资源包里的预制体，和原版 101 并排；`gfmod build --preview-materials` 调它。近似程度写在模块说明里。
 
 代码结构：`gfassets/export_core.py` 是通用的导出器（`Exporter` 基类：预制体层级、网格 glb、贴图、材质、动画、`model.json`）；`export_weapon.py` / `export_monster.py` 是它的子类，
 只给出各自的资源目录、哪些预制体要导、有没有图标、要不要识别定位点。`gfassets/glb.py` 是只依赖标准库的 glb 读写与坐标系转换（SDK 的 `gfmod_sdk/mesh.py` 复用它）；`gfassets/meshdata.py` 负责从 UnityPy 的 Mesh 取数据与网格键分配。`tests/test_mesh_roundtrip.py` 是依赖真实游戏文件的回环测试（导出 1002 -> glb -> gfmesh -> 与 UnityPy 原始数据比较；本机有 Blender 时再做一次无界面导入导出冒烟）。
@@ -92,7 +99,7 @@ container 路径有三种写法并存：`res/characters/weapons/1002/1002`（Res
   "outline_width": {"1002": 0.004},
   "material_props": {"*": {"_Glossiness": 0.4}, "glow": {"keywords": {"_EMISSION": true}}},
   "effect_textures": "game",
-  "normalize": {"shield_off": true}
+  "normalize": {"shield_off": true, "pbr_defaults": true, "light_probes": "off"}
 }
 ```
 
@@ -103,10 +110,12 @@ container 路径有三种写法并存：`res/characters/weapons/1002/1002`（Res
     不再按材质上的名字 `Shader.Find`：替身丢弃后名字读不到，找到的是错误 shader，会显示成粉红。
   - `outline_width`：数或 {模板预制体名: 数}（世界米，0 = 不画描边）；不写不动材质上的值（原版武器 0.005、怪物 0.005 / 0.015）。
     同一个包里别的预制体取值不同时，加载器给该预制体的副本克隆材质，共享材质不改。
-  - `material_props`、`effect_textures`、`normalize`：同英雄。属性名按目标 shader 的属性表核对；没写 `shader` 时按两种模板 shader（`M1/Character`、`M1/TempCharacter`）的并集。
+  - `material_props`、`effect_textures`、`normalize`：同英雄（`normalize.lighting` 对武器 / 怪物缺省 `keep`，写 `vanilla` 才取英雄那一档）。属性名按目标 shader 的属性表核对；没写 `shader` 时按两种模板 shader（`M1/Character`、`M1/TempCharacter`）的并集。
+  - 角色 shader 只采样打包贴图 `_OcclusionMap`（R 金属、G 遮蔽、B 自发光遮罩、A 光滑）：打包前用 `gfassets.pbr convert` 转；渲染器关光照探针（同原版）。
 - 加载：`Load` 交出处理好的副本；`CreateGameObject` / `CreateObjectAsync` 直接实例化副本，`CreateObjectAsyncRight` 把副本放进 `gameObjectPool[原路径]`，
   `LoadAsync` 同步交出副本（这些入口原先按改写后的路径实例化原版模板，资源包预制体会静默变回原版）。缺 shader 的副本标成待修，下次取用时重试。
-- 日志：`GFDIAG mat owner=weapon:<外形号> role=<模板预制体名> shaders=[…] fixed= kept= missing= moved= keywords= render= effects= shield_off= props= outline= cloned= no_maintex=`；
+- 日志：`GFDIAG mat owner=weapon:<外形号> role=<模板预制体名> shaders=[…] fixed= kept= missing= moved= keywords= render= effects= shield_off= props= outline= cloned= no_maintex=
+  light_probes_off= profile=[…] normalized=[…] converted=[…]`；
   细节 `GFDIAG mat shader-missing / shader-load / shader-props / mat-note …`。
 
 ### 网格 glb

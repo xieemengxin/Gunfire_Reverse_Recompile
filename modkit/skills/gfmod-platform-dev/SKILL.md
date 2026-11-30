@@ -63,7 +63,7 @@ description: 修改 GFMod 平台本身时使用（不是写 mod）——改加�
 
 - **替身 shader 不进包**：工程里用同名替身 shader 打材质，打包时替身被丢弃，包里材质的 shader 引用是断的（运行时是粉红 / 不渲染）；加载器按游戏 shader 表给材质重新指定游戏的 shader。判据 `GFDIAG shader-missing`；两类 shader 的写法见 `gfmod-hero`。
 - **`Shader.Find` 在角色加载前找不到资源包里的 shader**：游戏的 shader 在 shader 包里、角色加载之前包还没载入，`Shader.Find` 返回 null。加载器改为从游戏 shader 包按路径取（`shader-source` / `shader-source-missing` 判据，见 `gfmod-debug`）。
-- **材质只走 `ModMaterials`**：英雄 / 武器 / 怪物 / 地图 / 开火特效的 mod 材质统一经它换 shader（按游戏 shader 表取，不按材质上的名字 `Shader.Find`——替身丢弃后名字读不到，找到的是错误 shader）；规则只在 `sdk/gfmod_sdk/data/material_rules.json` 一份（编进加载器，Unity 构建入口的副本由测试核对）。新增模型类型接它，别另写换 shader 的代码。判据 `GFDIAG mat owner=… missing=`。
+- **材质只走 `ModMaterials`**：英雄 / 武器 / 怪物 / 地图 / 开火特效的 mod 材质统一经它换 shader（按游戏 shader 表取，不按材质上的名字 `Shader.Find`——替身丢弃后名字读不到，找到的是错误 shader）；规则只在 `sdk/gfmod_sdk/data/material_rules.json` 一份（编进加载器，Unity 构建入口的副本由测试核对；构建期 PBR 转换 `gfassets.pbr`、离线预览 `gfassets.matpreview`、`herocheck` 直接读它）。新增模型类型接它，别另写换 shader 的代码。判据 `GFDIAG mat owner=… missing=`。
 - **`Material.GetTag` 被裁剪**：调用抛 `Method unstripping failed`，读不了材质的 RenderType 等标签；用 `StrippedCheck` 的结论（`loader.tests`），别在加载器里读标签。
 - **客户端 `CoolDownManager.GetTotalRemainTime` 是收包时的快照**，不随时间减少；要实时剩余冷却用 `GetCD`。
 - **bash 里 `$VAR` 后紧跟中文全角字符**（如 `$DIR：`、`$NAME，`）会被当成变量名的一部分，变量展开为空；一律写 `${VAR}`。

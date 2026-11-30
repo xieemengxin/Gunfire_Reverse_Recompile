@@ -627,11 +627,62 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
               !MaterialRules.ShouldMove(true, true, false, false) && !MaterialRules.ShouldMove(true, false, false, true) &&
               !MaterialRules.ShouldMove(false, false, false, false));
         const string ch = "Lightweight Render Pipeline/M1/Character", scene = "Lightweight Render Pipeline/M1/Scene";
-        Check("材质规则：接了贴图的槽开关键字（只开目标 shader 编进去了的）",
-              string.Join(",", rules.KeywordsForSlots(new[] { "_EmissionMap", "_MetallicGlossMap", "_OcclusionMap", "_BumpMap" }, ch)) ==
-              "_EMISSION,_METALLICSPECGLOSSMAP,_OCCLUSIONMAP" &&
+        Check("材质规则：接了贴图的槽开关键字（只开目标 shader 编进去了的；角色 shader 的金属光泽 / 遮蔽 / 自发光槽不按槽开，归打包贴图规则）",
+              rules.KeywordsForSlots(new[] { "_EmissionMap", "_MetallicGlossMap", "_OcclusionMap", "_BumpMap" }, ch).Count == 0 &&
+              string.Join(",", rules.KeywordsForSlots(new[] { "_EmissionMap", "_MetallicGlossMap", "_OcclusionMap" }, scene)) == "_EMISSION,_METALLICSPECGLOSSMAP,_OCCLUSIONMAP" &&
               rules.KeywordsForSlots(new[] { "_BumpMap" }, "Lightweight Render Pipeline/M1/TempCharacter").Contains("_NORMALMAP") &&
               rules.KeywordsForSlots(new[] { "_BumpMap" }, "Some/Unknown").Contains("_NORMALMAP"));
+        var pkOnly = MaterialRules.PlanPacked(true, false, true);
+        var mgOnly = MaterialRules.PlanPacked(false, true, false);
+        var none = MaterialRules.PlanPacked(false, false, true);
+        Check("材质规则：角色 shader 的打包贴图（_OcclusionMap：R 金属 G 遮蔽 B 自发光遮罩 A 光滑；只有 _MetallicGlossMap 时接过去、遮蔽强度 0；没有时关掉会整体自发光的 _EMISSION、金属 / 光滑走预设）",
+              rules.IsPacked(ch) && !rules.IsPacked(scene) && rules.PackedSlot == "_OcclusionMap" &&
+              string.Join(",", rules.PackedKeywords) == "_METALLICSPECGLOSSMAP,_OCCLUSIONMAP" &&
+              pkOnly.KeywordsOn && !pkOnly.MirrorToPacked && !pkOnly.EmissionOff && !pkOnly.UseFloats &&
+              mgOnly.MirrorToPacked && mgOnly.ZeroOcclusion && mgOnly.KeywordsOn && !mgOnly.UseFloats &&
+              !none.KeywordsOn && none.EmissionOff && none.UseFloats && MaterialRules.PlanPacked(false, true, true).EmissionOff);
+        Check("材质预设：写了的 > 按材质名猜 > default（default 取原版身体打包贴图的统计：非金属、光滑 0.5）",
+              rules.ProfileFor("pugilist_body", null).Name == "skin" && rules.ProfileFor("Armor_Plate (Instance)", "auto").Name == "metal" &&
+              rules.ProfileFor("cape", null).Values["_Glossiness"] == 0.3f && rules.ProfileFor("xyz", null).Name == "default" &&
+              rules.ProfileFor("xyz", null).Values["_Metallic"] == 0f && rules.ProfileFor("xyz", null).Values["_Glossiness"] == 0.5f &&
+              rules.ProfileFor("body", "glossy").Name == "glossy" && rules.DefaultPbr && rules.DefaultLighting == "vanilla" &&
+              rules.LightingVanillaFloats["_MainLightIntensity"] == 0.83f && rules.LightingVanillaKeywords.Contains("_RECEIVE_SHADOWS_OFF"));
+        using var nzDoc = System.Text.Json.JsonDocument.Parse(
+            "{\"normalize\":{\"pbr_defaults\":false,\"lighting\":\"vanilla\"},\"material_props\":{\"skin\":{\"_Glossiness\":0.2,\"profile\":\"cloth\"}}}");
+        var nz = MaterialDecl.Read(nzDoc.RootElement);
+        const string temp = "Lightweight Render Pipeline/M1/TempCharacter";
+        Func<string, bool> packedTex = slot => slot == "_OcclusionMap" || slot == "_MetallicGlossMap";
+        Func<string, bool> noTex = _ => false;
+        var snapTemp = rules.SnapVariant(temp, new[] { "_METALLICSPECGLOSSMAP", "_OCCLUSIONMAP" }, packedTex, null);
+        var snapNormal = rules.SnapVariant(temp, new[] { "_NORMALMAP" }, noTex, null);
+        var snapChOk = rules.SnapVariant(ch, new[] { "_METALLICSPECGLOSSMAP", "_OCCLUSIONMAP", "_RECEIVE_SHADOWS_OFF" }, packedTex, null);
+        var snapChEm = rules.SnapVariant(ch, new[] { "_EMISSION", "_RECEIVE_SHADOWS_OFF" }, noTex, null);
+        var snapDecl = rules.SnapVariant(ch, new[] { "_EMISSION", "_RECEIVE_SHADOWS_OFF" }, noTex, new Dictionary<string, bool> { ["_EMISSION"] = true, ["_RECEIVE_SHADOWS_OFF"] = true });
+        var snapCut = rules.SnapVariant(scene, new[] { "_ALPHATEST_ON", "_METALLICSPECGLOSSMAP" }, packedTex, null);
+        Check("关键字补齐到编进去的组合：TempCharacter 的打包贴图补 _EMISSION（_EmissionColor 写黑），没有打包贴图的法线关掉；Character 没有 _EMISSION + 不接收阴影的组合，去掉得最少的（同数按表序）；作者声明的不改；Scene 的裁剪保留",
+              string.Join(",", snapTemp.Value.Add) == "_EMISSION" && snapTemp.Value.Remove.Count == 0 &&
+              snapNormal.Value.Add.Count == 0 && string.Join(",", snapNormal.Value.Remove) == "_NORMALMAP" &&
+              snapChOk == null && snapChEm.Value.Add.Count == 0 && string.Join(",", snapChEm.Value.Remove) == "_RECEIVE_SHADOWS_OFF" &&
+              snapDecl.Value.Add.Count == 0 && snapDecl.Value.Remove.Count == 0 &&
+              string.Join(",", snapCut.Value.Add) == "_EMISSION,_OCCLUSIONMAP" &&
+              rules.VariantOnAdd["_EMISSION"].Vectors["_EmissionColor"][0] == 0f && rules.VariantOnAdd["_RECEIVE_SHADOWS_OFF"].Floats["_ReceiveShadows"] == 0f &&
+              rules.SnapVariant("Some/Unknown", new[] { "_NORMALMAP" }, noTex, null) == null);
+        using var lpDoc = System.Text.Json.JsonDocument.Parse("{\"normalize\":{\"light_probes\":\"keep\"}}");
+        Check("渲染器关光照探针：缺省 off（同原版），地图不动，normalize.light_probes=keep 不动",
+              MaterialDecl.Empty.LightProbesOff(rules, "hero:540") && MaterialDecl.Empty.LightProbesOff(rules, "weapon:1903") &&
+              !MaterialDecl.Empty.LightProbesOff(rules, "map:9001") && !MaterialDecl.Read(lpDoc.RootElement).LightProbesOff(rules, "hero:540"));
+        Check("材质声明：normalize.pbr_defaults / lighting（缺省只对英雄取原版档位）、material_props 的 profile；作者写了的属性缺省规范化不碰",
+              !nz.PbrDefaultsFor(rules) && nz.VanillaLighting(rules, "monster:1") && nz.ShieldOffFor(rules) && nz.PropsFor("skin").Profile == "cloth" &&
+              nz.Declares("skin (Instance)", "_Glossiness") && !nz.Declares("skin", "_Metallic") && !nz.Declares("cloth", "_Glossiness") &&
+              MaterialDecl.Empty.PbrDefaultsFor(rules) && MaterialDecl.Empty.VanillaLighting(rules, "hero:540") &&
+              !MaterialDecl.Empty.VanillaLighting(rules, "weapon:1903") && !MaterialDecl.Empty.VanillaLighting(rules, "map:9001"));
+        var cube = new List<(float, float, float)> { (0, 0, 0), (1, 0, 0), (0, 1, 0) };
+        var up = new List<(float, float, float)> { (0, 0, 1), (0, 0, 1), (0, 0, 1) };
+        var md = MeshDiag.Stats(cube, up, new List<int> { 0, 1, 2 });
+        var mdFlip = MeshDiag.Stats(cube, up, new List<int> { 0, 2, 1 });
+        var mdZero = MeshDiag.Stats(cube, new List<(float, float, float)> { (0, 0, 0), (0, 0, 0), (0, 0, 1) }, new List<int> { 0, 1, 2 });
+        Check("网格诊断：法线长度为 0 的比例、绕序与法线是否同向",
+              md.Normals == 3 && md.ZeroFrac == 0 && md.WindingFrac == 1f && mdFlip.WindingFrac == 0f && Math.Abs(mdZero.ZeroFrac - 2 / 3f) < 1e-6 && mdZero.MinLen == 0);
         Check("材质规则：渲染模式（关键字 > _Surface / _AlphaClip > 渲染队列）与落到目标 shader（角色 shader 没有 alpha test：裁剪退成写深度的半透明并警告）",
               rules.Detect(new[] { "_ALPHATEST_ON" }, 2000, null, null) == MaterialRules.Mode.Cutout &&
               rules.Detect(new[] { "_ALPHAPREMULTIPLY_ON" }, 2000, null, null) == MaterialRules.Mode.Transparent &&

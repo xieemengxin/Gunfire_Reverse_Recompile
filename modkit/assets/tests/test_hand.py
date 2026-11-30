@@ -224,20 +224,28 @@ def _material_edit(fn):
     return edit
 
 
+def _no_emission(notes):
+    """示例手臂的材质开着 _EMISSION、接的是 _EmissionMap（角色 shader 不采样它）：这两条提示是示例包本身的，别的用例里滤掉。"""
+    return [n for n in notes if "_EmissionMap" not in n and "开了 _EMISSION 但没有打包贴图" not in n]
+
+
 @need_bundle
 def test_check_materials_main_texture(tmp_path):
     entry = {"materials": {"pugilist_gauntlet": "GFMod/example_brawler/GauntletPulse"}}
-    assert herocheck.check_materials(EXAMPLE_BUNDLE, "pugilist_hand", entry) == ([], [])
+    errs, notes = herocheck.check_materials(EXAMPLE_BUNDLE, "pugilist_hand", entry)
+    assert errs == [] and len(notes) == 2 and _no_emission(notes) == []          # 示例手臂：_EmissionMap 不被采样、_EMISSION 会整体自发光
 
     def to_basemap(t):
         te = t["m_SavedProperties"]["m_TexEnvs"]
         t["m_SavedProperties"]["m_TexEnvs"] = [("_BaseMap", v) if k == "_MainTex" else (k, v) for k, v in te]
     errs, notes = herocheck.check_materials(_scratch_bundle(tmp_path, _material_edit(to_basemap)), "pugilist_hand", entry)
+    notes = _no_emission(notes)
     assert errs == [] and len(notes) == 1 and "_BaseMap" in notes[0] and "pugilist_fpp" in notes[0]
 
     def no_main(t):
         t["m_SavedProperties"]["m_TexEnvs"] = [(k, v) for k, v in t["m_SavedProperties"]["m_TexEnvs"] if k != "_MainTex"]
     errs, notes = herocheck.check_materials(_scratch_bundle(tmp_path, _material_edit(no_main)), "pugilist_hand", entry)
+    notes = _no_emission(notes)
     assert errs == [] and len(notes) == 1 and "没有底色贴图" in notes[0]
 
     def external(t):
@@ -319,9 +327,10 @@ def test_material_white_notes(tmp_path):
     """材质取值让模型整体发白的几种情况（M1/Character 前向 pass：_EnableShield × _EdgeColor、HDR _Color、无贴图的自发光、线性导入的底色贴图）。"""
     entry = {"materials": {"pugilist_gauntlet": "GFMod/example_brawler/GauntletPulse"}}
 
-    def check(fn, extra=None):
+    def check(fn, extra=None, keep_emission=False):
         path = _scratch_bundle(tmp_path, extra or _material_edit(fn))
-        return herocheck.check_materials(path, "pugilist_hand", entry)[1]
+        notes = herocheck.check_materials(path, "pugilist_hand", entry)[1]
+        return notes if keep_emission else _no_emission(notes)
 
     def floats(t, k, v):
         t["m_SavedProperties"]["m_Floats"] = [(a, v if a == k else b) for a, b in t["m_SavedProperties"]["m_Floats"]]
@@ -345,8 +354,8 @@ def test_material_white_notes(tmp_path):
     def emission(t):
         color(t, "_EmissionColor", (1, 1, 1, 1))
         t["m_SavedProperties"]["m_TexEnvs"] = [(k, v) for k, v in t["m_SavedProperties"]["m_TexEnvs"] if k != "_EmissionMap"]
-    notes = check(emission)
-    assert len(notes) == 1 and "自发光" in notes[0]
+    notes = check(emission, keep_emission=True)
+    assert len(notes) == 1 and "整个模型按底色自发光" in notes[0]       # 示例手臂开着 _EMISSION、没有打包贴图
 
     def linear(o):
         if o.type.name == "Texture2D":

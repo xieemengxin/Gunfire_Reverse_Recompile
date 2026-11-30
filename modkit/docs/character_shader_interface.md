@@ -69,31 +69,62 @@ clip  = mul(unity_MatrixVP, pos_w);  clip.xy += mul((float3x3)unity_MatrixVP, n_
 所以加载器给技能手的材质缺省设 0.004（`HeroModelSpec.FirstPersonOutlineWidth`，`model.json` 包条目 `outline_width` 可改）。
 网格法线不连续（硬边、拆开的 UV 缝）时外扩的面会裂开，描边出现缺口，这与宽度无关。
 
-**前向 pass 的颜色**（`LightweightForward` 无关键字变体的片元程序，同样从 `data468` 反汇编；用到的材质属性只有 `_Color`、`_OverlayColor`、`_Glossiness`、`_Metallic`、
-`_ReflectionRatio`、`_MainLightIntensity`、`_MainTex`、`_FresnelAniTex` 与 Globals 里的 `_EnableShield`、`_EdgeColor`、`_EdgeRatio`、`_FresnelAniRatio`）：
+**前向 pass 的颜色**（`LightweightForward` 的片元程序，同样从 `data468` 反汇编；编进去的变体里与材质有关的关键字组合只有：无、`_EMISSION`、
+`_METALLICSPECGLOSSMAP + _OCCLUSIONMAP`（两者总是一起）、再加 `_EMISSION` / `_RECEIVE_SHADOWS_OFF` / `_SPECULAR_SETUP`）：
 
 ```
-base  = tex(_MainTex) * _Color                                     // 底色
-lit   = 主光（× _MainLightIntensity × _GlobalMainLightRatioOnCharacter）+ 球谐环境光 + 反射探针（× _ReflectionRatio）+ 附加光 / 子弹光
-rim   = 1 + saturate(dot(边缘向量, 视线) * _EdgeRatio)
-edge  = lerp(1, tex(_FresnelAniTex, uv2), _FresnelAniRatio) * _EdgeColor * rim
-color = lit + edge * _EnableShield                                  // 开 _EMISSION 的变体另加 _EmissionMap * _EmissionColor
+base      = tex(_MainTex) * _Color                                   // 底色（sRGB 贴图，按线性空间算：游戏 m_ActiveColorSpace = Linear）
+packed    = tex(_OcclusionMap)                                       // 打包贴图：R 金属度、G 遮蔽、B 自发光遮罩、A 光滑度
+metallic  = _METALLICSPECGLOSSMAP ? packed.r                 : _Metallic
+smooth    = _METALLICSPECGLOSSMAP ? packed.a * _GlossMapScale : _Glossiness
+occlusion = _OCCLUSIONMAP ? lerp(1, packed.g, _OcclusionStrength) : 1
+diffuse   = base * (0.96 - 0.96 * metallic)
+specColor = lerp(0.04, base, metallic)
+lit       = 主光（_MainLightColor × _MainLightIntensity × _GlobalMainLightRatioOnCharacter，半兰伯特 dot*0.5+0.5）×（diffuse + specColor × BRDF2 高光）
+          + 球谐环境光 × occlusion × diffuse
+          + 反射探针（unity_SpecCube0，按粗糙度取 mip）× _ReflectionRatio × occlusion × lerp(specColor, 掠射项, (1-NoV)^4) / (粗糙度² + 1)
+          + 附加光 / 子弹光
+emission  = _EMISSION ? base * packed.b * _EmissionColor.b : 0      // 自发光 = 底色 × B 遮罩 × _EmissionColor 的 b 分量
+rim       = 1 + saturate(dot(边缘向量, 视线) * _EdgeRatio)
+edge      = lerp(1, tex(_FresnelAniTex, uv2), _FresnelAniRatio) * _EdgeColor * rim
+color     = lit + emission + edge * _EnableShield
 ```
+
+要点（与 Unity Standard / URP Lit 不同的地方）：
+
+- **`_MetallicGlossMap` 与 `_EmissionMap` 从不采样**（`M1/Scene` 才分开采样它们）。原版身体材质把同一张 `_s` 打包贴图同时接在 `_OcclusionMap` 和 `_MetallicGlossMap` 上
+  （`hero_body_101_A_s`：DXT5、sRGB 导入），关键字 `_METALLICSPECGLOSSMAP` + `_OCCLUSIONMAP`。`M1/Character` 没有法线贴图槽（`_NORMALMAP` 没编进前向 pass），`TempCharacter` 有 `_BumpMap`。
+- 没有打包贴图时开 `_EMISSION`，B 遮罩取缺省白贴图 = 整个模型按底色自发光。
+- 原版身体打包贴图在网格 UV 处的平均（`101_Body`：R 0.162 存储值 ≈ 金属度 0.02、A 0.519；`103_body`：R 0–0.075、A 0.510–0.557）：
+  身体基本非金属、光滑度 ≈ 0.5——和无关键字变体的缺省浮点（`_Metallic` 0、`_Glossiness` 0.5）几乎一样，所以"缺金属光泽贴图"不会让模型整体变亮。
+- 光照档位：14 个原版英雄身体主材质里一半是 `_MainLightIntensity` 0.83 / `_ReflectionRatio` 1.3（101、104、112、113、116、117、118），另一半是 1 / 1；10 个开 `_RECEIVE_SHADOWS_OFF`。
+- **渲染器的光照探针**：原版英雄（身体 / 展示 / 选人 / 队友 / 第一人称手）、武器、怪物的渲染器 `m_LightProbeUsage` 几乎全是 0（Off）；Unity 新建渲染器缺省是 BlendProbes。
+  开着时球谐环境光取场景里烘焙的光照探针，不开取场景环境色。"贴图、UV、材质取值都在原版范围内却整体发白"时，这是和原版唯一剩下的系统性差别，
+  判为最可能的原因（资源普查得出，未实机对照核对；平台缺省关掉，见下）。
+  `Renderer.lightProbeUsage` 的 getter 在游戏里被裁剪（读不到），setter 在。
 
 `_EnableShield` 不为 0 时整个模型叠加 `_EdgeColor`（缺省 (0, 1.2, 6) 的 HDR 蓝白），与光照无关，看起来是一层发亮的剪影；原版材质全是 0，护盾时由 `ShowShield` 打开。
 游戏代码里没有写 `_OverlayColor` 的地方（IDA 字符串表里没有这个名字），原版材质全是 0。`gfmod build` 对 `_EnableShield ≠ 0`、HDR `_Color`、无贴图的自发光、
-线性导入的底色贴图、底色贴图在网格 UV 处几乎全白给提示（`gfassets.herocheck.material_value_notes`）。
+接了不被采样的 `_EmissionMap`、线性导入的底色贴图、按色板方式导入的大贴图（无 mip / Clamp / 点采样）、底色贴图在网格 UV 处几乎全白给提示（`gfassets.herocheck.material_value_notes`）。
 
 **加载器怎么用这些结论**（`ModMaterials`，规则文件 `sdk/gfmod_sdk/data/material_rules.json`，细节见 `hero_from_scratch.md` 第 7 节）：
 
 - 游戏 shader 按表取（`data468` 里的资源路径），不靠 `Shader.Find`；
-- 接了贴图的槽开关键字，只开目标 shader 编进去了的（`M1/Character` 编了 `_EMISSION` / `_METALLICSPECGLOSSMAP` / `_OCCLUSIONMAP`，没有 `_NORMALMAP`；`TempCharacter` 有 `_NORMALMAP`）；
+- 接了贴图的槽开关键字，只开目标 shader 编进去了的；角色 shader 的金属光泽 / 遮蔽 / 自发光归打包贴图规则（`packed_map`）：
+  有 `_OcclusionMap` 开 `_METALLICSPECGLOSSMAP + _OCCLUSIONMAP`；只有 `_MetallicGlossMap`（Unity Standard / URP 习惯：R 金属、A 光滑）就接到 `_OcclusionMap`、`_OcclusionStrength` 写 0；
+  开着 `_EMISSION` 却没有打包贴图就关掉；没有打包贴图时金属度 / 光滑度按材质预设（`profiles`，`normalize.pbr_defaults`）；
+- 英雄的光照档位取 101 那一档（`normalize.lighting`，缺省英雄 `vanilla`）；渲染器关光照探针（`normalize.light_probes`，缺省 `off`，地图不动）；
+- 关键字补齐到编进前向 pass 的组合（规则 `variant_rules`，组合表在 `shaders[].variants`）：`M1/Character` 的材质关键字组合只有无、`_EMISSION`、`_RECEIVE_SHADOWS_OFF`、
+  `_METALLICSPECGLOSSMAP + _OCCLUSIONMAP`（± `_RECEIVE_SHADOWS_OFF`、± `_EMISSION`）等；`M1/TempCharacter` 只有无、`_EMISSION + _METALLICSPECGLOSSMAP`（± `_OCCLUSIONMAP`）、
+  `_EMISSION + _METALLICSPECGLOSSMAP + _NORMALMAP + _OCCLUSIONMAP + _RECEIVE_SHADOWS_OFF` 四种；`_NORMALMAP` 在 `M1/Character` 的前向 pass 里没有编（原版 `101_Body` 开着它也不起作用）；
 - 裁剪：`M1/Character` / `TempCharacter` 的关键字表里没有 `_ALPHATEST_ON`，前向 pass 也不读 `_Cutoff`，所以角色 shader 画不了硬裁剪，加载器退成写深度的半透明；
   `M1/Scene` 有 `_ALPHATEST_ON`，地图的裁剪材质用它；
 - 半透明写原版队友材质（`101_Teammate`、`110_teammate_1_Alpha`）同样的值：`_Surface` 1、`_SrcBlend` 5、`_DstBlend` 10、`_ZWrite` 0、队列 3000；
 - `_FresnelAniTex`：原版角色材质都接着 `Res/Effects/Res/materials_change/NoiseCaustic03`（101 / 110 / 2101 核对过），护盾和技能边缘光按它滚动；
   `ShowShield` / `SetMatListEdgeLight` 不一定写这张贴图，mod 材质空着时加载器补上这张（`effect_textures: "game"`）；
 - `_EnableShield`：缺省由加载器写 0（`normalize.shield_off`）。
+
+构建期（`gfassets.pbr`）把常见来源的 PBR 贴图转成这张打包贴图，离线预览（`gfassets.matpreview`）按上面的公式近似渲染，见 `skills/gfmod-hero/reference/replace_model.md`「材质」。
 
 溶解关键字（`ENABLE_DISSOLVE / ENABLE_DIR_DISSOLVE / ENABLE_DIR_CHANGE`）在 `LightweightForward`、`OutLine`、`SHADOWCASTER`、`DepthOnly` 四个 pass 里都编了：溶掉的部分，描边、影子、深度一起没。
 

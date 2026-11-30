@@ -84,6 +84,9 @@ if [ -n "$ANIM" ]; then mkdir -p "$AIN"; cp "$ANIM" "$AIN/anim.fbx"; OV+=(--anim
 if [ -n "$ANIM_DIR" ]; then mkdir -p "$AIN/anim_dir"; cp "$ANIM_DIR"/*.anim "$AIN/anim_dir/"; OV+=(--anim-dir "$AIN/anim_dir"); fi
 python3 -m gfassets.herobody clips --body "$SPEC/body.json" -o "$SPEC/clips" --workdir "$W/tpl_cache" ${OV[@]+"${OV[@]}"}
 
+# 材质贴图转成游戏角色 shader 的槽（金属 / 粗糙 / 遮蔽 / 自发光 -> 打包贴图 _OcclusionMap；色板贴图原样）
+python3 -m gfassets.pbr convert "$SPEC/body.json"
+
 [ "$UNITY" = 1 ] || { echo "规格目录：$SPEC"; exit 0; }
 echo "== 4. Unity 打包（${HOST}）"
 JOB="pugilist_body_$VARIANT"

@@ -62,6 +62,8 @@ gfmod export monster 2101 -o mymod/assets/grunt     # 2101 = modeldata 里 Model
 格式：[assets/README.md](../../assets/README.md)；表：monster_tables.md「自带模型」。
 自带 Unity 资源包（`model.json` 的 `bundle`）的预制体：材质由加载器统一处理（`ModMaterials`），`bundle.shader` / `materials` / `outline_width` / `material_props` / `effect_textures` / `normalize`
 写法同武器（[assets/README.md「model.json 的 bundle」](../../assets/README.md)，不写 shader 时坏掉的换成模板的主 shader，怪物是 `M1/Character`）。日志 `GFDIAG mat owner=monster:<模型号> role=<预制体> …`。
+贴图同英雄：只给常规 PBR 贴图，打包前 `python3 -m gfassets.pbr convert <构建描述>` 转成打包贴图；运行时的金属度 / 光滑度预设、关光照探针同英雄，光照档位缺省不动。
+规则与来源表：[gfmod-hero 的 replace_model.md「2.1 材质」](../gfmod-hero/reference/replace_model.md)。
 
 ## 放进关卡
 

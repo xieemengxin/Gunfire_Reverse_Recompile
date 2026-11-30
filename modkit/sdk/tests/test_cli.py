@@ -82,3 +82,22 @@ def test_executable_entry(tmp_path):
     r = subprocess.run([sys.executable, os.path.join(SDK, "gfmod"), "new", "zz", "--dir", str(tmp_path / "zz")],
                        capture_output=True, text=True)
     assert r.returncode == 0 and (tmp_path / "zz/mod.json").exists()
+
+
+def test_preview_materials(tmp_path):
+    """gfmod build --preview-materials：英雄资源包的预制体按游戏角色 shader 的公式离线出图（不画原版对照，不需要游戏资源索引）。"""
+    pytest.importorskip("numpy")
+    pytest.importorskip("UnityPy")
+    pytest.importorskip("PIL")
+    here = os.path.dirname(os.path.abspath(__file__))
+    model = os.path.normpath(os.path.join(here, "..", "..", "examples", "example_brawler", "assets", "pugilist"))
+    if not os.path.exists(os.path.join(model, "pugilist_body_basic.bundle")):
+        pytest.skip("示例身体包不在")
+    mod_out = tmp_path / "mod"
+    (mod_out / "assets").mkdir(parents=True)
+    os.symlink(model, str(mod_out / "assets" / "pugilist"))
+    client = {"heroes": [{"sid": 540, "model": {"bundles": [
+        {"file": "assets/pugilist/pugilist_body_basic.bundle", "prefabs": {"body": "pugilist_body", "show_home": "pugilist_show_home"}},
+        {"file": "assets/pugilist/missing_optional.bundle", "prefabs": {"show_home": "x"}}]}}]}
+    out = cli.preview_materials(str(mod_out), client, str(tmp_path / "preview"), vanilla=None)
+    assert [os.path.basename(f) for f in out] == ["hero_540_show_home.png"] and os.path.getsize(out[0]) > 1000
