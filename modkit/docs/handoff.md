@@ -71,6 +71,7 @@
   - 不含古寺（素材授权不明）；
   - 拳师用平台自带的人偶；
   - 说明文件用 ASCII 文件名。
+  - **随包附带 `BepInEx/unity-libs/2018.4.36.zip`**（测试机上那份，校验过完好）：BepInEx 首次启动要去 `unity.bepinex.dev` 下载它，玩家网络不通或下载中断时会留下损坏的 zip，报 `End of Central Directory record could not be found`，之后所有插件都不加载。
 
 ## 5. 审查清单里还没做的（详见当时的审查结论；按优先级）
 
