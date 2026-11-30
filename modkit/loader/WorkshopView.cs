@@ -357,10 +357,15 @@ static class WorkshopView
                 Line(rt, "ln_b", new Vector2(628, 2), new Vector2(0, -(RowH - 6) / 2f + 1), new Color(Gold.r, Gold.g, Gold.b, 0.6f));
             }
 
-            // 行内布局（行宽 628，中心为 0）：序号 / 名称 / 版本作者靠左固定，状态靠右固定，互不依赖对齐设置
-            L(rt, "order", entry.Index > 0 ? entry.Index.ToString() : "-", 24f, Dim, -300f, 0f, 36f, 36f);
-            L(rt, "name", entry.Meta.DisplayName(Workshop.Lang()), 28f, Text, -258f, 14f, 392f, 40f, true, 76f);
-            L(rt, "sub", $"v{entry.Meta.Version}   {entry.Meta.Author}".TrimEnd(), 22f, Dim, -258f, -32f, 392f, 28f);
+            // 行内布局（行宽 628，中心为 0）：启用勾选框 / 序号 / 名称 / 版本作者靠左固定，状态靠右固定，互不依赖对齐设置
+            // 勾选框与 mod 自定义界面的 checkbox 是同一个实现（UiWidgets.Checkbox：原版 toggle_common 方框 + icon_checkmark 勾）；点它只切换启用（重启后生效），点行的其它地方是选中
+            var check = UiWidgets.Checkbox(rt, "enabled", 8f, (RowH - 6 - 44f) / 2f, 44f, 44f, null, entry.UserEnabled, 24f, Text,
+                                           v => { Workshop.SetEnabled(entry.Id, v); Workshop.SelectedId = entry.Id; Redraw(); });
+            check.Enabled = entry.Info != null;
+            if (!check.Enabled) check.Root.AddComponent<CanvasGroup>().alpha = 0.35f;
+            L(rt, "order", entry.Index > 0 ? entry.Index.ToString() : "-", 22f, Dim, -256f, 0f, 30f, 36f);
+            L(rt, "name", entry.Meta.DisplayName(Workshop.Lang()), 28f, Text, -222f, 14f, 360f, 40f, true, 76f);
+            L(rt, "sub", $"v{entry.Meta.Version}   {entry.Meta.Author}".TrimEnd(), 22f, Dim, -222f, -32f, 360f, 28f);
             R(rt, "status", StatusText.Label(entry.Status, Workshop.IsZh) + (entry.PendingChange ? "*" : ""), 22f, StatusColor(entry.Status), 290f, 18f, 150f, 34f, true);
             if (entry.PendingChange)
                 R(rt, "pending", entry.PendingWillLoad ? Tr("重启后启用", "on after restart") : Tr("重启后停用", "off after restart"), 19f, Warn, 290f, -20f, 150f, 28f);
@@ -460,14 +465,10 @@ static class WorkshopView
 
         if (e.Info != null)
         {
-            var label = e.UserEnabled ? Tr("禁用此 mod（重启后生效）", "Disable (after restart)") : Tr("启用此 mod（重启后生效）", "Enable (after restart)");
+            // 启用勾选框（与列表行里的同一个实现）；"重启后生效"写在文字里，切换后底部还有醒目的提示条
             var id = e.Id;
-            var enable = !e.UserEnabled;
-            var btn = MakeButton(detailContent, "toggle", label, new Vector2(470, 64), Vector2.zero, () => { Workshop.SetEnabled(id, enable); Redraw(); }, 30f);
-            var brt = btn.GetComponent<RectTransform>();
-            brt.anchorMin = brt.anchorMax = new Vector2(0f, 1f);
-            brt.pivot = new Vector2(0.5f, 0.5f);
-            brt.anchoredPosition = new Vector2(20 + 235, -(y + 32));
+            UiWidgets.Checkbox(detailContent, "toggle", 20f, y + 10f, 640f, 48f, Tr("启用此 mod（重启游戏后生效）", "Enable this mod (applies after restart)"), e.UserEnabled, 30f, Text,
+                               v => { Workshop.SetEnabled(id, v); Redraw(); });
             y += 64 + 24;
         }
 
