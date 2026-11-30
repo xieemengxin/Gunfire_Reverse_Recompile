@@ -1,0 +1,8 @@
+<Project>
+  <!-- 编译产物里的源码 / pdb 路径映射成相对路径：报错堆栈和 dll 的调试目录里不出现开发机上的绝对路径（含用户名）。
+       modkit 下所有 C# 工程（加载器、GFMod.Api、开发控制台、测试、示例插件）都继承这一份。 -->
+  <PropertyGroup>
+    <PathMap>$(MSBuildThisFileDirectory)=/_/modkit/</PathMap>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+</Project>

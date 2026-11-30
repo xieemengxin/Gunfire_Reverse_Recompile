@@ -75,6 +75,7 @@
   - 不含古寺（素材授权不明）；
   - 拳师用平台自带的人偶；
   - 说明文件用 ASCII 文件名。
+  - **产物不得含开发机路径 / 用户名**：打包前跑 `python3 modkit/skills/gfmod-platform-dev/scripts/scan_paths.py <打包目录>`，命中就不发。modkit 的 C# 工程由 `modkit/Directory.Build.props` 的 `PathMap` 映射成 `/_/modkit/`；BepInEx（`modkit/dev/build/BepInEx`，用户自己的分支，有一处未提交改动 `MetadataHeaderRepair.cs` 已在用，不要还原）的 4 个程序集已用 `dotnet build Runtimes/Unity/BepInEx.Unity.IL2CPP/BepInEx.Unity.IL2CPP.csproj -c Release -p:PathMap=<源码根>/=/_/ -p:ContinuousIntegrationBuild=true -p:GeneratePackageOnBuild=false` 重编并换进 `modkit/dev/dist/.../BepInEx/core/`（旧的备份在 `modkit/dev/build/dist_core_backup_*`；它自带的 `build.sh` 在 arm64 Mac 上因 LibGit2Sharp 跑不了）。测试机已换上并启动正常。
   - **随包附带 `BepInEx/unity-libs/2018.4.36.zip`**（测试机上那份，校验过完好）：BepInEx 首次启动要去 `unity.bepinex.dev` 下载它，玩家网络不通或下载中断时会留下损坏的 zip，报 `End of Central Directory record could not be found`，之后所有插件都不加载。
 
 ## 5. 审查清单里还没做的（详见当时的审查结论；按优先级）

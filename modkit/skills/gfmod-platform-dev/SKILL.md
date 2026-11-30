@@ -94,6 +94,8 @@ description: 修改 GFMod 平台本身时使用（不是写 mod）——改加�
   平台 HUD 图层也有同样的兜底：准星任一图层超过屏幕高度 25% 就隐藏（`crosshair layer-oversize`），算出非有限数整个准星这一帧不画（`crosshair layout-error`）。
 - **bash 里 `$VAR` 后紧跟中文全角字符**（如 `$DIR：`、`$NAME，`）会被当成变量名的一部分，变量展开为空；一律写 `${VAR}`。
 
+- **发布产物不得含开发机路径**：C# 工程的源码 / pdb 路径由 `modkit/Directory.Build.props` 的 `PathMap` 映射（新工程放在 `modkit/` 下自动继承，不要另设 `PathMap` 或关掉）；BepInEx 重编也要带 `PathMap`。打包前跑 `scripts/scan_paths.py <目录>`（查用户名 / 家目录，含 dll 内嵌的压缩 pdb）。
+
 ## 测试与验收
 
 ```bash
