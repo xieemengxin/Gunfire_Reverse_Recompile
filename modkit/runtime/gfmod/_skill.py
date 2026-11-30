@@ -261,6 +261,7 @@ def collect(decl):
         dAim = S.check_aim('skill %d' % iSID, dMeta.get('aim'))
         fBlock, lCancelBy = S.check_blocking('skill %d' % iSID, dMeta.get('blocking', True), dMeta.get('cancel_by'))
         fMoveScale = S.check_move_scale('skill %d' % iSID, dMeta.get('hold_move_scale', 1.0))
+        bBounds = S.check_bounds_check('skill %d' % iSID, dMeta.get('bounds_check', False))
     except S.SpecError as e:
         raise ValueError(str(e))
     for i, dNode in enumerate(lNodes):
@@ -300,7 +301,8 @@ def collect(decl):
                     'blocking': fBlock, 'cancel_by': lCancelBy, 'hold_move_scale': fMoveScale,
                     'kind': sKind, 'per_trajectory': bool(bPerTraj),
                     'host': sHost, 'range': dHostMeta['range'], 'interruptible': dHostMeta['interruptible'],
-                    'backswing': dHostMeta['backswing'], 'repeat_from': dHostMeta['repeat_from'], 'repeat_index': iRepeat}
+                    'backswing': dHostMeta['backswing'], 'repeat_from': dHostMeta['repeat_from'], 'repeat_index': iRepeat,
+                    'bounds_check': bBounds}
     return decl['spec']
 
 
@@ -809,15 +811,48 @@ def _logic_args(sKind, dVals):
     return (int(round(dVals['time'] * 100)), dVals['times']), {}
 
 
+g_CurNode = []      # 正在跑作者回调的节点类（栈）：fx 打英雄时按它的 bounds_check 决定放不放过场景边界
+
+
 def _call_author(iSID, sNode, sWhat, oEntry, oCls, oSkill):
     if oEntry is None:
         return None
     fn, bStatic = oEntry
+    bNode = isinstance(getattr(oCls, '_gf_fixed', None), dict)
+    if bNode:
+        g_CurNode.append(oCls)
     try:
         return fn(oSkill) if bStatic else fn(oCls, oSkill)
     except Exception:
         _log.write('GFDIAG skill logic-error sid=%d node=%s callback=%s\n%s' % (iSID, sNode, sWhat, traceback.format_exc()))
         return None
+    finally:
+        if bNode:
+            g_CurNode.pop()
+
+
+def bounds_check_of(oSkill):
+    """fx.launch / knockback 打英雄时：这次施放的技能级 bounds_check，或正在跑回调的节点的 bounds_check（觉醒修正后的值）。
+    返回 (bounds_check, 技能 SID, 节点号)。"""
+    oCls = g_CurNode[-1] if g_CurNode else None
+    iSID = getattr(oCls, '_gf_sid', None)
+    if iSID is None:
+        dBase = getattr(oSkill, 'm_Base', None)
+        iSID = dBase.get('pfid') if isinstance(dBase, dict) else None
+    dSpec = _spec_of(iSID) if iSID is not None else None
+    bCheck = bool(dSpec and dSpec.get('bounds_check'))
+    if oCls is not None and not bCheck:
+        dVals = _cache(oSkill)['nodes'].get(oCls.m_SID) or oCls._gf_fixed
+        bCheck = bool(dVals.get('bounds_check'))
+    return bCheck, iSID, getattr(oCls, 'm_SID', None)
+
+
+def _hero_obj(oSkill):
+    if hasattr(oSkill, 'GetAttack'):
+        return oSkill.GetAttack()
+    iHero = _hero_id(oSkill)
+    oGame = getattr(oSkill, 'm_Game', None)
+    return oGame.GetObject(iHero) if oGame is not None and iHero is not None else None
 
 
 def _cur_loop(oSkill):
@@ -1051,6 +1086,9 @@ def _make_node_class(iSID, iIndex, dNode, sModName):
             iCheck = getattr(oSkill, 'm_CheckType', 0)
             diag('init-%d-%d' % (iSID, cls.m_SID), 'logic InitSuccess sid=%d node=%d kind=%s check=%s charge=%.3f'
                  % (iSID, cls.m_SID, cls._gf_kind, iCheck, fCharge))
+            if not bMonster and not cls._gf_weapon:
+                from . import _bounds
+                _bounds.node_start(_hero_id(oSkill), id(oSkill), iSID, cls.m_SID, cls._gf_kind, bool(dVals.get('bounds_check')))
             D = _game('cl_commondefines')
             if bMonster and not iCheck & D.CRT_CHECK_CLIENT and iCheck & D.CRT_CHECK_SERVER:
                 # 怪物 AI 施放（没有客户端节点数据 -> 服务器校验）：按 at / toward 取位置，直接 EnableCtrl（原版 monsterpf 同一写法）
@@ -1319,6 +1357,28 @@ def build(decl):
     bWOut = damage_from_weapon(dSpec)
 
     bSteady = not dSpec.get('interruptible', True)
+    # 受控位移窗口（_bounds）：英雄技能里有没写 bounds_check=True 的位移节点、技能级也没写时，施放开始就登记（窗口在第一个位移节点开始时才放过），
+    # 技能结束 / 打断时注销；同一英雄的窗口没有来源了才收尾（不在盒内就拉回）
+    bBounds = not bMonster and not bWeapon and not dSpec.get('bounds_check') and any(
+        d['kind'] in S.DISPLACEMENT_KINDS and not d['fixed'].get('bounds_check') for d in dSpec['nodes'])
+
+    def _bounds_join(oSkill):
+        if not bBounds:
+            return
+        from . import _bounds
+        try:
+            _bounds.join(_hero_obj(oSkill), id(oSkill), iSID, ACTIVE_MAX_SECONDS)
+        except Exception:
+            _log.write('GFDIAG move bounds-error join sid=%d\n%s' % (iSID, traceback.format_exc()))
+
+    def _bounds_leave(oSkill, sWhy):
+        if not bBounds:
+            return
+        from . import _bounds
+        try:
+            _bounds.leave(_hero_id(oSkill), id(oSkill), sWhy)
+        except Exception:
+            _log.write('GFDIAG move bounds-error leave sid=%d\n%s' % (iSID, traceback.format_exc()))
 
     def _steady(oSkill, bOn):
         # interruptible=False：施放期间免重击 / 免眩晕（原版 p21821：Action 里 AddLogicKey，节点结束 RemoveLogicKey；AddLogicKey 自带技能结束时清）
@@ -1371,6 +1431,7 @@ def build(decl):
             except Exception:
                 _log.write('GFDIAG skill use-career-msg-error sid=%d\n%s' % (iSID, traceback.format_exc()))
         _call_author(iSID, '-', 'Start', dCb.get('Start'), oAuthor, oSkill)
+        _bounds_join(oSkill)                # 先登记再收掉旧技能：旧技能的位移窗口由这次接着用（空中衔接不被拉回）
         _interrupt_others(oSkill, iSID)
         _register_active(oSkill, iSID)
         spawn(oSkill, 0, 0)
@@ -1381,14 +1442,17 @@ def build(decl):
             _steady(oSkill, False)
         if not bMonster:
             _unregister_active(oSkill)
+        _bounds_leave(oSkill, 'end')
         _call_author(iSID, '-', 'End', dCb.get('End'), oAuthor, oSkill)
 
     def Halt(oSkill):
-        diag('skill-halt-%d' % iSID, 'logic skill-halt sid=%d' % iSID)
+        oWhy = getattr(oSkill, 'm_HaltRS', None)
+        diag('skill-halt-%d' % iSID, 'logic skill-halt sid=%d why=%s' % (iSID, oWhy))    # 原因：ServerStop（位移状态被切掉）/ Die / gfmod-interrupt …
         if bMonster and bSteady:
             _steady(oSkill, False)
         if not bMonster:
             _unregister_active(oSkill)
+        _bounds_leave(oSkill, 'halt:%s' % (oWhy,))
         _call_author(iSID, '-', 'Halt', dCb.get('Halt'), oAuthor, oSkill)
 
     lCacheIndex = [getattr(_game('cl_commondefines'), 'SKILLCACHE_EXTRATRAJECTORY', 14)] if bPerTraj else []

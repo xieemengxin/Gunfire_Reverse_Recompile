@@ -53,7 +53,8 @@ def _owner(sModule, sAttr):
 def reinstall():
     for sModule, sAttr, fn in list(g_Wraps):
         oOwner, sName = _owner(sModule, sAttr)
-        oCur = oOwner.__dict__[sName] if isinstance(oOwner, type) else getattr(oOwner, sName)
+        # 类上的方法取类自己的那一项；继承来的（如原生基类 C_frgame.CFrameGame 的方法）取继承到的那个，包装装在这个类上
+        oCur = oOwner.__dict__[sName] if isinstance(oOwner, type) and sName in oOwner.__dict__ else getattr(oOwner, sName)
         if _has_layer(oCur, fn):
             continue
         setattr(oOwner, sName, _make_wrapper(fn, oCur))
@@ -124,6 +125,7 @@ def install_game_hooks():
     _resource.install()
     _awaken.install()
     _movediag.install()
+    _bounds.install()
     _category.install()
     _ui.install()
     wrap('cl_interface', 'CreateLogicGame')(_on_create)
@@ -140,5 +142,6 @@ from . import _mode  # noqa: E402
 from . import _resource  # noqa: E402
 from . import _awaken  # noqa: E402
 from . import _movediag  # noqa: E402
+from . import _bounds  # noqa: E402
 from . import _category  # noqa: E402
 from . import _ui  # noqa: E402

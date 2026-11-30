@@ -496,6 +496,7 @@ def _push_hero(oSkill, oHero, vDir, fDistance, fTime, fUp, fGravity):
     所以 vStart 取在英雄身后 vDir 方向的一米处；它读 m_Update['CurVID']，临时换成这个英雄。"""
     vTar = oHero.GetSkillPos(oSkill) if hasattr(oHero, 'GetSkillPos') else oHero.GetPos()
     vStart = (vTar[0] - vDir[0], vTar[1], vTar[2] - vDir[2])
+    _bounds_push(oSkill, oHero, fTime)
     oOld = oSkill.m_Update.get('CurVID')
     oSkill.m_Update['CurVID'] = oHero.m_ID
     try:
@@ -505,6 +506,19 @@ def _push_hero(oSkill, oHero, vDir, fDistance, fTime, fUp, fGravity):
             oSkill.m_Update.pop('CurVID', None)
         else:
             oSkill.m_Update['CurVID'] = oOld
+
+
+def _bounds_push(oSkill, oHero, fTime):
+    """被推（击飞 / 击退）的英雄在推动期间不受逻辑层场景边界拦截（CPushStatus.ServerUpdate 出盒会 invalidpos 送回出生点），
+    推动结束（CPushStatus.OnExit）时不在盒内就拉回；技能级或当前节点 bounds_check=True 时照常检查（_bounds，docs/skill_from_scratch.md「位移被拉回」）。
+    在 PushHeroVictim 之前登记：推动切掉英雄自己的位移状态、让它的技能收尾时，窗口还有这个来源，不会在半空拉回。"""
+    from . import _bounds, _skill
+    try:
+        bCheck, iSID, iNode = _skill.bounds_check_of(oSkill)
+        if not bCheck:
+            _bounds.join(oHero, ('push', id(oSkill)), iSID, fTime + _bounds.PUSH_GRACE_SECONDS, active=True, node=iNode)
+    except Exception:
+        _log.write('GFDIAG move bounds-error push victim=%s\n%s' % (getattr(oHero, 'm_ID', '?'), traceback.format_exc()))
 
 
 def _hero_dir(oSkill, oGame, iAttack, oHero, dir=None, away_from=None):

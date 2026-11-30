@@ -362,7 +362,8 @@ def _skill_client(d):
            **({"aim": d["aim"]} if d["aim"] else {}),
            "blocking": d["blocking"], "cancel_by": d["cancel_by"], "hold_move_scale": d["hold_move_scale"],
            "forbid_rule": d["forbid_rule"], "show": d["show"],
-           "nodes": [{"index": n["index"], "name": n["name"], "kind": n["kind"], "params": n["params"], "charge": n["charge"], "show": n["show"]}
+           "nodes": [{"index": n["index"], "name": n["name"], "kind": n["kind"], "params": S.client_node_params(n["params"]), "charge": n["charge"],
+                      "show": n["show"]}
                      for n in d["nodes"]]}
     if d.get("skill_kind", "active") != "active":
         row["kind"] = d["skill_kind"]

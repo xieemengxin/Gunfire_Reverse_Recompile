@@ -185,13 +185,37 @@ class Shot(node.RayCast):
 
 **逻辑层对客户端缺数据的容错**：客户端节点没启用（加载器在节点 InitSuccess 里出错、没调 `EnableCtrl`）时，节点数据缺游戏 `InitTraceClient` 直接下标取的键（WinkPos `End`、DirectPos / RayCast `Start` `End`、JumpAttack `Direction`），原来会 `KeyError`。现在先查（`_skill.missing_client_keys`），缺了就记 `GFDIAG skill logic node-nodata sid=… node=… kind=… missing=[…] have=[…]` 并 `Halt('gfmod-nodata')` 干净结束。
 
-**上勾拳升空的拉回**：运行时的移动诊断抓到了逻辑层的拒绝：`GFDIAG move reject … status=CDashStatus safe=False start=(16.0, 4.5, 22.4) disp=(0.0, 0.6, 0.0)`——这张图那个位置离地约 4.5–5 米以上 `Scene_IsSafePos` 为假（不是碰撞体，客户端看不到），这段位移被丢掉、逻辑位置停在 4.5 米。终结技在别处升 14 米没事，说明是按位置的空间边界。客户端没有办法事先问逻辑层（没做），示例升空高度保持 4.5 米；再被拉回时把参数表的 `rise_height` / `launch_height` 调低。
-依据（逻辑层 `cl_movectrl/clientctrl.py`，`USE_MOVETO = 0`）：客户端每段位移先过 `CCtrlInterface.CheckMoveAttr`——`Scene_IsSafePos(场景, 起点, 位移)` 为假时这段被丢掉（逻辑位置不再跟着走）；起点与逻辑位置差超过 1.5 米 `Stop('startfail …')`；之后 `Scene_Walk` 到客户端位置（逻辑层自己的 PhysX 场景，挡人的掩码 `PXMASK_MOVEBLK` 含空气墙层 `PXLAYER_AIRWALL`）；人在空中约 15 帧 + 往返延迟没有可用的包 `Stop('noclient')`。`Stop` 进入服务器停止状态，客户端被拉回逻辑位置——所以客户端穿过了逻辑层挡住的地方（空气墙）就会在下一个包 `startfail` 被拉回。逻辑层没有速度校验（普通 MOVE / JUMP 只看位置），冲刺状态另有 `no dash data` / `dashtime`。运行时把这些都记进 `runtime.log`：`GFDIAG move stop player=… reason=<startfail / noclient / dashtime …> pos=…`、`GFDIAG move reject player=… status=… safe=<IsSafePos> start= disp= logic=`。
+**位移被拉回（逻辑层的场景边界）**
+
+实机：`GFDIAG move reject player=… status=CDashStatus safe=False start=(14.4, 4.8, 4.4) disp=(0.0, 0.7, 0.0)` 之后 `logic skill-halt sid=9084`——终结技飞高被打断；普通跳跃 / 冲刺在同一张图同样被拒；冲天拳因此一直压在 4.5 米。那张是 example_stage 的 room 图（墙高 4 米），场景盒顶在 5.0 米。
+
+"安全位置"是什么（m1logic4，RVA 相对模块基址；只读分析的是 `reverse_bin/m1logic4_unpacked_iat.dll.i64` 的副本）：
+- `Scene_IsSafePos(场景, 点[, 位移])`（0xAD880 → 0xCCD70）：点与"点 + 位移"都在一个轴对齐盒里才为真。不看导航网格、不看碰撞体、没有体素。
+- 那个盒在逻辑层 PhysX 场景 `PxAdapter::CPaScene`（场景对象 +48 → +16）里，+44 最大角、+56 最小角：构造时清零（0x757F60），加载时对每个载入的区域取并集（0x758B70，区域的包围盒即 pxscene 的 `Area.bounds`）。所以盒总包含原点，盒顶 = 载入区域里最高的碰撞体顶。原版区域的包围盒贴着几何（fixture 1210303 的 Area1：碰撞体最高 6.2、盒顶 6.4）；gfmaps 自建地图写的是几何包围盒 ± 1 米（`build_map.py` 的 `build_pxsc`）——room 图的 `map.pxsc` 两个区域都是 `(-2,-2,-2)–(30.8, 5.0, 30.8)`。
+- `Scene_GetSize`（0xAD5A0）返回同一个盒，就是 `CVirtualScene.m_BoundMax / m_BoundMin`（`cl_scene/mobject.py:197`）；`Scene_GetSafePos` / `Scene_Goto` 把点夹进这个盒（0xAD760、0xA57F0）；`Scene_Walk` 不看它（0xA9BC0）。客户端看不到这个盒。
+
+链路（clientlogic，`USE_MOVETO = 0`）：
+- `CCtrlInterface.CheckMoveAttr`（`cl_movectrl/clientctrl.py:52`）：起点或终点出盒 → 这段移动包被丢掉（不 `Stop`，逻辑位置停住，`ClientUpdate` 清掉这一帧的缓冲）；起点离逻辑位置超过 1.5 米 → `Stop('startfail')`。
+- `net.C2GSMove`（`cl_movectrl/net.py:90`）：包的起点 `ValidWarningPos` 不过（x / z 出盒、y 高过盒顶或低于盒底 30 米）→ `WalkTo(出生点)` + 停止包，不经 `Stop`（所以没有 `GFDIAG move stop` 行）。
+- `CPushStatus.ServerUpdate`（`clientctrl.py:300`）：被推（`PushHeroVictim`，fx.launch / knockback 打英雄就是它）期间出盒 → `Stop('invalidpos')` + `WalkTo(出生点)` + `Stop`。
+- 技能为什么断：位移节点进行中逻辑位置停住或被挪走，移动状态被切掉（`ContinueStatus` 换状态 / `Stop`）→ `CDashStatus.OnExit` → `ExitDashCheck`（`crt_winkpos.py:274`）：节点还没 `Over` 就 `Halt('ServerStop')`。`logic skill-halt` 现在带 `why=<m_HaltRS>`，下次能直接看到是哪一条。
+
+平台的处理（运行时 `_bounds.py`）：
+- **受控位移窗口**：@skill 里有位移节点（`WinkPos` / `JumpAttack` / `JumpCrash`，`_skillspec.DISPLACEMENT_KINDS`）时，施放开始就登记；第一个位移节点开始时放过，同一技能后面的节点（如终结技的悬停 `Timer`）保持；技能 End / Halt（含死亡 `HaltAllCasting('Die')`、换场景）时注销。fx.launch / knockback 打英雄时也登记（在 `PushHeroVictim` 之前），`CPushStatus.OnExit`（落地 / 被停）时注销。
+- 放过的方式：逻辑层处理这个英雄的移动时（`CheckMoveAttr`、`C2GSMove`、`CPushStatus.ServerUpdate` 三个入口），两个盒判断（`CLFrameGame.Scene_IsSafePos`——原生方法，包在 Python 子类上——与 `CVirtualScene.ValidWarningPos`）真实答案是"出盒"时改答"在盒内"。其它判断照旧：`startfail`、`dashtime`、`noclient`、空气墙（`Scene_Walk` 的挡人掩码）。普通移动、原版技能、窗口外照常检查。
+- **不会真的离开地图**：窗口没有来源了，下一帧收尾（这一帧里新技能加入就接着用同一个窗口：空中衔接崩拳不拉回；新技能在 `_interrupt_others` 之前登记）。人在盒内 → 结束；不在 → 拉回到路径上最后一个在盒内的点：每帧（`UpdateCtrlFrame` 之后）记下最后一个盒内点与它之后第一个盒外点，在两点间二分出盒边界，再沿来路往回 0.25 米。写法同原版 invalidpos：`Stop` + `WalkTo` + `Stop`（客户端经 `GS2CMapBackCtrl` 拉到新位置）；回 `MoveBack` 之前路上的旧包（起点还在盒外）被移动控制丢掉，`C2GSMove` 的出盒检查对它们放过，不会送回出生点。技能对象 30 秒没有 End / Halt（被游戏直接回收）、推动超时时窗口过期，按同样规则收尾。
+- `bounds_check=True`（`@skill(bounds_check=True)` 或节点类属性 `bounds_check = True`）恢复检查：技能级 = 这个技能不开窗口；节点级 = 这个节点期间不放过（位移节点不打开窗口；其它节点写了就关上），fx.launch / knockback 在这个节点的回调里打英雄也照常检查。只在逻辑层用，不写进 `client.json`。
+- 日志：`GFDIAG move bounds-skip sid=… node=… player=… check=IsSafePos|ValidWarningPos pos=… disp=… top=<盒顶>`（每个窗口一条）、`GFDIAG move bounds-restore player=… sid=… node=… why=end|halt:<原因>|push-end|stale from=… to=… top=…`、窗口里放过过但落在盒内时 `GFDIAG move bounds-end … safe=True`；找不到盒内点时 `bounds-restore-fail`。`GFDIAG move reject … safe=` 记的是真实答案。
+
+例子：终结技在 room 图升 14 米、悬停、俯冲落地，全程没有 reject / halt，落地在盒内不拉回；冲天拳升到 6 米（参数表已从 4.5 米改成 6 米），到顶滞空 0.2 秒后技能结束，人在 6 米（盒外）→ 拉回到约 4.75 米再落下；在盒顶更高的原版房间里不拉回。
+
+移动校验的其它依据：之后 `Scene_Walk` 到客户端位置（逻辑层自己的 PhysX 场景，挡人的掩码 `PXMASK_MOVEBLK` 含空气墙层 `PXLAYER_AIRWALL`）；人在空中约 15 帧 + 往返延迟没有可用的包 `Stop('noclient')`。`Stop` 进入服务器停止状态，客户端被拉回逻辑位置——所以客户端穿过了逻辑层挡住的地方（空气墙）就会在下一个包 `startfail` 被拉回。逻辑层没有速度校验（普通 MOVE / JUMP 只看位置），冲刺状态另有 `no dash data` / `dashtime`。运行时把这些都记进 `runtime.log`：`GFDIAG move stop player=… reason=<startfail / noclient / dashtime / gfmod-bounds-restore …> pos=…`、`GFDIAG move reject player=… status=… safe=<IsSafePos> start= disp= logic=`。
 
 **充能**：`@skill(cooldown=0.8, charges=4, interval=0.33)` → `MaxCover = 4`、`ColdTime = 80`、`UseInterval = 33`。原版的 cover 机制就是"一格冷却完接着下一格"（`performcon.AddColdTime` 把每次使用往冷却队列后面追加一格），`UseInterval` 是两次使用的最小间隔，不用另写。
 客户端：逻辑层下发的是全部格子的总剩余时间，读客户端冷却节点的实时值（`CoolDownManager.GetCD` = CDNode.RemainTime，每帧递减；另读 `GetCacheRemainTime` / `GetSumTime` 的缓存冷却）。不能用 `GetTotalRemainTime`：它是收到上一个冷却包那一刻的快照，用它算格数会停在打空时的 0 格、直到全部恢复才一次跳满。可用格数 = 格数 − ceil(总剩余 / 每格冷却)（有缓存冷却时 = 格数 − floor((总剩余 − 缓存剩余) / 每格冷却) − 1，与逻辑层 `performcon.GetCover` 同一算法），技能栏右下角显示格数；本地按格数与最小间隔决定能不能按，充能技能不等上一发结束（可以连发）。
 
 所有节点还有一个公共参数 `when`：`after`（缺省，上一个节点结束就建）或 `after_hit`（上一个节点命中过敌人才建，否则技能到此结束；两层同一规则，第一个节点不能用）。
+另一个公共参数 `bounds_check`（缺省 False，只在逻辑层用、不进 `client.json`）：True = 本节点期间照常受逻辑层场景边界检查（见上「位移被拉回」）；技能级同名参数 `@skill(bounds_check=True)` 对整个技能生效。
 
 形状枚举两层的取值不同，由生成器换算：
 
@@ -639,6 +663,7 @@ interop 程序集是按 Unity 的完整托管库生成的，游戏打包时裁�
 | E4-3 节点建立 | `skill action sid=9081 ctrl=True …`；`skill node init … id=0`；`skill node InitSuccess … kind=WinkPos ctrl=True dist=… speed=…`；逻辑层 `GFDIAG skill logic InitSuccess sid=9081 node=0 kind=WinkPos check=2 charge=…` | 两层 charge 一致即成功。逻辑层迟迟不出 `logic InitSuccess`：节点号不匹配，或客户端没发节点数据，5 秒后技能以 `overtime` 被打断 |
 | E4-3 命中 | 客户端 `skill node hit sid=9081 node=0 victim=<怪物 ID>`；逻辑层 `GFDIAG skill logic Hit sid=9081 node=0 victim=<同一 ID>` | 怪掉血、被推开、硬直即成功。只有客户端那行而逻辑层没有：受击者没通过 `CheckVictimState` |
 | E4-3 冲刺不被拉回 | 冲刺之后没有被拉回，日志里没有逻辑层 `no dash data` | 被拉回原地：两层速度不一致，或者 `DashCtrlCheck` 没登记 |
+| 位移出场景盒 | 逻辑层 `GFDIAG move bounds-skip sid=… node=… check=… top=…`（每个窗口一条）；结束时 `bounds-restore … why= from= to=` 或 `bounds-end … safe=True` | 飞出盒顶没有 reject / halt 即成功；结束后人在盒内。还有 `move reject … safe=False` 且同一时刻没有 bounds-skip：那段位移不在窗口里（节点或技能写了 `bounds_check=True`，或位移不是 @skill 的位移节点）。见「位移被拉回」 |
 | E4-4 结束与冷却 | `skill node end …`；`skill finish sid=9081 why=end ctrl=True`；技能栏出现读秒 | `why=halt`：被打断。`why=timeout`：结束委托没来。技能栏不读秒：冷却包没到，或 `GetCD` 用的键不对 |
 | 击飞 | 逻辑层 `GFDIAG launch start victim=… height=3.50 time=1.00 stun_frames=29`，或 `GFDIAG launch skip victim=… reason=<原因>`；客户端 `GFDIAG launch start obj=… name=… children=N colliders=M skipped=[…]` → `launch land` | 怪抛起再落下、浮空时还能被打中即成功。只有逻辑层那行：客户端没收到包，或拦截失败（日志里会出现 Unity 的 "Parameter 'gfmod:launch…' does not exist" 警告）。`colliders=0`：命中碰撞体不在子节点下 |
 | 冲天拳起跳 | `skill step sid=9083 at=skill do=jump` | 没跳起来：`OnStartJump` 被 `canOP` 或 `JumpNums` 拦下，可以把 `jump` 改成延时一帧再试 |

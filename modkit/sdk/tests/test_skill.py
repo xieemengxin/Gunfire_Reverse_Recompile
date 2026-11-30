@@ -68,11 +68,12 @@ def test_extract_skill(tmp_path):
     assert n0["charge"] == {"distance": [4.0, 12.0], "speed": [22.0, 32.0]}
     assert n0["params"] == {"radius": 1.4, "shape": "sphere", "target": "enemy", "damage": "skill", "stop_on_hit": False, "up_speed": 0.0,
                             "acceleration": 1.0, "decrease": 2.0, "when": "after", "pitch": False,
-                            "air_speed_scale": 1.0, "air_distance_scale": 1.0, "carry_ground": 0.0, "carry_air": 0.0}
+                            "air_speed_scale": 1.0, "air_distance_scale": 1.0, "carry_ground": 0.0, "carry_air": 0.0, "bounds_check": False}
     assert n0["callbacks"] == ["Hit"]
     assert n0["show"] == {"hit": [{"do": "camera_shake", "amp": [0.0, 0.0, 2.0], "speed": 9.0, "time": 0.2, "delay": 0.0}]}
     assert n1["params"] == {"time": 0.3, "times": 1, "when": "after", "hover": False, "mark": 0.0, "mark_range": 30.0, "confirm": "none",
-                            "progress": False, "view": "normal", "view_height": 16.0, "view_key": "none"} and n1["charge"] == {}
+                            "progress": False, "view": "normal", "view_height": 16.0, "view_key": "none", "bounds_check": False} and n1["charge"] == {}
+    assert d["bounds_check"] is False
 
 
 def test_cold_time_override_and_forbid(tmp_path):
@@ -167,6 +168,18 @@ def test_build_client_json_and_hero_keys(tmp_path):
     assert [n["kind"] for n in s["nodes"]] == ["WinkPos", "Timer"] and "callbacks" not in s["nodes"][0]
     # 本 mod 的 @skill 不写键就取它的 key；别的 mod 的技能没写键留空，由加载器按那个 @skill 补
     assert c["heroes"][0]["extra_skills"] == [{"key": "Z", "skill": 9081}, {"key": "X", "skill": 9999}, {"key": None, "skill": 9500}]
+
+
+def test_bounds_check_is_logic_only(tmp_path):
+    # bounds_check（受控位移期间是否照常受逻辑层场景边界检查）只在逻辑层用：SDK 校验，但不写进 client.json（加载器不读，产物不变）
+    src = PUNCH.replace('desc="d")', 'desc="d", bounds_check=True)').replace("        radius = 1.4\n", "        radius = 1.4\n        bounds_check = True\n")
+    d = read_declarations(w(tmp_path, src))[0]
+    assert d["bounds_check"] is True and d["nodes"][0]["params"]["bounds_check"] is True and d["nodes"][1]["params"]["bounds_check"] is False
+    c = build_mod(tmp_path, {"logic/s.py": src, "logic/h.py": HERO % "[9081]"})
+    s = c["skills"][0]
+    assert "bounds_check" not in s and all("bounds_check" not in n["params"] for n in s["nodes"])
+    assert "bounds_check" in err(tmp_path, PUNCH.replace('desc="d")', 'desc="d", bounds_check=1)'))
+    assert "bounds_check" in err(tmp_path, PUNCH.replace("        radius = 1.4\n", "        radius = 1.4\n        bounds_check = \"no\"\n"))
 
 
 def test_build_without_skills_keeps_client_json(tmp_path):

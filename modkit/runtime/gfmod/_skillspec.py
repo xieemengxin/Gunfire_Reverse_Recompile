@@ -47,6 +47,14 @@ def check_move_scale(where, value):
     return float(value)
 
 
+def check_bounds_check(where, value):
+    """@skill(bounds_check=)：True = 这个技能的受控位移照常受逻辑层场景边界检查（缺省 False：位移窗口内跳过，结束时人不在场景盒内就拉回；
+    docs/skill_from_scratch.md「位移被拉回」）。"""
+    if not isinstance(value, bool):
+        raise SpecError('%s 的 bounds_check 必须是 True / False（True = 受控位移照常受逻辑层场景边界检查）' % where)
+    return value
+
+
 def check_blocking(where, blocking, cancel_by):
     """技能的 blocking（True = 直到本技能结束都阻塞其它 mod 技能；False = 不阻塞；秒数 = 前 N 秒阻塞，之后可被其它技能打断衔接）
     与 cancel_by（任何时候都能打断本技能的技能 SID 列表）。返回 (blocking 秒数，-1 表示直到结束；cancel_by 列表)。"""
@@ -257,7 +265,17 @@ PRIMITIVES = {
 # 所有节点都有的参数
 NODE_COMMON = {
     'when': ('enum', 'after', False, ('after', 'after_hit')),   # after：上一个节点结束就建；after_hit：上一个节点命中过敌人才建（否则技能到此结束）
+    # True：本节点期间照常受逻辑层场景边界检查（位移节点的受控位移、本节点回调里对英雄的 fx.launch / knockback）；
+    # 缺省 False：位移节点（DISPLACEMENT_KINDS）打开"跳过边界检查"的窗口，其它节点保持当前窗口（只在逻辑层用，docs/skill_from_scratch.md「位移被拉回」）
+    'bounds_check': ('bool', False, False, None),
 }
+DISPLACEMENT_KINDS = ('WinkPos', 'JumpAttack', 'JumpCrash')    # 英雄的受控位移原语：逻辑层在它们期间跳过场景边界检查（运行时 _bounds）
+LOGIC_ONLY_NODE_PARAMS = ('bounds_check',)     # 只在逻辑层用的节点参数：不写进 client.json（加载器不读，产物保持不变）
+
+
+def client_node_params(params):
+    """client.json 的节点 params：去掉只在逻辑层用的参数。"""
+    return dict((k, v) for k, v in params.items() if k not in LOGIC_ONLY_NODE_PARAMS)
 RESERVED_PRIMITIVES = ('PowerJump', 'EventTrigger')   # 留给以后的原语
 NODE_CALLBACKS = ('Hit', 'End', 'Trigger', 'Active', 'HitStatic')    # 节点类里作者可写的逻辑层回调（classmethod，参数 (cls, skill)）；HitStatic：打到景物
 SKILL_CALLBACKS = ('Start', 'End', 'Halt')              # 技能类里作者可写的逻辑层回调（classmethod，参数 (cls, skill)）

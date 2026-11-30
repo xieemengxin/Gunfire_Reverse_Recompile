@@ -17,6 +17,7 @@ from . import _skill
 from . import _mode
 from . import _resource
 from . import _movediag
+from . import _bounds
 from . import _awaken
 from . import _passive
 from . import _state
@@ -383,6 +384,7 @@ def begin_round():
     _ui.begin_round()
     _monster._ai.begin_round()       # 撤掉上一轮登记的怪物 PFAI（本轮的在写表阶段重新登记）
     _movediag.begin_round()
+    _bounds.begin_round()            # 上一局的受控位移窗口都已不存在
     _skill.g_Active.clear()          # 新的一局：上一局正在放的技能都已不存在
     _level.begin_round()
     _map.begin_round()

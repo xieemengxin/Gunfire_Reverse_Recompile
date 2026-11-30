@@ -115,7 +115,7 @@ node = _skill.NodeApi()
 
 def skill(sid, key=None, name=None, cooldown=None, desc=None, icon=None, hold=False, charge_time=1.0, charges=1, interval=0.0, cost=None, aim=None,
           blocking=True, cancel_by=None, hold_move_scale=1.0, kind='active', category='skill', host='hero', range=None, interruptible=True,
-          backswing=0.0, repeat_from=None):
+          backswing=0.0, repeat_from=None, bounds_check=False):
     # 从零实现的主动技能（不克隆原版技能）。sid 取 9001–9999 的空号；key：作为额外技能时的按键（Unity KeyCode 名，不能用 W/A/S/D/E/Q/R/F；
     # 只经 @mode / @hero(keys=...) 绑定的技能可以不写）；name、cooldown 必填；
     # cooldown：冷却秒数（换算成 m_BaseAttrData['ColdTime']，类体可覆盖）；hold=True：按住蓄力、松开释放，charge_time 秒蓄满；
@@ -135,12 +135,14 @@ def skill(sid, key=None, name=None, cooldown=None, desc=None, icon=None, hold=Fa
     #   怪物技能只写 sid / name / cooldown / charges / desc / icon 与下面四个（key / hold / aim / cost / blocking / cancel_by / category / kind 不能写）：
     #   range：米或 (最近, 最远)，AI 在这个距离内才放（m_BaseAttrData['AttDistance'] = 最远），必填；interruptible=False：施放期间免重击 / 免眩晕；
     #   backswing：节点链走完后的后摇（秒）；repeat_from：节点类名，按 AI 给的连发次数（BallisticType）从这个节点再走几遍
+    # bounds_check：True = 受控位移（WinkPos / JumpAttack / JumpCrash 节点、对英雄的 fx.launch / knockback）照常受逻辑层场景边界检查；
+    #   缺省 False：位移期间跳过（场景盒顶可能只比最高的墙高一点），结束时人不在场景盒内就拉回路径上最后一个在盒内的点。节点也可单独写 bounds_check = True
     def deco(cls):
         _registry.declare('skill', _mod_id_of(cls), sid, None, cls,
                           {'key': key, 'name': name, 'desc': desc, 'icon': icon, 'cooldown': cooldown, 'hold': hold, 'charge_time': charge_time,
                            'charges': charges, 'interval': interval, 'cost': cost, 'aim': aim, 'blocking': blocking, 'cancel_by': cancel_by,
                            'hold_move_scale': hold_move_scale, 'kind': kind, 'category': category, 'host': host, 'range': range,
-                           'interruptible': interruptible, 'backswing': backswing, 'repeat_from': repeat_from})
+                           'interruptible': interruptible, 'backswing': backswing, 'repeat_from': repeat_from, 'bounds_check': bounds_check})
         return cls
     return deco
 

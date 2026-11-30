@@ -37,7 +37,7 @@ _MODE_PARAMS = ("id", "enter", "keys", "exit_key", "forbid", "show", "crosshair"
 _LEVEL_PARAMS = ("id", "map", "rooms", "layer", "slot", "weight", "exclusive", "like", "info", "topology", "name", "insert_before")
 _GAME_MAP_PARAMS = ("id", "dir")
 _SKILL_PARAMS = ("sid", "key", "name", "cooldown", "desc", "icon", "hold", "charge_time", "charges", "interval", "cost", "aim", "blocking", "cancel_by",
-                 "hold_move_scale", "kind", "category", "host", "range", "interruptible", "backswing", "repeat_from")
+                 "hold_move_scale", "kind", "category", "host", "range", "interruptible", "backswing", "repeat_from", "bounds_check")
 _RESOURCE_PARAMS = ("id", "max", "gain", "only_in_mode", "decay", "decay_delay", "reset_on_death", "name")   # 与运行时 gfmod.resource 的参数次序相同   # 与运行时 gfmod.skill 的参数次序相同
 _EXTRA_KEY_RESERVED = ("W", "A", "S", "D", "E", "Q", "R", "F")      # 与运行时 _hero.EXTRA_KEY_RESERVED / 加载器同值
 _EXTRA_KEY_RE = re.compile(r"^([A-Z]|F([1-9]|1[0-2])|Mouse[3-6]|Keypad[0-9]|Alpha[5-9])$")
@@ -642,6 +642,7 @@ def _skill(call, cls, path, lineno):
     aim = _spec_call(path, lineno, S.check_aim, "skill %s" % sid, args.get("aim"))
     blocking, cancel_by = _spec_call(path, lineno, S.check_blocking, "skill %s" % sid, args.get("blocking", True), args.get("cancel_by"))
     hold_move_scale = _spec_call(path, lineno, S.check_move_scale, "skill %s" % sid, args.get("hold_move_scale", 1.0))
+    bounds_check = _spec_call(path, lineno, S.check_bounds_check, "skill %s" % sid, args.get("bounds_check", False))   # 只在逻辑层用，不进 client.json
     icon = args.get("icon")
     if icon is not None and (not isinstance(icon, str) or not icon.lower().endswith(".png")):
         raise DeclarationError(path, lineno, "skill 的 icon 必须是 mod 目录里的 PNG 路径（相对 mod 根目录）")
@@ -728,6 +729,7 @@ def _skill(call, cls, path, lineno):
         "blocking": blocking,
         "cancel_by": cancel_by,
         "hold_move_scale": hold_move_scale,
+        "bounds_check": bounds_check,
         "forbid_rule": forbid,
         "show": show,
         "nodes": nodes,

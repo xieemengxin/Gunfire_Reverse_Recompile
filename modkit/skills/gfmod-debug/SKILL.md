@@ -41,7 +41,7 @@ python3 modkit/skills/gfmod-debug/scripts/grep_diag.py LogOutput.log -k skill -k
 | `bundle-failed` | 同一行 | 包是别的 Unity 版本打的或损坏 |
 | 表行缺失（客户端查不到某号） | `GFDIAG … table … added N rows`、`client lookup … row=fallback` | 补表的时机没到 / 行没登记；多半先有更早的错误 |
 | 技能按了没反应 | `GFDIAG skill bind / press / key refused … blocked= cooling= busy=` → `InitSkill … result=` | 键没绑上、被阻塞、冷却中、被禁止规则拦下 |
-| 位移被拉回 | 逻辑层 `GFDIAG move reject …`、`no dash data` | 两层速度不一致、空间边界（skill_from_scratch.md「怎么从日志判断每一步」） |
+| 位移被拉回 | 逻辑层 `GFDIAG move reject … safe=`、`move stop … reason=`、`no dash data`、`logic skill-halt … why=` | 两层速度不一致；场景盒（`safe=False`：普通移动出了看不见的场景盒；@skill 位移期间应该是 `bounds-skip`，没有就是那段写了 `bounds_check=True` 或不是位移节点）；结束时 `bounds-restore … from= to=` 是平台把人拉回盒内（skill_from_scratch.md「位移被拉回」） |
 | 作者代码报错 | `runtime.log` 的 `logic-error`（附 traceback） | 回调里的异常平台已吞掉，按 traceback 改 |
 | 界面不对 | 截图诊断（下） | — |
 
@@ -53,6 +53,7 @@ python3 modkit/skills/gfmod-debug/scripts/grep_diag.py LogOutput.log -k skill -k
 |---|---|---|
 | 主动技能 | `GFDIAG skill …`（`register / table / bind / press / InitSkill / node init / node hit / finish why= / logic … / logic-error`） | [skill_from_scratch.md](../../docs/skill_from_scratch.md)「怎么从日志判断每一步」 |
 | 控制效果 | `GFDIAG launch / knock / stun / move …` | 同上「平台效果」各节 |
+| 移动校验 / 场景边界 | `GFDIAG move reject / stop`（逻辑层拒包、拉回）、`move bounds-skip / bounds-restore / bounds-end / bounds-restore-fail`（受控位移窗口） | 同上「位移被拉回」 |
 | 形态 / 准星 | `GFDIAG mode …`、`GFDIAG crosshair …` | 同上「形态与按键覆盖」「形态准星」 |
 | 武器开火 | `GFDIAG fire …`、`GFDIAG wdamage …` | [weapon_fire.md](../../docs/weapon_fire.md)「诊断」 |
 | 武器界面 | `GFDIAG bag-data / bag-page …` | [weapon_ui.md](../../docs/weapon_ui.md) |

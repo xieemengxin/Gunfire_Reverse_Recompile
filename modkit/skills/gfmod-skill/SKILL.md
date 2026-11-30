@@ -42,6 +42,9 @@ class CollapsingFist:
 - 原语（参数、缺省值、两层实现）：`WinkPos` 冲刺、`DirectPos`（`sphere / sector / arc / cone`，`center` = `self / front / prev_end`）、`RayCast`（`pellets / spread / falloff` 霰弹）、
   `JumpCrash` 起跳下砸、`JumpAttack` 三维冲刺（`toward = aim / up / down / mark`）、`Timer`（`hover / mark / confirm / progress / view`）。公共参数 `when = after | after_hit`。
   表在 skill_from_scratch.md「节点原语与参数」。突进的空中倍率与动量（`air_speed_scale / carry_ground …`）、路径安全（只夹空气墙）都在同一节。
+- **场景边界**：逻辑层有一个看不见的场景盒（载入区域包围盒的并集，盒顶 = 最高碰撞体的顶，自建地图再加 1 米），普通移动出盒会被丢包 / 送回出生点。
+  位移节点（`WinkPos / JumpAttack / JumpCrash`）与对英雄的 `fx.launch / knockback` 期间平台跳过这项检查，同一技能的节点之间（悬停）也不检查；技能结束 / 打断 / 死亡时人在盒外就拉回路径上最后一个盒内点。
+  升空高度不必再为它压低。`bounds_check=True`（技能级 `@skill(...)` 或节点类属性）恢复检查。日志 `GFDIAG move bounds-skip / bounds-restore`，见 skill_from_scratch.md「位移被拉回」。
 - 节点取同一技能的另一个节点类：`gfmod.node(cls, 节点号)`；蓄力比例 `gfmod.charge(skill)` / `cls.charge(skill)`；插值后参数 `cls.param(skill, "distance")`。
 
 - **位移与场景边界**：逻辑层有个看不见的"安全盒"（盒顶 = 地图区域最高碰撞体的顶），出盒的移动包被丢、位移被切断、人被送回出生点。平台对 `WinkPos / JumpAttack / JumpCrash` 的受控位移窗口**跳过**这个检查

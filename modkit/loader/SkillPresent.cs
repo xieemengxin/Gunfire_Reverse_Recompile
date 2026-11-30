@@ -358,8 +358,8 @@ static class Momentum
 /// <summary>
 ///     受控位移的路径安全：出发前沿路径用身体大小的球扫一遍，只看空气墙（不看普通场景——墙、掩体、石头角色控制器自己会挡 / 滑过去，
 ///     逻辑层同样挡，提前收短反而让冲刺在障碍旁边变得极短，实机出过；也不看敌人——冲拳就是要撞上去），把距离夹到空气墙前。
-///     依据：逻辑层移动校验（cl_movectrl/clientctrl.py）对每段位移 MoveTo 到客户端位置，走不到（偏差超容差）就 endfail；起点不安全（Scene_IsSafePos）就 startfail，
-///     都会 Stop 并把玩家拉回逻辑位置。逻辑层的场景里空气墙是 PhysX 层 PXLAYER_AIRWALL（3），客户端对应的层按名字找。
+///     依据：逻辑层移动校验（cl_movectrl/clientctrl.py）对每段位移 Scene_Walk 到客户端位置，被空气墙挡住后下一包起点偏差超容差就 startfail，Stop 并把玩家拉回逻辑位置。
+///     Scene_IsSafePos 是另一回事：逻辑层场景盒（区域包围盒的并集），@skill 的受控位移期间运行时 _bounds 放过、结束时不在盒内才拉回，客户端不用管。逻辑层的场景里空气墙是 PhysX 层 PXLAYER_AIRWALL（3），客户端对应的层按名字找。
 /// </summary>
 static class PathSafety
 {

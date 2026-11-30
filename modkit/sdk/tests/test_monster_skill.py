@@ -73,7 +73,8 @@ def test_extract_monster_skill(tmp_path):
     assert (d["host"], d["range"], d["interruptible"], d["backswing"], d["repeat_from"]) == ("monster", [1, 4.5], False, 0.4, None)
     assert d["forbid_rule"] == 0 and d["key"] is None and d["cooldown"] == 3.0
     t, s = d["nodes"]
-    assert t["params"] == {"time": 0.6, "times": 1, "when": "after", "at": "self", "toward": "target", "offset": [0.0, 0.0, 0.0], "casting": True}
+    assert t["params"] == {"time": 0.6, "times": 1, "when": "after", "at": "self", "toward": "target", "offset": [0.0, 0.0, 0.0], "casting": True,
+                           "bounds_check": False}
     assert s["params"]["at"] == "self" and s["params"]["toward"] == "target" and s["params"]["casting"] is True
     assert "center" not in s["params"] and "facing" not in s["params"]          # 英雄本机的参数不进怪物节点
     assert d["show"]["start"] == [{"do": "monster_anim", "trigger": "Attack", "delay": 0.0, "for": "all"}]
