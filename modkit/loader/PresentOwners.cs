@@ -84,7 +84,7 @@ public sealed class PluginOwner : IEquatable<PluginOwner>
 public static class FovUntil
 {
     public const string End = "end", Release = "release", Exit = "exit", Seconds = "seconds";
-    public static readonly string[] Names = { End, Release, Exit };       // _skillspec.FOV_UNTIL
+    public static readonly string[] Names = Spec.Skill.FovUntil;       // _skillspec.FOV_UNTIL（end / release / exit）
     public const string Cast = "cast", Hold = "hold", ModeEnter = "mode-enter", Close = "close";   // 时间线
     public const double CloseSeconds = 0.3;                               // 收尾 / 形态 exit 里的 fov 缺省保持多久（旧行为：time + 0.3 秒后撤）
 
@@ -444,7 +444,7 @@ public sealed class AimPreviews
 public static class HoldRules
 {
     public const string Refuse = "refuse", Replace = "replace";
-    public static readonly string[] Exclusive = { Refuse, Replace };
+    public static readonly string[] Exclusive = Spec.Skill.HoldExclusive;     // _skillspec.HOLD_EXCLUSIVE（refuse / replace）
 
     public static bool Replaces(SkillRow held) => held != null && held.HoldExclusive == Replace;
 }

@@ -51,6 +51,18 @@
       "halt",
       "cancel"
     ],
+    "fov_until": [
+      "end",
+      "release",
+      "exit"
+    ],
+    "hold_exclusive": [
+      "refuse",
+      "replace"
+    ],
+    "timeout_floor": 20.0,
+    "timeout_slack": 2.0,
+    "max_seconds": 120.0,
     "step_for": [
       "self",
       "all",

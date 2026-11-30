@@ -58,6 +58,11 @@ def _skill():
         ("steps", list(S.STEPS) + [s for s in S.MONSTER_ONLY_STEPS if s not in S.STEPS]),   # 加载器认得的全部表现步骤（含怪物技能专用的）
         ("hold_steps", list(S.HOLD_STEPS)),
         ("close_events", list(S.CLOSE_EVENTS)),
+        ("fov_until", list(S.FOV_UNTIL)),
+        ("hold_exclusive", list(S.HOLD_EXCLUSIVE)),
+        ("timeout_floor", float(S.SKILL_TIMEOUT_FLOOR)),
+        ("timeout_slack", float(S.SKILL_TIMEOUT_SLACK)),
+        ("max_seconds", float(S.SKILL_MAX_SECONDS)),
         ("step_for", list(S.STEP_FOR)),
         ("fx_aliases", OrderedDict(sorted(S.FX_ALIASES.items()))),
         ("aim_shapes", list(S.AIM["shape"][2])),

@@ -26,6 +26,11 @@ public static class Spec
         public static readonly string[] Steps = { "weapon_down", "weapon_up", "camera_shake", "fov", "hitstop", "jump", "effect", "sound", "weapon_anim", "tracer", "hand_anim", "monster_anim", "telegraph" };
         public static readonly string[] HoldSteps = { "hand_anim", "fov" };
         public static readonly string[] CloseEvents = { "halt", "cancel" };
+        public static readonly string[] FovUntil = { "end", "release", "exit" };
+        public static readonly string[] HoldExclusive = { "refuse", "replace" };
+        public const double TimeoutFloor = 20.0;
+        public const double TimeoutSlack = 2.0;
+        public const double MaxSeconds = 120.0;
         public static readonly string[] StepFor = { "self", "all", "others" };
         public static readonly Dictionary<string, string> FxAliases = new(StringComparer.Ordinal)
         {

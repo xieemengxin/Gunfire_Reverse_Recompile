@@ -10,9 +10,9 @@ namespace GFMod.Loader;
 
 public static class SkillTimeout
 {
-    public const double Floor = 20.0;          // _skillspec.SKILL_TIMEOUT_FLOOR
-    public const double Slack = 2.0;           // _skillspec.SKILL_TIMEOUT_SLACK
-    public const double MaxSeconds = 120.0;    // _skillspec.SKILL_MAX_SECONDS（构建时的上限，这里只用于日志 / 核对）
+    public const double Floor = Spec.Skill.TimeoutFloor;         // _skillspec.SKILL_TIMEOUT_FLOOR
+    public const double Slack = Spec.Skill.TimeoutSlack;         // _skillspec.SKILL_TIMEOUT_SLACK
+    public const double MaxSeconds = Spec.Skill.MaxSeconds;      // _skillspec.SKILL_MAX_SECONDS（构建时的上限，这里只用于日志 / 核对）
 
     /// <summary>这一行技能的收尾秒数；null = 不超时。</summary>
     public static double? Seconds(SkillRow row)
