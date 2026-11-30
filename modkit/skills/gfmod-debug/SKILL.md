@@ -31,6 +31,7 @@ python3 modkit/skills/gfmod-debug/scripts/grep_diag.py LogOutput.log -k skill -k
 |---|---|---|
 | `report.json` 没出现 | `LogOutput.log` 末尾 | 游戏还没过登录；引导代码没送进去；没装任何 mod（逻辑层运行时随 mod 加载） |
 | `ok=false` | `stage` 与 `error` 的最后几行 | 号被占用 / 越界、参数不合法（`boot ok=False` 下一行是 traceback）；任一 mod 失败整套不启用 |
+| 位移 / 跳跃被拉回出生点、技能飞高被打断 | 逻辑层 `runtime.log` 的 `GFDIAG move reject … safe=False … top=`、`bounds-skip`、`bounds-restore` | 位移出了逻辑层的"安全盒"（盒顶 = 区域最高碰撞体的顶，自建地图缺省多留 30 米，`map.json` 的 `bounds` 可调，见 `gfmod-level`）；技能的受控位移期间平台已跳过检查，结束时盒外才拉回；`reject` 且同时刻没有 `bounds-skip` = 位移不在窗口里（写了 `bounds_check=True` 或不是位移节点） |
 | `PATCHFAIL <类>: …` | 那一行 | 补丁目标在这个版本里不存在、有重载没写参数类型（平台问题，见 `gfmod-platform-dev`）；只丢掉这一个补丁类 |
 | `[Error] … 已被游戏占用` | 那一行 | 号与游戏冲突（武器 / 英雄 / 状态等）：换空号（`list_ids.py --free`） |
 | `GFDIAG res-miss path=… owner=<id>` | path 与 via | mod 声明了却拿不到的资源：包名 / 预制体名 / 路径写错、可选包不存在（optional 才允许缺） |

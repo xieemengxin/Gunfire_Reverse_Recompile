@@ -106,3 +106,20 @@ assets.bundle         资源包，原样（加载器用 AssetBundle.LoadFromFile
 预制体里 MeshRenderer 的光照探针 Off、反射探针 Blend、投影与接收阴影开、无光照贴图；材质无关键字、不开 GPU instancing。
 `m_EnvironmentLightingMode` 与 `m_UseShadowmask` 经 Unity 编辑器 API 没能改成原版值（保存场景时被重新写成 0 / true），对只含实时灯的场景没有运行时影响。
 加载器在进入 mod 地图场景约 3 秒后记一组 `[场景诊断]` 日志（平均帧时间、渲染器与灯、阴影与质量设置）；放一个空文件 `BepInEx/gfmod/diag_scene` 则对任何场景都记，用来和原版地图对照。
+
+## 逻辑层的场景边界（安全盒）与 `bounds`
+
+逻辑层有一个看不见的轴对齐盒 = 载入的各区域 pxsc 包围盒（`Area.bounds`）的并集（`Scene_GetSize`，`cl_scene/mobject.py:197` 的 `m_BoundMax / m_BoundMin`）；`Scene_IsSafePos` 要求点与"点 + 位移"都在盒内。
+出盒的后果：移动包被静默丢掉（`clientctrl.py:55`）、`C2GSMove` 起点非法 → `WalkTo(出生点)`（`net.py:90`）、被推期间出盒 → 送回出生点（`clientctrl.py:300`）、位移状态被切断导致技能 `Halt`。
+盒的其它使用者：掉落点修正（`cl_cnetwar.py:148`）、传送类动作的合法性（`ac_pfative.py:2870、7694、8699`）、`IsInSceneBound`；寻路用导航网格，不看盒。放大顶部只会让更多点合法，没有副作用。
+
+原版地图的盒贴着几何走并带余量（抽查的 3 张样本：区域包围盒高 25 / 44 / 130 米）。**自建地图的盒**由 `map.json` 的可选 `bounds` 决定（`build_map.py` 的 `MapSpec.safe_box`）：
+
+| 键 | 含义 | 缺省 |
+|---|---|---|
+| `margin` | 水平方向（及未单独指定时向下）在几何包围盒外扩的米数 | 1 |
+| `bottom_margin` | 向下外扩 | = `margin` |
+| `top_margin` | 盒顶 = 几何最高点 + 这个值 | **30**（英雄跳跃、技能升空、被击飞的高度都在这之内；不应小于 20） |
+| `top` | 盒顶的绝对高度（与 `top_margin` 二选一；不得低于几何最高点） | 无 |
+
+水平方向保持贴近几何（防止走出地图），只放宽顶部。`bounds` 参与预构建文件的指纹，改了要重新 `gfmod build-map --prebuilt`。

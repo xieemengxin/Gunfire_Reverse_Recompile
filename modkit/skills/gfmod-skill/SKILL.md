@@ -44,6 +44,9 @@ class CollapsingFist:
   表在 skill_from_scratch.md「节点原语与参数」。突进的空中倍率与动量（`air_speed_scale / carry_ground …`）、路径安全（只夹空气墙）都在同一节。
 - 节点取同一技能的另一个节点类：`gfmod.node(cls, 节点号)`；蓄力比例 `gfmod.charge(skill)` / `cls.charge(skill)`；插值后参数 `cls.param(skill, "distance")`。
 
+- **位移与场景边界**：逻辑层有个看不见的"安全盒"（盒顶 = 地图区域最高碰撞体的顶），出盒的移动包被丢、位移被切断、人被送回出生点。平台对 `WinkPos / JumpAttack / JumpCrash` 的受控位移窗口**跳过**这个检查
+  （原版地图里技能升空也会超过盒顶，靠的就是这个跳过），技能结束时人在盒外才拉回盒内最后一个合法点。节点或技能写 `bounds_check=True` 则照常受检查。判据：`GFDIAG move bounds-skip / bounds-restore`；细节见 skill_from_scratch.md「位移被拉回」。
+
 ## 按键形态：hold / aim / charges / blocking
 
 - `hold=True, charge_time=秒`：按住蓄力、松开释放；`hold_move_scale` 按住期间移速倍率。`show` 可写 `hold` 时间线（只能用 `hand_anim` / `fov`）。

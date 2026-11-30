@@ -41,6 +41,16 @@ description: 修改 GFMod 平台本身时使用（不是写 mod）——改加�
 11. 修问题找统一模型或可验证机制，不做针对个例的特判；结论要有依据（反编译源码 `文件:行`、IDA 地址），写进对应的 `modkit/docs/*.md`。
 12. 游戏会把客户端报错上传官方（日志里 `upload error info success!!`）：不要让平台在正常流程里刷异常。
 
+## 已知的坑（实机踩过；每条的判据在日志里）
+
+上面"硬规则"已含：il2cpp 字典不能 `foreach`、Harmony 重载要写参数类型、被裁剪方法（`Physics.CapsuleCastAll`）、插件加载期不碰游戏表（`StateManager` 类初始化会读表）。另有：
+
+- **替身 shader 不进包**：工程里用同名替身 shader 打材质，打包时替身被丢弃，包里材质的 shader 引用是断的（运行时是粉红 / 不渲染）；加载器按游戏 shader 表给材质重新指定游戏的 shader。判据 `GFDIAG shader-missing`；两类 shader 的写法见 `gfmod-hero`。
+- **`Shader.Find` 在角色加载前找不到资源包里的 shader**：游戏的 shader 在 shader 包里、角色加载之前包还没载入，`Shader.Find` 返回 null。加载器改为从游戏 shader 包按路径取（`shader-source` / `shader-source-missing` 判据，见 `gfmod-debug`）。
+- **`Material.GetTag` 被裁剪**：调用抛 `Method unstripping failed`，读不了材质的 RenderType 等标签；用 `StrippedCheck` 的结论（`loader.tests`），别在加载器里读标签。
+- **客户端 `CoolDownManager.GetTotalRemainTime` 是收包时的快照**，不随时间减少；要实时剩余冷却用 `GetCD`。
+- **bash 里 `$VAR` 后紧跟中文全角字符**（如 `$DIR：`、`$NAME，`）会被当成变量名的一部分，变量展开为空；一律写 `${VAR}`。
+
 ## 测试与验收
 
 ```bash

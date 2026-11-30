@@ -225,6 +225,35 @@ class Walk:
         self.y = _num(d.get('y', 0.0), w + '.y')
 
 
+# 逻辑层的"安全盒"（见 docs/map_format.md「逻辑层的场景边界」）：载入各区域包围盒的并集，点与"点 + 位移"都在盒内才合法；
+# 盒顶 = pxsc 里区域包围盒的顶。水平与向下贴着几何外扩 1 米（防止走出地图），顶部缺省留 30 米（英雄跳跃、技能升空、被击飞都不会出盒）。
+BOUNDS_KEYS = ('margin', 'top_margin', 'top', 'bottom_margin')
+DEFAULT_MARGIN = 1.0
+DEFAULT_TOP_MARGIN = 30.0
+
+
+def parse_bounds(b):
+    if b is None:
+        b = {}
+    if not isinstance(b, dict):
+        raise MapError('bounds must be an object')
+    unknown = sorted(set(b) - set(BOUNDS_KEYS))
+    if unknown:
+        raise MapError('bounds has unknown keys: %s (allowed: %s)' % (', '.join(unknown), ', '.join(BOUNDS_KEYS)))
+    out = {}
+    for k in BOUNDS_KEYS:
+        if k in b:
+            v = b[k]
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or v != v or abs(v) == float('inf'):
+                raise MapError('bounds.%s must be a finite number' % k)
+            if k != 'top' and v < 0:
+                raise MapError('bounds.%s must be >= 0' % k)
+            out[k] = float(v)
+    if 'top' in out and 'top_margin' in out:
+        raise MapError('bounds.top and bounds.top_margin are mutually exclusive')
+    return out
+
+
 class MapSpec:
     def __init__(self, d, base_dir=None):
         if not isinstance(d, dict):
@@ -233,6 +262,7 @@ class MapSpec:
         self.boxes = [Box(b, i) for i, b in enumerate(d.get('boxes') or [])]
         self.meshes = [MeshCollider(m, i, base_dir) for i, m in enumerate(d.get('meshes') or [])]
         self.walk = [Walk(w, i) for i, w in enumerate(d.get('walkable') or [])]
+        self.bounds = parse_bounds(d.get('bounds'))
         nav = d.get('nav') or {}
         if not isinstance(nav, dict):
             raise MapError('nav must be an object')
@@ -297,6 +327,8 @@ class MapSpec:
                 raise MapError('nav.areas has area %d which is not declared in areas %r' % (a, self.areas))
         if not any(b.mode == 'BLOCK' for b in self.boxes) and not any(m.mode == 'BLOCK' for m in self.meshes):
             raise MapError('need at least one BLOCK box or mesh (the floor)')
+        if 'top' in self.bounds and self.bounds['top'] < self.world_aabb()[1][1]:
+            raise MapError('bounds.top %.2f is below the highest geometry (%.2f)' % (self.bounds['top'], self.world_aabb()[1][1]))
 
     def source_hash(self):
         """影响逻辑层导航 / 碰撞产物的全部输入的指纹（预构建文件用它判断是否过期）。"""
@@ -310,9 +342,18 @@ class MapSpec:
             h.update(m.file_bytes())
         part([self.nav_mode, self.nav_settings, sorted((a, list(v)) for a, v in self.nav_area_bounds.items()), self.areas,
               [(w.area, w.x0, w.z0, w.x1, w.z1, w.y) for w in self.walk]])
+        part(['bounds', self.safe_box()])          # 盒子写进 pxsc，缺省余量变了预构建就该重建
         if self.nav_keep_from:         # 没有这个选项的旧地图指纹不变
             part(['keep_connected_from', self.nav_keep_from])
         return h.hexdigest()
+
+    def safe_box(self):
+        """写进 pxsc 区域包围盒的 (lo, hi)：几何包围盒按 bounds 外扩；顶部缺省留 DEFAULT_TOP_MARGIN 米。"""
+        lo, hi = self.world_aabb()
+        m = self.bounds.get('margin', DEFAULT_MARGIN)
+        bm = self.bounds.get('bottom_margin', m)
+        top = self.bounds['top'] if 'top' in self.bounds else hi[1] + self.bounds.get('top_margin', DEFAULT_TOP_MARGIN)
+        return (lo[0] - m, lo[1] - bm, lo[2] - m), (hi[0] + m, top, hi[2] + m)
 
     def world_aabb(self):
         pts = [c for b in self.boxes for c in b.corners()]
@@ -361,8 +402,8 @@ def _cook_meshes(spec):
 
 
 def build_pxsc(spec, map_id, cooked=None):
-    lo, hi = spec.world_aabb()
-    bounds = pb.encode([(1, 2, enc_v3((lo[0] - 1, lo[1] - 1, lo[2] - 1))), (2, 2, enc_v3((hi[0] + 1, hi[1] + 1, hi[2] + 1)))])
+    lo, hi = spec.safe_box()
+    bounds = pb.encode([(1, 2, enc_v3(lo)), (2, 2, enc_v3(hi))])
     cooked = cooked if cooked is not None else _cook_meshes(spec)
     prefab_id = {f: i + 1 for i, f in enumerate(sorted(cooked))}
     area_msgs = []

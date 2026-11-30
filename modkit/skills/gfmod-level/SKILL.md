@@ -48,6 +48,14 @@ gfmod build-map maps/room 8000101 --prebuilt --game-dir <游戏目录>   # 写�
   Unity 只在测试机上（工作副本 `G:\gfmod_unity`），见 `modkit/unity/README.md`。
 - 美术模型没有碰撞时用 `gfmaps/fitcol.py` 从渲染网格提取贴合碰撞（maps/README.md）。
 
+## 逻辑层的"安全盒"（地图顶部余量，`map.json` 的 `bounds`）
+
+逻辑层有一个看不见的轴对齐盒（载入的各区域 pxsc 包围盒的并集）：**点与"点 + 位移"都在盒内才算合法**。盒顶 = 区域包围盒的顶，不是碰撞体——玩家跳起、被击飞、技能升空超过盒顶就会：
+移动包被静默丢掉；`C2GSMove` 起点非法 → 被送回出生点；被推期间出盒 → 送回出生点；位移被切断、技能 `Halt`。原版地图的盒贴着几何走但上方有余量，**地图工具缺省水平 / 向下外扩 1 米、顶部留 30 米**（`DEFAULT_TOP_MARGIN`，原版地图区域包围盒高 25–130 米）。
+`map.json`：`"bounds": {"margin": 1, "top_margin": 30, "bottom_margin": 1}` 或 `"top": <绝对高度>`（与 `top_margin` 二选一，不得低于几何最高点）；水平保持贴近几何（防止走出地图），只放宽顶部，不要无谓地调小 `top_margin`。
+盒的其它使用者只有掉落点修正、传送类动作的合法性判断（`Scene_IsSafePos`）与 `IsInSceneBound`，放大顶部没有副作用；寻路用导航网格、不看这个盒。
+判据（逻辑层 `runtime.log`）：`GFDIAG move reject … safe=False … top=` = 这段移动因出盒被丢；`bounds-skip` = 受控位移期间平台跳过检查；`bounds-restore` = 位移结束时人在盒外被拉回。改了 `bounds` 要重做 `gfmod build-map --prebuilt`（过期会报错）。依据 `modkit/docs/map_format.md`「逻辑层的场景边界」。
+
 ## 自定义幕 `act()`
 
 ```python
