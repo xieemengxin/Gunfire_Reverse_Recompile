@@ -661,6 +661,15 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
               bm.SourceOf("Lightweight Render Pipeline/M1/TempCharacter").GameBundle == "data468" && bm.SourceOf("x") == null &&
               bm.Decl.OutlineFor("1002", rules) == 0.004f && bm.Decl.OutlineFor("1002_TPP", rules) == null &&
               bm.Decl.NeedsClone("1002", new[] { "1002", "1002_TPP" }, rules));
+        var dif = MaterialDiag.Diff(new Dictionary<string, string> { ["_Color"] = "1/1/1/1", ["_Glossiness"] = "0.5", ["keywords"] = "" },
+                                    new Dictionary<string, string> { ["_Color"] = "1/1/1/1", ["_Glossiness"] = "0", ["_OcclusionMap"] = "occ:1024x1024" });
+        var uv = MaterialDiag.UvStats(new List<(float, float)> { (0.25f, 0.5f), (0.25f, 0.5f), (0.75f, 0.5f), (1.5f, -0.2f) });
+        Check("运行时材质诊断：只列不同的属性（任一边没有也算）、UV 范围 / 不同值个数 / 出界比例、贴图寻址、前向 pass 读的属性、规则带 shader 属性表",
+              dif.Count == 3 && dif[0] == ("_Glossiness", "0.5", "0") && dif[1] == ("_OcclusionMap", "(none)", "occ:1024x1024") && dif[2].Key == "keywords" &&
+              uv.Distinct == 3 && uv.MinU == 0.25f && uv.MaxU == 1.5f && uv.MinV == -0.2f && Math.Abs(uv.Outside - 0.25f) < 1e-6 &&
+              MaterialDiag.Wrap(1.25f, false) == 0.25f && MaterialDiag.Wrap(-0.25f, false) == 0.75f && MaterialDiag.Wrap(1.25f, true) == 1f &&
+              MaterialDiag.LitProperties.Contains("_Glossiness") && !MaterialDiag.LitProperties.Contains("_OutlineWidth") &&
+              rules.Shaders[ch].Properties.Count == 85 && rules.Shaders[ch].Properties["_MainTex"] == "Texture" && rules.Shaders[ch].Properties["_Color"] == "Color");
         var fs = new MaterialFixState();
         var retry0 = fs.ShouldRetry(0);
         fs.Record(2, 10.0);

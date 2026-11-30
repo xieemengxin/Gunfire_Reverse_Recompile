@@ -143,6 +143,16 @@ modkit/examples/example_brawler/tools/build_body.sh --ybot <模型.fbx>
   `"material_props": {"*": {"_Color": [1, 1, 1, 1], "keywords": {"_EMISSION": false}}}`——`_Color` 回到 (1,1,1)、关掉整体自发光；属性名写错 `gfmod build` 会报错。
   贴图本身的问题（线性导入、UV 对到空白处）仍要改素材：底色 / 自发光贴图导入时勾 sRGB（Color Texture），核对 UV 与贴图。
   重新做材质时用游戏 shader 的替身（`gfassets.shaderinfo placeholder`）最省事：缺省值与原版一致。
+- **上面几项都排除了（底色贴图在、`color=1/1/1/1`、`shield=0`、没有 `_EMISSION`）还是白**：看进大厅后的三组诊断（`ShowHomeDiag.cs`，只读、只输出数字）：
+  - `GFDIAG mat-sample role=show_home|body renderer=… vertices=… uv=[minU,minV..maxU,maxV] distinct=N outside01=… main=<贴图>:<wrap> avg=r/g/b white_frac=… texture_avg=r/g/b`：
+    网格用到的 UV 处底色贴图的平均色。`distinct` 只有个位数 = UV 被压成了几个点（`build_body.sh --ybot` 改绑会把 UV 换成色板中心、丢掉模型自己的 UV，
+    这时整张模型只取贴图上一两个像素的颜色）；`outside01` 大于 0 且 wrap 是 `Clamp` = 出界的 UV 全取贴图边缘（身体构建入口按色板导入贴图：点过滤、不生成 mip、Clamp）；
+    `avg` 接近白而 `texture_avg` 不白 = UV 对到了贴图的空白处。改法：身体网格保留自己的 UV（不要用色板改绑的那条路出最终身体），贴图按普通贴图导入。
+  - `GFDIAG mat-diff role=… prop=… lit=yes|no ours=… vanilla=…`：我们的材质与原版 101 同角色身体材质（`101_Show_Home` / `101_Body` 里的 `101_Body`）全部 shader 属性、关键字、渲染队列逐项对比，只列不同的；
+    `lit=yes` 是前向 pass 光照真正读的（`_MainTex`、`_Color`、`_Glossiness`、`_Metallic`、`_ReflectionRatio`、`_MainLightIntensity`，`_METALLICSPECGLOSSMAP` 变体的 `_GlossMapScale`，
+    `_OCCLUSIONMAP` 变体的 `_OcclusionMap` / `_OcclusionStrength`，自发光，护盾边缘光四项）。原版接了而我们是缺省值的 `lit=yes` 项，在 `material_props` 里照原版写。
+  - `GFDIAG mat-env role=… layer=… light=… camera=… vanilla_in_scene=…`：渲染器的层、场景里的灯、渲染这一层的相机；同场景有原版英雄时再对比一次。
+    渲染器的光照探针 / 反射探针 / 接收阴影、环境光设置在游戏里被裁剪了读不到。
 - **判据**：`gfmod build` 没有上面五类提示（json 里已经覆盖了的、缺省会关掉的 `_EnableShield` 不再提示）；日志的 `show-home` 行里 `shield=0`、`color=1/1/1/1`、`main=` 是你的贴图、`kw=` 里没有不需要的 `_EMISSION`。
 
 ### 2. 第一人称（变身形态）模型边缘有很厚的黑边

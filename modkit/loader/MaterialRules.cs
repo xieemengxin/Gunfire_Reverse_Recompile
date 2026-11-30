@@ -22,6 +22,7 @@ public sealed class MaterialRules
     {
         public string Bundle, Asset;
         public HashSet<string> Keywords = new(StringComparer.Ordinal);
+        public Dictionary<string, string> Properties = new(StringComparer.Ordinal);   // 属性名 -> Float / Range / Color / Vector / Texture（游戏 shader 表照抄）
     }
 
     public sealed class Move
@@ -74,6 +75,8 @@ public sealed class MaterialRules
         {
             var info = new GameShaderInfo { Bundle = kv.Value.GetProperty("bundle").GetString(), Asset = kv.Value.GetProperty("asset").GetString() };
             foreach (var k in kv.Value.GetProperty("keywords").EnumerateArray()) info.Keywords.Add(k.GetString());
+            if (kv.Value.TryGetProperty("properties", out var props))
+                foreach (var p in props.EnumerateObject()) info.Properties[p.Name] = p.Value.GetString();
             rules.Shaders[kv.Name] = info;
         }
 
@@ -372,4 +375,58 @@ public sealed class BundleMaterials
     }
 
     public HeroModelSpec.ShaderSource SourceOf(string name) => name != null && Shaders.TryGetValue(name, out var s) ? s : null;
+}
+
+/// <summary>运行时材质诊断（mat-diff / mat-sample）的纯逻辑部分。</summary>
+public static class MaterialDiag
+{
+    /// <summary>
+    ///     M1/Character 前向 pass 片元程序读的材质属性（data468 D3D11 反汇编的参数表，docs/character_shader_interface.md 第 2 节「前向 pass 的颜色」）：
+    ///     无关键字变体读 _MainTex / _Color / _Glossiness / _Metallic / _ReflectionRatio / _MainLightIntensity 与护盾边缘光四项 + _FresnelAniTex；
+    ///     _METALLICSPECGLOSSMAP 变体改读 _GlossMapScale，_OCCLUSIONMAP 变体加读 _OcclusionMap / _OcclusionStrength，_EMISSION 变体加读自发光。
+    ///     其余属性只在别的 pass（描边、透视、溶解）或游戏特效里用。
+    /// </summary>
+    public static readonly HashSet<string> LitProperties = new(StringComparer.Ordinal)
+    {
+        "_MainTex", "_Color", "_Glossiness", "_Metallic", "_ReflectionRatio", "_MainLightIntensity", "_GlossMapScale", "_OcclusionMap", "_OcclusionStrength",
+        "_EmissionMap", "_EmissionColor", "_EnableShield", "_EdgeColor", "_EdgeRatio", "_FresnelAniRatio", "_FresnelAniTex", "_MetallicGlossMap", "_SpecGlossMap", "_SpecColor",
+        "keywords"
+    };
+
+    /// <summary>两份快照（键 -> 已格式化的取值）里取值不同的键（任一边没有也算），按键排序。</summary>
+    public static List<(string Key, string Ours, string Vanilla)> Diff(IDictionary<string, string> ours, IDictionary<string, string> vanilla)
+    {
+        var keys = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var k in ours.Keys) keys.Add(k);
+        foreach (var k in vanilla.Keys) keys.Add(k);
+        var outList = new List<(string, string, string)>();
+        foreach (var k in keys)
+        {
+            ours.TryGetValue(k, out var a);
+            vanilla.TryGetValue(k, out var b);
+            if (a != b) outList.Add((k, a ?? "(none)", b ?? "(none)"));
+        }
+
+        return outList;
+    }
+
+    /// <summary>UV 的范围、不同值的个数（按 1e-4 取整）、落在 [0,1] 以外的比例。</summary>
+    public static (float MinU, float MinV, float MaxU, float MaxV, int Distinct, float Outside) UvStats(IReadOnlyList<(float U, float V)> uvs)
+    {
+        if (uvs == null || uvs.Count == 0) return (0, 0, 0, 0, 0, 0);
+        float minU = float.MaxValue, minV = float.MaxValue, maxU = float.MinValue, maxV = float.MinValue;
+        var distinct = new HashSet<(long, long)>();
+        var outside = 0;
+        foreach (var (u, v) in uvs)
+        {
+            minU = Math.Min(minU, u); minV = Math.Min(minV, v); maxU = Math.Max(maxU, u); maxV = Math.Max(maxV, v);
+            distinct.Add(((long)Math.Round(u * 10000), (long)Math.Round(v * 10000)));
+            if (u < 0 || u > 1 || v < 0 || v > 1) outside++;
+        }
+
+        return (minU, minV, maxU, maxV, distinct.Count, outside / (float)uvs.Count);
+    }
+
+    /// <summary>贴图寻址：clamp 夹到 [0,1]，repeat 取小数部分（与 GPU 一致，负数也对）。</summary>
+    public static float Wrap(float x, bool clamp) => clamp ? Math.Clamp(x, 0f, 1f) : x - (float)Math.Floor(x);
 }

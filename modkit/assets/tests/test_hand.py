@@ -311,6 +311,7 @@ def test_property_moves_same_everywhere():
     for name, info in rules["shaders"].items():              # 规则里的默认 shader 表与游戏 shader 表同值
         assert (info["bundle"], info["asset"]) == (shaders[name]["bundle"], shaders[name]["asset"])
         assert sorted(info["keywords"]) == sorted(shaders[name]["keywords"])
+        assert info["properties"] == {p["name"]: p["type"] for p in shaders[name]["properties"]}
 
 
 @need_bundle

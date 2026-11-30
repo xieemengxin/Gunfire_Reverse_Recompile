@@ -6,7 +6,9 @@
 //   PCTeamerInfo_Logic.ShowPreTeamerInfo（0x180c30d30）对"预备队友"MaterialCtrl.AddAlphaReason(0.5)，ShowTeamerInfo（0x180c310c0）RemoveAlphaReason，
 //   最终 SetAlpha（0x1807de200）只改 _Color 的 alpha；MaterialCtrl 的边缘光 / 护盾 / 菲涅尔 / 状态效果的调用方全是战斗里的（OCMat / Weapon / Bolt 行为）。
 // 所以白色来自材质自己的取值（M1/Character 前向 pass：底色 _MainTex × _Color，_EnableShield ≠ 0 时整体叠加 _EdgeColor，开 _EMISSION 时加自发光），
-// 这里把模型显示出来那一刻实例材质上的这些值写进日志（GFDIAG hero-scratch show-home / team-body），对照 gfmod build 的离线提示。
+// 这里把模型显示出来那一刻实例材质上的这些值写进日志（GFDIAG hero-scratch show-home / team-body），对照 gfmod build 的离线提示；
+// 另外（只读、只输出数字）：mat-diff 全部 shader 属性 / 关键字 / 渲染队列 / pass 开关与原版 101 同角色身体材质逐项对比（只列不同的，lit=yes 是前向 pass 光照读的），
+// mat-sample 网格 UV 范围 / 不同值个数与底色贴图在用到的 UV 处的平均色（贴图不可读时 Blit 到 RenderTexture 再 ReadPixels），mat-env 渲染器与场景的光照环境（能读到的部分）。
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -49,8 +51,8 @@ static class ShowHomeDiag
         return string.Join(" ", parts);
     }
 
-    /// <summary>某个展示模型（实例）上全部渲染器的材质；同一英雄同一场景只记一次。</summary>
-    public static void Dump(string key, int sid, GameObject go)
+    /// <summary>某个展示模型（实例）上全部渲染器的材质；同一英雄同一场景只记一次。另记 mat-diff / mat-sample / mat-env（只读、只输出数字）。</summary>
+    public static void Dump(string key, int sid, GameObject go, string role)
     {
         if (go == null || !done.Add(key + "/" + sid + "/" + go.GetInstanceID())) return;
         var rs = go.GetComponentsInChildren<Renderer>(true);
@@ -58,6 +60,235 @@ static class ShowHomeDiag
         foreach (var r in rs)
         foreach (var m in r.sharedMaterials)
             HeroScratch.Diag(key, $"hero={sid} renderer={r.name} enabled={r.enabled} {Describe(m)}", 24);
+        foreach (var r in rs)
+        {
+            var mats = r.sharedMaterials;
+            for (var i = 0; i < mats.Length; i++)
+            {
+                if (mats[i] == null) continue;
+                Safe(() => MatDiff(role, r, mats[i]), "mat-diff");
+                Safe(() => MatSample(role, r, mats[i]), "mat-sample");
+            }
+
+            Safe(() => MatEnv(role, r), "mat-env");
+        }
+    }
+
+    static void Safe(Action a, string what)
+    {
+        try { a(); }
+        catch (Exception e) { Plugin.L.LogMessage($"GFDIAG {what} error={e.GetType().Name}: {e.Message}"); }
+    }
+
+    static void Out(string line) => Plugin.L.LogMessage("GFDIAG " + line);
+
+    // ---------------------------------------------------------------- mat-diff：全部 shader 属性与原版英雄身体材质逐项对比
+
+    static string V(Vector4 v) => $"{F(v.x)}/{F(v.y)}/{F(v.z)}/{F(v.w)}";
+
+    /// <summary>贴图：名字:宽x高:格式:wrap:mips=N:st=缩放x/缩放y/偏移x/偏移y（none 表示没接）。filterMode 的 getter 在游戏里被裁剪了（StrippedCheck），读不了。</summary>
+    static string Tex(Material m, string prop)
+    {
+        var t = m.GetTexture(prop);
+        if (t == null) return "none";
+        var t2 = t.TryCast<Texture2D>();
+        var st = $"{F(m.GetTextureScale(prop).x)}/{F(m.GetTextureScale(prop).y)}/{F(m.GetTextureOffset(prop).x)}/{F(m.GetTextureOffset(prop).y)}";
+        return $"{t.name}:{t.width}x{t.height}:{(t2 != null ? t2.format.ToString() : "?")}:{t.wrapMode}:mips={(t2 != null ? t2.mipmapCount : 0)}:st={st}";
+    }
+
+    /// <summary>材质快照：shader 属性表（规则文件里的游戏 shader 属性，按类型读）全部取值、关键字、渲染队列。
+    ///     pass 开关读不了：Material.GetShaderPassEnabled 在游戏里被裁剪了（StrippedCheck）；游戏只在半透明时用 SetShaderPassEnabled 关 SHADOWCASTER / OutLine / HideOutLine。</summary>
+    public static Dictionary<string, string> Snapshot(Material m)
+    {
+        var d = new Dictionary<string, string>(StringComparer.Ordinal);
+        var shader = m.shader != null ? m.shader.name : "";
+        if (MaterialRules.Default.Shaders.TryGetValue(shader, out var info))
+            foreach (var kv in info.Properties)
+            {
+                if (!m.HasProperty(kv.Key)) { d[kv.Key] = "(no property)"; continue; }
+                d[kv.Key] = kv.Value switch
+                {
+                    "Float" or "Range" => F(m.GetFloat(kv.Key)),
+                    "Color" => C(m.GetColor(kv.Key)),
+                    "Vector" => V(m.GetVector(kv.Key)),
+                    "Texture" => Tex(m, kv.Key),
+                    _ => "?"
+                };
+            }
+        else
+            foreach (var name in m.GetTexturePropertyNames())
+                d[name] = Tex(m, name);
+
+        var kws = new List<string>((string[])m.shaderKeywords ?? Array.Empty<string>());
+        kws.Sort(StringComparer.Ordinal);
+        d["keywords"] = string.Join(",", kws);
+        d["renderQueue"] = m.renderQueue.ToString(CultureInfo.InvariantCulture);
+        return d;
+    }
+
+    /// <summary>角色 -> 原版 101 同角色的预制体（只读取材质，不实例化、不显示）。</summary>
+    static string VanillaPath(string role) => role switch
+    {
+        "show_home" => "Res/Characters/Hero/101/101_Show_Home",
+        "selecthome" => "Res/Characters/Hero/101/101_Selecthome",
+        "teammate" => "Res/Characters/Hero/101/101_Teammate",
+        "show" => "Res/Characters/Hero/101/101_Show",
+        _ => "Res/Characters/Hero/101/101_Body"
+    };
+
+    static readonly Dictionary<string, Material> vanilla = new(StringComparer.Ordinal);
+
+    /// <summary>原版身体材质：同 shader、渲染器名 hero_body_* 优先（101 的 101_Body），否则第一个同 shader 的。</summary>
+    static Material Vanilla(string role, string shader)
+    {
+        var path = VanillaPath(role);
+        if (vanilla.TryGetValue(path + "|" + shader, out var cached) && cached != null) return cached;
+        var go = GameCoder.Engine.DYResourceManager.Load(path, Il2CppInterop.Runtime.Il2CppType.Of<GameObject>())?.TryCast<GameObject>();
+        if (go == null) return null;
+        Material first = null, body = null;
+        foreach (var r in go.GetComponentsInChildren<Renderer>(true))
+        foreach (var m in r.sharedMaterials)
+        {
+            if (m == null || m.shader == null || m.shader.name != shader) continue;
+            first ??= m;
+            if (body == null && r.name.StartsWith("hero_body_", StringComparison.Ordinal) && m.renderQueue < 3000) body = m;
+        }
+
+        return vanilla[path + "|" + shader] = body ?? first;
+    }
+
+    static void MatDiff(string role, Renderer r, Material m)
+    {
+        var shader = m.shader != null ? m.shader.name : "";
+        var van = Vanilla(role, shader);
+        if (van == null)
+        {
+            Out($"mat-diff role={role} material={m.name} shader={shader} vanilla=(none: {VanillaPath(role)} has no material with this shader)");
+            return;
+        }
+
+        var ours = Snapshot(m);
+        var theirs = Snapshot(van);
+        var diff = MaterialDiag.Diff(ours, theirs);
+        Out($"mat-diff role={role} renderer={r.name} material={m.name} vanilla={van.name} ({VanillaPath(role)}) shader={shader} props={ours.Count} different={diff.Count}");
+        var n = 0;
+        foreach (var (k, a, b) in diff)
+        {
+            if (n++ >= 120) { Out($"mat-diff role={role} … {diff.Count - 120} more"); break; }
+            Out($"mat-diff role={role} prop={k} lit={(MaterialDiag.LitProperties.Contains(k) ? "yes" : "no")} ours={a} vanilla={b}");
+        }
+    }
+
+    // ---------------------------------------------------------------- mat-sample：网格 UV 与底色贴图在用到的 UV 处的颜色
+
+    static void MatSample(string role, Renderer r, Material m)
+    {
+        var smr = r.TryCast<SkinnedMeshRenderer>();
+        var mesh = smr != null ? smr.sharedMesh : r.GetComponent<MeshFilter>()?.sharedMesh;
+        if (mesh == null) { Out($"mat-sample role={role} renderer={r.name} mesh=none"); return; }
+        var b = mesh.bounds;
+        if (!mesh.isReadable)
+        {
+            Out($"mat-sample role={role} renderer={r.name} mesh={mesh.name} readable=no vertices={mesh.vertexCount} bounds=({F(b.center.x)},{F(b.center.y)},{F(b.center.z)})±({F(b.extents.x)},{F(b.extents.y)},{F(b.extents.z)})");
+            return;
+        }
+
+        var raw = mesh.uv;
+        var uvs = new List<(float, float)>(raw.Length);
+        for (var i = 0; i < raw.Length; i++) uvs.Add((raw[i].x, raw[i].y));
+        var st = MaterialDiag.UvStats(uvs);
+        var head = $"mat-sample role={role} renderer={r.name} mesh={mesh.name} vertices={mesh.vertexCount} uv_count={raw.Length} " +
+                   $"uv=[{F(st.MinU)},{F(st.MinV)}..{F(st.MaxU)},{F(st.MaxV)}] distinct={st.Distinct} outside01={F(st.Outside)} submeshes={mesh.subMeshCount}";
+        var tex = m.HasProperty("_MainTex") ? m.GetTexture("_MainTex") : null;
+        if (tex == null || raw.Length == 0) { Out(head + " main=none"); return; }
+        var read = ReadBack(tex, 256);
+        if (read == null) { Out(head + $" main={tex.name} readback=failed"); return; }
+        var clamp = tex.wrapMode == TextureWrapMode.Clamp;
+        var sc = m.GetTextureScale("_MainTex");
+        var of = m.GetTextureOffset("_MainTex");
+        var step = Math.Max(1, raw.Length / 512);
+        double sr = 0, sg = 0, sb = 0;
+        int count = 0, white = 0;
+        for (var i = 0; i < raw.Length; i += step)
+        {
+            var u = MaterialDiag.Wrap(raw[i].x * sc.x + of.x, clamp);
+            var v = MaterialDiag.Wrap(raw[i].y * sc.y + of.y, clamp);
+            var c = read.GetPixelBilinear(u, v);
+            sr += c.r; sg += c.g; sb += c.b; count++;
+            if (0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b > 0.9f) white++;
+        }
+
+        double ar = 0, ag = 0, ab = 0;
+        var grid = 0;
+        for (var y = 0; y < read.height; y += 8)
+        for (var x = 0; x < read.width; x += 8)
+        {
+            var c = read.GetPixel(x, y);
+            ar += c.r; ag += c.g; ab += c.b; grid++;
+        }
+
+        UnityEngine.Object.Destroy(read);
+        Out(head + $" main={tex.name}:{tex.wrapMode} samples={count} avg={F((float)(sr / count))}/{F((float)(sg / count))}/{F((float)(sb / count))} " +
+            $"white_frac={F(white / (float)count)} texture_avg={F((float)(ar / grid))}/{F((float)(ag / grid))}/{F((float)(ab / grid))}");
+    }
+
+    /// <summary>贴图不可读也能取像素：Blit 到临时 RenderTexture（sRGB 读写，读回的是显示用的编码值）再 ReadPixels。</summary>
+    static Texture2D ReadBack(Texture tex, int size)
+    {
+        var rt = RenderTexture.GetTemporary(size, size, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+        var prev = RenderTexture.active;
+        try
+        {
+            Graphics.Blit(tex, rt);
+            RenderTexture.active = rt;
+            var read = new Texture2D(size, size, TextureFormat.RGBA32, false, false);
+            read.ReadPixels(new Rect(0, 0, size, size), 0, 0);
+            read.Apply();
+            return read;
+        }
+        finally
+        {
+            RenderTexture.active = prev;
+            RenderTexture.ReleaseTemporary(rt);
+        }
+    }
+
+    // ---------------------------------------------------------------- mat-env：渲染器与场景的光照环境
+
+    /// <summary>
+    ///     能读到的光照环境：渲染器的层、场景里启用的灯（类型 / 强度 / 颜色）、渲染这一层的相机。
+    ///     读不了的（游戏里被裁剪，StrippedCheck）：Renderer 的 lightProbeUsage / reflectionProbeUsage / receiveShadows / shadowCastingMode / probeAnchor、
+    ///     RenderSettings 的环境光、Light.cullingMask、Camera.allCameras、Shader.GetGlobalFloat——这几项只能按原版同场景模型对比。
+    /// </summary>
+    static void MatEnv(string role, Renderer r)
+    {
+        var layer = r.gameObject.layer;
+        Out($"mat-env role={role} renderer={r.name} layer={layer} enabled={r.enabled} visible={r.isVisible} " +
+            $"bounds=({F(r.bounds.center.x)},{F(r.bounds.center.y)},{F(r.bounds.center.z)})±({F(r.bounds.extents.x)},{F(r.bounds.extents.y)},{F(r.bounds.extents.z)})");
+        var n = 0;
+        foreach (var l in UnityEngine.Object.FindObjectsOfType<Light>())
+        {
+            if (l == null || !l.isActiveAndEnabled || n++ >= 12) continue;
+            Out($"mat-env role={role} light={l.name} type={l.type} intensity={F(l.intensity)} color={C(l.color)} layer={l.gameObject.layer}");
+        }
+
+        foreach (var cam in UnityEngine.Object.FindObjectsOfType<Camera>())
+            if (cam != null && cam.isActiveAndEnabled && (cam.cullingMask & (1 << layer)) != 0)
+                Out($"mat-env role={role} camera={cam.name} renders_layer=yes depth={F(cam.depth)}");
+
+        // 同场景里在显示的原版角色渲染器（选人酒馆、组队位上有原版英雄时）：同样的字段 + 与我们的材质对比
+        var k = 0;
+        foreach (var o in UnityEngine.Object.FindObjectsOfType<SkinnedMeshRenderer>())
+        {
+            if (o == null || !o.isVisible || o.Pointer == r.Pointer || !o.name.StartsWith("hero_body_", StringComparison.Ordinal) || k++ >= 2) continue;
+            var vm = o.sharedMaterial;
+            Out($"mat-env role={role} vanilla_in_scene={o.name} layer={o.gameObject.layer} material={(vm != null ? vm.name : "none")}");
+            var mine = r.sharedMaterial;
+            if (vm == null || mine == null) continue;
+            foreach (var (key, a, b) in MaterialDiag.Diff(Snapshot(mine), Snapshot(vm)))
+                if (MaterialDiag.LitProperties.Contains(key))
+                    Out($"mat-diff role={role} scene_vanilla={o.name} prop={key} ours={a} vanilla={b}");
+        }
     }
 }
 
@@ -67,7 +298,14 @@ static class ShowHomeDiagPatch
     static void Postfix(PC3DModeTransManager __instance, int sid)
     {
         if (!Plugin.Active || HeroScratch.Find(sid) == null) return;
-        try { ShowHomeDiag.Dump("show-home", sid, __instance.CurrentActiveHeroModel); }
+        try
+        {
+            // 第一次显示时模型是循环之后才建的，CurrentActiveHeroModel 还是旧的（可能为 null）：按 sid 从 heroMainModeDict 取（按键取，不遍历 il2cpp 字典）
+            GameObject go = null;
+            var dict = __instance.heroMainModeDict;
+            if (dict != null && dict.ContainsKey(sid)) go = dict[sid];
+            ShowHomeDiag.Dump("show-home", sid, go ?? __instance.CurrentActiveHeroModel, "show_home");
+        }
         catch (Exception e) { HeroScratch.Diag("show-home-error", e.Message, 3); }
     }
 }
@@ -78,7 +316,7 @@ static class TeamBodyDiagPatch
     static void Postfix(DataHelper.herodataclass heroData, Transform __result)
     {
         if (!Plugin.Active || heroData == null || __result == null || HeroScratch.Find(heroData.ID) == null) return;
-        try { ShowHomeDiag.Dump("team-body", heroData.ID, __result.gameObject); }
+        try { ShowHomeDiag.Dump("team-body", heroData.ID, __result.gameObject, "body"); }
         catch (Exception e) { HeroScratch.Diag("team-body-error", e.Message, 3); }
     }
 }
