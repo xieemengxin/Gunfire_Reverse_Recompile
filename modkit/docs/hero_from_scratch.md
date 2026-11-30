@@ -287,6 +287,8 @@ shading_normals=[<网格>:tangent(none->smooth),…]`（每个副本一行），
 
 ## 8. 第一人称技能手
 
+下面仍是现行模板骨架流程。自定义骨架的阶段 0（映射与校准工具）已实现，尚未接入资源构建和运行时；状态与入口见 [custom_skeleton.md](custom_skeleton.md)。
+
 - `HeroHandSkinCtrl.Init`（0x1817c76e0）：节点名 SID 201 → `hero_fpp_102_A_L/R`，205 或 0 → `hero_fpp_101_A_L/R`，其它 → `hero_fpp_<herodata.Career>_A_L/R`，在 HandModelFile 实例的**直接子节点**里 `Find`。
 - 换武器时 `ChangeWeaponHand / ChangeHandSkin`（0x1817c6b00 / 0x1817c6710）把这两个 SMR 的网格与材质复制到武器自己的 `Home/hero_fpp_101_A_L/R` 上，骨骼**按名字**在武器 `Home/Bip001` 子树里找（找不到的骨被跳过，骨数组变短、与 bindposes 错位）；不改 rootBone / bounds。
   所以 `hero_fpp_<C>_A_L/R` 只放普通手套与细臂（会上到所有武器），骨名必须是武器骨架里有的；大拳套另起一个 SMR，只在技能手里，用 clip 的渲染器开关控制（形态内拳套开、普通右手关）。

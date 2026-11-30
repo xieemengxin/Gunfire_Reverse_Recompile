@@ -53,7 +53,11 @@
   - 开火时段收缩、恢复时闪一下、空仓时闪红；
   - 超宽屏下会整体按比例缩小（3440×1440 约缩到 0.87）。
   - 验证前要用户执行 `deploy.sh --loader modkit/examples/example_brawler`（会带上用户本地的模型）。
-- **完全自定义骨骼**：调研已完成，文档见 `modkit/docs/research/custom_skeleton.md`，**还没有开始实现**。实现前要把方案拿给用户确认。
+- **完全自定义骨骼**：调研见 `modkit/docs/research/custom_skeleton.md`；用户已确认开始实现，当前交付**阶段 0 的映射 / 校准基础库**，实现状态与工具入口见 `modkit/docs/custom_skeleton.md`。尚未做阶段 1 改绑、阶段 2 第三人称和阶段 3 第一人称运行时，不可声称任意骨架已经能进游戏。
+  - 新增唯一规格 `skeleton_spec.json`、SDK 源声明解析、`gfassets.skelmap`（七类预设 / 自动识别 / 显式与原生映射 / 链条与歧义检查）、`retarget`（双轴静止偏移 / 两段 IK）；四元数纯运算从 herobody 抽到 rigmath 共用。
+  - 不改 client.json / 加载器，无版本提升；现有 `gfmod build` 仍不接受新增源段。阶段 0 是纯离线工具，无实机项目。
+  - 实际 101 骨架快照冒烟发现末端 Nub 的负缩放（如 Toe0Nub / Finger0Nub），已保留完整 TRS 并报告待烘焙项，不把合法模板误判成坏输入。
+  - 阶段 0 干净副本完整验收：runtime 1976、SDK 1218、assets 200、maps 88 通过，无跳过；全部示例构建、41 / 15 个 pyc 编译、loader 构建和 loader.tests 通过。maps 的 cooking / 烘焙工具在测试机 `G:\gfmod_build` 下运行；没有启动游戏。
   - **结论**：可以做到任意骨架。
     - 第三人称全部在构建期重定向，加载器不改。clip 只按 Transform 路径绑定，游戏不调 `GetBoneTransform`。
     - 第一人称前缀拦截 `HeroHandSkinCtrl.ChangeHandSkin`（0x1817c6710，全游戏只有它写 `bones`），复用武器上原有的 `hero_fpp_*_A_L/R` 节点，在 LateUpdate 里做姿态重定向，再用两段 IK 把手腕钉到模板手上。

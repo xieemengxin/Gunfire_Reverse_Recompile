@@ -1,0 +1,13 @@
+{
+  "_doc": "Python / C# 共用的几何期望；解析构造，不从任一解算器生成。位置单位米。",
+  "ik": [
+    {"name": "straight", "shoulder": [0,0,0], "target": [1,0,0], "upper": 0.6, "lower": 0.4, "normal": [0,0,1], "rest_direction": [1,0,0], "stretch": 0, "elbow": [0.6,0,0], "wrist": [1,0,0], "extension": 0, "error": 0},
+    {"name": "right_angle", "shoulder": [0,0,0], "target": [0.6,0.4,0], "upper": 0.6, "lower": 0.4, "normal": [0,0,-1], "rest_direction": [1,0,0], "stretch": 0, "elbow": [0.6,0,0], "wrist": [0.6,0.4,0], "extension": 0, "error": 0},
+    {"name": "too_far", "shoulder": [0,0,0], "target": [1.2,0,0], "upper": 0.6, "lower": 0.4, "normal": [0,0,1], "rest_direction": [1,0,0], "stretch": 0, "elbow": [0.6,0,0], "wrist": [1,0,0], "extension": 0, "error": 0.2},
+    {"name": "stretch_capped", "shoulder": [0,0,0], "target": [1.2,0,0], "upper": 0.6, "lower": 0.4, "normal": [0,0,1], "rest_direction": [1,0,0], "stretch": 0.03, "elbow": [0.6,0,0], "wrist": [1.03,0,0], "extension": 0.03, "error": 0.17},
+    {"name": "stretch_within", "shoulder": [0,0,0], "target": [1.02,0,0], "upper": 0.6, "lower": 0.4, "normal": [0,0,1], "rest_direction": [1,0,0], "stretch": 0.03, "elbow": [0.6,0,0], "wrist": [1.02,0,0], "extension": 0.02, "error": 0},
+    {"name": "too_near", "shoulder": [0,0,0], "target": [0.1,0,0], "upper": 0.7, "lower": 0.3, "normal": [0,0,1], "rest_direction": [1,0,0], "stretch": 0, "elbow": [0.7,0,0], "wrist": [0.4,0,0], "extension": 0, "error": 0.3},
+    {"name": "fully_folded", "shoulder": [0,0,0], "target": [0,0,0], "upper": 0.5, "lower": 0.5, "normal": [0,0,1], "rest_direction": [1,0,0], "stretch": 0, "elbow": [0,0.5,0], "wrist": [0,0,0], "extension": 0, "error": 0},
+    {"name": "translated", "shoulder": [3,-2,4], "target": [3.6,-1.6,4], "upper": 0.6, "lower": 0.4, "normal": [0,0,-1], "rest_direction": [1,0,0], "stretch": 0, "elbow": [3.6,-2,4], "wrist": [3.6,-1.6,4], "extension": 0, "error": 0}
+  ]
+}

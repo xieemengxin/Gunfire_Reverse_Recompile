@@ -97,6 +97,8 @@ class Sturdy:
 
 **换成用户提供的模型**：完整流程（身体改绑、手臂规格、构建描述、核对、装机判据、完成标准）与常见问题（发白、第一人称描边粗、持枪手变细、变身时手伸太远）在 [reference/replace_model.md](reference/replace_model.md)。
 
+**自定义骨架能力正在分阶段实现**：当前只有映射 / 校准基础工具（阶段 0），不是已经能用任意骨架进游戏。唯一规格在 `sdk/gfmod_sdk/data/skeleton_spec.json`；入口 `python3 -m gfassets.skelmap <model.json> --rig <快照.json> --usage fpp -o <报告.json>`。阶段状态、格式与限制见 [custom_skeleton.md](../../docs/custom_skeleton.md)，不要将新增源段直接放进当前 `gfmod build` 的生产模型。
+
 ## 动作从哪来
 
 技能手（16 个状态）与身体（29 个 clip 键）都可以脚本生成，也可以用做好的骨骼动画（`build_arms.sh --fbx / --mesh / --emit-build / --fill-missing`、

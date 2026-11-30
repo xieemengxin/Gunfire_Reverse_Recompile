@@ -39,6 +39,7 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 from . import animclip, export_core, paths
 from . import herocheck_body as _hc
 from .index import Index
+from .rigmath import qmul, qnorm, qinv, qrot, qaxis, matrix_quaternion as _mat_quat
 
 TEMPLATE_DEFAULT = "110"
 HORSE_LEG = "HorseLink"
@@ -101,39 +102,6 @@ TAG_NAMES = {0: "Untagged", 20022: "Third person", 20075: "Untagged"}
 
 
 # ---------------------------------------------------------------- 四元数 / 变换（Unity 约定）
-def qmul(a: Sequence[float], b: Sequence[float]) -> List[float]:
-    ax, ay, az, aw = a
-    bx, by, bz, bw = b
-    return [aw * bx + ax * bw + ay * bz - az * by, aw * by - ax * bz + ay * bw + az * bx,
-            aw * bz + ax * by - ay * bx + az * bw, aw * bw - ax * bx - ay * by - az * bz]
-
-
-def qnorm(q: Sequence[float]) -> List[float]:
-    n = math.sqrt(sum(v * v for v in q)) or 1.0
-    return [v / n for v in q]
-
-
-def qinv(q: Sequence[float]) -> List[float]:
-    x, y, z, w = qnorm(q)
-    return [-x, -y, -z, w]
-
-
-def qrot(q: Sequence[float], v: Sequence[float]) -> List[float]:
-    x, y, z, w = qnorm(q)
-    vx, vy, vz = v
-    # v' = q v q*，展开式
-    tx = 2 * (y * vz - z * vy)
-    ty = 2 * (z * vx - x * vz)
-    tz = 2 * (x * vy - y * vx)
-    return [vx + w * tx + (y * tz - z * ty), vy + w * ty + (z * tx - x * tz), vz + w * tz + (x * ty - y * tx)]
-
-
-def qaxis(axis: Sequence[float], deg: float) -> List[float]:
-    n = math.sqrt(sum(a * a for a in axis)) or 1.0
-    s = math.sin(math.radians(deg) / 2)
-    return [axis[0] / n * s, axis[1] / n * s, axis[2] / n * s, math.cos(math.radians(deg) / 2)]
-
-
 def world_transforms(bones: Sequence[dict]) -> List[Tuple[List[float], List[float]]]:
     """bones: [{parent: 下标或 None, pos, rot}]（父在子前）-> 每根骨在模型空间（Animator 节点局部）的 (位置, 旋转)。忽略缩放。"""
     out: List[Tuple[List[float], List[float]]] = []
@@ -408,24 +376,6 @@ def _rigid_inv(M: Sequence[float]) -> List[float]:
     ti = [-sum(Rt[r][c] * t[c] for c in range(3)) for r in range(3)]
     return [Rt[0][0], Rt[0][1], Rt[0][2], ti[0], Rt[1][0], Rt[1][1], Rt[1][2], ti[1],
             Rt[2][0], Rt[2][1], Rt[2][2], ti[2], 0.0, 0.0, 0.0, 1.0]
-
-
-def _mat_quat(M: Sequence[float]) -> List[float]:
-    m00, m01, m02, m10, m11, m12, m20, m21, m22 = M[0], M[1], M[2], M[4], M[5], M[6], M[8], M[9], M[10]
-    tr = m00 + m11 + m22
-    if tr > 0:
-        s = math.sqrt(tr + 1.0) * 2
-        q = [(m21 - m12) / s, (m02 - m20) / s, (m10 - m01) / s, s / 4]
-    elif m00 > m11 and m00 > m22:
-        s = math.sqrt(1.0 + m00 - m11 - m22) * 2
-        q = [s / 4, (m01 + m10) / s, (m02 + m20) / s, (m21 - m12) / s]
-    elif m11 > m22:
-        s = math.sqrt(1.0 + m11 - m00 - m22) * 2
-        q = [(m01 + m10) / s, s / 4, (m12 + m21) / s, (m02 - m20) / s]
-    else:
-        s = math.sqrt(1.0 + m22 - m00 - m11) * 2
-        q = [(m02 + m20) / s, (m12 + m21) / s, s / 4, (m10 - m01) / s]
-    return qnorm(q)
 
 
 def _map_curve(c: animclip.Curve, fv, fs) -> animclip.Curve:
