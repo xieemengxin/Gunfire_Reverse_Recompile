@@ -259,6 +259,7 @@ PRIMITIVES = {
         'view_height': ('float', 16.0, False, (4.0, 60.0)),   # 俯视时镜头比自己高多少（米）
         'mark': ('float', 0.0, False, (0.0, 20.0)),           # >0：显示这么大半径的落点圈，跟着准星落在地面上，节点结束时定下（JumpAttack toward="mark" 朝它）
         'mark_range': ('float', 30.0, False, (1.0, 100.0)),   # 落点圈离自己的最远水平距离
+        'mark_line': ('bool', True, False, None),             # 落点圈之外再画一条从自己指向落点的线（False = 只画落点区域）；可选参数，不写不进产物
         'confirm': ('enum', 'none', False, ('none', 'Mouse0', 'Mouse1', 'E', 'Q', 'LeftShift', 'F', 'R')),   # 按这个键提前结束本节点（这一下不交给原版、也不放别的技能）
     },
     # mod 的 C# 插件实现的节点（node.Custom("名字", **参数)，docs/csharp_plugins.md）：两层的载体都是 Timer（同号、同时长、times=1），
@@ -283,6 +284,8 @@ NODE_COMMON = {
 }
 DISPLACEMENT_KINDS = ('WinkPos', 'JumpAttack', 'JumpCrash')    # 英雄的受控位移原语：逻辑层在它们期间跳过场景边界检查（运行时 _bounds）
 LOGIC_ONLY_NODE_PARAMS = ('bounds_check',)     # 只在逻辑层用的节点参数：不写进 client.json（加载器不读，产物保持不变）
+# 可选的节点参数：作者没写时不补缺省值（使用方按参数表的缺省处理），后加的表现参数这样加，不改动已有 mod 的产物
+OPTIONAL_NODE_PARAMS = ('mark_line',)
 
 
 def client_node_params(params):
@@ -337,6 +340,7 @@ AIM = {
     'tap': ('float', 0.5, (0.0, 1.0)),
     'tap_time': ('float', 0.2, (0.05, 1.0)),
     'move_scale': ('float', 1.0, (0.05, 1.0)),      # 按住瞄准期间移动速度乘的倍数（1 = 不减速；松开 / 取消立即恢复）
+    'line': ('bool', True, None),                   # 落点区域之外再画一条从自己指向落点的线（False = 只画落点区域）
 }
 RESERVED_STEPS = ()
 STATE_RE = r'^[A-Za-z][A-Za-z0-9_]*$'
@@ -472,7 +476,7 @@ def check_node(where, kind, params, charge, host='hero'):
             continue
         dFixed[sName] = _check_value(where, sName, dSpec[sName], params[sName])
     for sName in sorted(dSpec):
-        if sName in dFixed or sName in dCharge:
+        if sName in dFixed or sName in dCharge or sName in OPTIONAL_NODE_PARAMS:
             continue
         oDefault = dSpec[sName][1]
         if oDefault is None:

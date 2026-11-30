@@ -972,6 +972,9 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
               Math.Abs(cannon.Nodes[0].Num["pellets"] - 12) < 1e-9 && fist != null && fist.Nodes[0].Num["carry_air"] > 0.3 && fist.Nodes[0].Num["air_distance_scale"] > 1, ex.Error);
         Check("示例 example_brawler：@skill、拳法形态与英雄按键覆盖", ex.Ok && ex.Mods[0].Skills.Count >= 4 && ex.Mods[0].ModeRows.Count == 1 &&
               ex.Mods[0].Heroes[0].Modes[0] == "fist" && ex.Mods[0].Heroes[0].Keys["E"].Skill == 9090 && ex.Mods[0].ModeRows[0].Keys["LeftShift"].Fallback == "vanilla", ex.Error);
+        var ult = ex.Ok ? ex.Mods[0].Skills.Find(k => k.Sid == 9084) : null;
+        Check("示例 example_brawler：砸地与毁天灭地的落点指示器只画落点区域（不画指向线）", slam != null && !slam.Aim.Line && ult != null &&
+              ult.Nodes.Exists(n => n.Kind == "Timer" && n.Num.TryGetValue("mark", out var mk) && mk > 0 && !SkillMath.MarkLine(n)), ex.Error);
         var xh = ex.Ok ? ex.Mods[0].ModeRows[0].Crosshair : null;
         Check("示例 example_brawler：拳法形态的准星是圆环、绑手炮 9091、按充能格数分段", xh != null && xh.Style == "ring" && xh.Skill == 9091 && xh.Segments == 0, ex.Error);
     }
@@ -1113,6 +1116,22 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
     Check("有落点指示器的技能可以朝落点冲刺", SkillMath.Check(aimRow) == null, SkillMath.Check(aimRow));
     aimRow.Aim.Shape = "blob";
     Check("落点指示器的形状不认识", SkillMath.Check(aimRow) != null);
+    // 指向线开关：aim={"line": False} 与 Timer 的可选参数 mark_line（没写 = 画，旧产物不变）
+    {
+        var lroot = NewRoot();
+        var ld = Path.Combine(lroot, "a");
+        Directory.CreateDirectory(Path.Combine(ld, "logic"));
+        File.WriteAllText(Path.Combine(ld, "mod.json"), "{\"id\":\"a\",\"version\":\"1\",\"requires\":[],\"modules\":[\"m\"]}");
+        string LSk(int sid, string aim, string timer) => $"{{\"sid\":{sid},\"key\":\"X\",\"name\":{{}},\"desc\":{{}},\"icon\":null,\"cooldown\":1.0,\"hold\":false,\"charge_time\":1.0,\"forbid_rule\":0,\"show\":{{}}{aim}," +
+                                                        $"\"nodes\":[{{\"index\":0,\"name\":\"W\",\"kind\":\"Timer\",\"params\":{{\"time\":0.2,\"mark\":7.0{timer}}},\"charge\":{{}},\"show\":{{}}}}]}}";
+        File.WriteAllText(Path.Combine(ld, "client.json"), $"{{\"skills\":[{LSk(9001, ",\"aim\":{\"shape\":\"cone\",\"line\":false}", ",\"mark_line\":false")},{LSk(9002, ",\"aim\":{\"shape\":\"circle\"}", "")}]}}");
+        File.WriteAllText(Path.Combine(ld, "logic", "m.pyc"), "x");
+        var lr = ModScanner.Scan(lroot);
+        var l1 = lr.Ok ? lr.Mods[0].Skills.Find(k => k.Sid == 9001) : null;
+        var l2 = lr.Ok ? lr.Mods[0].Skills.Find(k => k.Sid == 9002) : null;
+        Check("落点指示器：aim 的 line=false 不画指向线，没写照旧画", l1 != null && l2 != null && !l1.Aim.Line && l2.Aim.Line && new AimSpec().Line, lr.Error);
+        Check("落点圈：Timer 的 mark_line=false 不画指向线，没写（旧产物）照旧画", l1 != null && l2 != null && !SkillMath.MarkLine(l1.Nodes[0]) && SkillMath.MarkLine(l2.Nodes[0]), lr.Error);
+    }
 }
 
 // ---- 技能阻塞 / 打断、环扇、保活小圈、俯视镜头、特效别名 ----

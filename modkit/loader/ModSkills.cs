@@ -982,7 +982,7 @@ sealed partial class SkillRun
             }
 
             if (Flag(n, "hover")) Hover(true, i);
-            if (V(n, "mark", 0) > 0) AimIndicator.BeginMark(this, (float)V(n, "mark", 0), (float)V(n, "mark_range", 30));
+            if (V(n, "mark", 0) > 0) AimIndicator.BeginMark(this, (float)V(n, "mark", 0), (float)V(n, "mark_range", 30), SkillMath.MarkLine(n));
             if (Flag(n, "progress")) TimerBar.Show(this, wait / 100f);
             if (n.Str.TryGetValue("view", out var view) && view == "topdown") CameraRig.Begin(this, (float)V(n, "view_height", 16));
             if (n.Str.TryGetValue("view_key", out var vk) && vk != "none") SkillConfirm.ArmView(this, vk);

@@ -206,6 +206,7 @@ public sealed class AimSpec
 {
     public double MaxRange = 15, Radius = 4, Angle = 120, Tap = 0.5, TapTime = 0.2, Inner, Near = 1.5, MoveScale = 1;
     public string Shape = "circle";
+    public bool Line = true;                     // 落点区域之外再画一条从自己指向落点的线（aim={"line": False} 关掉）
 }
 
 /// <summary>英雄的资源条（@resource）：逻辑层权威计数，客户端技能栏显示。</summary>
@@ -602,7 +603,8 @@ public static class ModScanner
             row.Aim = new AimSpec
             {
                 MaxRange = D("max_range", 15), Radius = D("radius", 4), Angle = D("angle", 120), Tap = D("tap", 0.5), TapTime = D("tap_time", 0.2), Inner = D("inner", 0), Near = D("near", 1.5), MoveScale = D("move_scale", 1),
-                Shape = Str(aim, "shape") ?? "circle"
+                Shape = Str(aim, "shape") ?? "circle",
+                Line = !(aim.TryGetProperty("line", out var al) && al.ValueKind == JsonValueKind.False)
             };
         }
 

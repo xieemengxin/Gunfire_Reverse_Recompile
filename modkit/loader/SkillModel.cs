@@ -43,6 +43,9 @@ public static class SkillMath
     /// <summary>节点的布尔参数（声明值；没写为 false）。</summary>
     public static bool Flag(SkillNodeRow node, string name) => node.Flag.TryGetValue(name, out var b) && b;
 
+    /// <summary>Timer 落点圈要不要画从自己指向落点的线：可选参数 mark_line，没写为 true（_skillspec.OPTIONAL_NODE_PARAMS）。</summary>
+    public static bool MarkLine(SkillNodeRow node) => !node.Flag.TryGetValue("mark_line", out var b) || b;
+
     /// <summary>自己放的技能：布尔参数按 0 / 1 再算本地英雄的觉醒修正（_skillspec.mod_value 的 bool 规则：夹到 [0, 1]，&gt;= 0.5 为真）。</summary>
     public static bool FlagMine(SkillNodeRow node, string name) =>
         AwakenMods.Adjust(node.SkillSid, node.Name + "." + name, Flag(node, name) ? 1 : 0) >= 0.5;

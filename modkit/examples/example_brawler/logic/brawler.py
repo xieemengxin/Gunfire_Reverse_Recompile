@@ -314,7 +314,8 @@ class CollapsingFist:
 
 @skill(sid=9082, icon="assets/icons/skills/9082.png", cooldown=SLAM["cooldown"], category="career",
        aim={"max_range": SLAM["max_range"], "shape": "cone", "near": SLAM["near"], "radius": SLAM["length"], "angle": SLAM["angle"],
-            "tap": SLAM["tap"], "tap_time": SLAM["tap_time"], "move_scale": SLAM["move_scale"]},
+            "tap": SLAM["tap"], "tap_time": SLAM["tap_time"], "move_scale": SLAM["move_scale"],
+            "line": False},                                  # 只画落点区域（扇形 + 近身圈），不画从自己指向落点的线
        name={"SimpleCN": "砸地", "TraditionCN": "砸地", "English": "Ground Slam"},
        desc={"SimpleCN": "按住瞄准落点，松开后跃起扑向落点、砸地：落点周围与前方扇形内的敌人受到伤害，被原地短暂震起，落地后眩晕。轻点直接砸向前方。",
              "English": "Hold to aim, release to leap at the spot and slam: enemies around the landing point and in the wide cone ahead are hit, briefly bounced up in place, and stunned on landing. Tap to slam straight ahead."})
@@ -498,6 +499,7 @@ class Cataclysm:
         hover = True
         mark = FINALE["mark_radius"]
         mark_range = FINALE["mark_range"]
+        mark_line = False                              # 只画落点圈，不画从自己指向落点的线
         confirm = "Mouse0"
         progress = True
         view = FINALE["view"]

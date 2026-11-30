@@ -3,7 +3,8 @@
 //   * Timer 节点的 mark（悬停选点）：节点期间显示，节点结束时定下落点。
 // 落点：镜头中心射线打地面（掩码同游戏的落地检测 0xC1000001：层 0 / 24 / 30 / 31），离自己水平超过最远距离时拉回，指向天空时取准星水平方向最远处；
 // 再从上方向下打一条射线贴地。画法：优先用原版落点预制体 Res/Effects/Prefabs/common/landing_point（投掷物落点用的，按半径缩放）做地面效果，
-// 再用 LineRenderer 画精确的范围边界（圆 / 扇形）与从自己指向落点的线。取不到预制体时只用 LineRenderer。日志关键字 GFDIAG skill aim。
+// 再用 LineRenderer 画精确的范围边界（圆 / 扇形）与从自己指向落点的线（aim={"line": False} / Timer 的 mark_line = False 不画这条线，只画落点区域）。
+// 取不到预制体时只用 LineRenderer。日志关键字 GFDIAG skill aim。
 // 落点交给 SkillRun.MarkPoint，JumpAttack(toward="mark") 朝它冲刺。
 using System;
 using System.Collections.Generic;
@@ -23,7 +24,7 @@ static class AimIndicator
     static float previewStart;
     public static SkillRun MarkOwner;
     static float radius, range, angle, inner;
-    static bool sector, arc, cone;
+    static bool sector, arc, cone, showLine = true;
     static float near;
     static GameObject fillGo;
     static Mesh fillMesh;
@@ -43,8 +44,9 @@ static class AimIndicator
         previewStart = Time.time;
         cone = row.Aim.Shape == "cone";
         near = (float)row.Aim.Near;
+        showLine = row.Aim.Line;
         Configure((float)row.Aim.Radius, (float)row.Aim.MaxRange, (float)row.Aim.Angle, row.Aim.Shape == "sector", row.Aim.Shape == "arc", (float)row.Aim.Inner);
-        SkillDiag.Log("skill-aim-begin-" + row.Sid, $"skill aim preview sid={row.Sid} shape={row.Aim.Shape} radius={row.Aim.Radius:0.0} range={row.Aim.MaxRange:0.0} prefab={(prefab != null)}", 10);
+        SkillDiag.Log("skill-aim-begin-" + row.Sid, $"skill aim preview sid={row.Sid} shape={row.Aim.Shape} radius={row.Aim.Radius:0.0} range={row.Aim.MaxRange:0.0} line={showLine} prefab={(prefab != null)}", 10);
     }
 
     /// <summary>结束预览；fire 时返回最终落点（按住不到 tap_time 秒 = 轻点：准星水平方向 max_range × tap）。</summary>
@@ -66,11 +68,13 @@ static class AimIndicator
         return result;
     }
 
-    public static void BeginMark(SkillRun run, float r, float maxRange)
+    public static void BeginMark(SkillRun run, float r, float maxRange, bool line = true)
     {
         MarkOwner = run;
+        cone = false;
+        showLine = line;
         Configure(r, maxRange, 360f, false, false, 0f);
-        SkillDiag.Log("skill-aim-mark-" + run.Row.Sid, $"skill aim mark sid={run.Row.Sid} radius={r:0.0} range={maxRange:0.0} prefab={(prefab != null)} at={Point}", 10);
+        SkillDiag.Log("skill-aim-mark-" + run.Row.Sid, $"skill aim mark sid={run.Row.Sid} radius={r:0.0} range={maxRange:0.0} line={showLine} prefab={(prefab != null)} at={Point}", 10);
     }
 
     public static Vector3? EndMark(SkillRun run, string why)
@@ -243,6 +247,7 @@ static class AimIndicator
         try
         {
             if (lineGo != null) lineGo.SetActive(on);
+            if (arrow != null) arrow.gameObject.SetActive(on && showLine);      // 指向线单独开关（只画落点区域时整条隐藏）
             var filled = sector || arc || cone;             // 圆形用原版预制体；扇形 / 环扇 / cone 用自己的网格（形状与命中区域一致）
             if (prefab != null) prefab.gameObject.SetActive(on && !filled);
             if (fillGo != null) fillGo.SetActive(on && filled);
@@ -299,9 +304,13 @@ static class AimIndicator
             }
         }
 
-        arrow.positionCount = 2;
-        arrow.SetPosition(0, new Vector3(self.x, Point.y + y, self.z));
-        arrow.SetPosition(1, Point + new Vector3(0, y, 0));
+        if (showLine)
+        {
+            arrow.positionCount = 2;
+            arrow.SetPosition(0, new Vector3(self.x, Point.y + y, self.z));
+            arrow.SetPosition(1, Point + new Vector3(0, y, 0));
+        }
+
         if (prefab != null)
         {
             prefab.position = Point + new Vector3(0, 0.02f, 0);

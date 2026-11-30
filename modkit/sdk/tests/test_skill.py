@@ -434,12 +434,40 @@ class Slam:
         facing = "dash"
 '''
     d = read_declarations(w(tmp_path, src))[0]
-    assert d["aim"] == {"max_range": 15.0, "shape": "sector", "radius": 5.0, "angle": 140.0, "tap": 0.5, "tap_time": 0.2, "inner": 0.0, "near": 1.5, "move_scale": 1.0}
+    assert d["aim"] == {"max_range": 15.0, "shape": "sector", "radius": 5.0, "angle": 140.0, "tap": 0.5, "tap_time": 0.2, "inner": 0.0, "near": 1.5, "move_scale": 1.0,
+                        "line": True}
     assert d["nodes"][0]["params"]["lift"] == 1.3 and d["nodes"][1]["params"]["facing"] == "dash"
     c = build_mod(tmp_path / "b", {"logic/s.py": src})
     assert c["skills"][0]["aim"]["shape"] == "sector"
     assert "之一" in err(tmp_path, src.replace('"shape": "sector", "radius"', '"shape": "blob", "radius"'))
     assert "落点" in err(tmp_path, src.replace(', aim={"max_range": 15, "shape": "sector", "radius": 5, "angle": 140}', ''))
+
+
+def test_aim_line_option(tmp_path):
+    # 落点指示器的指向线：aim={"line": False} / Timer 的 mark_line = False 只画落点区域；缺省照旧画。mark_line 是可选参数，不写不进产物
+    src = '''from gfmod import node, skill
+@skill(9082, name="砸地", cooldown=7, aim={"max_range": 15, "shape": "cone", "line": False})
+class Slam:
+    class Dive(node.JumpAttack):
+        toward = "mark"
+@skill(9084, name="毁天灭地", cooldown=1)
+class Ult:
+    class Aim(node.Timer):
+        time = 4.0
+        mark = 7.0
+        mark_line = False
+    class Aim2(node.Timer):
+        time = 1.0
+        mark = 3.0
+    class Dive(node.JumpAttack):
+        toward = "mark"
+'''
+    c = build_mod(tmp_path / "b", {"logic/s.py": src})
+    slam, ult = c["skills"]
+    assert slam["aim"]["line"] is False
+    assert ult["nodes"][0]["params"]["mark_line"] is False and "mark_line" not in ult["nodes"][1]["params"]
+    assert "line" in err(tmp_path, src.replace('"line": False', '"line": 0'))
+    assert "mark_line" in err(tmp_path, src.replace("mark_line = False", 'mark_line = "no"'))
 
 
 def test_blocking_arc_and_steps_extracted(tmp_path):

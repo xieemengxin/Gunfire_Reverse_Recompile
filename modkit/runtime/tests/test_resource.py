@@ -137,7 +137,8 @@ def test_skill_aim_allows_toward_mark_and_is_validated(game):
     game.gfmod._registry.g_Decls[-1]['meta']['aim'] = {'max_range': 15.0, 'shape': 'sector', 'radius': 5.0}
     apply(game)
     spec = game.gfmod._registry.g_Decls[-1]['spec']
-    assert spec['aim'] == {'max_range': 15.0, 'shape': 'sector', 'radius': 5.0, 'angle': 120.0, 'tap': 0.5, 'tap_time': 0.2, 'inner': 0.0, 'near': 1.5, 'move_scale': 1.0}
+    assert spec['aim'] == {'max_range': 15.0, 'shape': 'sector', 'radius': 5.0, 'angle': 120.0, 'tap': 0.5, 'tap_time': 0.2, 'inner': 0.0, 'near': 1.5, 'move_scale': 1.0,
+                           'line': True}
     oMod = module(game, 9081)
     skill = FakeSkill()
     oMod.Action(skill)

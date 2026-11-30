@@ -185,6 +185,7 @@
       "aim": {
         "angle": 150.0,
         "inner": 0.0,
+        "line": false,
         "max_range": 25.0,
         "move_scale": 0.45,
         "near": 1.8,
@@ -524,6 +525,7 @@
             "confirm": "Mouse0",
             "hover": true,
             "mark": 7.0,
+            "mark_line": false,
             "mark_range": 30.0,
             "progress": true,
             "time": 4.0,
