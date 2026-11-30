@@ -116,6 +116,13 @@ def test_die_and_leave_scene_exit_mode(game):
     ({'forbid': ['fire', 'fly']}, '未知项'),
     ({'exit_key': 'Space'}, 'exit_key'),
     ({'crosshair': 'ring'}, 'crosshair must be a dict'),
+    # pips 样式：逻辑层用规格里同一个校验函数（_skillspec.check_crosshair_pips，SDK 构建时调的也是它）
+    ({'crosshair': {'style': 'pips', 'skill': 9081, 'pips': {'shape': 'star'}}}, 'pips.shape'),
+    ({'crosshair': {'style': 'pips', 'skill': 9081, 'bar': {'length': 300}}}, 'bar.length'),
+    ({'crosshair': {'style': 'pips', 'skill': 9081, 'segments': 9}}, 'segments'),
+    ({'crosshair': {'style': 'pips', 'skill': 9090}}, 'keys'),
+    ({'crosshair': {'style': 'pips', 'skill': 9081, 'size': 22}}, "没有参数 'size'"),
+    ({'crosshair': {'default': {'style': 'pips', 'skill': 9081, 'dot': {'color': 'blue'}}, 'while': {}}}, 'dot.color'),
 ])
 def test_mode_invalid(game, kw, msg):
     declare_skill(game, sid=9090, key='X', cooldown=0.5, nodes=[('Wait', 'Timer', {'time': 0.2})])
@@ -180,3 +187,19 @@ def test_mode_crosshair_states_are_client_only(game):
     apply(game)
     decl = [d for d in game.gfmod._registry.g_Decls if d['kind'] == 'mode'][-1]
     assert decl['meta']['crosshair'] == xh and 'crosshair' not in decl['spec']
+
+
+@pytest.mark.parametrize('xh', [
+    {'style': 'pips', 'skill': 9081, 'segments': 'charges', 'bar': {'length': 260, 'offset': 70}, 'pips': {'shape': 'chevron', 'lit': 'auto'}},
+    {'default': {'style': 'pips', 'skill': 9081, 'segments': 4}, 'while': {'9081:charge': {'style': 'progress'}}},
+])
+def test_mode_crosshair_pips_checked_then_client_only(game, xh):
+    # pips 样式在逻辑层也按规格校验一遍（与 SDK 同一个函数），合法的照样只是收下、不进逻辑层的形态规格
+    cls = type('FistP', (object,), {'__module__': 'gfmods.alpha.x'})
+    game.gfmod.mode(id='fist', enter=9090, keys={'Mouse1': 9081}, crosshair=xh)(cls)
+    declare_skill(game, sid=9090, key='X', cooldown=0.5, nodes=[('Wait', 'Timer', {'time': 0.2})])
+    declare_skill(game, sid=9081, key='Z', hold=True)
+    apply(game)
+    decl = [d for d in game.gfmod._registry.g_Decls if d['kind'] == 'mode'][-1]
+    assert decl['meta']['crosshair'] == xh and 'crosshair' not in decl['spec']
+    assert importlib.import_module('gfmod._mode').g_Rules['fist'] == 19000

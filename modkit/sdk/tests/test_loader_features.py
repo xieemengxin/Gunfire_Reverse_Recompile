@@ -16,7 +16,7 @@ MODKIT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file_
 #   改了表 -> 递增 loader_version（新增接口同时递增 api_version 并登记进 api），再把新版本与新摘要加到这里（旧的保留，作为历史）。
 SNAPSHOTS = {
     "0.3.0": "00634e5834c5cba0aa2f73590c87ea3146afac0fd29efd355b5b93824bd95cbd",
-    "0.4.0": "a922128b51020e16e938f67cb62444c1e68b4ceb2531650296a9d0f1ac72111d",
+    "0.4.0": "ef0976e7c9288a2a80abdf1bdfe598b8706413dbfef202cefe7f8a23fb50fa8c",
 }
 
 SKILL = '''from gfmod import node, skill
@@ -101,6 +101,8 @@ def test_gauges_need_0_3_0(tmp_path):
     ({"skills": [{"sid": 1, "nodes": [{"index": 0, "kind": "Timer", "params": {"time": 1}}]}]}, "0.2.0", None),
     ({"modes": [{"id": "m", "enter": 1, "crosshair": {"style": "ring", "skill": 1}}]}, "0.2.0", None),
     ({"modes": [{"id": "m", "enter": 1, "crosshair": {"default": {"style": "ring"}, "while": {"1:aim": {"style": "value", "until": "land"}}}}]}, "0.3.0", "until"),
+    ({"modes": [{"id": "m", "enter": 1, "crosshair": {"style": "pips", "skill": 1, "dot": {"size": 6.0}, "bar": {"length": 260.0}, "pips": {"shape": "slant"}}}]}, "0.4.0", "pips"),
+    ({"modes": [{"id": "m", "enter": 1, "crosshair": {"default": {"style": "pips", "skill": 1, "pips": {"shape": "rect"}}, "while": {}}}]}, "0.4.0", "pips"),
     ({"heroes": [{"sid": 540, "model": {"bundles": [{"file": "a", "outline_width": 0}]}}]}, "0.3.0", "描边"),
     ({"heroes": [{"sid": 540, "model": {"bundles": [{"file": "a", "shader": "x", "materials": {"m": "x"}}]}}]}, "0.2.0", None),
     ({"heroes": [{"sid": 540, "model": {"bundles": [{"file": "a", "material_props": {"skin": {"_Color": [1, 1, 1, 1], "keywords": {"_EMISSION": True}}}}]}}]}, "0.3.0", "material_props"),

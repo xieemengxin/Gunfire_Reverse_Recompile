@@ -107,6 +107,22 @@ def _mode():
     ])
 
 
+def _crosshair():
+    return OrderedDict([
+        ("_source", "skillspec.CROSSHAIR_* / PIPS_*（形态准星的常驻样式、空仓反馈；pips 样式的参数表：SDK extract、运行时 _mode、加载器 CrosshairModel 同一份校验与缺省值）"),
+        ("styles", list(S.CROSSHAIR_STYLES)),
+        ("empty_modes", list(S.CROSSHAIR_EMPTY)),
+        ("pips_max_segments", S.PIPS_MAX_SEGMENTS),
+        ("pips_shapes", list(S.PIPS_SHAPES)),
+        ("pips_groups", list(S.PIPS_GROUPS)),
+        ("pips_params", OrderedDict((k, [float(x) for x in v]) for k, v in S.PIPS_PARAMS.items())),     # '组.参数' -> [下限, 上限, 缺省]
+        ("pips_colors", OrderedDict(S.PIPS_COLORS.items())),
+        ("pips_auto_colors", list(S.PIPS_AUTO_COLORS)),
+        ("pips_empty", S.PIPS_EMPTY),
+        ("pips_hit", S.PIPS_HIT),
+    ])
+
+
 def _monster_skill():
     shake = S.MONSTER_STEPS["camera_shake"]["range"][1]
     return OrderedDict([
@@ -229,6 +245,7 @@ def build_spec():
         ("gauge", _gauge()),
         ("keys", _keys()),
         ("mode", _mode()),
+        ("crosshair", _crosshair()),
         ("monster_skill", _monster_skill()),
         ("ranges", _ranges()),
         ("offsets", _offsets()),
@@ -309,6 +326,9 @@ def _member(section, name, v):
             typ, fmt = "string[]", (lambda x: "new[] { %s }" % ", ".join(_cs_str(i) for i in x))
         elif all(isinstance(x, list) and len(x) == 2 and all(isinstance(i, float) for i in x) for x in vals):
             typ, fmt = "(double X, double Y)", (lambda x: "(%s, %s)" % (_cs_num(x[0]), _cs_num(x[1])))
+        elif all(isinstance(x, list) and len(x) == 3 and all(isinstance(i, float) for i in x) for x in vals):
+            # 参数表：[下限, 上限, 缺省]
+            typ, fmt = "(double Lo, double Hi, double Default)", (lambda x: "(%s, %s, %s)" % (_cs_num(x[0]), _cs_num(x[1]), _cs_num(x[2])))
         else:
             raise ValueError("%s.%s：不支持的字典 %r" % (section, name, v))
         out = ["public static readonly Dictionary<string, %s> %s = new(StringComparer.Ordinal)" % (typ, cs), "{"]

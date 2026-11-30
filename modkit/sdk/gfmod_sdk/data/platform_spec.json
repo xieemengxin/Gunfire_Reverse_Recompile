@@ -227,6 +227,112 @@
       "exit"
     ]
   },
+  "crosshair": {
+    "_source": "skillspec.CROSSHAIR_* / PIPS_*（形态准星的常驻样式、空仓反馈；pips 样式的参数表：SDK extract、运行时 _mode、加载器 CrosshairModel 同一份校验与缺省值）",
+    "styles": [
+      "ring",
+      "pips"
+    ],
+    "empty_modes": [
+      "shake",
+      "flash",
+      "both",
+      "none"
+    ],
+    "pips_max_segments": 8,
+    "pips_shapes": [
+      "chevron",
+      "slant",
+      "rect"
+    ],
+    "pips_groups": [
+      "dot",
+      "bar",
+      "pips"
+    ],
+    "pips_params": {
+      "dot.size": [
+        0.0,
+        16.0,
+        6.0
+      ],
+      "dot.outline": [
+        0.0,
+        3.0,
+        1.0
+      ],
+      "bar.length": [
+        0.0,
+        270.0,
+        256.0
+      ],
+      "bar.thickness": [
+        0.0,
+        6.0,
+        2.0
+      ],
+      "bar.offset": [
+        16.0,
+        200.0,
+        70.0
+      ],
+      "bar.end_dots": [
+        0.0,
+        12.0,
+        5.0
+      ],
+      "pips.width": [
+        4.0,
+        60.0,
+        26.0
+      ],
+      "pips.height": [
+        2.0,
+        30.0,
+        10.0
+      ],
+      "pips.spacing": [
+        0.0,
+        40.0,
+        4.0
+      ],
+      "pips.arc": [
+        -20.0,
+        20.0,
+        4.0
+      ],
+      "pips.outline": [
+        0.0,
+        3.0,
+        1.0
+      ],
+      "pips.glow": [
+        0.0,
+        1.0,
+        0.6
+      ]
+    },
+    "pips_colors": {
+      "dot.color": "#3CD2FF",
+      "bar.color": "#BFEFFF73",
+      "pips.lit": "#3CD2FF",
+      "pips.dim": "#3CD2FF33",
+      "pips.recharge": "#3CD2FFA0",
+      "hit_color": "auto",
+      "warn_color": "#FF5040",
+      "outline_color": "#000000A0"
+    },
+    "pips_auto_colors": [
+      "dot.color",
+      "bar.color",
+      "pips.lit",
+      "pips.dim",
+      "pips.recharge",
+      "hit_color"
+    ],
+    "pips_empty": "flash",
+    "pips_hit": true
+  },
   "monster_skill": {
     "_source": "skillspec.MONSTER_*、TELEGRAPH_*、MAX_RANGE / MAX_BACKSWING",
     "node_kinds": [

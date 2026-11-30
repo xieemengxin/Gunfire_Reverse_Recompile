@@ -196,7 +196,130 @@ def check_mode_forbid(where, names):
     return out
 
 
-RAY_HITSCAN = 500.0          # RayCast 速度等于它 = 命中扫描（客户端 CRT_EXTCHECK_ONE_DISTANCE，一帧打完）；两层同值
+# ---- 形态准星（@mode(crosshair=...)，只有客户端画）：常驻样式、空仓反馈的取值，pips 样式的参数表 ----
+# SDK（extract._crosshair）、运行时（_mode.collect）、加载器（CrosshairModel，读生成的 Spec.Crosshair）用这同一份校验与缺省值。
+# ring 样式与按技能状态换上的 value / progress 的参数表在 extract 与 CrosshairModel 各写一份（还没并进来）。
+CROSSHAIR_STYLES = ('ring', 'pips')    # 常驻的（单个写法 / 分状态写法的 default）：ring 充能分段圆环；pips 中心点 + 正下方横杠上的一排充能段
+CROSSHAIR_EMPTY = ('shake', 'flash', 'both', 'none')     # 没有充能时按键的反馈：左右抖动 / 变警示色 / 都要 / 不要
+PIPS_MAX_SEGMENTS = 8                  # pips 最多几段（segments="charges" 时夹到它）
+PIPS_SHAPES = ('chevron', 'slant', 'rect')    # 每段的形状：朝右的箭形（左边内凹、右边尖出）/ 向右倾的平行四边形 / 小圆角的矩形
+PIPS_GROUPS = ('dot', 'bar', 'pips')   # 分组的参数：中心点 / 横杠 / 充能段（client.json 里各是一个对象）
+PIPS_PARAMS = {                        # '组.参数' -> (下限, 上限, 缺省)；长度是 1920x1080 画布的单位（随分辨率缩放）
+    'dot.size': (0.0, 16.0, 6.0),          # 中心点直径（0 = 不画）
+    'dot.outline': (0.0, 3.0, 1.0),        # 中心点的描边宽度（0 = 不描边）
+    'bar.length': (0.0, 270.0, 256.0),     # 横杠全长（两端圆点的中心距；0 = 不画横杠与端点）。上限 = 1080 画布高度的 25%（加载器另按屏幕整体缩小，CrosshairLayout.PipsFit）
+    'bar.thickness': (0.0, 6.0, 2.0),      # 横杠线宽（0 = 只画两端圆点）
+    'bar.offset': (16.0, 200.0, 70.0),     # 横杠在中心下方多远
+    'bar.end_dots': (0.0, 12.0, 5.0),      # 两端圆点直径（0 = 不画）
+    'pips.width': (4.0, 60.0, 26.0),       # 每段的宽
+    'pips.height': (2.0, 30.0, 10.0),      # 每段的高
+    'pips.spacing': (0.0, 40.0, 4.0),      # 相邻两段的间距
+    'pips.arc': (-20.0, 20.0, 4.0),        # 弧：最中间比最外两段高多少（按抛物线排开；负数 = 中间低）
+    'pips.outline': (0.0, 3.0, 1.0),       # 充能段、横杠与端点的描边宽度（0 = 不描边）
+    'pips.glow': (0.0, 1.0, 0.6),          # 亮段柔光的强度（0 = 不发光）
+}
+PIPS_COLORS = {                        # '组.参数'（顶层的不带组名）-> 缺省颜色 "#RRGGBB" / "#RRGGBBAA"
+    'dot.color': '#3CD2FF',                # 中心点：亮青蓝
+    'bar.color': '#BFEFFF73',              # 横杠与端点：淡青、半透明
+    'pips.lit': '#3CD2FF',                 # 可用的整发：亮青蓝、带柔光
+    'pips.dim': '#3CD2FF33',               # 没充好：暗、半透明
+    'pips.recharge': '#3CD2FFA0',          # 正在恢复的下一段：从左往右按进度填
+    'hit_color': 'auto',                   # 命中闪光（auto = 原版命中准星颜色）
+    'warn_color': '#FF5040',               # 空仓按键时整条变红
+    'outline_color': '#000000A0',          # 所有描边
+}
+PIPS_AUTO_COLORS = ('dot.color', 'bar.color', 'pips.lit', 'pips.dim', 'pips.recharge', 'hit_color')   # 可以写 "auto"：玩家设置里的原版准星颜色、不透明度沿用缺省值的（hit_color 取原版命中颜色）
+PIPS_EMPTY = 'flash'                   # pips 的 empty 缺省：整条闪红
+PIPS_HIT = True                        # pips 的 hit 缺省：命中时中心点闪光 + 四个命中角标（同 ring）
+_COLOR_RE = r'^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$'
+
+
+def crosshair_base(value):
+    """形态准星常驻的那一项：分状态写法 {"default": ..., "while": ...} 的 default，单个写法就是它本身（不是字典原样返回）。"""
+    if isinstance(value, dict) and ('default' in value or 'while' in value):
+        return value.get('default')
+    return value
+
+
+def pips_group_keys(group):
+    """pips 样式一个分组（dot / bar / pips）里能写的参数名（不带组名），按 client.json 的输出次序。"""
+    out = ['shape'] if group == 'pips' else []
+    for key in list(PIPS_PARAMS) + list(PIPS_COLORS):
+        g, _, name = key.partition('.')
+        if name and g == group:
+            out.append(name)
+    return out
+
+
+def _pips_color(where, key, v):
+    import re
+    if key in PIPS_AUTO_COLORS and v == 'auto':
+        return v
+    if not isinstance(v, str) or not re.match(_COLOR_RE, v):
+        raise SpecError('%s 的 %s 必须是 "#RRGGBB" / "#RRGGBBAA"%s，实际为 %r'
+                        % (where, key, ' 或 "auto"（原版准星设置里的颜色）' if key in PIPS_AUTO_COLORS else '', v))
+    return v
+
+
+def check_crosshair_pips(where, value, bound):
+    """@mode(crosshair={"style": "pips", ...})（或分状态写法的 default）-> 补齐缺省值的字典（client.json 原样带上；键序固定）。
+    bound：这个形态 keys 里绑定的技能 SID。写错抛 SpecError。"""
+    top = ('style', 'skill', 'segments') + PIPS_GROUPS + ('hit', 'empty') + tuple(sorted(k for k in PIPS_COLORS if '.' not in k))
+    if not isinstance(value, dict):
+        raise SpecError('%s 必须是字典：{"style": "pips", "skill": SID, ...}' % where)
+    for k in value:
+        if k not in top:
+            raise SpecError('%s 没有参数 %r（pips 样式可用：%s）' % (where, k, '、'.join(top)))
+    if value.get('style') != 'pips':
+        raise SpecError('%s 的 style 必须是 "pips"' % where)
+    bound = sorted(set(b for b in bound if b is not None))
+    sid = value.get('skill')
+    if isinstance(sid, bool) or not isinstance(sid, int) or sid not in bound:
+        raise SpecError('%s 的 skill 必须是这个形态 keys 里绑定的技能（%s）' % (where, '、'.join(str(x) for x in bound) or 'keys 为空'))
+    seg = value.get('segments', 'charges')
+    if seg != 'charges' and (isinstance(seg, bool) or not isinstance(seg, int) or not 1 <= seg <= PIPS_MAX_SEGMENTS):
+        raise SpecError('%s 的 segments 必须是 "charges"（跟随技能当前的充能格数）或 1–%d 的整数' % (where, PIPS_MAX_SEGMENTS))
+    out = {'style': 'pips', 'skill': sid, 'segments': seg}
+    for group in PIPS_GROUPS:
+        sub = value.get(group, {})
+        if not isinstance(sub, dict):
+            raise SpecError('%s 的 %s 必须是字典（可用：%s）' % (where, group, '、'.join(pips_group_keys(group))))
+        names = pips_group_keys(group)
+        for k in sub:
+            if k not in names:
+                raise SpecError('%s 的 %s 没有参数 %r（可用：%s）' % (where, group, k, '、'.join(names)))
+        o = {}
+        for name in names:
+            key = group + '.' + name
+            v = sub.get(name)
+            if name == 'shape':
+                v = PIPS_SHAPES[0] if v is None else v
+                if v not in PIPS_SHAPES:
+                    raise SpecError('%s 的 %s 必须是 %s 之一，实际为 %r' % (where, key, ' / '.join(PIPS_SHAPES), v))
+                o[name] = v
+            elif key in PIPS_PARAMS:
+                lo, hi, dv = PIPS_PARAMS[key]
+                v = dv if v is None else v
+                if isinstance(v, bool) or not isinstance(v, (int, float)) or not lo <= v <= hi:
+                    raise SpecError('%s 的 %s 必须是 [%g, %g] 内的数，实际为 %r' % (where, key, lo, hi, v))
+                o[name] = float(v)
+            else:
+                o[name] = _pips_color(where, key, PIPS_COLORS[key] if v is None else v)
+        out[group] = o
+    hit = value.get('hit', PIPS_HIT)
+    if not isinstance(hit, bool):
+        raise SpecError('%s 的 hit 必须是 True / False（命中时中心点闪光）' % where)
+    out['hit'] = hit
+    empty = value.get('empty', PIPS_EMPTY)
+    if empty not in CROSSHAIR_EMPTY:
+        raise SpecError('%s 的 empty 必须是 %s 之一（没有充能时按键的反馈）' % (where, ' / '.join(CROSSHAIR_EMPTY)))
+    out['empty'] = empty
+    for key in sorted(k for k in PIPS_COLORS if '.' not in k):
+        out[key] = _pips_color(where, key, value.get(key, PIPS_COLORS[key]))
+    return out
+
+
+RAY_HITSCAN = 500.0         # RayCast 速度等于它 = 命中扫描（客户端 CRT_EXTCHECK_ONE_DISTANCE，一帧打完）；两层同值
 JUMPATTACK_FINAL = 1.0       # JumpAttack 的 finalSpeed：两层取同一个值；逻辑层把它当 UpSpeed（非零 -> 冲刺检查不限时长）
 PROJECTILE_CARRIER = 'Res/Effects/Prefabs/weapon/9512/9512_trail'    # 原版"萤火"会反弹的爆炸箭（ThrowByPower，hitStaticOver=False）的弹体预制体
 GFMOD_VISUALS = ('gfmod:orb', 'gfmod:beam')        # 加载器程序生成的表现（不需要资源）

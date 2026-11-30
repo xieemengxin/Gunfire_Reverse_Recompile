@@ -111,6 +111,45 @@ public static class Spec
         public static readonly string[] ShowEvents = { "enter", "exit" };
     }
 
+    /// <summary>skillspec.CROSSHAIR_* / PIPS_*（形态准星的常驻样式、空仓反馈；pips 样式的参数表：SDK extract、运行时 _mode、加载器 CrosshairModel 同一份校验与缺省值）</summary>
+    public static class Crosshair
+    {
+        public static readonly string[] Styles = { "ring", "pips" };
+        public static readonly string[] EmptyModes = { "shake", "flash", "both", "none" };
+        public const int PipsMaxSegments = 8;
+        public static readonly string[] PipsShapes = { "chevron", "slant", "rect" };
+        public static readonly string[] PipsGroups = { "dot", "bar", "pips" };
+        public static readonly Dictionary<string, (double Lo, double Hi, double Default)> PipsParams = new(StringComparer.Ordinal)
+        {
+            ["dot.size"] = (0.0, 16.0, 6.0),
+            ["dot.outline"] = (0.0, 3.0, 1.0),
+            ["bar.length"] = (0.0, 270.0, 256.0),
+            ["bar.thickness"] = (0.0, 6.0, 2.0),
+            ["bar.offset"] = (16.0, 200.0, 70.0),
+            ["bar.end_dots"] = (0.0, 12.0, 5.0),
+            ["pips.width"] = (4.0, 60.0, 26.0),
+            ["pips.height"] = (2.0, 30.0, 10.0),
+            ["pips.spacing"] = (0.0, 40.0, 4.0),
+            ["pips.arc"] = (-20.0, 20.0, 4.0),
+            ["pips.outline"] = (0.0, 3.0, 1.0),
+            ["pips.glow"] = (0.0, 1.0, 0.6),
+        };
+        public static readonly Dictionary<string, string> PipsColors = new(StringComparer.Ordinal)
+        {
+            ["dot.color"] = "#3CD2FF",
+            ["bar.color"] = "#BFEFFF73",
+            ["pips.lit"] = "#3CD2FF",
+            ["pips.dim"] = "#3CD2FF33",
+            ["pips.recharge"] = "#3CD2FFA0",
+            ["hit_color"] = "auto",
+            ["warn_color"] = "#FF5040",
+            ["outline_color"] = "#000000A0",
+        };
+        public static readonly string[] PipsAutoColors = { "dot.color", "bar.color", "pips.lit", "pips.dim", "pips.recharge", "hit_color" };
+        public const string PipsEmpty = "flash";
+        public const bool PipsHit = true;
+    }
+
     /// <summary>skillspec.MONSTER_*、TELEGRAPH_*、MAX_RANGE / MAX_BACKSWING</summary>
     public static class MonsterSkill
     {

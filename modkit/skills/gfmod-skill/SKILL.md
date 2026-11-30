@@ -1,6 +1,6 @@
 ---
 name: gfmod-skill
-description: 给 GFMod 从零写主动技能时使用——@skill 的节点原语（WinkPos / DirectPos / RayCast / JumpAttack / JumpCrash / Timer / Projectile）、表现步骤 show（hand_anim、weapon_anim、effect、sound、camera_shake、fov、telegraph…）、落点指示器 aim（含不画指向线）、hold 蓄力 / charges 充能 / blocking 与打断、仪表量 gauges（离地高度 / 蓄力 -> 倍数，两层同一条曲线）、category 归类与秘卷加成、节点 damage 伤害写法、参数修正管线；形态 @mode（按键覆盖、crosshair 形态准星与按技能状态切换的倍率 / 蓄力进度显示）与资源条 @resource。
+description: 给 GFMod 从零写主动技能时使用——@skill 的节点原语（WinkPos / DirectPos / RayCast / JumpAttack / JumpCrash / Timer / Projectile）、表现步骤 show（hand_anim、weapon_anim、effect、sound、camera_shake、fov、telegraph…）、落点指示器 aim（含不画指向线）、hold 蓄力 / charges 充能 / blocking 与打断、仪表量 gauges（离地高度 / 蓄力 -> 倍数，两层同一条曲线）、category 归类与秘卷加成、节点 damage 伤害写法、参数修正管线；形态 @mode（按键覆盖、crosshair 形态准星：充能圆环 ring / 充能条 pips，按技能状态切换的倍率 / 蓄力进度显示）与资源条 @resource。
 ---
 
 # 主动技能、形态、资源
@@ -117,8 +117,21 @@ class Rage:
 
 - 形态内按键可占原版键 `Mouse0 / Mouse1 / E / Q / LeftShift / F / R`；`fallback="vanilla"` 技能不可用时交还原版，`"swallow"` 吃掉。退出键 F 遇到可交互对象时照常交互。
 - 挂上：`@hero(modes=["fist"], keys={"E": 9090, "Q": None})`（形态外的按键覆盖，`None` = 只吃掉原版键）。死亡 / 换关自动退出形态。
-- 形态准星：只写一个圆环 `crosshair={"style": "ring", …}` 也行（旧写法）。`while` 的键是 `"<SID>:aim"`（有 aim 的技能按住瞄准）/ `"<SID>:charge"`（hold 技能按住蓄力），
-  松开 / 取消即回到 `default`；`value` 读这个技能的仪表量；`base`（`dim` / `keep` / `hide`）是这期间常驻圆环怎么显示；`format` 用 Python 写法（`{:.0f}`）。
+- 形态准星：只写一个 `crosshair={"style": "ring", …}` 也行（旧写法）。常驻的样式有两种：`ring`（充能分段圆环）与 **`pips`**（中心小圆点 + 正下方一条细横杠，
+  横杠中间并排 N 段斜切的充能段，每段 = 一格充能）：
+  ```python
+  crosshair={"default": {"style": "pips", "skill": 9091, "segments": "charges",
+                         "dot": {"size": 6, "outline": 1.0, "color": "#3CD2FF"},                        # 中心点
+                         "bar": {"length": 256, "thickness": 2.0, "offset": 70, "end_dots": 5},          # 横杠（1080 画布单位）
+                         "pips": {"shape": "chevron", "width": 26, "height": 10, "spacing": 4, "arc": 5,  # 每段：chevron / slant / rect；中间拱起 arc
+                                  "glow": 0.6, "lit": "#3CD2FF", "dim": "#3CD2FF33", "recharge": "#3CD2FFA0"},
+                         "empty": "flash"},                                                               # 空仓按键：整条闪红
+             "while": {...}}                                                                              # 倍率 / 蓄力进度照旧叠在上面
+  ```
+  亮段 = 可用的整发；开一枪最右边的亮段收缩着暗掉；恢复进度只画在下一段（从左往右填）；充满一格闪一下；命中照旧。颜色缺省亮青蓝，`"auto"` = 原版准星颜色（不透明度沿用缺省）。
+  最多 8 段；整个准星不超过屏幕较短边的 25%（21:9 等屏幕整体缩小）。参数表与范围在规格里（`skillspec.PIPS_*`），SDK / 运行时 / 加载器同一份校验；需要加载器 ≥ 0.4.0。
+  `while` 的键是 `"<SID>:aim"`（有 aim 的技能按住瞄准）/ `"<SID>:charge"`（hold 技能按住蓄力），
+  松开 / 取消即回到 `default`；`value` 读这个技能的仪表量；`base`（`dim` / `keep` / `hide`）是这期间常驻的圆环 / 充能条怎么显示；`format` 用 Python 写法（`{:.0f}`）。
   `until`：`"release"`（缺省，松开即离开）/ `"land"`（松开释放后数定格在松开那一刻——与日志 `skill gauge-predict at=release` 同一个数，到顶的颜色 / 脉动照旧——
   一直显示到这次施放的最后一个位移节点 `WinkPos / JumpAttack / JumpCrash` 结束，即落地；技能要有位移节点）/ `"end"`（显示到技能结束）。
   任何一种都在技能结束 / 打断 / 死亡时离开，全由本机技能回调决定（日志 `crosshair state keep …`、`crosshair state leave … why=land|end|halt|dead …`）。

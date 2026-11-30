@@ -44,6 +44,43 @@ public sealed class CrosshairSpec
     public string Base = "dim";         // 这期间常驻的圆环：dim 变淡 / keep 照常 / hide 隐藏
     public string FullColor = "#FFF2C8";    // 到顶（value 到仪表量的最大值 / progress 蓄满）时的颜色
     public string Until = "release";    // 什么时候离开：release 松开 / 取消即离开；land 松开释放后数定格、显示到本次施放落地（最后一个位移节点结束）；end 显示到技能结束
+
+    // ---- pips 样式（style = pips）：中心点 + 正下方横杠上的一排充能段。参数表 Spec.Crosshair（= SDK 的 skillspec.PIPS_*，同一份校验与缺省值）----
+    // 分组的参数按 "组.参数"（dot.size、bar.length、pips.width…）存；顶层的 hit / empty / hit_color / warn_color / outline_color 用上面同名的字段。
+    public Dictionary<string, double> Pip = new(StringComparer.Ordinal);
+    public Dictionary<string, string> PipColor = new(StringComparer.Ordinal);     // "组.参数" -> "#RRGGBB(AA)" / "auto"
+    public string PipShape = "chevron";
+
+    public bool IsPips => Style == "pips";
+
+    /// <summary>pips 的一个数值参数（"组.参数"）；没解析到时取规格的缺省值。</summary>
+    public double P(string key) => Pip.TryGetValue(key, out var v) ? v : CrosshairModel.PipParams.TryGetValue(key, out var d) ? d.Default : double.NaN;
+
+    /// <summary>pips：填上规格里的全部缺省值（解析前调；分组参数只补缺的）。返回自己。</summary>
+    public CrosshairSpec WithDefaults()
+    {
+        if (!IsPips) return this;
+        foreach (var kv in CrosshairModel.PipParams)
+            if (!Pip.ContainsKey(kv.Key)) Pip[kv.Key] = kv.Value.Default;
+        foreach (var kv in CrosshairModel.PipColors)
+            if (kv.Key.Contains('.') && !PipColor.ContainsKey(kv.Key)) PipColor[kv.Key] = kv.Value;
+        PipShape ??= CrosshairModel.PipShapes[0];
+        Empty = CrosshairModel.PipsEmpty;
+        Hit = CrosshairModel.PipsHit;
+        HitColor = CrosshairModel.PipColors["hit_color"];
+        WarnColor = CrosshairModel.PipColors["warn_color"];
+        OutlineColor = CrosshairModel.PipColors["outline_color"];
+        return this;
+    }
+
+    /// <summary>复制一份、改一个 pips 数值参数（测试与版面推演用）。</summary>
+    public CrosshairSpec With(string key, double value)
+    {
+        var c = (CrosshairSpec)MemberwiseClone();
+        c.Pip = new Dictionary<string, double>(Pip, StringComparer.Ordinal) { [key] = value };
+        c.PipColor = new Dictionary<string, string>(PipColor, StringComparer.Ordinal);
+        return c;
+    }
 }
 
 /// <summary>按技能状态换上的准星：键 "<SID>:aim"（按住瞄准）/ "<SID>:charge"（按住蓄力）。</summary>
@@ -58,14 +95,24 @@ public sealed class CrosshairState
 public static class CrosshairModel
 {
     public const int MaxSegments = 12, MaxTicks = 8, MaxStates = 8;
-    public static readonly string[] Styles = { "ring" };                    // 常驻的（default）
+    public static readonly string[] Styles = Spec.Crosshair.Styles;                 // 常驻的（default）：ring / pips（skillspec.CROSSHAIR_STYLES）
     public static readonly string[] StateStyles = { "value", "progress" };  // 按技能状态换上的（while）
     public static readonly string[] Phases = { "aim", "charge" };
     public static readonly string[] Bases = { "dim", "keep", "hide" };
     public static readonly string[] Untils = { "release", "land", "end" };              // 与 SDK 的 _CROSSHAIR_UNTILS 相同
     public static readonly string[] LandKinds = Spec.Skill.DisplacementKinds;   // 位移节点（skillspec.DISPLACEMENT_KINDS）：最后一个结束 = 落地
-    public static readonly string[] EmptyModes = { "shake", "flash", "both", "none" };
+    public static readonly string[] EmptyModes = Spec.Crosshair.EmptyModes;     // skillspec.CROSSHAIR_EMPTY
     public const double DimAlpha = 0.35;
+
+    // pips 样式的参数表（skillspec.PIPS_*：SDK extract、运行时 _mode 与这里同一份校验与缺省值）
+    public const int PipsMaxSegments = Spec.Crosshair.PipsMaxSegments;
+    public static readonly string[] PipShapes = Spec.Crosshair.PipsShapes;
+    public static readonly string[] PipGroups = Spec.Crosshair.PipsGroups;
+    public static readonly Dictionary<string, (double Lo, double Hi, double Default)> PipParams = Spec.Crosshair.PipsParams;
+    public static readonly Dictionary<string, string> PipColors = Spec.Crosshair.PipsColors;
+    public static readonly string[] PipAutoColors = Spec.Crosshair.PipsAutoColors;
+    public const string PipsEmpty = Spec.Crosshair.PipsEmpty;
+    public const bool PipsHit = Spec.Crosshair.PipsHit;
 
     static readonly HashSet<string> RingKeys = new(StringComparer.Ordinal)
         { "style", "skill", "segments", "size", "thickness", "gap", "dot", "outline", "spread", "recover", "hit", "empty", "color", "empty_color", "outline_color", "hit_color", "warn_color" };
@@ -130,6 +177,7 @@ public static class CrosshairModel
     {
         var c = new CrosshairSpec();
         if (e.ValueKind != JsonValueKind.Object) { c.ParseError = "crosshair 必须是对象"; return c; }
+        if (!state && e.TryGetProperty("style", out var ps) && ps.ValueKind == JsonValueKind.String && ps.GetString() == "pips") return ParsePips(e);
         if (state)
         {
             c.Style = e.TryGetProperty("style", out var sv) && sv.ValueKind == JsonValueKind.String ? sv.GetString() : null;
@@ -190,6 +238,61 @@ public static class CrosshairModel
         }
 
         return c;
+    }
+
+    /// <summary>
+    ///     pips 样式（常驻的那一项）：先填规格的缺省值，再读顶层（style / skill / segments / hit / empty / hit_color / warn_color / outline_color）
+    ///     与三个分组（dot / bar / pips：各自的参数名是 Spec.Crosshair.PipsParams / PipsColors 里 "组." 开头的，pips 另有 shape）。范围与颜色在 CheckPips 里查。
+    /// </summary>
+    static CrosshairSpec ParsePips(JsonElement e)
+    {
+        var c = new CrosshairSpec { Style = "pips" }.WithDefaults();
+        foreach (var p in e.EnumerateObject())
+        {
+            var v = p.Value;
+            switch (p.Name)
+            {
+                case "style": break;
+                case "skill": if (v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var sid)) c.Skill = sid; else Bad(c, p.Name); break;
+                case "segments":
+                    if (v.ValueKind == JsonValueKind.String && v.GetString() == "charges") c.Segments = 0;
+                    else if (v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var n) && n >= 1 && n <= PipsMaxSegments) c.Segments = n;
+                    else c.ParseError ??= $"segments 必须是 \"charges\" 或 1–{PipsMaxSegments} 的整数（pips 最多 {PipsMaxSegments} 段）";
+                    break;
+                case "hit":
+                    if (v.ValueKind is JsonValueKind.True or JsonValueKind.False) c.Hit = v.GetBoolean();
+                    else Bad(c, p.Name);
+                    break;
+                case "empty": c.Empty = v.ValueKind == JsonValueKind.String ? v.GetString() : Bad(c, p.Name); break;
+                case "hit_color": c.HitColor = v.ValueKind == JsonValueKind.String ? v.GetString() : Bad(c, p.Name); break;
+                case "warn_color": c.WarnColor = v.ValueKind == JsonValueKind.String ? v.GetString() : Bad(c, p.Name); break;
+                case "outline_color": c.OutlineColor = v.ValueKind == JsonValueKind.String ? v.GetString() : Bad(c, p.Name); break;
+                default:
+                    if (Array.IndexOf(PipGroups, p.Name) >= 0) ParsePipGroup(c, p.Name, v);
+                    else c.ParseError ??= $"不认识的参数 '{p.Name}'（pips 样式可用：style / skill / segments / {string.Join(" / ", PipGroups)} / hit / empty / hit_color / warn_color / outline_color）";
+                    break;
+            }
+        }
+
+        return c;
+    }
+
+    static void ParsePipGroup(CrosshairSpec c, string group, JsonElement v)
+    {
+        if (v.ValueKind != JsonValueKind.Object)
+        {
+            c.ParseError ??= $"{group} 必须是对象（{{\"参数\": 值, ...}}）";
+            return;
+        }
+
+        foreach (var p in v.EnumerateObject())
+        {
+            var key = group + "." + p.Name;
+            if (group == "pips" && p.Name == "shape") c.PipShape = p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString() : Bad(c, key);
+            else if (PipParams.ContainsKey(key)) c.Pip[key] = Num(c, key, p.Value);
+            else if (PipColors.ContainsKey(key)) c.PipColor[key] = p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString() : Bad(c, key);
+            else c.ParseError ??= $"不认识的参数 '{key}'";
+        }
     }
 
     static string Bad(CrosshairSpec c, string name)
@@ -259,11 +362,12 @@ public static class CrosshairModel
     static string CheckRing(CrosshairSpec c, ModeRow row)
     {
         if (c.ParseError != null) return "crosshair: " + c.ParseError;
-        if (Array.IndexOf(Styles, c.Style) < 0) return $"crosshair 的 style '{c.Style}' 不认识（只有 ring）";
+        if (Array.IndexOf(Styles, c.Style) < 0) return $"crosshair 的 style '{c.Style}' 不认识（{string.Join(" / ", Styles)}）";
         var bound = false;
         foreach (var kv in row.Keys)
             if (kv.Value.Skill == c.Skill) bound = true;
         if (!bound) return $"crosshair 的 skill {c.Skill} 不在形态的按键表里";
+        if (c.IsPips) return CheckPips(c);
         foreach (var (name, v) in new[] { ("size", c.Size), ("thickness", c.Thickness), ("gap", c.Gap), ("dot", c.Dot), ("outline", c.Outline), ("spread", c.Spread), ("recover", c.Recover) })
         {
             var (lo, hi) = Ranges[name];
@@ -273,6 +377,28 @@ public static class CrosshairModel
         if (Array.IndexOf(EmptyModes, c.Empty) < 0) return $"crosshair 的 empty '{c.Empty}' 不认识（shake / flash / both / none）";
         foreach (var (name, v, auto) in new[] { ("color", c.Color, true), ("hit_color", c.HitColor, true), ("empty_color", c.EmptyColor, false), ("outline_color", c.OutlineColor, false), ("warn_color", c.WarnColor, false) })
             if (!(auto && v == "auto") && !TryColor(v, out _)) return $"crosshair 的 {name} '{v}' 不是 #RRGGBB / #RRGGBBAA{(auto ? " / auto" : "")}";
+        return null;
+    }
+
+    /// <summary>pips 的范围、形状、颜色、空仓反馈（与 SDK 的 skillspec.check_crosshair_pips 同一张表、同样的规则）。</summary>
+    static string CheckPips(CrosshairSpec c)
+    {
+        foreach (var kv in PipParams)
+        {
+            var v = c.P(kv.Key);
+            if (double.IsNaN(v) || v < kv.Value.Lo || v > kv.Value.Hi) return $"crosshair 的 {kv.Key} 必须在 [{kv.Value.Lo}, {kv.Value.Hi}] 内";
+        }
+
+        if (Array.IndexOf(PipShapes, c.PipShape) < 0) return $"crosshair 的 pips.shape '{c.PipShape}' 不认识（{string.Join(" / ", PipShapes)}）";
+        if (c.Segments > PipsMaxSegments) return $"crosshair 的 segments 最多 {PipsMaxSegments}";
+        if (Array.IndexOf(EmptyModes, c.Empty) < 0) return $"crosshair 的 empty '{c.Empty}' 不认识（{string.Join(" / ", EmptyModes)}）";
+        foreach (var kv in PipColors)
+        {
+            var v = kv.Key == "hit_color" ? c.HitColor : kv.Key == "warn_color" ? c.WarnColor : kv.Key == "outline_color" ? c.OutlineColor : c.PipColor.GetValueOrDefault(kv.Key, kv.Value);
+            var auto = Array.IndexOf(PipAutoColors, kv.Key) >= 0;
+            if (!(auto && v == "auto") && !TryColor(v, out _)) return $"crosshair 的 {kv.Key} '{v}' 不是 #RRGGBB / #RRGGBBAA{(auto ? " / auto" : "")}";
+        }
+
         return null;
     }
 
@@ -293,7 +419,8 @@ public static class CrosshairModel
     }
 
     /// <summary>画几段：跟随技能当前的充能格数（觉醒 / 秘卷改了就跟着变），或声明的固定格数；夹到 1..MaxSegments。</summary>
-    public static int SegmentCount(CrosshairSpec c, int maxCharges) => Math.Max(1, Math.Min(MaxSegments, c.Segments > 0 ? c.Segments : maxCharges));
+    public static int SegmentCount(CrosshairSpec c, int maxCharges) =>
+        Math.Max(1, Math.Min(c.IsPips ? PipsMaxSegments : MaxSegments, c.Segments > 0 ? c.Segments : maxCharges));
 
     /// <summary>
     ///     充能状态：剩几格、正在恢复的那一格进度（0..1；满格时 1）。与技能栏同一个算法（SkillMath.ChargesAvailable / NextChargeRemaining）：
@@ -337,6 +464,96 @@ public static class CrosshairModel
         if (left < 0 || left >= max || left >= n) return (-1, 0);
         return (left, Clamp01(progress));
     }
+
+    // ---- pips 样式：每段的填充、反馈后的样子、配色（纯计算；ModCrosshair 每帧照着画）----
+
+    /// <summary>
+    ///     pips 每段的填充：Lit = 这一段是不是可用的整发（前 left 段 1、其余 0，与圆环的外段同一规则 <see cref="Fills" />）；
+    ///     Recharge = 恢复进度，只画在"下一个将被点亮的那一段"（第 left 段，<see cref="Recharge" />），从左往右 0..1；满仓 / 那一段不显示时都是 0。
+    ///     只看剩几格与进度，不依赖每格恢复时间的具体数值。
+    /// </summary>
+    public static (double Lit, double Recharge)[] PipStates(int n, int max, int left, double progress)
+    {
+        var fills = Fills(n, max, left, progress);
+        var (ri, rf) = Recharge(n, max, left, progress);
+        var s = new (double Lit, double Recharge)[fills.Length];
+        for (var i = 0; i < s.Length; i++) s[i] = (fills[i], i == ri ? rf : 0);
+        return s;
+    }
+
+    /// <summary>
+    ///     这一帧每段的样子：<see cref="PipStates" /> 叠上反馈（<see cref="CrosshairFx" />）——刚暗掉的那一段在收缩脉冲里从亮淡到暗（Lit = 剩余亮度）、缩小再弹回（Scale）；
+    ///     刚充好的那一段闪一下（Flash 1 -> 0）、略放大。时间按绝对时间算（与帧率无关）。
+    /// </summary>
+    public static PipVisual[] PipVisuals(int n, int max, int left, double progress, CrosshairFx fx, double now)
+    {
+        var st = PipStates(n, max, left, progress);
+        var v = new PipVisual[st.Length];
+        for (var i = 0; i < v.Length; i++)
+        {
+            var (pulse, fade) = fx.Shrink(i, now);
+            var pop = fx.Pop(i, now);
+            if (!(pop >= 0 && pop <= 1)) pop = 0;
+            v[i].Lit = Math.Max(st[i].Lit, fade);
+            v[i].Recharge = st[i].Lit >= 1 ? 0 : st[i].Recharge;
+            v[i].Scale = 1 - CrosshairFx.ShrinkDepth * pulse + CrosshairFx.PopGrow * pop;
+            v[i].Flash = pop;
+        }
+
+        return v;
+    }
+
+    public const double PipGlowAlpha = 0.55, PipFlashWhite = 0.6, PipWarnMix = 0.85;
+
+    /// <summary>
+    ///     pips 的配色（RGBA 0..1）：写死的颜色照写；auto = 原版准星颜色（vanilla，玩家在设置里选的）的 RGB、不透明度沿用这一项缺省值的；
+    ///     hit_color 的 auto = 原版命中颜色（vanillaHit）。
+    /// </summary>
+    public static PipPalette ResolvePips(CrosshairSpec s, (double R, double G, double B) vanilla, (double R, double G, double B) vanillaHit)
+    {
+        Rgba Of(string key, string value, (double R, double G, double B) auto)
+        {
+            var def = PipColors.TryGetValue(key, out var d) ? d : "#FFFFFF";
+            if (value == "auto")
+                return new Rgba(auto.R, auto.G, auto.B, TryColor(def, out var dc) ? dc.A : 1);
+            if (TryColor(value, out var c) || TryColor(def, out c)) return new Rgba(c.R, c.G, c.B, c.A);
+            return new Rgba(auto.R, auto.G, auto.B, 1);
+        }
+
+        string G(string key) => s.PipColor.TryGetValue(key, out var v) ? v : PipColors.GetValueOrDefault(key, "auto");
+        return new PipPalette
+        {
+            Dot = Of("dot.color", G("dot.color"), vanilla), Bar = Of("bar.color", G("bar.color"), vanilla), Lit = Of("pips.lit", G("pips.lit"), vanilla),
+            Dim = Of("pips.dim", G("pips.dim"), vanilla), Recharge = Of("pips.recharge", G("pips.recharge"), vanilla), Hit = Of("hit_color", s.HitColor, vanillaHit),
+            Warn = Of("warn_color", s.WarnColor, vanilla), Outline = Of("outline_color", s.OutlineColor, (0, 0, 0))
+        };
+    }
+
+    /// <summary>
+    ///     一段此刻的颜色：底槽 = dim；亮段 = lit × 亮度（闪光时泛白）；恢复填充 = recharge；柔光 = 亮段的颜色、不透明度 glow × PipGlowAlpha × (亮度 + 闪光)；
+    ///     空仓的警示（warn 0..1）把底槽换成警示色、亮段 / 恢复 / 柔光偏向警示色——整条变红。
+    /// </summary>
+    public static PipPaint PaintPip(PipPalette p, PipVisual v, double warn, double glow)
+    {
+        warn = Clamp01(warn);
+        var lit01 = Clamp01(v.Lit);
+        var flash = Clamp01(v.Flash);
+        var lit = Rgba.Lerp(p.Lit, new Rgba(1, 1, 1, 1), PipFlashWhite * flash);
+        lit = Rgba.Lerp(lit, p.Warn.WithAlpha(lit.A), PipWarnMix * warn);
+        var track = Rgba.Lerp(p.Dim, p.Warn.WithAlpha(Math.Max(p.Dim.A, 0.55)), warn);
+        var glowA = Clamp01(Clamp01(glow) * PipGlowAlpha * (lit01 + 0.6 * flash));
+        return new PipPaint
+        {
+            Track = track,
+            Fill = lit.WithAlpha(lit.A * lit01),
+            Recharge = Rgba.Lerp(p.Recharge, p.Warn.WithAlpha(p.Recharge.A), PipWarnMix * warn),
+            Glow = lit.WithAlpha(glowA),
+            Outline = p.Outline
+        };
+    }
+
+    /// <summary>横杠与两端点此刻的颜色：平时 bar.color，空仓警示时换成警示色（不透明度至少 0.8）。</summary>
+    public static Rgba PaintBar(PipPalette p, double warn) => Rgba.Lerp(p.Bar, p.Warn.WithAlpha(Math.Max(p.Bar.A, 0.8)), Clamp01(warn));
 
     /// <summary>第 i 段的弧：起点（从正上方顺时针的角度）与跨度（度）。一段时是整圈。</summary>
     public static (double Start, double Span) Arc(int i, int n, double gap)
@@ -437,11 +654,57 @@ public static class CrosshairModel
     internal static double Clamp01(double v) => double.IsNaN(v) || v < 0 ? 0 : v > 1 ? 1 : v;
 }
 
-/// <summary>准星的一个图层（<see cref="CrosshairLayout.Plan" /> 给出）：路径（相对准星根，"/" 分隔）、种类、尺寸（1920x1080 参考分辨率的单位）、建好时是否激活、建好时的不透明度、所属的按状态换上的项（null = 常驻 / 切枪提示）。</summary>
+/// <summary>RGBA（0..1）：pips 的配色在纯逻辑里算（ModCrosshair 换成 UnityEngine.Color）。</summary>
+public readonly struct Rgba
+{
+    public readonly double R, G, B, A;
+
+    public Rgba(double r, double g, double b, double a)
+    {
+        R = r;
+        G = g;
+        B = b;
+        A = a;
+    }
+
+    public Rgba WithAlpha(double a) => new(R, G, B, a);
+
+    /// <summary>插值；t 夹到 0..1、NaN 当 0（不画出 NaN 颜色）。</summary>
+    public static Rgba Lerp(Rgba a, Rgba b, double t)
+    {
+        t = CrosshairModel.Clamp01(t);
+        return new Rgba(a.R + (b.R - a.R) * t, a.G + (b.G - a.G) * t, a.B + (b.B - a.B) * t, a.A + (b.A - a.A) * t);
+    }
+
+    public override string ToString() => FormattableString.Invariant($"({R:0.###},{G:0.###},{B:0.###},{A:0.###})");
+}
+
+/// <summary>pips 解析好的配色（<see cref="CrosshairModel.ResolvePips" />）。</summary>
+public sealed class PipPalette
+{
+    public Rgba Dot, Bar, Lit, Dim, Recharge, Hit, Warn, Outline;
+}
+
+/// <summary>pips 一段这一帧的样子（<see cref="CrosshairModel.PipVisuals" />）：亮度 0..1、恢复填充 0..1、缩放、闪光 0..1。</summary>
+public struct PipVisual
+{
+    public double Lit, Recharge, Scale, Flash;
+}
+
+/// <summary>pips 一段这一帧各层的颜色（<see cref="CrosshairModel.PaintPip" />）。</summary>
+public struct PipPaint
+{
+    public Rgba Glow, Outline, Track, Fill, Recharge;
+}
+
+/// <summary>
+///     准星的一个图层（<see cref="CrosshairLayout.Plan" /> 给出）：路径（相对准星根，"/" 分隔）、种类、尺寸（1920x1080 参考分辨率的单位）、相对上一层的位置（单位，y 向上）、
+///     建好时是否激活、建好时的不透明度、所属的按状态换上的项（null = 常驻 / 切枪提示）。
+/// </summary>
 public sealed class CrosshairLayer
 {
     public string Path, Kind;           // Kind：group（只有 RectTransform / CanvasGroup）/ image / text
-    public double W, H;
+    public double W, H, X, Y;
     public bool Active = true;
     public double Alpha = 1;
     public string State;
@@ -484,8 +747,13 @@ public static class CrosshairLayout
     /// <summary>常驻圆环贴图的半边长（外沿再留 2 个单位的抗锯齿边）：每段的描边 / 底槽 / 亮段、恢复弧都是这个大小的正方形。</summary>
     public static double RingHalf(CrosshairSpec s) => RingOuter(s) + 2;
 
+    /// <summary>中心点的直径与描边：ring 是 dot / outline，pips 是 dot.size / dot.outline。</summary>
+    public static double DotDiameter(CrosshairSpec s) => s.IsPips ? s.P("dot.size") : s.Dot;
+
+    public static double CenterOutline(CrosshairSpec s) => s.IsPips ? s.P("dot.outline") : s.Outline;
+
     /// <summary>中心点贴图的半边长（直径的一半 + 描边 + 1.5）。</summary>
-    public static double DotHalf(CrosshairSpec s) => s.Dot / 2 + s.Outline + 1.5;
+    public static double DotHalf(CrosshairSpec s) => DotDiameter(s) / 2 + CenterOutline(s) + 1.5;
 
     /// <summary>恢复进度弧（外圈内侧一条更细的弧）的内外半径；放不下（圆环太小）时 null。</summary>
     public static (double Inner, double Outer)? RechargeBand(CrosshairSpec s)
@@ -495,8 +763,14 @@ public static class CrosshairLayout
         return rr - rt / 2 > 1 ? (rr - rt / 2, rr + rt / 2) : null;
     }
 
-    /// <summary>四个命中角标离中心的距离。</summary>
-    public static double HitDist(CrosshairSpec s) => Math.Max(5, s.Size * 0.42);
+    /// <summary>四个命中角标离中心的距离：ring 按圆环半径；pips 紧贴在中心点外面。</summary>
+    public static double HitDist(CrosshairSpec s) => s.IsPips ? Math.Max(6, DotDiameter(s) / 2 + CenterOutline(s) + 4) : Math.Max(5, s.Size * 0.42);
+
+    /// <summary>
+    ///     准星中心那一团的外沿：ring 是圆环外沿；pips 是命中角标的外沿（中心点 + 角标）。按状态换上的数在它上方、箭头在它下方，
+    ///     pips 的横杠在中心下方 bar.offset（≥ 16），不会与箭头一行相碰。
+    /// </summary>
+    public static double CenterOuter(CrosshairSpec s) => s.IsPips ? HitDist(s) + HitLong / 2 + CenterOutline(s) + 1 : RingOuter(s);
 
     /// <summary>第 k 个命中角标（斜 45° 的短线）的位置与旋转（度）。</summary>
     public static (double X, double Y, double Rot) Hit(CrosshairSpec s, int k)
@@ -511,13 +785,13 @@ public static class CrosshairLayout
     public static double ProgressHalf(CrosshairSpec look) => look.Size + look.Thickness / 2 + look.Outline + 10;
 
     /// <summary>value 样式：数的中心高度（常驻圆环外沿之上）。</summary>
-    public static double ValueTextY(CrosshairSpec ring, CrosshairSpec look) => RingOuter(ring) + 4 + look.FontSize * 0.5;
+    public static double ValueTextY(CrosshairSpec ring, CrosshairSpec look) => CenterOuter(ring) + 4 + look.FontSize * 0.5;
 
     /// <summary>progress 样式：环上方的数的中心高度。</summary>
     public static double ProgressTextY(CrosshairSpec look) => look.Size + look.Thickness + look.FontSize * 0.5 + 6;
 
     /// <summary>value 样式：箭头一行的中心高度（常驻圆环外沿之下）。</summary>
-    public static double TickY(CrosshairSpec ring) => -(RingOuter(ring) + 9);
+    public static double TickY(CrosshairSpec ring) => -(CenterOuter(ring) + 9);
 
     /// <summary>数背后那块柔光的大小。</summary>
     public static (double W, double H) GlowSize(double fontSize) => (84 + fontSize, 34 + fontSize * 0.6);
@@ -537,8 +811,8 @@ public static class CrosshairLayout
         return (tipX - side * half * Math.Cos(rad), tickY + up * half * Math.Sin(rad), -side * up * ArmAngle);
     }
 
-    /// <summary>切枪提示的中心高度（倍率箭头的下方）。</summary>
-    public static double ToastY(CrosshairSpec ring) => -RingOuter(ring) - ToastGap;
+    /// <summary>切枪提示的中心高度：ring 在倍率箭头的下方；pips 在横杠与充能段的下方（按未缩小的版面算）。</summary>
+    public static double ToastY(CrosshairSpec ring) => ring.IsPips ? -(ring.P("bar.offset") + PipsBelowBar(ring) + 6) - ToastH / 2 : -RingOuter(ring) - ToastGap;
 
     /// <summary>按技能状态换上的那一项的根节点名（"state_9082_aim"）。</summary>
     public static string StateRootName(string key) => "state_" + (key ?? "").Replace(':', '_');
@@ -548,33 +822,40 @@ public static class CrosshairLayout
     ///     建好时能看见的只有常驻圆环（描边 / 底槽 / 亮段、恢复弧、中心点）；命中角标、按状态换上的每一项（根节点不激活）、切枪提示（整组不透明度 0）一律看不见，
     ///     直到进入对应状态。
     /// </summary>
-    public static List<CrosshairLayer> Plan(CrosshairSpec spec, int segments)
+    public static List<CrosshairLayer> Plan(CrosshairSpec spec, int segments, double fit = 1)
     {
         var L = new List<CrosshairLayer>();
-        void Add(string path, string kind, double w, double h, bool active = true, double alpha = 1, string state = null) =>
-            L.Add(new CrosshairLayer { Path = path, Kind = kind, W = w, H = h, Active = active, Alpha = alpha, State = state });
+        void Add(string path, string kind, double w, double h, bool active = true, double alpha = 1, string state = null, double x = 0, double y = 0) =>
+            L.Add(new CrosshairLayer { Path = path, Kind = kind, W = w, H = h, X = x, Y = y, Active = active, Alpha = alpha, State = state });
 
-        var half = RingHalf(spec);
         Add("base", "group", 10, 10);
-        Add("base/ring", "group", half * 2, half * 2);
-        for (var i = 0; i < Math.Max(0, segments); i++)
+        if (spec.IsPips) PlanPips(spec, Math.Max(0, segments), fit, Add);
+        else
         {
-            if (spec.Outline > 0) Add($"base/ring/outline{i}", "image", half * 2, half * 2);
-            Add($"base/ring/track{i}", "image", half * 2, half * 2);
-            Add($"base/ring/fill{i}", "image", half * 2, half * 2);
+            var half = RingHalf(spec);
+            Add("base/ring", "group", half * 2, half * 2);
+            for (var i = 0; i < Math.Max(0, segments); i++)
+            {
+                if (spec.Outline > 0) Add($"base/ring/outline{i}", "image", half * 2, half * 2);
+                Add($"base/ring/track{i}", "image", half * 2, half * 2);
+                Add($"base/ring/fill{i}", "image", half * 2, half * 2);
+            }
+
+            if (segments > 0 && RechargeBand(spec) != null) Add("base/ring/recharge", "image", half * 2, half * 2);
         }
 
-        if (segments > 0 && RechargeBand(spec) != null) Add("base/ring/recharge", "image", half * 2, half * 2);
+        var co = CenterOutline(spec);
         for (var k = 0; k < 4; k++)
         {
-            Add($"base/hit_back{k}", "image", HitShortBack + spec.Outline * 2, HitLongBack + spec.Outline * 2, alpha: 0);
-            Add($"base/hit{k}", "image", HitShort, HitLong, alpha: 0);
+            var (hx, hy, _) = Hit(spec, k);
+            Add($"base/hit_back{k}", "image", HitShortBack + co * 2, HitLongBack + co * 2, alpha: 0, x: hx, y: hy);
+            Add($"base/hit{k}", "image", HitShort, HitLong, alpha: 0, x: hx, y: hy);
         }
 
-        if (spec.Dot > 0)
+        if (DotDiameter(spec) > 0)
         {
             var dh = DotHalf(spec);
-            if (spec.Outline > 0) Add("base/dot_outline", "image", dh * 2, dh * 2);
+            if (co > 0) Add("base/dot_outline", "image", dh * 2, dh * 2);
             Add("base/dot", "image", dh * 2, dh * 2);
         }
 
@@ -615,10 +896,237 @@ public static class CrosshairLayout
             }
         }
 
-        Add("weapon_toast", "group", ToastW, ToastH, alpha: 0);
-        Add("weapon_toast/icon", "image", ToastIconW, ToastIconH);
-        Add("weapon_toast/name", "text", ToastNameW, ToastNameH);
+        Add("weapon_toast", "group", ToastW, ToastH, alpha: 0, y: ToastY(spec));
+        Add("weapon_toast/icon", "image", ToastIconW, ToastIconH, y: 8);
+        Add("weapon_toast/name", "text", ToastNameW, ToastNameH, y: -22);
         return L;
+    }
+
+    // ---- pips 样式的版面：中心点（同 ring 的画法）+ 正下方 bar.offset 处一条横杠（左右两半、两端圆点）+ 横杠中间并排 N 段 ----
+
+    public const double PipGlowPad = 6;                 // 亮段的柔光比段向外多出的单位
+    public const double PipPad = PipGlowPad + 2;        // 每段贴图四周的留白（柔光 + 抗锯齿）：柔光 / 描边 / 底槽 / 亮段 / 恢复填充都是同一个大小的贴图
+    public const double BarGap = 4;                     // 横杠与最外一段之间的空隙
+    public const double FitMargin = 0.995;              // 适配时再留 0.5%（浮点误差不至于压线触发超尺寸兜底）
+
+    /// <summary>
+    ///     第 i 段（从左数，0..n-1）的中心（单位，相对准星中心，y 向上；未缩小）：横向等距（宽 + spacing）、以中心对称；
+    ///     纵向在横杠上（-bar.offset）再按抛物线抬高 arc × (1 - (x / 最外一段的 x)²)——最外两段压在横杠上、越靠中间越高（arc 为负则越低）；一段或两段时都在横杠上。
+    /// </summary>
+    public static (double X, double Y) PipCenter(CrosshairSpec s, int i, int n)
+    {
+        var step = s.P("pips.width") + s.P("pips.spacing");
+        var x = (i - (n - 1) / 2.0) * step;
+        var xo = (n - 1) / 2.0 * step;
+        var lift = xo > 1e-9 ? s.P("pips.arc") * (1 - x / xo * (x / xo)) : 0;
+        return (x, -s.P("bar.offset") + lift);
+    }
+
+    /// <summary>每段贴图的大小（未缩小）：段的宽高 + 四周 PipPad。</summary>
+    public static (double W, double H) PipBox(CrosshairSpec s) => (s.P("pips.width") + 2 * PipPad, s.P("pips.height") + 2 * PipPad);
+
+    /// <summary>一排 n 段的半宽（最外一段的外沿，不含柔光）。</summary>
+    public static double PipsRowHalf(CrosshairSpec s, int n) => n <= 0 ? 0 : (n * s.P("pips.width") + (n - 1) * s.P("pips.spacing")) / 2;
+
+    /// <summary>横杠的一半：从最外一段外沿 + BarGap（Inner）到端点（Outer = 全长的一半）；线宽为 0、或横杠比整排段还短（放不下）时 null。</summary>
+    public static (double Inner, double Outer)? BarHalf(CrosshairSpec s, int n)
+    {
+        var inner = PipsRowHalf(s, n) + BarGap;
+        var outer = s.P("bar.length") / 2;
+        return s.P("bar.thickness") > 0 && outer - inner >= 1 ? (inner, outer) : null;
+    }
+
+    /// <summary>端点圆点贴图的半边长（直径的一半 + 描边 + 1.5，同中心点）。</summary>
+    public static double EndHalf(CrosshairSpec s) => s.P("bar.end_dots") / 2 + s.P("pips.outline") + 1.5;
+
+    /// <summary>横杠以下还要多少（未缩小）：段的下半 + 描边、端点半径 + 描边、半个线宽 + 描边取最大。</summary>
+    public static double PipsBelowBar(CrosshairSpec s) =>
+        Math.Max(Math.Max(s.P("pips.height") / 2, s.P("bar.end_dots") / 2), s.P("bar.thickness") / 2) + s.P("pips.outline");
+
+    static void PlanPips(CrosshairSpec s, int n, double fit, Action<string, string, double, double, bool, double, string, double, double> add)
+    {
+        var k = CrosshairLayout.Finite(fit) && fit > 0 ? fit : 1;
+        var o = s.P("pips.outline");
+        var y = -s.P("bar.offset");
+        add("base/strip", "group", 10, 10, true, 1, null, 0, 0);
+        var bh = BarHalf(s, n);
+        if (bh != null)
+        {
+            var (inner, outer) = bh.Value;
+            var len = outer - inner;
+            var t = s.P("bar.thickness");
+            for (var side = 0; side < 2; side++)
+            {
+                var cx = (side == 0 ? -1 : 1) * (inner + outer) / 2;
+                if (o > 0) add($"base/strip/bar_edge{side}", "image", (len + 2 * o) * k, (t + 2 * o) * k, true, 1, null, cx * k, y * k);
+                add($"base/strip/bar{side}", "image", len * k, t * k, true, 1, null, cx * k, y * k);
+            }
+        }
+
+        if (s.P("bar.end_dots") > 0 && s.P("bar.length") > 0)
+        {
+            var eh = EndHalf(s);
+            for (var side = 0; side < 2; side++)
+            {
+                var cx = (side == 0 ? -1 : 1) * s.P("bar.length") / 2;
+                if (o > 0) add($"base/strip/end_edge{side}", "image", eh * 2 * k, eh * 2 * k, true, 1, null, cx * k, y * k);
+                add($"base/strip/end{side}", "image", eh * 2 * k, eh * 2 * k, true, 1, null, cx * k, y * k);
+            }
+        }
+
+        var (bw, bhh) = PipBox(s);
+        for (var i = 0; i < n; i++)
+        {
+            var (px, py) = PipCenter(s, i, n);
+            var root = $"base/strip/pip{i}";
+            add(root, "group", bw * k, bhh * k, true, 1, null, px * k, py * k);
+            add(root + "/glow", "image", bw * k, bhh * k, true, 0, null, 0, 0);
+            if (o > 0) add(root + "/outline", "image", bw * k, bhh * k, true, 1, null, 0, 0);
+            add(root + "/track", "image", bw * k, bhh * k, true, 1, null, 0, 0);
+            add(root + "/fill", "image", bw * k, bhh * k, true, 1, null, 0, 0);
+            add(root + "/recharge", "image", bw * k, bhh * k, true, 1, null, 0, 0);
+        }
+    }
+
+    /// <summary>
+    ///     适配：整个准星（中心点 / 命中角标、横杠与端点、各段含柔光；按 <see cref="Plan" /> 的图层框量）在这个屏幕上不超过屏幕较短边的 25%。
+    ///     超了就把横杠与各段（尺寸、位置一起）乘 k 缩小（中心点不缩），k 取放得下的最大值（≤ 1）。屏幕尺寸不是有限正数时给 1。
+    ///     例：示例拳师（横杠 256、端点 5）在 16:9 的任何分辨率都是 1，在 3440x1440 约 0.87（HUD 画布宽高各占一半匹配，21:9 上单位更大）。
+    /// </summary>
+    public static double PipsFit(CrosshairSpec s, int n, double screenW, double screenH)
+    {
+        if (!Finite(screenW) || !Finite(screenH) || screenW <= 0 || screenH <= 0) return 1;
+        var f = UiScale.Factor((float)screenW, (float)screenH, UiScale.HudMatch);
+        if (!(f > 0)) return 1;
+        var limit = OversizeFraction * Math.Min(screenW, screenH) / f * FitMargin;
+        var plan = Plan(s, n, 1);
+        double cx0 = 0, cy0 = 0, cx1 = 0, cy1 = 0, sx0 = 0, sy0 = 0, sx1 = 0, sy1 = 0;
+        foreach (var l in plan)
+        {
+            if (l.Kind == "group" || !l.Path.StartsWith("base/", StringComparison.Ordinal)) continue;
+            var (ax, ay) = Absolute(plan, l);
+            var strip = l.Path.StartsWith("base/strip/", StringComparison.Ordinal);
+            if (strip)
+            {
+                sx0 = Math.Min(sx0, ax - l.W / 2);
+                sx1 = Math.Max(sx1, ax + l.W / 2);
+                sy0 = Math.Min(sy0, ay - l.H / 2);
+                sy1 = Math.Max(sy1, ay + l.H / 2);
+            }
+            else
+            {
+                cx0 = Math.Min(cx0, ax - l.W / 2);
+                cx1 = Math.Max(cx1, ax + l.W / 2);
+                cy0 = Math.Min(cy0, ay - l.H / 2);
+                cy1 = Math.Max(cy1, ay + l.H / 2);
+            }
+        }
+
+        bool Fits(double k) => Math.Max(cx1, k * sx1) - Math.Min(cx0, k * sx0) <= limit && Math.Max(cy1, k * sy1) - Math.Min(cy0, k * sy0) <= limit;
+        if (Fits(1)) return 1;
+        double lo = 0, hi = 1;                 // 宽高都随 k 单调不减（中心那一团跨着原点）：二分出放得下的最大 k
+        for (var it = 0; it < 50; it++)
+        {
+            var mid = (lo + hi) / 2;
+            if (Fits(mid)) lo = mid;
+            else hi = mid;
+        }
+
+        return Math.Max(lo, 0.01);
+    }
+
+    /// <summary>
+    ///     每段的形状（段自己的坐标，单位，中心在原点，y 向上）：多边形顶点（逆时针）+ 圆角半径（顶点已向内收了这么多，画时把距离减去它）。
+    ///     chevron：朝右的箭形（右端尖、左边内凹，尖的深度 = min(高 / 2, 宽 / 3)）；slant：向右倾的平行四边形（上边比下边右移 min(0.8 × 高, 0.4 × 宽)）；rect：圆角矩形（圆角 0.2 × 较短边）。
+    /// </summary>
+    public static ((double X, double Y)[] Points, double Round) PipPolygon(string shape, double w, double h)
+    {
+        var hw = w / 2;
+        var hh = h / 2;
+        switch (shape)
+        {
+            case "slant":
+            {
+                var sk = Math.Min(0.8 * h, 0.4 * w);
+                return (new[] { (-hw, -hh), (hw - sk, -hh), (hw, hh), (-hw + sk, hh) }, 0);
+            }
+            case "rect":
+            {
+                var r = 0.2 * Math.Min(w, h);
+                return (new[] { (-hw + r, -hh + r), (hw - r, -hh + r), (hw - r, hh - r), (-hw + r, hh - r) }, r);
+            }
+            default:
+            {
+                var t = Math.Min(hh, w / 3);
+                return (new[] { (-hw, -hh), (hw - t, -hh), (hw, 0.0), (hw - t, hh), (-hw, hh), (-hw + t, 0.0) }, 0);
+            }
+        }
+    }
+
+    /// <summary>
+    ///     点到形状的有符号距离（单位；里面为负）：到多边形各边的最短距离，按奇偶规则定里外，再减去圆角半径。贴图生成（ModCrosshair）按它画本体 / 描边 / 柔光。
+    /// </summary>
+    public static double PipDistance(((double X, double Y)[] Points, double Round) poly, double x, double y)
+    {
+        var pts = poly.Points;
+        var best = double.PositiveInfinity;
+        var inside = false;
+        for (int i = 0, j = pts.Length - 1; i < pts.Length; j = i++)
+        {
+            var (ax, ay) = pts[j];
+            var (bx, by) = pts[i];
+            double ex = bx - ax, ey = by - ay;
+            var len2 = ex * ex + ey * ey;
+            var t = len2 > 0 ? Math.Max(0, Math.Min(1, ((x - ax) * ex + (y - ay) * ey) / len2)) : 0;
+            double dx = x - (ax + ex * t), dy = y - (ay + ey * t);
+            best = Math.Min(best, dx * dx + dy * dy);
+            if ((ay > y) != (by > y) && x < ax + (y - ay) / (by - ay) * ex) inside = !inside;
+        }
+
+        return (inside ? -Math.Sqrt(best) : Math.Sqrt(best)) - poly.Round;
+    }
+
+    /// <summary>
+    ///     恢复填充（Image Filled / Horizontal、从左往右）的 fillAmount：进度 0..1 映射到段本身的横向范围（贴图两侧的留白按比例扣掉）；进度 0 / NaN 不显示。
+    /// </summary>
+    public static double RechargeFill(CrosshairSpec s, double progress)
+    {
+        var p = CrosshairModel.Clamp01(progress);
+        if (p <= 0) return 0;
+        var w = s.P("pips.width");
+        return (PipPad + p * w) / (w + 2 * PipPad);
+    }
+
+    /// <summary>一层相对准星根的位置：自己的 X / Y 加上所有上层的（按路径找上层）。</summary>
+    public static (double X, double Y) Absolute(List<CrosshairLayer> plan, CrosshairLayer layer)
+    {
+        double x = 0, y = 0;
+        for (var p = layer.Path; p != null; p = Parent(p))
+        {
+            var l = p == layer.Path ? layer : plan.Find(q => q.Path == p);
+            if (l == null) continue;
+            x += l.X;
+            y += l.Y;
+        }
+
+        return (x, y);
+    }
+
+    /// <summary>某一层（prefix）以下全部图片 / 文字图层的外框（单位，相对准星根：左、下、右、上；含原点）。</summary>
+    public static (double X0, double Y0, double X1, double Y1) Bounds(List<CrosshairLayer> plan, string prefix)
+    {
+        double x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+        foreach (var l in plan)
+        {
+            if (l.Kind == "group" || !(l.Path == prefix || l.Path.StartsWith(prefix + "/", StringComparison.Ordinal))) continue;
+            var (ax, ay) = Absolute(plan, l);
+            x0 = Math.Min(x0, ax - l.W / 2);
+            x1 = Math.Max(x1, ax + l.W / 2);
+            y0 = Math.Min(y0, ay - l.H / 2);
+            y1 = Math.Max(y1, ay + l.H / 2);
+        }
+
+        return (x0, y0, x1, y1);
     }
 
     /// <summary>建好时这一层看不看得见：自己与所有上层都激活、自己与上层（组）的不透明度都大于 0。</summary>
@@ -712,14 +1220,66 @@ public struct CrosshairFrame
 ///     准星反馈的状态机（时间由调用方给，秒）：
 ///     开火 -> 扩散踢一下（连发叠加，上限 MaxKick），recover 秒内缓出收回；
 ///     空仓按键 -> EmptyTime 秒的左右抖动（衰减正弦）与 / 或警示色；命中 -> HitTime 秒的闪光；
-///     某一格充满 -> 这一格 PopTime 秒的提亮。
+///     某一格充满 -> 这一格 PopTime 秒的提亮；某一格用掉（pips）-> 这一格 ShrinkTime 秒的收缩脉冲（缩小再弹回，同时从亮淡到暗）。
+///     用掉 / 充满由 <see cref="Charges" /> 比较前后两次的可用格数得出（只认实际的读数，不按按键预测）。
 /// </summary>
 public sealed class CrosshairFx
 {
     public const double MaxKick = 1.6, EmptyTime = 0.3, HitTime = 0.2, PopTime = 0.25, ShakeAmp = 4, ShakeHz = 18;
+    public const double ShrinkTime = 0.22, ShrinkDepth = 0.35, PopGrow = 0.18;      // pips：收缩脉冲的时长、最深缩多少；充满闪光时放大多少
     public double Recover = 0.15;
     double kick, kickAt = double.NegativeInfinity, emptyAt = double.NegativeInfinity, hitAt = double.NegativeInfinity;
     readonly Dictionary<int, double> popAt = new();
+    readonly Dictionary<int, double> lostAt = new();
+    int lastLeft = -1, lastMax = -1;
+
+    /// <summary>
+    ///     每帧报一次此刻的可用格数（left / max）与画了几段（n）：比上一次少了 -> 少掉的那几段（第 left..上一次 left-1 段，即最右边的亮段）记为用掉（收缩脉冲）；
+    ///     多了 -> 多出的那几段记为充满（闪光）。第一次读数、格数上限变了（觉醒 / 秘卷改了格数）不算。只记 n 以内的段。返回这一帧用掉 / 充满的段。
+    /// </summary>
+    public (List<int> Lost, List<int> Gained) Charges(int left, int max, int n, double now)
+    {
+        var lost = new List<int>();
+        var gained = new List<int>();
+        if (lastLeft >= 0 && max == lastMax)
+        {
+            for (var g = left; g < lastLeft && g < n; g++)
+            {
+                lost.Add(g);
+                Lost(g, now);
+            }
+
+            for (var g = lastLeft; g < left && g < n; g++)
+            {
+                gained.Add(g);
+                Gained(g, now);
+            }
+        }
+
+        lastLeft = left;
+        lastMax = max;
+        return (lost, gained);
+    }
+
+    /// <summary>第 segment 段用掉了：开始收缩脉冲（取消这一段还没放完的闪光）。</summary>
+    public void Lost(int segment, double now)
+    {
+        lostAt[segment] = now;
+        popAt.Remove(segment);
+    }
+
+    /// <summary>
+    ///     第 segment 段的收缩脉冲：Pulse = sin(π t / ShrinkTime)（0 -> 1 -> 0，半程最深），Fade = (1 - t / ShrinkTime)²（剩余亮度，开始时 1）；
+    ///     不在脉冲里（没用掉过、已结束、时间倒退 / NaN）为 (0, 0)。
+    /// </summary>
+    public (double Pulse, double Fade) Shrink(int segment, double now)
+    {
+        if (!lostAt.TryGetValue(segment, out var at)) return (0, 0);
+        var dt = now - at;
+        if (double.IsNaN(dt) || dt < 0 || dt >= ShrinkTime) return (0, 0);
+        var u = dt / ShrinkTime;
+        return (Math.Sin(Math.PI * u), (1 - u) * (1 - u));
+    }
 
     public double KickNow(double now)
     {
@@ -738,20 +1298,27 @@ public sealed class CrosshairFx
 
     public void Empty(double now) => emptyAt = now;
     public void Hit(double now) => hitAt = now;
-    public void Gained(int segment, double now) => popAt[segment] = now;
+    /// <summary>第 segment 段充满了：开始闪光（取消这一段还没放完的收缩）。</summary>
+    public void Gained(int segment, double now)
+    {
+        popAt[segment] = now;
+        lostAt.Remove(segment);
+    }
 
     public void Reset()
     {
         kick = 0;
         kickAt = emptyAt = hitAt = double.NegativeInfinity;
         popAt.Clear();
+        lostAt.Clear();
+        lastLeft = lastMax = -1;
     }
 
     public double Pop(int segment, double now)
     {
         if (!popAt.TryGetValue(segment, out var at)) return 0;
         var dt = now - at;
-        return dt < 0 || dt >= PopTime ? 0 : 1 - dt / PopTime;
+        return double.IsNaN(dt) || dt < 0 || dt >= PopTime ? 0 : 1 - dt / PopTime;
     }
 
     public CrosshairFrame Sample(double now, string emptyMode)

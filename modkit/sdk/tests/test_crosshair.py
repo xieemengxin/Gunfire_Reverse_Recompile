@@ -186,3 +186,104 @@ def test_crosshair_until_constants_same_as_loader():
 
     assert arr("Untils") == _CROSSHAIR_UNTILS
     assert "LandKinds = Spec.Skill.DisplacementKinds;" in src         # 位移节点引用生成的规格（test_platform_spec 核对它与 skillspec.DISPLACEMENT_KINDS 相同）
+
+
+# ---- pips 样式：中心点 + 正下方一条横杠，横杠中间并排 N 个斜切的充能段（每段 = 绑定技能的一格充能）----
+# 参数表只有一份：skillspec.PIPS_*（= 运行时 _skillspec），加载器读生成的 Spec.Crosshair；SDK 与加载器同一套校验。
+PIPS = 'crosshair={"style": "pips", "skill": 9081, "segments": "charges", "bar": {"length": 240}, "pips": {"shape": "slant", "arc": 6}}'
+PIPS_SRC = SRC.replace('crosshair={"style": "ring", "skill": 9081, "segments": "charges", "size": 24}', PIPS)
+PIPS_FULL = {
+    "style": "pips", "skill": 9081, "segments": "charges",
+    "dot": {"size": 6.0, "outline": 1.0, "color": "#3CD2FF"},
+    "bar": {"length": 240.0, "thickness": 2.0, "offset": 70.0, "end_dots": 5.0, "color": "#BFEFFF73"},
+    "pips": {"shape": "slant", "width": 26.0, "height": 10.0, "spacing": 4.0, "arc": 6.0, "outline": 1.0, "glow": 0.6,
+             "lit": "#3CD2FF", "dim": "#3CD2FF33", "recharge": "#3CD2FFA0"},
+    "hit": True, "empty": "flash", "hit_color": "auto", "outline_color": "#000000A0", "warn_color": "#FF5040",
+}
+
+
+def mode_of(tmp_path, src):
+    return [d for d in read_declarations(w(tmp_path, src)) if d["kind"] == "mode"][0]
+
+
+def test_pips_defaults_and_client_json(tmp_path):
+    assert PIPS_SRC != SRC
+    xh = mode_of(tmp_path, PIPS_SRC)["crosshair"]
+    assert xh == PIPS_FULL
+    assert list(xh) == list(PIPS_FULL) and list(xh["pips"]) == list(PIPS_FULL["pips"])     # 输出的键序固定（client.json 稳定）
+    # 颜色缺省是明确的亮青蓝（不是 auto）；auto 仍然可以写
+    assert xh["pips"]["lit"] != "auto" and xh["dot"]["color"] != "auto"
+    c = build_mod(tmp_path / "b", {"logic/m.py": PIPS_SRC})
+    assert c["modes"][0]["crosshair"] == xh
+
+
+def test_pips_validation_is_the_spec_function():
+    # SDK 直接调规格里的校验（运行时同一个函数）：同一个输入给出同一个结果
+    value = {"style": "pips", "skill": 9081, "segments": "charges", "bar": {"length": 240}, "pips": {"shape": "slant", "arc": 6}}
+    assert S.check_crosshair_pips("w", value, [9081]) == PIPS_FULL
+    from gfmod_sdk import extract as X
+    assert X._CROSSHAIR_STYLES == S.CROSSHAIR_STYLES == ("ring", "pips") and X._CROSSHAIR_EMPTY == S.CROSSHAIR_EMPTY
+    # 缺省值都在参数范围内、颜色都是合法写法
+    for key, (lo, hi, dv) in S.PIPS_PARAMS.items():
+        assert key.split(".")[0] in S.PIPS_GROUPS and lo <= dv <= hi, key
+    for key, dv in S.PIPS_COLORS.items():
+        assert dv == "auto" or re.match(r"^#[0-9A-F]{6}([0-9A-F]{2})?$", dv), key
+    assert set(S.PIPS_AUTO_COLORS) <= set(S.PIPS_COLORS) and "warn_color" not in S.PIPS_AUTO_COLORS
+    assert S.PIPS_EMPTY in S.CROSSHAIR_EMPTY and S.PIPS_SHAPES[0] == "chevron"
+    # 横杠全长的上限 = 1080 画布高度的 25%（更扁的屏幕由加载器按屏幕缩小，见 CrosshairLayout.PipsFit）
+    assert S.PIPS_PARAMS["bar.length"][1] == 270.0
+    # 分状态写法里取常驻的那一项
+    assert S.crosshair_base({"default": value, "while": {}}) is value and S.crosshair_base(value) is value and S.crosshair_base(None) is None
+
+
+def test_pips_auto_and_fixed_segments(tmp_path):
+    src = PIPS_SRC.replace('"segments": "charges"', '"segments": 8, "dot": {"color": "auto"}, "empty": "both", "hit": False') \
+                  .replace('"arc": 6}', '"arc": -6, "lit": "auto", "dim": "auto", "recharge": "#FFFFFF80"}')
+    xh = mode_of(tmp_path, src)["crosshair"]
+    assert xh["segments"] == 8 and xh["dot"]["color"] == "auto" and xh["pips"]["lit"] == "auto" and xh["pips"]["dim"] == "auto"
+    assert xh["pips"]["arc"] == -6.0 and xh["pips"]["recharge"] == "#FFFFFF80" and xh["empty"] == "both" and xh["hit"] is False
+
+
+def test_pips_as_default_with_states(tmp_path):
+    # 分状态写法：常驻的 default 可以是 pips；while 的倍率数字 / 蓄力进度照旧叠在它上面
+    src = STATES_SRC.replace('"default": {"style": "ring", "skill": 9091}', '"default": {"style": "pips", "skill": 9091, "pips": {"width": 20}}')
+    assert src != STATES_SRC
+    xh = mode_of(tmp_path, src)["crosshair"]
+    assert xh["default"]["style"] == "pips" and xh["default"]["pips"]["width"] == 20.0 and set(xh["while"]) == {"9081:charge", "9082:aim"}
+    c = build_mod(tmp_path / "b", {"logic/m.py": src})
+    assert c["modes"][0]["crosshair"] == xh
+
+
+@pytest.mark.parametrize("old,new,msg", [
+    ('"segments": "charges"', '"segments": 9', "segments"),
+    ('"segments": "charges"', '"segments": 0', "segments"),
+    ('"pips", "skill": 9081', '"pips", "skill": 9090', "keys 里绑定的技能"),
+    ('"pips", "skill": 9081', '"pips", "skill": "9081"', "keys 里绑定的技能"),
+    ('"bar": {"length": 240}', '"bar": {"length": 300}', "bar.length"),
+    ('"bar": {"length": 240}', '"bar": {"length": True}', "bar.length"),
+    ('"bar": {"length": 240}', '"bar": {"len": 3}', "没有参数 'len'"),
+    ('"bar": {"length": 240}', '"bar": [240]', "bar 必须是字典"),
+    ('"bar": {"length": 240}', '"bar": {"offset": 5}', "bar.offset"),
+    ('"bar": {"length": 240}', '"bar": {"color": "white"}', "bar.color"),
+    ('"bar": {"length": 240}', '"dot": {"size": -1}', "dot.size"),
+    ('"bar": {"length": 240}', '"dot": {"outline_color": "#000000"}', "没有参数 'outline_color'"),
+    ('"shape": "slant"', '"shape": "star"', "pips.shape"),
+    ('"arc": 6', '"arc": 40', "pips.arc"),
+    ('"arc": 6', '"glow": 2', "pips.glow"),
+    ('"arc": 6', '"width": 0', "pips.width"),
+    ('"arc": 6', '"lit": "cyan"', "pips.lit"),
+    ('"arc": 6', '"lit": "#3CD2FF", "lit2": 1', "没有参数 'lit2'"),
+    ('"bar": {"length": 240}', '"size": 24', "没有参数 'size'"),             # ring 的参数不能用在 pips 上
+    ('"bar": {"length": 240}', '"spread": 5', "没有参数 'spread'"),
+    ('"bar": {"length": 240}', '"warn_color": "auto"', "warn_color"),
+    ('"bar": {"length": 240}', '"outline_color": "auto"', "outline_color"),
+    ('"bar": {"length": 240}', '"empty": "boom"', "empty"),
+    ('"bar": {"length": 240}', '"hit": 1', "hit"),
+])
+def test_pips_bad(tmp_path, old, new, msg):
+    assert old in PIPS_SRC
+    assert msg in err(tmp_path, PIPS_SRC.replace(old, new))
+
+
+def test_unknown_style_lists_pips(tmp_path):
+    assert "ring / pips" in err(tmp_path, SRC.replace('"style": "ring"', '"style": "cross"'))

@@ -57,6 +57,13 @@ def collect(decl):
     oCross = dMeta.get('crosshair')        # 形态准星只有客户端用（构建时已逐项校验）；逻辑层只认得它、不用它
     if oCross is not None and not isinstance(oCross, dict):
         raise ValueError('%s: crosshair must be a dict like {"style": "ring", "skill": SID}' % sWhere)
+    oBase = S.crosshair_base(oCross)
+    if isinstance(oBase, dict) and oBase.get('style') == 'pips':
+        # pips 样式的参数表在规格里：与 SDK 构建时同一个校验函数（加载器读生成的 Spec.Crosshair），写错在这里同样报出
+        try:
+            S.check_crosshair_pips('%s 的 crosshair' % sWhere, oBase, [d['skill'] for d in dKeys.values()])
+        except S.SpecError as e:
+            raise ValueError(str(e))
     decl['spec'] = {'enter': iEnter, 'exit_key': sExit, 'forbid': lForbid, 'keys': dKeys, 'show': dShow}
     return decl['spec']
 

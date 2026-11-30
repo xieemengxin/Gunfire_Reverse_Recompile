@@ -62,6 +62,8 @@ static class VersionTests
               Known("skills[].nodes[].show.*[].do").SetEquals(SkillMath.Steps) && Known("modes[].show.*[].do").SetEquals(SkillMath.Steps));
         Check("功能表的准星样式 = CrosshairModel.Styles / StateStyles", Known("modes[].crosshair.default.style").SetEquals(CrosshairModel.Styles) &&
               Known("modes[].crosshair.while.*.style").SetEquals(CrosshairModel.StateStyles));
+        Check("功能表的 pips 形状 = CrosshairModel.PipShapes（两种写法的位置）", Known("modes[].crosshair.default.pips.shape").SetEquals(CrosshairModel.PipShapes) &&
+              Known("modes[].crosshair.pips.shape").SetEquals(CrosshairModel.PipShapes));
         Check("功能表的形态 forbid = ModeLogic.ClientForbid", Known("modes[].forbid[]").SetEquals(ModeLogic.ClientForbid.Keys));
 
         // ---- LoaderCompat.Check（扫描与市场同一个判断）

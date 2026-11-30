@@ -380,6 +380,20 @@
       "what": "怪物模型包的材质归一 normalize 的着色法线 shading_normals（auto：网格的切线 / 顶点色不像法线时加载器写平滑法线；keep）"
     },
     {
+      "where": "client",
+      "path": "modes[].crosshair.style",
+      "value": "pips",
+      "since": "0.4.0",
+      "what": "形态准星样式 pips（中心点 + 下方横杠上的一排充能段）"
+    },
+    {
+      "where": "client",
+      "path": "modes[].crosshair.default.style",
+      "value": "pips",
+      "since": "0.4.0",
+      "what": "形态准星样式 pips（分状态写法的 default）"
+    },
+    {
       "where": "api",
       "path": "GFMod.Api.IGFModContext::get_Camera",
       "since": "0.4.0",
@@ -1012,7 +1026,47 @@
       "monsters[].model.bundle.normalize.pbr_defaults",
       "heroes[].model.bundles[].normalize.shading_normals",
       "weapons[].model.bundle.normalize.shading_normals",
-      "monsters[].model.bundle.normalize.shading_normals"
+      "monsters[].model.bundle.normalize.shading_normals",
+      "modes[].crosshair.dot.size",
+      "modes[].crosshair.dot.outline",
+      "modes[].crosshair.dot.color",
+      "modes[].crosshair.bar",
+      "modes[].crosshair.bar.length",
+      "modes[].crosshair.bar.thickness",
+      "modes[].crosshair.bar.offset",
+      "modes[].crosshair.bar.end_dots",
+      "modes[].crosshair.bar.color",
+      "modes[].crosshair.pips",
+      "modes[].crosshair.pips.shape",
+      "modes[].crosshair.pips.width",
+      "modes[].crosshair.pips.height",
+      "modes[].crosshair.pips.spacing",
+      "modes[].crosshair.pips.arc",
+      "modes[].crosshair.pips.outline",
+      "modes[].crosshair.pips.glow",
+      "modes[].crosshair.pips.lit",
+      "modes[].crosshair.pips.dim",
+      "modes[].crosshair.pips.recharge",
+      "modes[].crosshair.default.dot.size",
+      "modes[].crosshair.default.dot.outline",
+      "modes[].crosshair.default.dot.color",
+      "modes[].crosshair.default.bar",
+      "modes[].crosshair.default.bar.length",
+      "modes[].crosshair.default.bar.thickness",
+      "modes[].crosshair.default.bar.offset",
+      "modes[].crosshair.default.bar.end_dots",
+      "modes[].crosshair.default.bar.color",
+      "modes[].crosshair.default.pips",
+      "modes[].crosshair.default.pips.shape",
+      "modes[].crosshair.default.pips.width",
+      "modes[].crosshair.default.pips.height",
+      "modes[].crosshair.default.pips.spacing",
+      "modes[].crosshair.default.pips.arc",
+      "modes[].crosshair.default.pips.outline",
+      "modes[].crosshair.default.pips.glow",
+      "modes[].crosshair.default.pips.lit",
+      "modes[].crosshair.default.pips.dim",
+      "modes[].crosshair.default.pips.recharge"
     ],
     "values": [
       {
@@ -1061,7 +1115,19 @@
           "modes[].crosshair.default.style"
         ],
         "known": [
-          "ring"
+          "ring",
+          "pips"
+        ]
+      },
+      {
+        "paths": [
+          "modes[].crosshair.pips.shape",
+          "modes[].crosshair.default.pips.shape"
+        ],
+        "known": [
+          "chevron",
+          "slant",
+          "rect"
         ]
       },
       {

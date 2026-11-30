@@ -17,6 +17,7 @@
 // 数据：技能栏同一个来源——CoolDownManager 的冷却节点实时读数（SkillInput.Clock：GetCD / GetCacheRemainTime / GetSumTime；不用只在收包时赋值的 GetTotalRemainTime）、每格冷却 row.Cooldown（觉醒修正），
 //   格数上限 SkillInput.MaxCharges（客户端技能属性同步的 MaxCover，觉醒 / 秘卷改过的值；没有时用技能行）。
 // 画法：UGUI Image（Filled / Radial360）+ 运行时生成的圆环 / 圆点贴图；每段三层：描边、底槽、亮段。日志关键字 GFDIAG crosshair。
+// pips 样式（中心点 + 正下方横杠上的一排充能段）的画法在 ModCrosshairPips.cs；充能读数（ReadCharge / TrackCharge）与中心点 / 命中 / 抖动（TickCenter）两种样式共用。
 // 按技能状态切换（crosshair={"default": 圆环, "while": {"<SID>:aim" | "<SID>:charge": ...}}）：进形态时把每个状态的图层都建好（不激活），
 //   每帧看 SkillInput.Holding()（正在按住的技能与蓄力比例）选一个（CrosshairModel.Select），只切换激活与常驻圆环的 alpha（CanvasGroup），不重建、不闪；
 //   value：中心上方一个数（游戏字体 Art_font SDF，取不到用正文字体）+ 下方左右对称的箭头按数在仪表量范围里的位置由内向外点亮；
@@ -36,7 +37,7 @@ using UnityEngine.UI;
 
 namespace GFMod.Loader;
 
-static class ModCrosshair
+static partial class ModCrosshair
 {
     sealed class Seg
     {
@@ -137,8 +138,10 @@ static class ModCrosshair
         }
         else SkillDiag.Log("crosshair-build-failed-" + row.Id, $"crosshair build failed mode={row.Id}: vanilla crosshair kept", 10);
         SkillDiag.Log($"crosshair-built-{row.Id}", $"crosshair built mode={row.Id} why={why} style={spec.Style} skill={spec.Skill}{(skill == null ? "(missing)" : "")} segments={(spec.Segments > 0 ? spec.Segments.ToString() : "charges")} " +
-                                                   $"size={spec.Size} thickness={spec.Thickness} gap={spec.Gap} dot={spec.Dot} outline={spec.Outline} spread={spec.Spread} recover={spec.Recover} hit={spec.Hit} empty={spec.Empty} " +
-                                                   $"color={spec.Color} hit_color={spec.HitColor}", 40);
+                                                   (spec.IsPips
+                                                       ? PipsDescribe(spec)
+                                                       : $"size={spec.Size} thickness={spec.Thickness} gap={spec.Gap} dot={spec.Dot} outline={spec.Outline} spread={spec.Spread} recover={spec.Recover} hit={spec.Hit} empty={spec.Empty} " +
+                                                         $"color={spec.Color} hit_color={spec.HitColor}"), 40);
     }
 
     /// <summary>形态准星隐藏原版准星时登记的持有者（与插件的持有者并列，最后一个撤销时才还原）。</summary>
@@ -190,16 +193,22 @@ static class ModCrosshair
             basis = UiKit.NewRect(root, "base", new Vector2(10, 10), Vector2.zero);
             baseGroup = basis.gameObject.AddComponent<CanvasGroup>();
             baseGroup.alpha = 1f;
-            var r = (float)spec.Size;
-            var t = (float)spec.Thickness;
-            var o = (float)spec.Outline;
-            half = (float)CrosshairLayout.RingHalf(spec);
-            ringSprite = RingSprite(r - t / 2, r + t / 2, half);
-            outlineSprite = o > 0 ? RingSprite(r - t / 2 - o, r + t / 2 + o, half) : null;
-            var band = CrosshairLayout.RechargeBand(spec);         // 进度弧：外段宽度的一半不到，紧贴在外段内侧
-            rechargeSprite = band != null ? RingSprite((float)band.Value.Inner, (float)band.Value.Outer, half) : null;
+            var o = (float)CrosshairLayout.CenterOutline(spec);      // 中心点与命中角标的描边（ring：outline；pips：dot.outline）
             rechargeArc = null;
-            ring = UiKit.NewRect(basis, "ring", new Vector2(half * 2, half * 2), Vector2.zero);
+            ring = null;
+            if (spec.IsPips) BuildPipsBase();                          // 横杠与各段在第一帧按分段数建（BuildPipsSegments）
+            else
+            {
+                var r = (float)spec.Size;
+                var t = (float)spec.Thickness;
+                half = (float)CrosshairLayout.RingHalf(spec);
+                ringSprite = RingSprite(r - t / 2, r + t / 2, half);
+                outlineSprite = o > 0 ? RingSprite(r - t / 2 - o, r + t / 2 + o, half) : null;
+                var band = CrosshairLayout.RechargeBand(spec);         // 进度弧：外段宽度的一半不到，紧贴在外段内侧
+                rechargeSprite = band != null ? RingSprite((float)band.Value.Inner, (float)band.Value.Outer, half) : null;
+                ring = UiKit.NewRect(basis, "ring", new Vector2(half * 2, half * 2), Vector2.zero);
+            }
+
             ReadColors();
 
             // 命中角标：四个斜 45° 的短线（原版命中准星的样子），平时透明
@@ -214,9 +223,9 @@ static class ModCrosshair
                 ticks.Add(fore);
             }
 
-            if (spec.Dot > 0)
+            if (CrosshairLayout.DotDiameter(spec) > 0)
             {
-                var d = (float)spec.Dot;
+                var d = (float)CrosshairLayout.DotDiameter(spec);
                 var h = (float)CrosshairLayout.DotHalf(spec);
                 discSprite = RingSprite(-1, d / 2, h);
                 discOutlineSprite = o > 0 ? RingSprite(-1, d / 2 + o, h) : null;
@@ -312,11 +321,17 @@ static class ModCrosshair
 
     static Color ParseOr(string s, Color fallback) => CrosshairModel.TryColor(s, out var c) ? new Color(c.R, c.G, c.B, c.A) : fallback;
 
-    /// <summary>颜色：auto 取玩家在设置里选的原版准星 / 命中颜色（SightPanelManager），读不到用浅黄白 / 红。</summary>
+    /// <summary>颜色：auto 取玩家在设置里选的原版准星 / 命中颜色（SightPanelManager），读不到用浅黄白 / 红。pips 的配色按 CrosshairModel.ResolvePips 解析（缺省是亮青蓝，auto 才看原版）。</summary>
     static void ReadColors()
     {
         var pale = new Color(1f, 0.96f, 0.84f, 1f);
         var red = new Color(1f, 0.25f, 0.2f, 1f);
+        if (spec.IsPips)
+        {
+            ReadPipColors(Vanilla(() => SightPanelManager.GetDefaultColor(), pale), Vanilla(() => SightPanelManager.GetHitColor(), red));
+            return;
+        }
+
         colLit = spec.Color == "auto" ? Vanilla(() => SightPanelManager.GetDefaultColor(), pale) : ParseOr(spec.Color, pale);
         colHit = spec.HitColor == "auto" ? Vanilla(() => SightPanelManager.GetHitColor(), red) : ParseOr(spec.HitColor, red);
         colTrack = ParseOr(spec.EmptyColor, new Color(1, 1, 1, 0.22f));
@@ -736,11 +751,27 @@ static class ModCrosshair
         finally { Gate(show); }
     }
 
-    /// <summary>常驻圆环：充能分段、每段填充、恢复弧、扩散 / 抖动 / 命中 / 空仓反馈（与技能栏同一套数据）。</summary>
-    static void TickRing(bool show)
+    /// <summary>这一帧的充能读数（与技能栏同一套数据）：格数上限（同步值优先）、可用格数、下一格的进度、每格冷却、冷却节点读数、画几段。</summary>
+    readonly struct ChargeRead
     {
-        if (skill == null) return;
+        public readonly int Max, Synced, Left, N;
+        public readonly double Progress, Per;
+        public readonly ChargeClock Clock;
 
+        public ChargeRead(int max, int synced, int left, double progress, double per, ChargeClock clock, int n)
+        {
+            Max = max;
+            Synced = synced;
+            Left = left;
+            Progress = progress;
+            Per = per;
+            Clock = clock;
+            N = n;
+        }
+    }
+
+    static ChargeRead ReadCharge()
+    {
         // 充能：与技能栏同一套数据（格数上限 = SkillInput.MaxCharges 的同一个算法，这里拆开是为了日志里带上同步值）
         var synced = SkillInput.SyncedMaxCover(skill.Sid);
         var max = synced > 0 ? synced : skill.Charges;
@@ -758,35 +789,56 @@ static class ModCrosshair
         }
 
         var (left, progress) = CrosshairModel.ChargeState(clock, per, max);
-        var n = CrosshairModel.SegmentCount(spec, max);
+        return new ChargeRead(max, synced, left, progress, per, clock, CrosshairModel.SegmentCount(spec, max));
+    }
+
+    /// <summary>充能变化：同步值与技能行不一致的提示、可用格数变化的日志；交给反馈状态机（用掉 -> 收缩脉冲、充满 -> 闪光）。返回这一帧用掉 / 充满的段。</summary>
+    static (List<int> Lost, List<int> Gained) TrackCharge(ChargeRead c, double now)
+    {
+        if (c.Synced != lastSynced)
+        {
+            if (c.Synced > 0 && c.Synced != skill.Charges)
+                SkillDiag.Log($"crosshair-max-differs-{c.Synced}-{skill.Charges}", $"crosshair max-charges synced={c.Synced} row={skill.Charges} sid={skill.Sid} (uses synced)", 10);
+            lastSynced = c.Synced;
+        }
+
+        var ch = fx.Charges(c.Left, c.Max, c.N, now);
+        if (c.Left != lastLeft || c.Max != lastMax)
+        {
+            SkillDiag.Log($"crosshair-charge-{c.Left}-{c.Max}", $"crosshair charge sid={skill.Sid} left={c.Left}/{c.Max} next={c.Progress:0.00} per={c.Per:0.00}s rem={c.Clock.Remaining:0.00} " +
+                                                               $"cache={c.Clock.CacheRemaining:0.00}/{c.Clock.CacheSum:0.00} was={(lastLeft < 0 ? "-" : lastLeft + "/" + lastMax)}", 200);
+            lastLeft = c.Left;
+            lastMax = c.Max;
+        }
+
+        return ch;
+    }
+
+    /// <summary>常驻的那一项（与技能栏同一套数据）：ring 画充能分段圆环、恢复弧、扩散；pips 画横杠上的一排段（ModCrosshairPips.cs）。中心点 / 命中 / 抖动两种共用。</summary>
+    static void TickRing(bool show)
+    {
+        if (skill == null) return;
+        var c = ReadCharge();
         var now = Time.time;
+        if (spec.IsPips)
+        {
+            TickPips(show, c, now);
+            return;
+        }
+
+        var n = c.N;
         if (n != builtN)
         {
             BuildSegments(n);
-            SkillDiag.Log($"crosshair-segments-{n}-{max}", $"crosshair segments n={n} max={max} synced={synced} row={skill.Charges} sid={skill.Sid}", 30);
+            SkillDiag.Log($"crosshair-segments-{n}-{c.Max}", $"crosshair segments n={n} max={c.Max} synced={c.Synced} row={skill.Charges} sid={skill.Sid}", 30);
         }
 
-        if (synced != lastSynced)
-        {
-            if (synced > 0 && synced != skill.Charges)
-                SkillDiag.Log($"crosshair-max-differs-{synced}-{skill.Charges}", $"crosshair max-charges synced={synced} row={skill.Charges} sid={skill.Sid} (uses synced)", 10);
-            lastSynced = synced;
-        }
-
-        if (left != lastLeft || max != lastMax)
-        {
-            if (lastLeft >= 0 && left > lastLeft && max == lastMax)
-                for (var g = lastLeft; g < left && g < n; g++) fx.Gained(g, now);
-            SkillDiag.Log($"crosshair-charge-{left}-{max}", $"crosshair charge sid={skill.Sid} left={left}/{max} next={progress:0.00} per={per:0.00}s rem={clock.Remaining:0.00} cache={clock.CacheRemaining:0.00}/{clock.CacheSum:0.00} was={(lastLeft < 0 ? "-" : lastLeft + "/" + lastMax)}", 200);
-            lastLeft = left;
-            lastMax = max;
-        }
-
+        TrackCharge(c, now);
         if (!show) return;
+        var (left, max, progress) = (c.Left, c.Max, c.Progress);
         var f = fx.Sample(now, spec.Empty);
         var fills = CrosshairModel.Fills(n, max, left, progress);
         var warn = (float)f.Warn;
-        var empty = left == 0;
         for (var i = 0; i < segs.Count; i++)
         {
             var s = segs[i];
@@ -817,16 +869,29 @@ static class ModCrosshair
         }
 
         var scale = 1f + (float)(spec.Spread * f.Spread / Math.Max(1.0, spec.Size));
-        var shakeX = (float)f.ShakeX;
-        if (!CrosshairLayout.Finite(scale) || !CrosshairLayout.Finite(shakeX) || !CrosshairLayout.Finite(f.Hit) || !CrosshairLayout.Finite(warn))
+        if (!CrosshairLayout.Finite(scale))
         {
-            anomaly ??= $"ring-fx(scale={scale},shake={shakeX},hit={f.Hit},warn={warn})";
+            anomaly ??= $"ring-fx(scale={scale})";
             scale = 1f;
-            shakeX = 0f;
-            f.Hit = 0;
         }
 
         ring.localScale = new Vector3(scale, scale, 1f);
+        TickCenter(f, left == 0);
+    }
+
+    /// <summary>中心（ring / pips 共用）：空仓抖动（整个准星左右晃）、中心点（打空时变暗、命中时变色放大、警示时偏红）、四个命中角标。</summary>
+    static void TickCenter(CrosshairFrame f, bool empty)
+    {
+        var warn = (float)f.Warn;
+        var shakeX = (float)f.ShakeX;
+        if (!CrosshairLayout.Finite(shakeX) || !CrosshairLayout.Finite(f.Hit) || !CrosshairLayout.Finite(warn))
+        {
+            anomaly ??= $"center-fx(shake={shakeX},hit={f.Hit},warn={warn})";
+            shakeX = 0f;
+            warn = 0f;
+            f.Hit = 0;
+        }
+
         root.anchoredPosition = new Vector2(shakeX, 0f);
         var hit = spec.Hit ? (float)f.Hit : 0f;
         if (dot != null)

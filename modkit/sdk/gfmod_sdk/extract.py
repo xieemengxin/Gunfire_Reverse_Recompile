@@ -440,9 +440,10 @@ def _resource(call, cls, path, lineno):
     }
 
 
-# 形态准星（@mode(crosshair=...)，只有客户端用）：参数、缺省值与范围（与加载器 CrosshairModel 相同）
-_CROSSHAIR_STYLES = ("ring",)
-_CROSSHAIR_EMPTY = ("shake", "flash", "both", "none")
+# 形态准星（@mode(crosshair=...)，只有客户端用）：参数、缺省值与范围（与加载器 CrosshairModel 相同）。
+# 常驻样式、空仓反馈的取值与 pips 样式的整套参数表在规格里（skillspec.CROSSHAIR_* / PIPS_*，加载器读生成的 Spec.Crosshair）；ring 的参数表还在这里
+_CROSSHAIR_STYLES = S.CROSSHAIR_STYLES
+_CROSSHAIR_EMPTY = S.CROSSHAIR_EMPTY
 _CROSSHAIR_MAX_SEGMENTS = 12
 _CROSSHAIR_RANGES = {"size": (8, 80, 22.0), "thickness": (1, 8, 2.0), "gap": (0, 30, 8.0), "dot": (0, 12, 3.0), "outline": (0, 3, 1.0),
                      "spread": (0, 30, 5.0), "recover": (0.02, 1.0, 0.15)}
@@ -477,7 +478,7 @@ def _crosshair(value, mid, keys, path, lineno):
         if extra:
             raise DeclarationError(path, lineno, "%s 分状态的写法只有 default / while，多了 %s" % (where, "、".join(extra)))
         if "default" not in value:
-            raise DeclarationError(path, lineno, "%s 分状态的写法必须有 default（常驻的圆环）" % where)
+            raise DeclarationError(path, lineno, "%s 分状态的写法必须有 default（常驻的圆环 ring / 充能条 pips）" % where)
         out = {"default": _crosshair_ring(value["default"], where + " 的 default", keys, path, lineno)}
         states = value.get("while") or {}
         if not isinstance(states, dict):
@@ -551,9 +552,12 @@ def _crosshair_state(key, value, where, keys, path, lineno):
 
 
 def _crosshair_ring(value, where, keys, path, lineno):
-    """常驻的圆环（旧写法的整个 crosshair，或分状态写法的 default）。"""
+    """常驻的那一项（旧写法的整个 crosshair，或分状态写法的 default）：圆环 ring，或 pips（中心点 + 下方横杠上的一排充能段，
+    整套校验在规格里：skillspec.check_crosshair_pips，运行时与加载器同一份）。"""
     if not isinstance(value, dict):
-        raise DeclarationError(path, lineno, "%s 必须是字典：{\"style\": \"ring\", \"skill\": SID, ...}" % where)
+        raise DeclarationError(path, lineno, "%s 必须是字典：{\"style\": \"ring\" | \"pips\", \"skill\": SID, ...}" % where)
+    if value.get("style") == "pips":
+        return _spec_call(path, lineno, S.check_crosshair_pips, where, value, [b.get("skill") for b in keys.values()])
     known = {"style", "skill", "segments", "hit", "empty"} | set(_CROSSHAIR_RANGES) | set(_CROSSHAIR_COLORS)
     for k in value:
         if k not in known:

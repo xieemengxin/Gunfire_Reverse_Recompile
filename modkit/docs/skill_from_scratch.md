@@ -602,7 +602,7 @@ class FistStance:
 ### 形态准星（`@mode(crosshair=...)`）
 
 形态里换掉原版武器准星（收了枪，原版准星没有意义）：进入形态时隐藏原版准星、显示 mod 准星，退出（含死亡 / 复活 / 换关 / 离开战斗）时还原。只有客户端用：
-`gfmod build` 逐项校验、补齐缺省值后写进 client.json 的 `modes[].crosshair`；运行时的 `@mode` 只收下这个参数（必须是字典），逻辑层不用它。
+`gfmod build` 逐项校验、补齐缺省值后写进 client.json 的 `modes[].crosshair`；运行时的 `@mode` 只收下这个参数（必须是字典；`pips` 样式另按同一份规格校验一遍），逻辑层不用它。
 
 ```python
 @mode(id="fist", enter=9090, keys={"Mouse0": 9091, ...},
@@ -611,7 +611,7 @@ class FistStance:
 
 | 参数 | 缺省 | 含义 |
 |---|---|---|
-| `style` | `"ring"` | 样式。目前只有 `ring`：中心点 + 外圈分成 N 段弧 |
+| `style` | `"ring"` | 样式：`ring` 中心点 + 外圈分成 N 段弧（本表）；`pips` 中心点 + 正下方横杠上的一排充能段（见下「pips 样式」） |
 | `skill` | 必填 | 绑定的技能，必须是这个形态 `keys` 里绑定的技能 |
 | `segments` | `"charges"` | `"charges"` = N 跟随技能**当前**的充能格数（觉醒 / 秘卷改了格数就跟着变）；或 1–12 的固定格数（技能格数更多时多出来的不显示） |
 | `size` / `thickness` | 22 / 2 | 圆环半径 / 线宽（1920x1080 下的像素，随分辨率缩放；8–80 / 1–8） |
@@ -625,6 +625,59 @@ class FistStance:
 | `empty` / `warn_color` | `"both"` / `"#FF5040"` | 没有充能时按键的反馈：`shake` 左右抖动、`flash` 变警示色、`both`、`none` |
 
 颜色写 `"#RRGGBB"` 或 `"#RRGGBBAA"`。
+
+**pips 样式**（`style="pips"`）：中心一个带细描边的小圆点；正下方一条细横杠（两端各一个小圆点）；横杠中间并排 N 段斜切的小段，**每段 = 绑定技能的一格充能**
+（与圆环同一个数据来源：`segments="charges"` 跟随客户端 `GetCD` 的实时读数与同步的 `MaxCover`）。参数分三组（`dot` / `bar` / `pips`，各是一个字典），长度是 1920x1080 画布的单位：
+
+```python
+crosshair={"style": "pips", "skill": 9091, "segments": "charges",
+           "dot": {"size": 6, "outline": 1.0, "color": "#3CD2FF"},
+           "bar": {"length": 256, "thickness": 2.0, "offset": 70, "end_dots": 5, "color": "#BFEFFF73"},
+           "pips": {"shape": "chevron", "width": 26, "height": 10, "spacing": 4, "arc": 5, "outline": 1.0, "glow": 0.6,
+                    "lit": "#3CD2FF", "dim": "#3CD2FF33", "recharge": "#3CD2FFA0"},
+           "hit": True, "empty": "flash"}
+```
+
+| 参数 | 缺省 | 范围 | 含义 |
+|---|---|---|---|
+| `segments` | `"charges"` | 1–8 | 同圆环；pips 最多 8 段（跟随充能格数时夹到 8） |
+| `dot.size` / `dot.outline` | 6 / 1 | 0–16 / 0–3 | 中心点直径（0 = 不画）/ 描边宽度 |
+| `dot.color` | `"#3CD2FF"` | 颜色 / auto | 中心点颜色（亮青蓝） |
+| `bar.length` | 256 | 0–270 | 横杠全长 = 两端圆点的中心距（0 = 不画横杠与端点）；上限是 1080 画布高度的 25% |
+| `bar.thickness` | 2 | 0–6 | 横杠线宽（0 = 只画两端圆点）。横杠分左右两半，从最外一段外沿 + 4 画到端点，不穿过各段 |
+| `bar.offset` | 70 | 16–200 | 横杠在中心下方多远 |
+| `bar.end_dots` | 5 | 0–12 | 两端圆点直径（0 = 不画） |
+| `bar.color` | `"#BFEFFF73"` | 颜色 / auto | 横杠与端点（淡青、半透明） |
+| `pips.shape` | `"chevron"` | `chevron` / `slant` / `rect` | 每段的形状：朝右的箭形（右端尖、左边内凹）/ 向右倾的平行四边形 / 小圆角矩形 |
+| `pips.width` / `pips.height` | 26 / 10 | 4–60 / 2–30 | 每段的宽 / 高 |
+| `pips.spacing` | 4 | 0–40 | 相邻两段的间距 |
+| `pips.arc` | 4 | -20–20 | 弧：最中间比最外两段高多少（按抛物线 arc × (1 − (x / 最外一段的 x)²) 排开，最外两段压在横杠上；负数 = 中间低；1–2 段时都在横杠上） |
+| `pips.outline` | 1 | 0–3 | 各段、横杠与端点的描边宽度 |
+| `pips.glow` | 0.6 | 0–1 | 亮段柔光的强度（0 = 不发光） |
+| `pips.lit` / `pips.dim` / `pips.recharge` | `"#3CD2FF"` / `"#3CD2FF33"` / `"#3CD2FFA0"` | 颜色 / auto | 可用的整发（亮、带柔光）/ 没充好（暗、半透明）/ 正在恢复的下一段的填充 |
+| `hit` / `hit_color` | True / `"auto"` | | 同圆环：命中时中心点闪光放大 + 四个命中角标（紧贴中心点外面） |
+| `empty` / `warn_color` | `"flash"` / `"#FF5040"` | | 没有充能时按键：`flash` 整条（横杠、端点、各段）闪警示色；`shake` / `both` / `none` 同圆环 |
+| `outline_color` | `"#000000A0"` | | 全部描边 |
+
+- **颜色**：缺省是明确的亮青蓝（不看原版准星颜色）；`dot.color`、`bar.color`、`pips.lit / dim / recharge` 写 `"auto"` = 玩家设置里的原版准星颜色的 RGB、不透明度沿用这一项缺省值的
+  （`pips.dim` 写 auto 就是原版颜色 × 0x33 的不透明度）；`hit_color` 的 auto 同圆环（原版命中颜色）。圆环的 `size / gap / spread / recover / color / empty_color` 等不能写在 pips 上（报"没有参数"）。
+- **每段的显示**（`CrosshairModel.PipStates`，与圆环的外段同一规则）：前 `left` 段亮（整发），其余暗；恢复进度只画在**下一个将被点亮的那一段**（第 `left` 段），从左往右填，
+  满了那一段点亮、进度移到下一段；满仓时不画。只看剩几格与进度，与每格恢复时间的具体数值无关（`loader.tests` 按 0.8 / 2.5 / 6 秒连发核对显示相同）。
+- **反馈**（状态机 `CrosshairFx.Charges`：比较前后两帧的可用格数，只认实际读数，不按按键预测）：
+  - 开一枪（可用格数少了）：少掉的那一段——**最右边的亮段**——收缩着暗掉：`ShrinkTime` 0.22 秒内缩小到 1 − 0.35 再弹回（sin 包络），亮度按 (1 − t/T)² 淡到暗；同一帧开始画它的恢复进度；
+  - 充满一格：那一段闪一下（泛白、放大 18%，`PopTime` 0.25 秒）；
+  - 空仓按键：沿用 `empty`（pips 缺省 `flash`：整条闪红 0.3 秒）；
+  - 命中：不变（中心点闪光 + 四个命中角标）；格数上限变了（觉醒 / 秘卷加格）不算开火也不算恢复。
+- **按技能状态切换**照旧：`{"default": pips, "while": {...}}`，倍率数字在中心点之上、箭头在之下（`CrosshairLayout.CenterOuter`：pips 是命中角标的外沿，约 13 单位；横杠在 ≥ 16 单位以下，碰不到），
+  蓄力进度环套在中心点外面；`base` 的 `dim` / `keep` / `hide` 对整个 pips（中心点、横杠、各段）同样生效。
+- **版面**（纯函数 `CrosshairLayout.PipCenter / BarHalf / Plan / PipsFit`，`ModCrosshair` 按 `Plan` 的路径、尺寸、位置建节点）：每段贴图 = 段 + 四周 8 单位（柔光 6 + 抗锯齿），
+  同一张形状贴图（按多边形的有符号距离画，4 倍采样）给底槽 / 亮段 / 恢复填充用，另有向外扩 `outline` 的描边、向外 6 单位平方衰减的柔光。
+  **适配**：整个准星（中心点 / 命中角标、横杠与端点、各段含柔光，按图层框量）不超过**屏幕较短边的 25%**；超了就把横杠与各段（尺寸、位置一起）乘 k 缩小（中心点不缩），k 取放得下的最大值。
+  HUD 画布宽高各占一半匹配，21:9 上单位更大：示例在 16:9 的任何分辨率 k = 1，3440x1440 约 0.87。分辨率变了按新的 k 重摆（不重建），日志 `crosshair pips-fit`。
+  `loader.tests` 在 1280×720、1920×1080、2560×1440、3440×1440、2560×1080、3840×2160、1280×1024、1024×768 下，对示例、参数上限（8 段、段 60×30、间距 40、弧 ±20、横杠 270、端点 12）逐个 N = 1..8 断言。
+- **单一数据源**：pips 的参数表（范围、缺省值、颜色、可写 auto 的项、形状、分组、最多段数、`empty` / `hit` 缺省）在 `skillspec.CROSSHAIR_* / PIPS_*`，
+  SDK 构建（`extract._crosshair` 调 `skillspec.check_crosshair_pips`）、运行时 `@mode`（`_mode.collect` 调同一个函数，写错在逻辑层同样报错）、加载器（`CrosshairModel.CheckPips`，读生成的 `Spec.Crosshair`）同一份；
+  `sdk/tests/test_platform_spec.py` 的 `COPIES` 逐项核对。需要加载器 ≥ 0.4.0（功能表 `modes[].crosshair.style` / `default.style` = `pips`）。
 
 **按技能状态切换**：`crosshair` 也可以写成 `{"default": 上面这种圆环, "while": {"<SID>:aim" | "<SID>:charge": {...}}}`——常驻的是 `default`；按住某个技能时换上对应的那一项，松开 / 取消（含死亡、开界面导致的取消）即回到常驻的
 （写了 `until="land"` / `"end"` 的那一项松开释放后还会保持一段，见下面「松手后保持」）。
@@ -728,6 +781,10 @@ crosshair={"default": {"style": "ring", "skill": 9091, "segments": "charges"},
 - `crosshair charge sid=9091 left=3/4 next=0.25 per=0.80s was=4/4`：每次可用格数变化；
 - `crosshair visible=false reason=panel|cursor|dead|topdown|vanilla-hide|vanilla-canvas-off|vanilla-canvas-inactive mode=fist` / `visible=true`：显隐变化；
 - `crosshair fire sid=…`、`crosshair empty sid=… feedback=both`、`crosshair hit sid=… src=node0|pellets`；`crosshair off mode=fist why=…`；
+- pips：`crosshair built … style=pips … dot=6/1 bar=256x2@70 ends=5 shape=chevron pip=26x10 spacing=4 arc=5 outline=1 glow=0.6 lit=#3CD2FF dim=… recharge=… empty=flash`；
+  `crosshair segments style=pips n=4 max=4 …`；`crosshair pips-fit k=1 screen=2560x1440 n=4 box=355x124px limit=360px`（第一次与 k 变化时；21:9 上 `k=0.871`）；
+  `crosshair pip-lost sid=9091 i=3 left=3/4 (shrink 0.22s)`（开一枪：第 4 段收缩暗掉，紧跟在 `crosshair fire` / `crosshair charge … left=3/4` 之后）、
+  `crosshair pip-gained sid=9091 i=3 left=4/4 (flash 0.25s)`（恢复满一格）；
 - 版面：`crosshair layout why=enter-fist|resize|segments mode=fist screen=2560x1440 canvas=1920x1080 expected=1920x1080 scale=1.333 state=base oversize=0 layers=[base/ring/fill#×4:69x69:on:1.00, …, state_9082_aim:…, weapon_toast/icon:160x53:on:0.00]`
   （每层的屏幕像素尺寸、是否激活、实际不透明度；同一层级只差序号的合成一项）；`crosshair layout-wait screen=… canvas=0x0 expected=…`（画布还没定好，这一帧不画）；
   `crosshair layer-oversize path=… size=…px extent=…px limit=…px`（这一层超过屏幕高度 25%，已隐藏）；`crosshair layout-error what=…`（这一帧算出非有限数，整个准星不画）；

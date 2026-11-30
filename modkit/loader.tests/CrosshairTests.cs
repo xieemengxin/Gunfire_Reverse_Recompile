@@ -162,7 +162,7 @@ static class CrosshairTests
         States(newRoot);
         Layout(newRoot);
         Frames();
-        return failures;
+        return failures + CrosshairPipsTests.Run(newRoot);
     }
 
     // ---- 版面（CrosshairLayout）：尺寸符合声明、建好时只有常驻圆环可见、非当前状态不显示、画布就绪、超尺寸兜底，多种分辨率 ----

@@ -201,6 +201,7 @@ SKILL = "loader/SkillModel.cs"
 SCANNER = "loader/ModScanner.cs"
 MONSTER = "loader/MonsterSkill.cs"
 UIM = "loader/ModUiModel.cs"
+XH = "loader/CrosshairModel.cs"
 PREVIEW = "skills/gfmod-ui/scripts/preview_screen.py"
 
 
@@ -236,7 +237,20 @@ COPIES = [
     ("skill.jump_attack_final", ("cs", "loader/ModSkills.cs", "JumpAttackFinal")),
     ("skill.jump_attack_final", ("py", "runtime/gfmod/_skill.py", "JUMPATTACK_FINAL")),
     ("skill.hosts", ("cs", MONSTER, "Hosts")),
-    ("skill.displacement_kinds", ("cs", "loader/CrosshairModel.cs", "LandKinds")),
+    ("skill.displacement_kinds", ("cs", XH, "LandKinds")),
+    # 形态准星：常驻样式、空仓反馈、pips 样式的参数表（SDK extract / 运行时 _mode 直接用 skillspec；加载器 CrosshairModel 引用 Spec.Crosshair）
+    ("crosshair.styles", ("cs", XH, "Styles")),
+    ("crosshair.styles", lambda: list(__import__("gfmod_sdk.extract", fromlist=["x"])._CROSSHAIR_STYLES)),
+    ("crosshair.empty_modes", ("cs", XH, "EmptyModes")),
+    ("crosshair.empty_modes", lambda: list(__import__("gfmod_sdk.extract", fromlist=["x"])._CROSSHAIR_EMPTY)),
+    ("crosshair.pips_max_segments", ("cs", XH, "PipsMaxSegments")),
+    ("crosshair.pips_shapes", ("cs", XH, "PipShapes")),
+    ("crosshair.pips_groups", ("cs", XH, "PipGroups")),
+    ("crosshair.pips_params", ("cs", XH, "PipParams")),
+    ("crosshair.pips_colors", ("cs", XH, "PipColors")),
+    ("crosshair.pips_auto_colors", ("cs", XH, "PipAutoColors")),
+    ("crosshair.pips_empty", ("cs", XH, "PipsEmpty")),
+    ("crosshair.pips_hit", ("cs", XH, "PipsHit")),
     # 仪表量
     ("gauge.inputs", ("cs", SKILL, "Inputs")),
     ("gauge.max_gauges", ("cs", SKILL, "MaxGauges")),
