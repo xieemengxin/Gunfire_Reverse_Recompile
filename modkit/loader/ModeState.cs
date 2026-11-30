@@ -260,8 +260,9 @@ static class InputGate
             }
             else
             {
-                allow = ModeLogic.VanillaAllowed(action, ModeState.Row(ModeState.Current));
-                src = "mode";
+                var sec = action == "secondary" ? SecondaryKind.Current() : null;      // 右键按当前武器是开镜还是武器技能分别查 aim / weapon_skill
+                allow = ModeLogic.VanillaAllowed(action, ModeState.Row(ModeState.Current), sec);
+                src = sec != null ? "mode:" + sec : "mode";
             }
         }
 

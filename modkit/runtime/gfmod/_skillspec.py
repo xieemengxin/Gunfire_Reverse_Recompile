@@ -16,15 +16,17 @@ KEY_RE = r'^([A-Z]|F([1-9]|1[0-2])|Mouse[3-6]|Keypad[0-9]|Alpha[5-9])$'  # Unity
 # 形态（@mode）与英雄按键覆盖（@hero(keys=...)）可以占用的原版键：吃掉这个键时原版动作不触发（按 fallback 决定技能不可用时是否交还原版）
 OVERRIDE_KEYS = ('Mouse0', 'Mouse1', 'E', 'Q', 'LeftShift', 'F', 'R')
 FALLBACKS = ('swallow', 'vanilla')     # swallow：技能不可用（冷却 / 不能放）时仍吃掉这个键；vanilla：交还原版（如上勾拳冷却时 Shift 照常冲刺）
-# 形态内可禁止的原版操作：名字 -> 逻辑层的 FORBID_* 类型（逻辑层权威：形态期间这些操作的请求被拒），客户端另在输入入口拦截
+# 形态内可禁止的原版操作：名字 -> FORBID_* 类型。两层同一张表：逻辑层登记成形态的禁止规则（权威：形态期间这些操作的请求被拒），
+# 客户端加进 ForbidManager.AddOPForbid（加载器 ModeLogic.ClientForbid 由 platform_spec.json 生成）并另在输入入口拦截。
+# 每项要覆盖原版"谁在查"的全部类型（反编译源码 m_CheckForbid / IsForbid 的实际取值，cs_fight.py:474-509 是类型名）：
 MODE_FORBID = {
     'fire': (1001, 1034),              # FORBID_ATTACK、FORBID_AUTO_ATTACK
     'reload': (1002, 1030),            # FORBID_FILLBULLET、FORBID_AUTO_FILLBULLET
     'switch_weapon': (1004, 1023),     # FORBID_SWITCHWEAPON、FORBID_SWITCHWEAPONATTPF
-    'aim': (1007,),                    # FORBID_OPENSNIPE（开镜 / 右键）
-    'weapon_skill': (1014,),           # FORBID_WEAPONATIVE（武器技能）
+    'aim': (1007,),                    # FORBID_OPENSNIPE：开镜 9999 / 机瞄 9997 的 m_CheckForbid（attack/p9999.py:49、p9997.py:47）与 herostatus.py:56 的开镜判定
+    'weapon_skill': (1014, 1019),      # FORBID_WEAPONATIVE（只有 attack/p9094.py 查）、FORBID_MINOR（右键武器技能：57 个 attack 技能查它，如 attack/p9198.py:337）
     'grenade': (1010,),                # FORBID_THROW
-    'dash': (1033,),                   # FORBID_DASH
+    'dash': (1022, 1033),              # FORBID_UNIONPF（Shift 冲刺 1310 的 m_CheckForbid，careerpf/p1310.py:471）、FORBID_DASH（crowdctrl.py:241 冲刺位移状态）
     'jump': (1011,),                   # FORBID_JUMP
     'drop_weapon': (1025,),            # FORBID_DROPWEAPON
 }

@@ -54,6 +54,16 @@ def test_mode_registered_rule_and_hero_skills(game):
     assert st['modes'] == ['fist']
 
 
+def test_mode_forbid_covers_what_vanilla_checks(game):
+    # 冲刺 1310 查 1022（careerpf/p1310.py:471）、位移状态查 1033；右键武器技能查 1019（attack/p9198.py:337）、p9094 查 1014；开镜只查 1007
+    declare_skill(game, sid=9090, key='X', cooldown=0.5, nodes=[('Wait', 'Timer', {'time': 0.2})])
+    declare_skill(game, sid=9081, key='Z')
+    declare_skill(game, sid=9083, key='V')
+    declare_mode(game, forbid=['dash', 'weapon_skill', 'aim'])
+    apply(game)
+    assert dict(importlib.import_module('cl_forbid').g_Rule2Forbid[19000]) == {1022: 1, 1033: 1, 1014: 1, 1019: 1, 1007: 1}
+
+
 def test_toggle_enter_exit_forbid_and_broadcast(game):
     setup_fist(game)
     apply(game)

@@ -1129,8 +1129,20 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
     Check("原版键 -> 动作 / 键位设置 sid", ModeLogic.ActionOf("Mouse0") == "fire" && ModeLogic.ActionOf("LeftShift") == "unit" && ModeLogic.ActionOf("F") == "interact" && ModeLogic.ActionOf("Z") == null &&
           ModeLogic.SettingSid("E") == 253 && ModeLogic.SettingSid("LeftShift") == 261 && ModeLogic.SettingSid("Z") == 0);
     Check("可绑定的键：原版键 + 额外键", ModeLogic.BindKeyOk("Mouse1") && ModeLogic.BindKeyOk("E") && ModeLogic.BindKeyOk("Z") && !ModeLogic.BindKeyOk("Space") && !ModeLogic.BindKeyOk("W"));
-    Check("形态的客户端禁止类型（冲刺按 1310 的 1022）", string.Join(",", ModeLogic.ForbidTypes(m)) == "1001,1004,1007,1019,1023,1034" &&
-          ModeLogic.ForbidTypes(new ModeRow { Forbid = { "dash" } }).Contains(1022));
+    Check("形态的客户端禁止类型（aim 只有开镜的 1007；冲刺按 1310 的 1022 与位移的 1033；武器技能 1014 / 1019）",
+          string.Join(",", ModeLogic.ForbidTypes(m)) == "1001,1004,1007,1023,1034" &&
+          string.Join(",", ModeLogic.ForbidTypes(new ModeRow { Forbid = { "dash" } })) == "1022,1033" &&
+          string.Join(",", ModeLogic.ForbidTypes(new ModeRow { Forbid = { "weapon_skill" } })) == "1014,1019");
+    Check("右键归类：9999 开镜 / 9997 机瞄 -> aim，其它技能 -> weapon_skill，没有 -> null",
+          ModeLogic.SecondaryOf(9999) == "aim" && ModeLogic.SecondaryOf(9997) == "aim" && ModeLogic.SecondaryOf(9198) == "weapon_skill" && ModeLogic.SecondaryOf(0) == null);
+    {
+        var onlyAim = new ModeRow { Id = "a", Forbid = { "aim" } };
+        var onlySkill = new ModeRow { Id = "s", Forbid = { "weapon_skill" } };
+        Check("右键按当前武器分别查：只禁开镜时武器技能照常、只禁武器技能时开镜照常；不知道时任一禁止即拦",
+              !ModeLogic.VanillaAllowed("secondary", onlyAim, "aim") && ModeLogic.VanillaAllowed("secondary", onlyAim, "weapon_skill") &&
+              ModeLogic.VanillaAllowed("secondary", onlySkill, "aim") && !ModeLogic.VanillaAllowed("secondary", onlySkill, "weapon_skill") &&
+              !ModeLogic.VanillaAllowed("secondary", onlyAim) && !ModeLogic.VanillaAllowed("secondary", onlySkill));
+    }
     var sw = new KeyBind { Skill = 9081 };
     var fb = new KeyBind { Skill = 9083, Fallback = "vanilla" };
     Check("按下的决定：能放 -> 我们放；不能放 -> fallback；只吃掉 -> 吃掉",

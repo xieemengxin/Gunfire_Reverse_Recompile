@@ -473,7 +473,11 @@ class FistStance:
 
 - 状态：本地放出 enter 技能时先切换，逻辑层的广播随后确认（以它为准）；死亡（`HeroCtrlMgr.BeKillView`）、复活（`RelifeViewStart`）、换关（`WarLevelLoadOKView`）、离开战斗（`OutWarClear`）时退出。
 - 客户端禁止：形态内每帧 `ForbidManager.AddOPForbid(HeroID, "gfmod.mode", 类型)`（同一个 key 已有就直接返回；死亡 / 复活 / 离开战斗时游戏会 `ClearAll`，所以要每帧补），退出时 `DelOPForbid`。
-  类型：fire 1001/1034、reload 1002/1030、switch_weapon 1004/1023、aim 1007/1019、weapon_skill 1014/1019、grenade 1010、dash 1022/1033（客户端冲刺 1310 按 FobidType 1022 查）、jump 1011、drop_weapon 1025。
+  类型（与逻辑层同一张表 `_skillspec.MODE_FORBID`，每项覆盖原版"谁在查"的全部类型）：fire 1001/1034、reload 1002/1030、switch_weapon 1004/1023、
+  aim 1007（开镜 9999 / 机瞄 9997 的 `m_CheckForbid`，`attack/p9999.py:49`、`p9997.py:47`；逻辑层开镜判定 `herostatus.py:56`）、
+  weapon_skill 1014/1019（右键武器技能 57 个查 1019 `FORBID_MINOR`，如 `attack/p9198.py:337`；1014 只有 `p9094`）、grenade 1010、
+  dash 1022/1033（冲刺 1310 查 1022 `FORBID_UNIONPF`，`careerpf/p1310.py:471`；1033 是 `crowdctrl.py:241` 冲刺位移状态）、jump 1011、drop_weapon 1025。
+  以前客户端把 1019 同时挂在 aim 下（只禁开镜会连武器技能一起禁），逻辑层 dash 只有 1033、weapon_skill 只有 1014（对冲刺与绝大多数武器技能不生效）；现在两层同值。
   不禁 1013（`FORBID_USECAREERPF`）：mod 技能的表行 FobidType 是 1013，禁了会把自己的技能也挡住。
 - 原版输入的拦截：PC 键盘 / 鼠标都经同一个分发器（`GameManager.LateUpdate → DYInputManager.LateUpdate → DYKeyFun.Update`），在 LateUpdate 里分发，晚于加载器 `SkillTicker.Update`。
   所以按下的那一帧加载器先定好"这一下交给谁"，再由各动作入口的前缀读这个决定（up 沿用同一个决定）：
@@ -481,7 +485,7 @@ class FistStance:
 | 动作 | 前缀拦截的入口（都没有重载） | 原版禁止检查 |
 |---|---|---|
 | 开火（Mouse0） | `WeaponShotBaseLogic.OnFire()` / `OnEndFire()` | 1001（`ShootCanAttack → IsForbidBySkill`） |
-| 右键（开镜 / 武器技能） | `WeaponShotBaseLogic.OnSecondaryDown()` / `OnSecondaryUp()` | 开镜 1007，武器技能多为 1019 |
+| 右键（开镜 / 武器技能） | `WeaponShotBaseLogic.OnSecondaryDown()` / `OnSecondaryUp()` | 开镜 1007，武器技能多为 1019；没有绑定时按当前武器的右键分别查 aim / weapon_skill（见下） |
 | E 主技能 | `PCWarPanelManager.OnStartActiveSkills()` / `OnButtonUpActiveSkills()` | 1013（careerpf 里有 FobidType=0 的行挡不住，所以必须前缀） |
 | Q 投掷 | `PCWarPanelManager.OnThrowGrenadeDown()` / `OnThrowGrenadeUP()` | 1010 |
 | Shift 冲刺 | `PCWarPanelManager.OnStartUnitSkills()` / `OnEndUnitSkills()` | 1022 |
@@ -489,6 +493,9 @@ class FistStance:
 | R 装填 | `UIScript.PCWP_Hotkey_logic.FillBulletSkill()` | 1002 |
 | 切枪（数字键 / 滚轮 / 切上一把） | `HeroAttackCtrl.OnSwitchWeapon(int, bool)` | 1004 |
 
+  右键没有 mod 绑定时：原版 `WeaponShotBaseLogic.OnSecondarySkillDown`（`0x18140a3a0`）取当前武器 `ItemData.ItemSkillInfo[0].SecondaryHitSkill`，等于
+  `HeroAttackCtrl.SightSkillSID = 9999` / `IronSightSkillSID = 9997`（`HeroAttackCtrl..cctor 0x1811d6ec0`）就开镜，否则放武器技能；加载器读同一个字段（`SecondaryKind.cs`），
+  开镜只看 forbid 里有没有 aim、武器技能只看 weapon_skill（`ModeLogic.SecondaryOf / VanillaAllowed`）；读不到时任一禁止即拦。日志 `mode gate … blocked by=mode:aim|mode:weapon_skill`。
   进入形态时还调 `HeroAttackCtrl.ReleaseFire()`（停掉按住的连射）与 `CancelAllSight()`（退出开镜）。
   不要拦 `PCWP_Hotkey_logic.StartActiveSkills / StartUnitSkills / ThrowGrenadeDown / ThrowGrenadeUP`：它们和别的方法共用同一段代码（同一个 RVA），拦了会波及另一个方法。
 - 表现：形态的 `enter / exit` 时间线不依赖技能对象（收枪 / 抬枪直接调 `HeroMotionCtrl.AllDown_MianWeapon / AllUp_MianWeapon`，FOV、顿帧照常；震屏需要技能对象，这里跳过）。

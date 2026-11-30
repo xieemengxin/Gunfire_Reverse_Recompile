@@ -898,13 +898,16 @@ public static class ModeLogic
 
     public static bool BindKeyOk(string key) => Array.IndexOf(OverrideKeys, key) >= 0 || ModScanner.ExtraKeyOk(key);
 
-    /// <summary>形态禁止的原版操作 -> 客户端禁止类型（ForbidManager.AddOPForbid 用；与逻辑层 _skillspec.MODE_FORBID 对应，冲刺在客户端按 1310 的 FobidType 1022 查）。</summary>
+    /// <summary>
+    ///     形态禁止的原版操作 -> 客户端禁止类型（ForbidManager.AddOPForbid 用）：与逻辑层 _skillspec.MODE_FORBID 同一张表（两层都按原版"谁在查"取全：
+    ///     aim = 开镜 9999 / 机瞄 9997 查的 1007；weapon_skill = 右键武器技能查的 1019（FORBID_MINOR）与 1014；dash = 冲刺 1310 查的 1022 与位移状态的 1033）。
+    /// </summary>
     public static readonly Dictionary<string, int[]> ClientForbid = new(StringComparer.Ordinal)
     {
         ["fire"] = new[] { 1001, 1034 },
         ["reload"] = new[] { 1002, 1030 },
         ["switch_weapon"] = new[] { 1004, 1023 },
-        ["aim"] = new[] { 1007, 1019 },
+        ["aim"] = new[] { 1007 },
         ["weapon_skill"] = new[] { 1014, 1019 },
         ["grenade"] = new[] { 1010 },
         ["dash"] = new[] { 1022, 1033 },
@@ -912,7 +915,19 @@ public static class ModeLogic
         ["drop_weapon"] = new[] { 1025 },
     };
 
-    /// <summary>没有绑定时，形态内哪些原版动作被禁：动作 -> 禁止项（任一在 forbid 里就禁）。active（E）/ grenade（Q）在形态内总是禁（那是形态自己的键位）。</summary>
+    /// <summary>
+    ///     原版右键是开镜的技能号：HeroAttackCtrl.SightSkillSID = 9999（开镜）、IronSightSkillSID = 9997（机瞄）（HeroAttackCtrl..cctor 0x1811d6ec0）。
+    ///     WeaponShotBaseLogic.OnSecondarySkillDown（0x18140a3a0）取当前武器 ItemData.ItemSkillInfo[0].SecondaryHitSkill：等于这两个号就 SwitchSight / SwitchIronSight，
+    ///     否则走武器技能（CurWeaponSS.secASObj -> OnSecRepeatingFire，技能自己的 FobidType 多为 1019）。
+    /// </summary>
+    public static readonly int[] SightSkills = { 9999, 9997 };
+
+    /// <summary>当前武器的右键是什么：开镜 -> "aim"；武器技能 -> "weapon_skill"；没有右键技能（0）或读不到 -> null（按两项都查）。</summary>
+    public static string SecondaryOf(int secondaryHitSkill) =>
+        secondaryHitSkill <= 0 ? null : Array.IndexOf(SightSkills, secondaryHitSkill) >= 0 ? "aim" : "weapon_skill";
+
+    /// <summary>没有绑定时，形态内哪些原版动作被禁：动作 -> 禁止项（任一在 forbid 里就禁）。active（E）/ grenade（Q）在形态内总是禁（那是形态自己的键位）。
+    /// secondary（右键）知道当前武器的右键是开镜还是武器技能时只查对应的那一项（<see cref="SecondaryOf" />），不知道时两项都查。</summary>
     static readonly Dictionary<string, string[]> ActionForbids = new(StringComparer.Ordinal)
     {
         ["fire"] = new[] { "fire" },
@@ -951,11 +966,13 @@ public static class ModeLogic
         return row.Crosshair != null ? CrosshairModel.Check(row.Crosshair, row, skills) : null;
     }
 
-    /// <summary>原版动作在没有 mod 绑定时是否放行：不在形态里放行；在形态里按 forbid；E / Q 在形态内总是不放行。</summary>
-    public static bool VanillaAllowed(string action, ModeRow mode)
+    /// <summary>原版动作在没有 mod 绑定时是否放行：不在形态里放行；在形态里按 forbid；E / Q 在形态内总是不放行。
+    /// secondary：右键此刻是开镜还是武器技能（<see cref="SecondaryOf" /> 的结果；null = 不知道，按 aim / weapon_skill 任一禁止即不放行）。</summary>
+    public static bool VanillaAllowed(string action, ModeRow mode, string secondary = null)
     {
         if (mode == null) return true;
         if (action == "active" || action == "grenade") return false;
+        if (action == "secondary" && secondary != null) return !mode.Forbid.Contains(secondary);
         if (!ActionForbids.TryGetValue(action, out var names)) return true;
         foreach (var n in names)
             if (mode.Forbid.Contains(n)) return false;
