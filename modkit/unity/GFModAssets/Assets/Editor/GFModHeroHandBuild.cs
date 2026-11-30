@@ -247,19 +247,32 @@ public static class GFModHeroHandBuild
                 };
             }
             var nm = new Mesh { name = name };
+            if (outV.Length > 65000) nm.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
             nm.vertices = outV; nm.normals = outN; nm.uv = mesh.uv; nm.boneWeights = nbw;
-            nm.subMeshCount = 1;
-            nm.SetTriangles(Enumerable.Range(0, mesh.subMeshCount).SelectMany(k => mesh.GetTriangles(k)).ToArray(), 0);
+            object materialNames;
+            var multiple = r.TryGetValue("materials", out materialNames);
+            nm.subMeshCount = multiple ? mesh.subMeshCount : 1;
+            if (multiple)
+                for (var k = 0; k < mesh.subMeshCount; k++) nm.SetTriangles(mesh.GetTriangles(k), k);
+            else
+                nm.SetTriangles(Enumerable.Range(0, mesh.subMeshCount).SelectMany(k => mesh.GetTriangles(k)).ToArray(), 0);
             nm.bindposes = bones.Select(b => b.worldToLocalMatrix * go.transform.localToWorldMatrix).ToArray();
             nm.RecalculateBounds();
-            nm.RecalculateTangents();
+            nm.tangents = GFModMaterials.ShadingTangents(outV, outN);
             AssetDatabase.CreateAsset(nm, gen + name + ".asset");
             var smr = go.AddComponent<SkinnedMeshRenderer>();
             Material rmat;
             var mname = S(r, "material");
             if (mname == null) rmat = firstMat;
             else if (!mats.TryGetValue(mname, out rmat)) throw new Exception("renderer " + name + " 引用的材质 " + mname + " 不在 materials 里");
-            smr.sharedMesh = nm; smr.bones = bones; smr.rootBone = canon[S(like, "root_bone")]; smr.sharedMaterial = rmat;
+            var rendererMaterials = new[] { rmat };
+            if (multiple)
+            {
+                var names = Lst(materialNames).Select(x => (string)x).ToArray();
+                if (names.Length != nm.subMeshCount) throw new Exception("renderer " + name + " materials count != submesh count");
+                rendererMaterials = names.Select(x => mats[x]).ToArray();
+            }
+            smr.sharedMesh = nm; smr.bones = bones; smr.rootBone = canon[S(like, "root_bone")]; smr.sharedMaterials = rendererMaterials;
             smr.localBounds = new Bounds(Vector3.zero, Vector3.one * 3f);
             smr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             smr.updateWhenOffscreen = false;

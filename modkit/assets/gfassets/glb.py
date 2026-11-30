@@ -231,6 +231,10 @@ def mat_mul(a: Sequence[float], b: Sequence[float]) -> List[float]:
     return [sum(a[i * 4 + k] * b[k * 4 + j] for k in range(4)) for i in range(4) for j in range(4)]
 
 
+def mat_apply_point(m: Sequence[float], v: Sequence[float]) -> List[float]:
+    return [sum(m[r * 4 + c] * v[c] for c in range(3)) + m[r * 4 + 3] for r in range(3)]
+
+
 def mat_inv(m: Sequence[float]) -> List[float]:
     """一般 4x4 求逆（高斯-约当，部分主元）。奇异时抛 GlbError。"""
     a = [list(map(float, m[i * 4:(i + 1) * 4])) + [1.0 if i == j else 0.0 for j in range(4)] for i in range(4)]

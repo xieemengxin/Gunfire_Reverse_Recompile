@@ -199,7 +199,7 @@ Unity.exe -batchmode -nographics -quit -projectPath <GFModAssets> -executeMethod
 | `fps` | clip 采样率 |
 | `fbx`、`skeleton` | FBX 与骨架描述的文件名 |
 | `layer` | 全部节点的层，默认 8 |
-| `renderers[]` | 每块网格：`name`；`bones_like` 指定照抄哪个原版渲染器的骨序、rootBone 和节点变换；`enabled` 是预制体里的默认开关；`material` 用哪个材质（缺省第一个） |
+| `renderers[]` | 每块网格：`name`；`bones_like` 指定照抄哪个原版渲染器的骨序、rootBone 和节点变换；`enabled` 是默认开关；单材质用 `material`（缺省第一个），多材质用 `materials: [名字...]`（与源子网格一一对应，不再压成一个子网格） |
 | `materials[]` | 每个材质：`name`、`shader`（游戏 shader 用替身；mod 自带的写在 `shader_sources` 里）、`textures`（槽 → 文件；数据贴图线性导入，接了 `_EmissionMap` / `_MetallicGlossMap` / `_OcclusionMap` 自动开对应关键字）、`colors`、`floats`、`keywords`、`texture_size`（默认 1024）。旧描述的单个 `material` 照样认 |
 | `shader_sources` | mod 自带 shader 的源文件（与描述同目录）：名字必须是 `GFMod/<mod id>/...`，原样打进包里（不进替身包） |
 | `material_ctrl` | `OutLineInfluence`、`DefaultAlpha` |

@@ -103,6 +103,17 @@ def test_native_and_explicit_override_name_guess():
     assert report["errors"] == [] and report["mapping"]["l_hand"]["source"] == "explicit"
 
 
+def test_view_specific_values_in_one_mapping_table():
+    nodes, paths, _ = humanoid()
+    rig = s.Rig(nodes)
+    mapping = {"l_hand": {"fpp": paths["l_hand"]}, "l_upper_leg": {"fpp": None, "tpp": paths["l_upper_leg"]}}
+    fpp = s.resolve(rig, config(mapping=mapping), "fpp")
+    tpp = s.resolve(rig, config(mapping=mapping), "tpp")
+    assert fpp["errors"] == [] and tpp["errors"] == []
+    assert fpp["mapping"]["l_upper_leg"]["path"] is None
+    assert tpp["mapping"]["l_hand"]["source"] == "preset"
+
+
 def test_non_bone_renderer_name_is_not_an_automatic_candidate():
     nodes, paths, names = humanoid()
     nodes.append({"name": names["r_hand"], "path": names["r_hand"], "parent": "", "position": [0, 0, 0],

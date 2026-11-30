@@ -10,6 +10,9 @@
       "aliases": [
         "hips",
         "pelvis"
+      ],
+      "aim": [
+        "spine"
       ]
     },
     "spine": {
@@ -21,6 +24,10 @@
         "spine",
         "spine1",
         "spine01"
+      ],
+      "aim": [
+        "chest",
+        "neck"
       ]
     },
     "chest": {
@@ -32,6 +39,10 @@
         "chest",
         "spine2",
         "spine02"
+      ],
+      "aim": [
+        "upper_chest",
+        "neck"
       ]
     },
     "upper_chest": {
@@ -41,6 +52,9 @@
         "upperchest",
         "spine3",
         "spine03"
+      ],
+      "aim": [
+        "neck"
       ]
     },
     "neck": {
@@ -52,6 +66,9 @@
         "neck",
         "neck1",
         "neck01"
+      ],
+      "aim": [
+        "head"
       ]
     },
     "head": {
@@ -61,7 +78,8 @@
       ],
       "aliases": [
         "head"
-      ]
+      ],
+      "aim": []
     },
     "l_shoulder": {
       "parent": "upper_chest",
@@ -69,6 +87,9 @@
       "aliases": [
         "clavicle",
         "shoulder"
+      ],
+      "aim": [
+        "l_upper_arm"
       ]
     },
     "l_upper_arm": {
@@ -80,6 +101,9 @@
       "aliases": [
         "upperarm",
         "arm"
+      ],
+      "aim": [
+        "l_lower_arm"
       ]
     },
     "l_lower_arm": {
@@ -91,6 +115,9 @@
       "aliases": [
         "lowerarm",
         "forearm"
+      ],
+      "aim": [
+        "l_hand"
       ]
     },
     "l_hand": {
@@ -102,6 +129,9 @@
       "aliases": [
         "hand",
         "wrist"
+      ],
+      "aim": [
+        "l_middle1"
       ]
     },
     "l_upper_arm_twist": {
@@ -110,6 +140,9 @@
       "aliases": [
         "upperarmtwist",
         "uparmtwist"
+      ],
+      "aim": [
+        "l_lower_arm"
       ]
     },
     "l_lower_arm_twist": {
@@ -118,6 +151,9 @@
       "aliases": [
         "lowerarmtwist",
         "foretwist"
+      ],
+      "aim": [
+        "l_hand"
       ]
     },
     "l_upper_leg": {
@@ -129,6 +165,9 @@
         "upperleg",
         "thigh",
         "upleg"
+      ],
+      "aim": [
+        "l_lower_leg"
       ]
     },
     "l_lower_leg": {
@@ -141,6 +180,9 @@
         "calf",
         "leg",
         "shin"
+      ],
+      "aim": [
+        "l_foot"
       ]
     },
     "l_foot": {
@@ -151,6 +193,9 @@
       "aliases": [
         "foot",
         "ankle"
+      ],
+      "aim": [
+        "l_toes"
       ]
     },
     "l_toes": {
@@ -162,7 +207,8 @@
         "toes",
         "toe",
         "toebase"
-      ]
+      ],
+      "aim": []
     },
     "l_thumb1": {
       "parent": "l_hand",
@@ -171,6 +217,9 @@
       ],
       "aliases": [
         "thumb1"
+      ],
+      "aim": [
+        "l_thumb2"
       ]
     },
     "l_thumb2": {
@@ -180,6 +229,9 @@
       ],
       "aliases": [
         "thumb2"
+      ],
+      "aim": [
+        "l_thumb3"
       ]
     },
     "l_thumb3": {
@@ -189,7 +241,8 @@
       ],
       "aliases": [
         "thumb3"
-      ]
+      ],
+      "aim": []
     },
     "l_index1": {
       "parent": "l_hand",
@@ -198,6 +251,9 @@
       ],
       "aliases": [
         "index1"
+      ],
+      "aim": [
+        "l_index2"
       ]
     },
     "l_index2": {
@@ -207,6 +263,9 @@
       ],
       "aliases": [
         "index2"
+      ],
+      "aim": [
+        "l_index3"
       ]
     },
     "l_index3": {
@@ -216,7 +275,8 @@
       ],
       "aliases": [
         "index3"
-      ]
+      ],
+      "aim": []
     },
     "l_middle1": {
       "parent": "l_hand",
@@ -225,6 +285,9 @@
       ],
       "aliases": [
         "middle1"
+      ],
+      "aim": [
+        "l_middle2"
       ]
     },
     "l_middle2": {
@@ -234,6 +297,9 @@
       ],
       "aliases": [
         "middle2"
+      ],
+      "aim": [
+        "l_middle3"
       ]
     },
     "l_middle3": {
@@ -243,13 +309,17 @@
       ],
       "aliases": [
         "middle3"
-      ]
+      ],
+      "aim": []
     },
     "l_ring1": {
       "parent": "l_hand",
       "required": [],
       "aliases": [
         "ring1"
+      ],
+      "aim": [
+        "l_ring2"
       ]
     },
     "l_ring2": {
@@ -257,6 +327,9 @@
       "required": [],
       "aliases": [
         "ring2"
+      ],
+      "aim": [
+        "l_ring3"
       ]
     },
     "l_ring3": {
@@ -264,7 +337,8 @@
       "required": [],
       "aliases": [
         "ring3"
-      ]
+      ],
+      "aim": []
     },
     "l_little1": {
       "parent": "l_hand",
@@ -272,6 +346,9 @@
       "aliases": [
         "little1",
         "pinky1"
+      ],
+      "aim": [
+        "l_little2"
       ]
     },
     "l_little2": {
@@ -280,6 +357,9 @@
       "aliases": [
         "little2",
         "pinky2"
+      ],
+      "aim": [
+        "l_little3"
       ]
     },
     "l_little3": {
@@ -288,7 +368,8 @@
       "aliases": [
         "little3",
         "pinky3"
-      ]
+      ],
+      "aim": []
     },
     "r_shoulder": {
       "parent": "upper_chest",
@@ -296,6 +377,9 @@
       "aliases": [
         "clavicle",
         "shoulder"
+      ],
+      "aim": [
+        "r_upper_arm"
       ]
     },
     "r_upper_arm": {
@@ -307,6 +391,9 @@
       "aliases": [
         "upperarm",
         "arm"
+      ],
+      "aim": [
+        "r_lower_arm"
       ]
     },
     "r_lower_arm": {
@@ -318,6 +405,9 @@
       "aliases": [
         "lowerarm",
         "forearm"
+      ],
+      "aim": [
+        "r_hand"
       ]
     },
     "r_hand": {
@@ -329,6 +419,9 @@
       "aliases": [
         "hand",
         "wrist"
+      ],
+      "aim": [
+        "r_middle1"
       ]
     },
     "r_upper_arm_twist": {
@@ -337,6 +430,9 @@
       "aliases": [
         "upperarmtwist",
         "uparmtwist"
+      ],
+      "aim": [
+        "r_lower_arm"
       ]
     },
     "r_lower_arm_twist": {
@@ -345,6 +441,9 @@
       "aliases": [
         "lowerarmtwist",
         "foretwist"
+      ],
+      "aim": [
+        "r_hand"
       ]
     },
     "r_upper_leg": {
@@ -356,6 +455,9 @@
         "upperleg",
         "thigh",
         "upleg"
+      ],
+      "aim": [
+        "r_lower_leg"
       ]
     },
     "r_lower_leg": {
@@ -368,6 +470,9 @@
         "calf",
         "leg",
         "shin"
+      ],
+      "aim": [
+        "r_foot"
       ]
     },
     "r_foot": {
@@ -378,6 +483,9 @@
       "aliases": [
         "foot",
         "ankle"
+      ],
+      "aim": [
+        "r_toes"
       ]
     },
     "r_toes": {
@@ -389,7 +497,8 @@
         "toes",
         "toe",
         "toebase"
-      ]
+      ],
+      "aim": []
     },
     "r_thumb1": {
       "parent": "r_hand",
@@ -398,6 +507,9 @@
       ],
       "aliases": [
         "thumb1"
+      ],
+      "aim": [
+        "r_thumb2"
       ]
     },
     "r_thumb2": {
@@ -407,6 +519,9 @@
       ],
       "aliases": [
         "thumb2"
+      ],
+      "aim": [
+        "r_thumb3"
       ]
     },
     "r_thumb3": {
@@ -416,7 +531,8 @@
       ],
       "aliases": [
         "thumb3"
-      ]
+      ],
+      "aim": []
     },
     "r_index1": {
       "parent": "r_hand",
@@ -425,6 +541,9 @@
       ],
       "aliases": [
         "index1"
+      ],
+      "aim": [
+        "r_index2"
       ]
     },
     "r_index2": {
@@ -434,6 +553,9 @@
       ],
       "aliases": [
         "index2"
+      ],
+      "aim": [
+        "r_index3"
       ]
     },
     "r_index3": {
@@ -443,7 +565,8 @@
       ],
       "aliases": [
         "index3"
-      ]
+      ],
+      "aim": []
     },
     "r_middle1": {
       "parent": "r_hand",
@@ -452,6 +575,9 @@
       ],
       "aliases": [
         "middle1"
+      ],
+      "aim": [
+        "r_middle2"
       ]
     },
     "r_middle2": {
@@ -461,6 +587,9 @@
       ],
       "aliases": [
         "middle2"
+      ],
+      "aim": [
+        "r_middle3"
       ]
     },
     "r_middle3": {
@@ -470,13 +599,17 @@
       ],
       "aliases": [
         "middle3"
-      ]
+      ],
+      "aim": []
     },
     "r_ring1": {
       "parent": "r_hand",
       "required": [],
       "aliases": [
         "ring1"
+      ],
+      "aim": [
+        "r_ring2"
       ]
     },
     "r_ring2": {
@@ -484,6 +617,9 @@
       "required": [],
       "aliases": [
         "ring2"
+      ],
+      "aim": [
+        "r_ring3"
       ]
     },
     "r_ring3": {
@@ -491,7 +627,8 @@
       "required": [],
       "aliases": [
         "ring3"
-      ]
+      ],
+      "aim": []
     },
     "r_little1": {
       "parent": "r_hand",
@@ -499,6 +636,9 @@
       "aliases": [
         "little1",
         "pinky1"
+      ],
+      "aim": [
+        "r_little2"
       ]
     },
     "r_little2": {
@@ -507,6 +647,9 @@
       "aliases": [
         "little2",
         "pinky2"
+      ],
+      "aim": [
+        "r_little3"
       ]
     },
     "r_little3": {
@@ -515,7 +658,8 @@
       "aliases": [
         "little3",
         "pinky3"
-      ]
+      ],
+      "aim": []
     }
   },
   "presets": {
@@ -1725,5 +1869,17 @@
       "LeftUpperArm",
       "RightLowerArm"
     ]
+  },
+  "views": [
+    "fpp",
+    "tpp"
+  ],
+  "vrm1_thumb_aliases": {
+    "leftThumbMetacarpal": "l_thumb1",
+    "leftThumbProximal": "l_thumb2",
+    "leftThumbDistal": "l_thumb3",
+    "rightThumbMetacarpal": "r_thumb1",
+    "rightThumbProximal": "r_thumb2",
+    "rightThumbDistal": "r_thumb3"
   }
 }

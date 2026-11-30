@@ -47,6 +47,32 @@ def _vector(value, where):
     return [float(x) for x in value]
 
 
+def source_path(source, where, model_dir=None):
+    if not isinstance(source, str) or not source or "\\" in source or source.startswith("/") or ":" in source \
+            or any(p in ("", ".", "..") for p in source.split("/")):
+        raise SkeletonError("%s 必须是模型目录内的相对文件路径（使用 /）" % where)
+    if model_dir is not None:
+        base = os.path.realpath(model_dir)
+        full = os.path.realpath(os.path.join(base, source))
+        if os.path.commonpath((base, full)) != base:
+            raise SkeletonError("%s 指向模型目录外" % where)
+        if not os.path.isfile(full):
+            raise SkeletonError("%s 文件不存在: %s" % (where, source))
+    return source
+
+
+def _bone_path(path, where):
+    if path is not None and (not isinstance(path, str) or not path or "\\" in path
+                             or any(p in ("", ".", "..") for p in path.split("/"))):
+        raise SkeletonError("%s 必须是骨名、骨架内路径或 null" % where)
+
+
+def map_for_view(mapping, view):
+    """一张角色映射表可给 FPP / TPP 指定不同源骨；没指定该视图时仍走该视图的自动映射。"""
+    return {role: value[view] if isinstance(value, dict) else value for role, value in mapping.items()
+            if not isinstance(value, dict) or view in value}
+
+
 def parse(doc, where="model.json", model_dir=None):
     """解析三个新增源声明段；不写 skeleton 时返回 None。model_dir 给出时核对源文件边界与存在性。
 
@@ -61,24 +87,20 @@ def parse(doc, where="model.json", model_dir=None):
     s = doc["skeleton"]
     sw = where + ".skeleton"
     _object(s, ("source", "preset", "map", "extra_bones"), sw)
-    source = s.get("source")
-    if not isinstance(source, str) or not source or "\\" in source or source.startswith("/") or ":" in source \
-            or any(p in ("", ".", "..") for p in source.split("/")):
-        raise SkeletonError("%s.source 必须是模型目录内的相对文件路径（使用 /）" % sw)
-    if model_dir is not None:
-        base = os.path.realpath(model_dir)
-        full = os.path.realpath(os.path.join(base, source))
-        if os.path.commonpath((base, full)) != base:
-            raise SkeletonError("%s.source 指向模型目录外" % sw)
-        if not os.path.isfile(full):
-            raise SkeletonError("%s.source 文件不存在: %s" % (sw, source))
+    source = source_path(s.get("source"), sw + ".source", model_dir)
     preset = _enum(s.get("preset", "auto"), ["auto"] + list(spec()["presets"]), sw + ".preset")
     mapping = s.get("map", {})
     _object(mapping, spec()["roles"], sw + ".map")
     for role, path in mapping.items():
-        if path is not None and (not isinstance(path, str) or not path or "\\" in path
-                                 or any(p in ("", ".", "..") for p in path.split("/"))):
-            raise SkeletonError("%s.map.%s 必须是骨名、骨架内路径或 null" % (sw, role))
+        rw = sw + ".map." + role
+        if isinstance(path, dict):
+            _object(path, spec()["views"], rw)
+            if not path:
+                raise SkeletonError("%s 至少指定一个 fpp / tpp 值" % rw)
+            for view, value in path.items():
+                _bone_path(value, rw + "." + view)
+        else:
+            _bone_path(path, rw)
     extra = s.get("extra_bones", {"*": "static"})
     if not isinstance(extra, dict) or not all(isinstance(k, str) and k for k in extra):
         raise SkeletonError("%s.extra_bones 必须是 {骨名模式: static / anim}" % sw)
@@ -87,7 +109,7 @@ def parse(doc, where="model.json", model_dir=None):
     out = {"skeleton": {"source": source, "preset": preset, "map": dict(mapping), "extra_bones": dict(extra)}}
     f = doc.get("fpp", {})
     fw = where + ".fpp"
-    _object(f, ("mode", "scale", "ik", "little", "offsets", "retarget_states"), fw)
+    _object(f, ("mode", "scale", "ik", "little", "offsets", "retarget_states", "source", "build"), fw)
     scale = f.get("scale", spec()["fpp"]["scale"])
     if scale != "auto":
         scale = _number(scale, fw + ".scale", positive=True)
@@ -110,9 +132,13 @@ def parse(doc, where="model.json", model_dir=None):
                   "offsets": of, "retarget_states": list(states)}
     t = doc.get("tpp", {})
     tw = where + ".tpp"
-    _object(t, ("mode", "template", "sockets", "feet"), tw)
+    _object(t, ("mode", "template", "sockets", "feet", "source", "build"), tw)
     out["tpp"] = {"mode": _enum(t.get("mode", "template"), spec()["modes"], tw + ".mode"),
                   "template": _enum(t.get("template", "110"), ("110",), tw + ".template"),
                   "sockets": _enum(t.get("sockets", "auto"), ("auto",), tw + ".sockets"),
                   "feet": _enum(t.get("feet", "none"), ("none", "plant"), tw + ".feet")}
+    for view in ("fpp", "tpp"):
+        for field in ("source", "build"):
+            if field in doc.get(view, {}):
+                out[view][field] = source_path(doc[view][field], where + "." + view + "." + field, model_dir)
     return out

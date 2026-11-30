@@ -10,6 +10,8 @@
 
 ## 0. 先读这些
 
+任意源骨架可先用 [通用源模型构建](../../../docs/custom_skeleton.md) 的 `gfmod build-model` 自动改绑（阶段 1，仍输出模板骨）；不必手工逐骨改名。下文是现有模板格式和素材制作流程。
+
 | 文件 | 内容 |
 |---|---|
 | `modkit/docs/hero_from_scratch.md` 第 7–9、12 节 | 模型目录 `model.json`、技能手、第三人称与展示模型、选人界面 |

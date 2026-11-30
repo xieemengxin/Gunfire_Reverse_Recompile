@@ -20,6 +20,7 @@ import zlib
 from typing import Dict, List, Optional, Sequence
 
 from . import animclip
+from .glb import mat_apply_point as mat_apply
 
 ROLES = ("teammate", "body", "show", "show_home", "selecthome")
 TEAMMATE_LAYER = 13
@@ -55,11 +56,6 @@ def mat_trs(p: Sequence[float], q: Sequence[float], s: Sequence[float]) -> List[
             R[1][0] * s[0], R[1][1] * s[1], R[1][2] * s[2], p[1],
             R[2][0] * s[0], R[2][1] * s[1], R[2][2] * s[2], p[2],
             0.0, 0.0, 0.0, 1.0]
-
-
-def mat_apply(m: Sequence[float], v: Sequence[float]) -> List[float]:
-    return [m[0] * v[0] + m[1] * v[1] + m[2] * v[2] + m[3], m[4] * v[0] + m[5] * v[1] + m[6] * v[2] + m[7],
-            m[8] * v[0] + m[9] * v[1] + m[10] * v[2] + m[11]]
 
 
 # ---------------------------------------------------------------- 读包

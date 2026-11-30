@@ -66,7 +66,7 @@ modkit/sdk/gfmod export hand 101 -o <参考目录>
 **网格**（可以和动作在同一个 FBX，也可以是另一个 FBX）
 - 每个渲染器一个网格物体。物体名等于渲染器名，或者在构建描述的 `renderers[].mesh` 里写。
 - 蒙皮只能用该渲染器 `bones_like` 名单里的骨：手臂 17 根，拳套 5 根。用到名单外的骨时报错，并列出允许的骨。
-- 只用一个材质，贴图写在构建描述的 `material.textures` 里。
+- 单材质用 `renderers[].material`；多材质用 `renderers[].materials` 数组，与源子网格对应，贴图在 `materials[].textures`。不支持形态键。
 
 **导出**
 - 可以在 `blender_skeleton.py` 建的场景里调用 `blender_skeleton.export_fbx`：参数固定，会自动加静止 take `0Rest`，并删掉不属于骨架的动作。
@@ -314,7 +314,7 @@ python3 -m gfassets.herobody clips --body <spec>/body.json -o <spec>/clips --ani
 - 都没进游戏看过，只在离线渲染与核对里看过。
 - 技能手：
   - 渲染开关只能按状态设常量（描述里的 `renderers`），不能在动作里逐帧开关；
-  - 网格只支持一个材质，不支持形态键；
+  - 多材质需显式声明 renderer 的 materials 数组；不支持形态键；
   - 外部动作不做数值抽查，只做通用检查。
 - 身体：
   - 只能覆盖现有的 29 个键，不能加新状态、新层（开火后坐、换弹、跳跃、近战攻击层都没有）；

@@ -160,9 +160,10 @@ def resolve(rig, skeleton, usage, native_map=None):
     report = {"format": 1, "usage": usage, "nodes": len(rig.nodes), "bones": sum(n.get("bone", True) for n in rig.nodes), "presets": selected,
               "mapping": {}, "unmapped": [], "errors": [], "notes": [], "arm_lengths": {}, "scale_bake": rig.scaled}
     mapping, errors = report["mapping"], report["errors"]
+    explicit_map = declaration.map_for_view(skeleton["map"], usage)
     for role in SPEC["roles"]:
-        if role in skeleton["map"]:
-            value, origin, confidence = skeleton["map"][role], "explicit", 1.0
+        if role in explicit_map:
+            value, origin, confidence = explicit_map[role], "explicit", 1.0
             candidates = rig.find(value) if value is not None else []
             if value is not None and not candidates:
                 errors.append("skeleton.map.%s 找不到骨: %s" % (role, value))

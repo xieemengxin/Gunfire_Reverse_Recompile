@@ -33,6 +33,17 @@ def test_defaults_and_input_is_not_mutated():
     assert s.parse({"skeleton": {"source": "rig.fbx"}})["fpp"]["mode"] == "template"
 
 
+def test_one_map_can_select_different_view_bones_without_faking_missing_nodes():
+    mapping = {"r_hand": "Wrist_R", "l_upper_leg": {"tpp": "Thigh_L", "fpp": None}, "l_hand": {"fpp": "Hand_L"}}
+    doc = {"skeleton": {"source": "rig.fbx", "map": mapping}}
+    out = s.parse(doc)
+    assert s.map_for_view(out["skeleton"]["map"], "fpp") == {"r_hand": "Wrist_R", "l_upper_leg": None, "l_hand": "Hand_L"}
+    assert s.map_for_view(out["skeleton"]["map"], "tpp") == {"r_hand": "Wrist_R", "l_upper_leg": "Thigh_L"}
+    for bad in ({}, {"first_person": "bone"}, {"fpp": 1}):
+        with pytest.raises(s.SkeletonError, match="skeleton.map.r_hand"):
+            s.parse({"skeleton": {"source": "rig.fbx", "map": {"r_hand": bad}}})
+
+
 @pytest.mark.parametrize("path,value,match", [
     (("skeleton", "preset"), "magic", "skeleton.preset"),
     (("skeleton", "map"), {"right_hand": "x"}, "right_hand"),

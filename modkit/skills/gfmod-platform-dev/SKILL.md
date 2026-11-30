@@ -98,6 +98,8 @@ description: 修改 GFMod 平台本身时使用（不是写 mod）——改加�
 
 ## 测试与验收
 
+改英雄源模型转换时另跑 `python3 modkit/assets/tests/run_skeleton_pipeline.py --out <空目录>`：自有网格、随机骨名、132 / 389 骨输入、真实 Blender / Unity、子网格 / shader / 普通 gfmod build。规格只在 `skeleton_spec.json`；源缩放先烘焙，TPP 按作者段长重建模板，不能只按髋高放大身体。测试图、原始素材图、实机图必须分清，详见 `docs/custom_skeleton.md`。
+
 ```bash
 python3 -m pytest modkit/runtime/tests -q
 (cd modkit/sdk && python3 -m pytest tests -q)
