@@ -29,7 +29,7 @@
 
 两类可以分开换。只换身体不影响手臂，反之亦然。
 
-**不要改** `brawler.py` 里的技能逻辑和 `model.json` 里 `hand.states` 的状态名：技能通过这些状态名驱动手部动作。新手臂必须提供同名的 16 个状态（见第 3 节）。
+**不要改** `brawler.py` 里的技能逻辑和 `model.json` 里 `hand.states` 的状态名：技能通过这些状态名驱动手部动作。新手臂必须提供同名的 16 个状态，可选的 `SlamDive` 可提供也可不提供（见第 3 节）。
 
 ## 2. 换第三人称身体
 
@@ -140,6 +140,15 @@ PYTHONPATH=modkit/assets python3 -m gfassets.matpreview <包> <预制体名> -o 
   工程里材质用同名替身（`Assets/Shaders/Placeholders/`，属性表照抄游戏的）；构建描述 `materials[]` 的 `textures` 放常规 PBR 贴图即可，构建脚本先跑 `gfassets.pbr convert`（见「2.1 材质」），写法见 `README_arms.md`「Unity 构建入口」。
 - 状态机：16 个状态，名字必须和 `model.json` 的 `hand.states` 一致：
   `Hidden`（默认，手在相机后下方，看不见）、`Enter`、`FormIdle`、`CannonFire`、`ChargeStart`、`ChargeLoop`、`Punch`、`Uppercut`、`SlamRaise`、`SlamHold`、`SlamLand`、`UltRise`、`UltHover`、`UltDive`、`UltLand`、`Exit`。各状态时长、是否循环、下一个状态见 `README_arms.md` 的表。每个 clip 要打满 68 根骨，并带渲染器开关曲线（`Hidden` 里拳套关、普通右手开；其余状态相反）。
+- 可选状态（技能里 `hand_anim` 标了 `"optional": True`，不提供就跳过）：
+
+  | 状态 | 谁播 | 循环 | 时长 | 结束后 | 要点 |
+  |---|---|---|---|---|---|
+  | `SlamDive` | 砸地 9082 `Dive` 节点 `start`（扑向落点，`fade` 0.05 s，最长 0.6 s，撞地即停） | 是（首末帧一致） | 一个周期，建议 0.3–0.4 s | 无（一直循环，直到 `Impact` 的 `SlamLand` 0.03 s 淡入） | 双拳朝前下方压住；首帧接 `SlamHold`，任意帧接得上自己的 `SlamLand` 首帧 |
+
+  提供时在本地 `model.json` 的 `hand.states` 里加 `"SlamDive"`（构建只核对生效的技能手包——最后一个文件存在、登记了 `hand` 的——有全部状态，被覆盖的示例手臂不查）；
+  不提供时扑向落点期间保持 `SlamHold`（日志 `hand-anim skip-missing state=SlamDive`）。
+  约定全文：`README_arms.md`「可选状态 SlamDive」、`modkit/docs/hero_animation.md` 1.5 节。
 
 **做法**：现有的 `tools/build_arms.sh` 第 1–2 步是"脚本生成网格和动作"（`arms_mesh.py`、`arms_anim.py`、`arms_blender.py`）。换成外部模型时，替换这两步，第 0 步和第 3–6 步保留：
 
@@ -263,7 +272,8 @@ PYTHONPATH=modkit/assets python3 -m gfassets.matpreview <包> <预制体名> -o 
   动作已经是"按模板骨长"写的：替换模型时手臂骨架必须是模板的（68 根骨、静止关节与 `skeleton.json` 偏差 ≤ 2 mm，构建时核对），网格贴合这副骨架；比例不同的手臂要缩放网格去贴骨架，而不是改骨架。
 - **平台已修**：骨长变化的检查与改回（同第 3 条）。砸地的姿势是示例的设计，没有改（改了要重新在测试机打手臂包）。
 - **改法**：要"用手肘往下砸"，改 `examples/example_brawler/tools/arms_anim.py` 的 `POSES["slam_down"]`（以及 `SlamLand` 的关键帧）：手腕目标的 y 往下（如 -0.6 以下）、z 拉近，
-  拳的朝向 `fist` 朝下，`pole` 控制肘的朝向；或者自己做 `SlamRaise` / `SlamHold` / `SlamLand` 三个动作走 `build_arms.sh --fbx`（只 key 旋转）。改完跑 `build_arms.sh` 重打手臂包，看联系表。
+  拳的朝向 `fist` 朝下，`pole` 控制肘的朝向；或者自己做 `SlamRaise` / `SlamHold` / `SlamLand` 三个动作走 `build_arms.sh --fbx`（只 key 旋转），
+  扑向落点期间要换成往下砸的姿势就再做可选的 `SlamDive`（第 3 节的可选状态表）。改完跑 `build_arms.sh` 重打手臂包，看联系表。
 - **判据**：联系表 `modkit/dev/build/pugilist_arms/sheets/` 里 `SlamLand` 的末段手在画面下方、自上而下；`arms_check.py` 通过（脚本版状态的数值抽查里"SlamLand 自上而下"仍要满足）；
   外部动作构建时没有 `warn: … 改了手臂骨的骨长` 警告。
 

@@ -2,7 +2,7 @@
 
 从零英雄有两套动作：
 
-- 第一人称技能手：16 个状态的 Animator（状态名 = `model.json` 的 `hand.states`），由技能的 `hand_anim` 表现步骤切换；
+- 第一人称技能手：16 个状态的 Animator（状态名 = `model.json` 的 `hand.states`），由技能的 `hand_anim` 表现步骤切换；另可提供技能里标了 `optional` 的可选状态（示例拳师的 `SlamDive`，见 1.5 节）；
 - 第三人称身体：5 个预制体（队友、大厅、结算、主界面、选人）共用一副 Biped 骨架，用 29 个 clip 键（填进 5 个 controller 共 31 处）。
 
 两套都有两种来源，**可以混用**。产物格式一样，Unity 构建、离线核对和联系表都走同一条路：
@@ -155,7 +155,8 @@ build_arms.sh --mesh <网格.fbx> [--build <描述.json>]            # 只换网
 | Punch | 0.35 | 否 | FormIdle | 崩拳 9081 `start`（松开）：先冲刺（6–18 m，32–48 m/s，约 0.13–0.38 s），撞到第一个敌人时 `Punch` 节点出伤害 | 0.08 拳推到最远（snap），保持到 0.16，0.35 回待机。最远帧要早：短冲刺 0.13 s 就命中 |
 | Uppercut | 0.45 | 否 | FormIdle | 冲天拳 9083 `Uppercut` 节点 `start`（同一时刻判定挑飞），之后 0.18 s 升空 | 0.12 拳在低位 → 0.24 勾到最高（snap），保持到 0.30，0.45 回待机 |
 | SlamRaise | 0.25 | 否 | SlamHold | 砸地 9082 `hold`（按住瞄准） | 0.25 双拳举过头顶 |
-| SlamHold | 0.6 | 是 | — | 瞄准与扑向落点期间 | 举拳颤动，首末帧一致 |
+| SlamHold | 0.6 | 是 | — | 瞄准期间（SlamRaise 播完接上）；砸地 `Hop` 节点 `start`（起跳，0.15 s）；没有 SlamDive 时一直保持到落地 | 举拳颤动，首末帧一致 |
+| SlamDive（可选） | 0.3–0.4（建议） | 是 | — | 砸地 `Dive` 节点 `start`（扑向落点，到地 / 撞到敌人或 0.6 s 即停，25 米约 0.55 s），`fade` 0.05 s；一直循环到 `Impact` 的 SlamLand | 双拳朝前下方压住的下砸姿势，首末帧一致；任意一帧都要接得上 SlamLand 的首帧 |
 | SlamLand | 0.35 | 否 | FormIdle | 砸地 `Impact` 节点 `start`（落地当刻判定伤害、挑起） | 0.09 双拳砸到底（落地帧），保持到 0.20，0.35 回待机 |
 | UltRise | 0.5 | 否 | UltHover | 毁天灭地 9084 `Rise` 节点 `start`（升空约 0.4 s） | 0.5 拳套收到右上蓄势 |
 | UltHover | 1.0 | 是 | — | `Aim` 节点（悬停选点，最长 4 s） | 举拳待落，起伏，首末帧一致 |
@@ -168,6 +169,23 @@ build_arms.sh --mesh <网格.fbx> [--build <描述.json>]            # 只换网
 一次性状态播到末帧后，固定按 0.06 s 过渡到"结束后"那一列的状态。所以末帧姿势要接得上下一状态的首帧。
 
 改了状态长度不用改技能：表现层只负责切状态。要改命中时机，改 `brawler.py` 里的节点参数。
+
+#### 可选状态 `SlamDive`（作者自己的手臂提供）
+
+技能里写成 `{"do": "hand_anim", "state": "SlamDive", "fade": 0.05, "optional": True}` 的步骤：状态在 `hand.states` 里就播，不在就跳过（日志 `GFDIAG hand-anim skip-missing state=SlamDive at=skill9082-node1`），
+`gfmod build` 不查。示例自带的手臂（`pugilist_arms.bundle`，16 个状态）**没有**它：扑向落点时技能手保持 SlamHold，落地播 SlamLand，与以前一样。自己的手臂要提供时：
+
+- `model.json` 的 `hand.states` 里加上 `"SlamDive"`；自己的手臂包照常登记在示例手臂之后（`{"file": "arms/<包>.bundle", "optional": true, "prefabs": {"hand": "pugilist_hand"}}`）。
+  `gfmod build` 只按 `hand.states` 核对**生效的**技能手包（最后一个文件存在、登记了 `hand` 的包，加载器同一规则 `HeroModelSpec.Resolve`）的 controller，
+  被它覆盖的示例手臂不查缺状态；自己的手臂包不在时示例手臂生效，就会报 `controller 缺少状态: SlamDive`——这时把 `"SlamDive"` 从 `hand.states` 拿掉。
+- controller：循环状态（`loopTime=1`、首末帧一致），**不设 exit time**、没有"结束后"——一直循环，直到 `Impact` 节点的 `SlamLand` 以 0.03 s 交叉淡入把它切走；
+  进入时从 SlamHold（`Hop` 起跳时切的，或瞄准时 SlamRaise 接上的）以 0.05 s 淡入，所以首帧要接得上 SlamHold。
+- 时长：一个循环周期，建议 0.3–0.4 s。`Dive` 节点最长 0.6 s（`SLAM["dive_time"]`，25 米约 0.55 s），撞到地面 / 敌人即停，所以可能只播一小段——不要把关键姿势放在后半段。
+- 姿势：双拳朝前下方压住、带一点风抖；落地瞬间直接切 SlamLand（脚本版 SlamLand 从双拳举过头顶开始砸，0.09 s 砸到底），所以**自己的 SlamLand 要从 SlamDive 的姿势开始**，
+  否则 0.03 s 内拳头会先弹回头顶。
+- 渲染开关、骨骼与其它可见状态相同（拳套开、普通右手关；68 根骨全打；手臂骨只转不移不缩放）。
+- 外部动作入口：在构建描述的 `controller.states[]` 里加一项 `{"name": "SlamDive", "take": "SlamDive", "loop": true, "next": null, "length": <秒>, "renderers": <与 SlamHold 相同>}`，FBX 里放这个 take；
+  脚本版没有这个状态，`--fill-missing script` 补不上（缺了报"既不在 FBX 里，也没有脚本版"）。
 
 ---
 

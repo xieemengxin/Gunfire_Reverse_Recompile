@@ -343,7 +343,7 @@ class CollapsingFist:
 class GroundSlam:
     m_BaseAttrData = {"Att": 50000}
     m_ForbidRule = 0                                   # 突进期间不加禁止规则
-    show = {"hold": [{"do": "hand_anim", "state": "SlamRaise", "fade": 0.06}]}      # 按住瞄准：双拳举过头顶（接 SlamHold 循环，扑向落点时保持）
+    show = {"hold": [{"do": "hand_anim", "state": "SlamRaise", "fade": 0.06}]}      # 按住瞄准：双拳举过头顶（接 SlamHold 循环；起跳 SlamHold、扑向落点 SlamDive）
 
     class Hop(node.JumpAttack):                        # 短促的弧线起跳（受控突进，不靠重力）；人在空中时直接朝落点
         toward = "mark"
@@ -351,11 +351,15 @@ class GroundSlam:
         speed = SLAM["hop_speed"]
         time = SLAM["hop_time"]
         stop_on_hit = False
+        show = {"start": [{"do": "hand_anim", "state": "SlamHold", "fade": 0.06}]}       # 起跳：双拳举过头顶（瞄准期间手被别的技能动过也拉回来）
 
     class Dive(node.JumpAttack):                       # 高速直扑落点：碰到地面 / 敌人或到点即停
         toward = "mark"
         speed = SLAM["dive_speed"]
         time = SLAM["dive_time"]
+        # 扑向落点：循环的下砸姿势，一直到落地（Impact 的 SlamLand）。可选状态：示例自带的手臂没有它（跳过、保持 SlamHold），
+        # 作者自己的手臂在 model.json 的 hand.states 里列上 SlamDive 就会播（约定见 tools/README_arms.md「可选状态 SlamDive」）
+        show = {"start": [{"do": "hand_anim", "state": "SlamDive", "fade": 0.05, "optional": True}]}
 
     class Impact(node.DirectPos):                      # 落地瞬间：从落点向前铺开的宽扇形 + 落点近身圈，朝突进方向
         shape = "cone"

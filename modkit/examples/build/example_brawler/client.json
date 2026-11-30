@@ -242,7 +242,16 @@
             "when": "after"
           },
           "charge": {},
-          "show": {}
+          "show": {
+            "start": [
+              {
+                "do": "hand_anim",
+                "fade": 0.06,
+                "state": "SlamHold",
+                "delay": 0.0
+              }
+            ]
+          }
         },
         {
           "index": 1,
@@ -262,7 +271,17 @@
             "when": "after"
           },
           "charge": {},
-          "show": {}
+          "show": {
+            "start": [
+              {
+                "do": "hand_anim",
+                "fade": 0.05,
+                "optional": true,
+                "state": "SlamDive",
+                "delay": 0.0
+              }
+            ]
+          }
         },
         {
           "index": 2,

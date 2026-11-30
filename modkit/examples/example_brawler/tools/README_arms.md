@@ -118,6 +118,24 @@ python3 arms_sheet.py design <ref_hand101>/skeleton.json <ref_hand101>/poses.jso
   - 其余状态：拳套 1，普通右手 0。
 - 预制体里拳套渲染器默认关闭，同 Hidden。
 
+### 可选状态 `SlamDive`（示例手臂不带，自己的手臂可以提供）
+
+`brawler.py` 砸地 9082 的 `Dive` 节点（扑向落点）开始时写了 `{"do": "hand_anim", "state": "SlamDive", "fade": 0.05, "optional": True}`。
+本目录生成的手臂只有上表 16 个状态、`model.json` 的 `hand.states` 里也没有它，所以客户端跳过（`GFDIAG hand-anim skip-missing state=SlamDive at=skill9082-node1`），
+扑向落点期间保持 `SlamHold`（`Hop` 起跳时切的），落地播 `SlamLand`。自己的手臂提供它时的约定：
+
+| 项 | 约定 |
+|---|---|
+| 登记 | `model.json` 的 `hand.states` 加 `"SlamDive"`；自己的手臂包登记在示例手臂之后（`optional`）。`gfmod build` 只核对生效的技能手包（最后一个文件存在、登记了 `hand` 的）有全部状态，被覆盖的示例手臂不查 |
+| 谁播 | 砸地 `Dive` 节点 `start`，`fade` 0.05 s，从 `SlamHold` 淡入；`Dive` 最长 0.6 s（25 米约 0.55 s），撞到地面 / 敌人即停 |
+| 循环 | 是（`loopTime=1`，首末帧一致），无 exit time、无"结束后"——一直循环，直到 `Impact` 节点 `start` 的 `SlamLand`（0.03 s 交叉淡入） |
+| 时长 | 一个循环周期，建议 0.3–0.4 s；可能只播一小段，关键姿势放在开头 |
+| 姿势 | 双拳朝前下方压住的下砸姿势；首帧接 `SlamHold`，任意一帧接得上自己的 `SlamLand` 首帧（`SlamLand` 要从这个姿势开始砸，否则拳头会先弹回头顶） |
+| 其它 | 渲染开关同其它可见状态（拳套 1、普通右手 0）；68 根骨全打；手臂骨只转不移不缩放 |
+
+外部动作入口：构建描述 `controller.states[]` 加 `{"name": "SlamDive", "take": "SlamDive", "loop": true, "next": null, "length": <秒>, "renderers": <同 SlamHold>}`，FBX 里放这个 take
+（脚本版没有这个状态，`--fill-missing script` 补不上）。细节见 `modkit/docs/hero_animation.md` 1.5 节。
+
 ## 关键约定（细节见 `modkit/dev/build/research_shell/arm_test/NOTES.md`）
 
 - **坐标**：Unity 点 `(x,y,z)` 对应 Blender `(−x,−z,y)`，这是一个镜像变换，面的顶点顺序要反过来。FBX 导出参数是固定的，见 `blender_skeleton.export_fbx`。
