@@ -64,10 +64,12 @@ class CollapsingFist:
 - `charges=N, interval=秒`：充能（`MaxCover` / `UseInterval`），技能栏右下角显示格数，可以连发。
 - `blocking=True | False | 秒数`（缺省 True：放完前阻塞别的 mod 技能）、`cancel_by=[SID…]`：两层同一规则（客户端按下时判，逻辑层 `CanUse` 复核）。
 - `cost={"rage": "full" | 数}`：花费 `@resource`。
+- **超时**：没收到 End / Halt 时两层在同一时刻收尾——`timeout="auto"`（缺省）= max(节点算出的最长时长 `max_time` + 2, 20) 秒（SDK 写进 client.json；本 mod 觉醒修正往变长算），
+  `timeout=秒数`（[1, 120]）就是它；按住决定时长的武器技能（continuous、不自动发射的 charge）不超时。节点最长超过 120 秒又没写 `timeout=` 时构建报错。细节：skill_from_scratch.md「技能的最长时长与超时」。
 
 ## 表现步骤（`show`）
 
-技能级 `start / end`（`hold / halt / cancel`），节点级 `start / hit / end`；每步可带 `delay`；结束 / 打断 / 超时（20 秒）时加载器恢复现场。全表（参数与实现）在 skill_from_scratch.md「表现步骤」：
+技能级 `start / end`（`hold / halt / cancel`），节点级 `start / hit / end`；每步可带 `delay`；结束 / 打断 / 超时时加载器恢复现场。全表（参数与实现）在 skill_from_scratch.md「表现步骤」：
 `weapon_down` / `weapon_up`（收枪按持有者计数：形态收着枪时技能的 `weapon_up` 不抬，打断时新技能接着收着不抬起再放下）、`camera_shake`、
 `fov`（`until`：施放里 `end`、`hold` 里 `release` / `end`、形态 `enter` 里 `exit`，或秒数；每个 `fov` 一项偏移、栈顶生效，结束只撤自己的）、`effect`（`at = self / end / hits / muzzle`）、`sound`（别名 `sound_hit` …）、`tracer`、`hitstop`、`jump`、
 `hand_anim`（从零英雄的技能手 Animator 状态，状态名必须在英雄 `model.json` 的 `hand.states` 里，构建期核对；`"optional": True` 的可以不在，客户端没有就跳过、日志 `hand-anim skip-missing`）、

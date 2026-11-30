@@ -218,6 +218,7 @@ def _validate(decls):
     _check_crosshair_states(decls)
     _check_resources(decls)
     _check_awakens(decls)
+    _skill_max_times(decls)
     effects.validate(decls, seen["skill"])       # 被动与技能 / 觉醒共用 perform 号命名空间
     _check_monsters(decls)
     for d in decls:
@@ -388,6 +389,8 @@ def _skill_client(d):
            **({"gauges": d["gauges"]} if d.get("gauges") else {}),            # 没写仪表量的技能行保持不变
            "blocking": d["blocking"], "cancel_by": d["cancel_by"], "hold_move_scale": d["hold_move_scale"],
            "forbid_rule": d["forbid_rule"], "show": d["show"],
+           "max_time": d.get("max_time"),                                     # 两层的超时按它算（None = 按住决定时长、不超时；skillspec.skill_timeout）
+           **({"timeout": d["timeout"]} if d.get("timeout") is not None else {}),
            **({"hold_exclusive": d["hold_exclusive"]} if d.get("hold_exclusive", "refuse") != "refuse" else {}),
            "nodes": [dict({"index": n["index"], "name": n["name"], "kind": n["kind"], "params": S.client_node_params(n["params"]), "charge": n["charge"],
                            "show": n["show"]}, **({"args": n["args"]} if n["kind"] == "Custom" else {}))
@@ -806,6 +809,17 @@ def _check_awakens(decls):
     for hero, lst in sorted(per_hero.items()):
         if len(lst) < AWAKEN_HERO_MIN:
             raise DeclarationError(lst[0]["path"], lst[0]["lineno"], "hero %d 只有 %d 个觉醒，至少要 %d 个（金杯一次给 3 个候选）" % (hero, len(lst), AWAKEN_HERO_MIN))
+
+
+def _skill_max_times(decls):
+    """技能的最长时长按本 mod 的觉醒 / 等级被动修正再算一遍（往变长的方向全算上；运行时 _skill.max_time_of 同一函数、同一组修正），超过上限报错。"""
+    mods = [m for d in decls if d["kind"] in ("awaken", "grade") for m in d.get("mods") or ()]
+    for d in decls:
+        if d["kind"] != "skill":
+            continue
+        plain = [(n["name"], n["kind"], n["params"], n["charge"]) for n in d["nodes"]]
+        d["max_time"] = S.skill_max_seconds(d["sid"], plain, d.get("backswing") or 0.0, mods)
+        _spec_call_decl(d, S.check_max_time, "skill %d" % d["sid"], d["max_time"], d.get("timeout"))
 
 
 def _spec_call_decl(d, fn, *args):

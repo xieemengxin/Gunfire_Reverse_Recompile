@@ -280,6 +280,7 @@ def collect(decl):
         fMoveScale = S.check_move_scale('skill %d' % iSID, dMeta.get('hold_move_scale', 1.0))
         bBounds = S.check_bounds_check('skill %d' % iSID, dMeta.get('bounds_check', False))
         dGauges = S.check_gauges('skill %d' % iSID, dMeta.get('gauges'))
+        fTimeout = S.check_timeout('skill %d' % iSID, dMeta.get('timeout', 'auto'))
         sHoldEx = S.check_hold_exclusive('skill %d' % iSID, dMeta.get('hold_exclusive', 'refuse'), bool(bHold) or dAim is not None)
     except S.SpecError as e:
         raise ValueError(str(e))
@@ -309,6 +310,8 @@ def collect(decl):
         S.check_hold_show('skill %d' % iSID, dShow, bool(bHold) or dAim is not None, sHost)
         iRepeat = S.check_monster_nodes('skill %d' % iSID, [(d['name'], d['kind'], d['fixed']) for d in lNodes],
                                         dHostMeta['repeat_from']) if bMonster else None
+        fMaxTime = S.skill_max_seconds(iSID, lPlain, dHostMeta['backswing'])      # 不含觉醒修正；含修正的见 max_time_of
+        S.check_max_time('skill %d' % iSID, fMaxTime, fTimeout)
     except S.SpecError as e:
         raise ValueError(str(e))
     oBase = dAttrs.get('m_BaseAttrData', {})
@@ -322,7 +325,7 @@ def collect(decl):
                     'host': sHost, 'range': dHostMeta['range'], 'interruptible': dHostMeta['interruptible'],
                     'backswing': dHostMeta['backswing'], 'repeat_from': dHostMeta['repeat_from'], 'repeat_index': iRepeat,
                     'bounds_check': bBounds, 'gauges': dGauges or {},
-                    'hold_exclusive': sHoldEx}
+                    'timeout': fTimeout, 'max_time': fMaxTime, 'hold_exclusive': sHoldEx}
     return decl['spec']
 
 
@@ -710,7 +713,39 @@ def _fire_pellets(cls, oSkill, iSID):
 
 # ---- 技能之间的阻塞与打断（@skill(blocking=, cancel_by=)），两层同一规则 ----
 g_Active = {}      # 英雄 ID -> {id(技能对象): (技能 SID, 开始帧, 技能对象)}：本平台 @skill 正在放的
-ACTIVE_MAX_SECONDS = 30.0      # 超过这么久还没收到 End / Halt 的记录当作已失效（技能对象被游戏直接回收的情形）
+# 超过技能的收尾秒数（timeout_of：@skill(timeout=) 或 max(最长时长 + 2, 20)，客户端同一个数）还没收到 End / Halt 的记录当作已失效
+# （技能对象被游戏直接回收的情形）；不超时的技能（None）只按技能对象的状态判断
+
+
+def max_time_of(iSID):
+    """技能最长多久（秒）：与 SDK 写进 client.json 的 max_time 同一函数、同一组修正（本 mod 的 @awaken / @grade，往变长的方向全算上）。
+    None = 时长由按住决定（不超时）。按技能缓存（声明在一轮里不变）。"""
+    dDecl = find_decl(iSID)
+    if dDecl is None:
+        return S.SKILL_TIMEOUT_FLOOR
+    dSpec = collect(dDecl)
+    if 'max_time_mods' not in dSpec:
+        from . import _awaken
+        lMods = []
+        for sKind, fn in (('awaken', _awaken.collect), ('grade', _awaken.collect_grade)):
+            for d in _registry.declarations(sKind):
+                if d.get('mod_id') != dDecl.get('mod_id'):
+                    continue
+                try:
+                    lMods += fn(d).get('mods') or []
+                except Exception:
+                    continue
+        dSpec['max_time_mods'] = S.skill_max_seconds(iSID, [(d['name'], d['kind'], d['fixed'], d['charge']) for d in dSpec['nodes']],
+                                                     dSpec.get('backswing') or 0.0, lMods)
+    return dSpec['max_time_mods']
+
+
+def timeout_of(iSID):
+    """两层的收尾秒数（S.skill_timeout）：None = 不超时。"""
+    dDecl = find_decl(iSID)
+    if dDecl is None:
+        return S.SKILL_TIMEOUT_FLOOR
+    return S.skill_timeout(max_time_of(iSID), collect(dDecl).get('timeout'))
 
 
 def _hero_id(oSkill):
@@ -741,7 +776,7 @@ def blocked_by(iHero, iNewSID, iNow, dSpecOf):
     规则：旧技能在 blocking 窗口内、且新技能不在旧技能的 cancel_by 里 -> 阻塞；同一个充能技能自己连发不算。"""
     dMine = g_Active.get(iHero) or {}
     for iKey, (iOld, iStart, oOld) in sorted(dMine.items()):
-        if _stale(oOld, iStart, iNow):
+        if _stale(oOld, iStart, iNow, iOld):
             dMine.pop(iKey, None)
             continue
         dOld = dSpecOf(iOld)
@@ -757,11 +792,12 @@ def blocked_by(iHero, iNewSID, iNow, dSpecOf):
     return None
 
 
-def _stale(oOld, iStart, iNow):
+def _stale(oOld, iStart, iNow, iSID=None):
     from . import _fx
     if getattr(oOld, 'm_HaltRS', None) or not getattr(oOld, 'm_Base', True):
         return True
-    return iNow - iStart > _fx._frames(ACTIVE_MAX_SECONDS)
+    fTimeout = timeout_of(iSID) if iSID is not None else S.SKILL_TIMEOUT_FLOOR
+    return fTimeout is not None and iNow - iStart > _fx._frames(fTimeout)
 
 
 def _spec_of(iSID):
@@ -1453,7 +1489,7 @@ def build(decl):
             return
         from . import _bounds
         try:
-            _bounds.join(_hero_obj(oSkill), id(oSkill), iSID, ACTIVE_MAX_SECONDS)
+            _bounds.join(_hero_obj(oSkill), id(oSkill), iSID, timeout_of(iSID) or S.SKILL_MAX_SECONDS)
         except Exception:
             _log.write('GFDIAG move bounds-error join sid=%d\n%s' % (iSID, traceback.format_exc()))
 

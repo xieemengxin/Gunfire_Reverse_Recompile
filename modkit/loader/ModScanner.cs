@@ -168,6 +168,9 @@ public sealed class SkillRow
     public double Blocking = -1;                 // 放出后阻塞其它 mod 技能多久（秒；-1 = 直到结束，0 = 不阻塞）
     public double HoldMoveScale = 1;             // 按住蓄力 / 瞄准期间移动速度的倍数（1 = 不减速）
     public string HoldExclusive = HoldRules.Refuse;   // 按住它时再按别的按住类技能：refuse 拒绝 / replace 被新的顶替（PresentOwners.cs HoldRules）
+    public bool HasMaxTime;                      // client.json 写了 max_time（旧构建没有：按 20 秒收尾）
+    public double? MaxTime;                      // SDK 按节点算出的最长时长（秒）；null = 时长由按住决定（不超时，SkillTimeout）
+    public double? Timeout;                      // @skill(timeout=秒数)
     public List<int> CancelBy = new();           // 任何时候都能打断本技能的技能
     public double Interval;                      // 两次使用的最小间隔（秒）
     public int ForbidRule;                       // skillinfo.ForbidRule
@@ -702,6 +705,13 @@ public static class ModScanner
         if (OptNum(k, "blocking") is double bl) row.Blocking = bl;
         if (OptNum(k, "hold_move_scale") is double hm) row.HoldMoveScale = hm;
         row.HoldExclusive = Str(k, "hold_exclusive") ?? HoldRules.Refuse;
+        if (k.TryGetProperty("max_time", out var mt))
+        {
+            row.HasMaxTime = true;
+            row.MaxTime = mt.ValueKind == JsonValueKind.Number ? mt.GetDouble() : null;
+        }
+
+        if (k.TryGetProperty("timeout", out var to) && to.ValueKind == JsonValueKind.Number) row.Timeout = to.GetDouble();
         if (k.TryGetProperty("cancel_by", out var cb) && cb.ValueKind == JsonValueKind.Array)
             foreach (var x in cb.EnumerateArray())
                 if (x.ValueKind == JsonValueKind.Number && x.TryGetInt32(out var xc)) row.CancelBy.Add(xc);

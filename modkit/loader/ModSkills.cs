@@ -403,24 +403,31 @@ static class ModSkills
         }
     }
 
-    /// <summary>每帧：推进延时步骤；超时（结束委托没来）的技能也收尾。</summary>
+    /// <summary>
+    ///     每帧：推进延时步骤；结束委托一直没来的技能按它的收尾秒数收尾（SkillTimeout：timeout= 或 max(max_time + 2, 20)，逻辑层同一个数）；
+    ///     不超时的（按住决定时长的武器技能）跟着技能对象：对象被别的技能占用（SkillID 变了）时收尾。
+    /// </summary>
     public static void Tick(float now)
     {
         if (!showNumDone && Plugin.Active && Rows.Count > 0) EnsureShowNum("tick");
         if (runs.Count == 0) return;
-        List<IntPtr> stale = null;
+        List<(IntPtr Key, string Why)> stale = null;
         foreach (var kv in runs)
         {
-            kv.Value.Tick(now);
-            if (now - kv.Value.Born > 20f) (stale ??= new List<IntPtr>()).Add(kv.Key);
+            var run = kv.Value;
+            run.Tick(now);
+            if (SkillTimeout.Expired(run.TimeoutSeconds, run.Clock, now)) (stale ??= new()).Add((kv.Key, "timeout"));
+            else if (run.TimeoutSeconds == null && run.Gone()) (stale ??= new()).Add((kv.Key, "gone"));
         }
 
         if (stale == null) return;
-        foreach (var k in stale)
+        foreach (var (k, why) in stale)
         {
             var run = runs[k];
             runs.Remove(k);
-            run.Finish("timeout");
+            SkillDiag.Log($"skill-timeout-{run.Row.Sid}-{why}", $"skill {why} sid={run.Row.Sid} after={now - run.Born:0.0}s limit={SkillTimeout.Describe(run.TimeoutSeconds)} " +
+                                                                 $"max_time={(run.Row.HasMaxTime ? run.Row.MaxTime?.ToString("0.##") ?? "held" : "-")} ctrl={run.Ctrl}", 20);
+            run.Finish(why);
         }
     }
 
@@ -441,6 +448,8 @@ sealed partial class SkillRun : IPresentGroup
     public readonly bool Ctrl;
     public double Charge;          // 英雄技能：按住蓄力的比例；kind="charge"：Charge 节点结束时按蓄力等级定下（量化后与逻辑层同值）
     public readonly float Born;
+    public float Clock;            // 超时从这一刻算起：施放开始；怪物技能 repeat_from 每走一遍重新计时
+    public readonly double? TimeoutSeconds;   // 收尾秒数（SkillTimeout）；null = 不超时
     public bool Finished;
 
     readonly List<(float At, SkillStep Step, string Where)> later = new();
@@ -522,8 +531,16 @@ sealed partial class SkillRun : IPresentGroup
         Skill = skill;
         Ctrl = ctrl;
         Charge = charge;
-        Born = Time.time;
+        Born = Clock = Time.time;
+        TimeoutSeconds = SkillTimeout.Seconds(row);
         if (ctrl && !row.IsMonster) Hand = HandAnim.NewCast(row.Sid);
+    }
+
+    /// <summary>不超时的施放：技能对象已经被别的技能拿去用了（SkillID 不再是它）。</summary>
+    public bool Gone()
+    {
+        try { return Skill == null || Skill.SkillID != Row.Sid; }
+        catch { return true; }
     }
 
     public void Start()

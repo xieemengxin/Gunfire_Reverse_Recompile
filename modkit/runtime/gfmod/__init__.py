@@ -116,7 +116,7 @@ node = _skill.NodeApi()
 
 def skill(sid, key=None, name=None, cooldown=None, desc=None, icon=None, hold=False, charge_time=1.0, charges=1, interval=0.0, cost=None, aim=None,
           blocking=True, cancel_by=None, hold_move_scale=1.0, kind='active', category='skill', host='hero', range=None, interruptible=True,
-          backswing=0.0, repeat_from=None, bounds_check=False, gauges=None, hold_exclusive='refuse'):
+          backswing=0.0, repeat_from=None, bounds_check=False, gauges=None, timeout='auto', hold_exclusive='refuse'):
     # 从零实现的主动技能（不克隆原版技能）。sid 取 9001–9999 的空号；key：作为额外技能时的按键（Unity KeyCode 名，不能用 W/A/S/D/E/Q/R/F；
     # 只经 @mode / @hero(keys=...) 绑定的技能可以不写）；name、cooldown 必填；
     # cooldown：冷却秒数（换算成 m_BaseAttrData['ColdTime']，类体可覆盖）；hold=True：按住蓄力、松开释放，charge_time 秒蓄满；
@@ -140,6 +140,8 @@ def skill(sid, key=None, name=None, cooldown=None, desc=None, icon=None, hold=Fa
     #   缺省 False：位移期间跳过（场景盒顶可能只比最高的墙高一点），结束时人不在场景盒内就拉回路径上最后一个在盒内的点。节点也可单独写 bounds_check = True
     # gauges：仪表量 {"名字": {"from": "height" | "charge", "curve": [[x, y], ...]}}：客户端按同一条曲线预测着显示（形态准星读它），
     #   逻辑层结算时 gfmod.gauge(skill, "名字") / cls.gauge(skill, "名字") 算出同一个数（height = 技能放出那一刻的离地高度）
+    # timeout：技能一直没收到 End / Halt 时两层在多少秒后收尾。"auto"（缺省）= max(节点算出的最长时长 + 2, 20)；秒数 = 就在那时（[1, 120]）。
+    #   时长由按住决定的武器技能（continuous、不自动发射的 charge）auto 时不超时，跟着技能对象。节点最长超过 120 秒又没写 timeout= 时报错
     # hold_exclusive：正在按住这个技能（蓄力 / 瞄准）时又按下另一个按住类技能：refuse（缺省）拒绝新的；replace 取消这次按住、换成新的（只有客户端用）
     def deco(cls):
         _registry.declare('skill', _mod_id_of(cls), sid, None, cls,
@@ -147,7 +149,7 @@ def skill(sid, key=None, name=None, cooldown=None, desc=None, icon=None, hold=Fa
                            'charges': charges, 'interval': interval, 'cost': cost, 'aim': aim, 'blocking': blocking, 'cancel_by': cancel_by,
                            'hold_move_scale': hold_move_scale, 'kind': kind, 'category': category, 'host': host, 'range': range,
                            'interruptible': interruptible, 'backswing': backswing, 'repeat_from': repeat_from, 'bounds_check': bounds_check,
-                           'gauges': gauges, 'hold_exclusive': hold_exclusive})
+                           'gauges': gauges, 'timeout': timeout, 'hold_exclusive': hold_exclusive})
         return cls
     return deco
 

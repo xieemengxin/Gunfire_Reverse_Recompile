@@ -112,6 +112,7 @@ sealed partial class SkillRun
         }
 
         monsterPasses++;
+        Clock = Time.time;              // 每走一遍重新计时（max_time 是一遍的时长）
         for (var k = from; k < Row.Nodes.Count; k++) hits.Remove(SkillMath.ChainKey(chain, k));
         SkillDiag.Log($"skill-mrepeat-{Row.Sid}-{monsterPasses}", $"skill monster repeat sid={Row.Sid} from={from}({Row.RepeatFrom}) pass={monsterPasses}/{times}", 10);
         SpawnNode(from, chain);

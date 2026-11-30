@@ -805,6 +805,119 @@ def node_id(index):
     return index << 8
 
 
+# ---- 技能的最长时长与超时（docs/skill_from_scratch.md「技能的最长时长与超时」；客户端 SkillTimeout 同一规则） ----
+# 两层在技能没收到 End / Halt（技能对象被游戏直接回收、包丢了）时都要收尾：客户端结束施放的表现，逻辑层不再让它阻塞别的技能、关掉位移窗口。
+# 收尾的秒数 = @skill(timeout=秒数)；没写（"auto"）时 = max(max_time + SKILL_TIMEOUT_SLACK, SKILL_TIMEOUT_FLOOR)，
+# max_time 由 SDK 按节点算出写进 client.json（逻辑层按同一函数算）：节点链各节点的最长时长相加（怪物技能加 backswing），参数取蓄力区间的上端、
+# W() 绑定按它的 default 估计、本 mod 的觉醒 / 等级被动修正往变长的方向全算上。时长由玩家按住多久决定的技能（continuous 的 Beam、不自动发射的 Charge）
+# max_time 为 None：不超时，跟着技能对象的生命周期（客户端只在技能对象被别的技能占用时收尾）。
+SKILL_TIMEOUT_FLOOR = 20.0      # 秒：旧的固定超时（客户端 20 秒）保留为下限
+SKILL_TIMEOUT_SLACK = 2.0       # 秒：节点走完到 End 回来之间的余量（网络、节点收尾）
+SKILL_MAX_SECONDS = 120.0       # 秒：节点算出的最长时长与 timeout= 的上限（更长的效果用 @state / 形态 / 被动）
+JUMP_FALL_ALLOWANCE = 3.0       # 秒：JumpCrash 过最高点之后下落的时长（地形未知，按 30 米左右的落差留）
+
+
+def check_timeout(where, timeout):
+    """@skill(timeout="auto" | 秒数)：返回 None（auto）或秒数（[1, SKILL_MAX_SECONDS]）。"""
+    if timeout is None or timeout == 'auto':
+        return None
+    if not _is_num(timeout) or not 1.0 <= timeout <= SKILL_MAX_SECONDS:
+        raise SpecError('%s 的 timeout 必须是 "auto" 或 [1, %d] 内的秒数，实际为 %r' % (where, SKILL_MAX_SECONDS, timeout))
+    return float(timeout)
+
+
+def check_max_time(where, max_time, timeout):
+    """节点算出的最长时长超过上限、又没写 timeout= 时报错（写了 timeout= 就在那个时刻收尾，节点没走完也收）。"""
+    if timeout is None and max_time is not None and max_time > SKILL_MAX_SECONDS:
+        raise SpecError('%s 的节点最长要 %.1f 秒（节点参数取上限、含本 mod 觉醒 / 等级被动的修正），超过上限 %d 秒：缩短节点（Timer 的 time × times 等），'
+                        '或写 timeout=秒数（不超过 %d）明确在那个时刻收尾；更长的效果用 @state / 形态' % (where, max_time, SKILL_MAX_SECONDS, SKILL_MAX_SECONDS))
+
+
+def skill_timeout(max_time, timeout=None):
+    """两层的收尾秒数：timeout= 写了秒数就是它；否则 max(max_time + SLACK, FLOOR)；max_time 为 None 返回 None（不超时）。"""
+    if timeout is not None:
+        return float(timeout)
+    if max_time is None:
+        return None
+    return max(float(max_time) + SKILL_TIMEOUT_SLACK, SKILL_TIMEOUT_FLOOR)
+
+
+def _time_param_range(sid, node, name, fixed, charge, mods):
+    """节点参数可能的 [最小, 最大]：蓄力区间 / W() 的范围 / 固定值，再把修正往两个方向各算到头（修正后的值夹到参数范围）。没有这个参数返回 None。"""
+    if name in charge:
+        lo, hi = float(min(charge[name])), float(max(charge[name]))
+    else:
+        v = fixed.get(name)
+        if isinstance(v, dict) and 'w' in v:
+            lo = hi = float(v['default'])         # W()：武器属性构建时不知道，按取不到属性时的值估计（时长受它影响的只有 RayCast 的弹速 / 射程）
+        elif _is_num(v):
+            lo = hi = float(v)
+        else:
+            return None
+    sParam = '%s.%s' % (node, name)
+    lMine = [m for m in mods or () if m.get('target') == 'skill' and m.get('id') == sid and m.get('param') == sParam]
+    if lMine:
+        fAddHi = sum(max(0.0, max(m['add'])) for m in lMine)
+        fAddLo = sum(min(0.0, min(m['add'])) for m in lMine)
+        fMulHi = fMulLo = 1.0
+        for m in lMine:
+            fMulHi *= max(1.0, max(m['mul']))
+            fMulLo *= min(1.0, min(m['mul']))
+        fMin, fMax = lMine[0]['min'], lMine[0]['max']
+        hi = max(hi, min(max(hi * fMulHi + fAddHi, fMin), fMax))
+        lo = min(lo, min(max(lo * fMulLo + fAddLo, fMin), fMax))
+    return lo, hi
+
+
+def node_max_seconds(sid, node, kind, fixed, charge=None, mods=()):
+    """一个节点最长活多久（秒）；时长由玩家按住多久决定（Beam、不自动发射的 Charge）返回 None。"""
+    charge = charge or {}
+
+    def rng(name):
+        return _time_param_range(sid, node, name, fixed, charge, mods)
+
+    def hi(name, default=0.0):
+        r = rng(name)
+        return default if r is None else r[1]
+
+    def lo(name, default=1.0):
+        r = rng(name)
+        return max(0.01, default if r is None else r[0])
+
+    if kind == 'WinkPos':
+        return hi('distance') * max(1.0, hi('air_distance_scale', 1.0)) / (lo('speed', 20.0) * min(1.0, lo('air_speed_scale', 1.0)))
+    if kind == 'JumpAttack':
+        return hi('time', 0.5) * max(1.0, hi('air_distance_scale', 1.0)) / min(1.0, lo('air_speed_scale', 1.0))
+    if kind == 'JumpCrash':
+        return 2.0 * hi('up_speed', 9.0) / GAME_GRAVITY + JUMP_FALL_ALLOWANCE
+    if kind == 'RayCast':
+        return hi('distance', 60.0) / lo('speed', RAY_HITSCAN)
+    if kind == 'Projectile':
+        return hi('fuse', 3.0)
+    if kind in ('Timer', 'Custom'):
+        return hi('time') * (hi('times', 1.0) if kind == 'Timer' else 1.0)
+    if kind == 'MonsterDash':
+        fTime = hi('time', 0.0)
+        return (fTime if fTime > 0 else hi('max_distance', 30.0) / lo('speed', 15.0)) + hi('slide', 0.25)
+    if kind == 'Charge':
+        bModded = any(m.get('id') == sid and m.get('param') == '%s.auto_end' % node for m in mods or ())
+        return hi('interval', 0.1) * hi('max_level', 10.0) if fixed.get('auto_end') and not bModded else None
+    if kind == 'Beam':
+        return None
+    return 0.0
+
+
+def skill_max_seconds(sid, nodes, backswing=0.0, mods=()):
+    """技能最长多久（秒，两位小数）：nodes = [(节点名, 原语, fixed, charge)]（节点依次运行，相加）；有按住决定时长的节点返回 None。
+    mods：觉醒 / 等级被动的修正项（check_mods 的规范形式，只看 target=skill、id=sid 的）。"""
+    fTotal = float(backswing or 0.0)
+    for sName, sKind, dFixed, dCharge in nodes:
+        f = node_max_seconds(sid, sName, sKind, dFixed, dCharge, mods)
+        if f is None:
+            return None
+        fTotal += f
+    return round(fTotal, 2)
+
 
 # ---- 觉醒（@awaken）对技能 / 资源参数的修正：两层同一套规则与公式（客户端 AwakenMath） ----
 # 修正项：{"skill": 技能 SID, "param": "节点名.参数" 或技能级参数, "add": …, "mul": …} 或 {"resource": 资源 id, "param": "gain", …}

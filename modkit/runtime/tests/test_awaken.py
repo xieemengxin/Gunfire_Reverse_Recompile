@@ -279,3 +279,19 @@ def test_sid_clashes(game):
     with pytest.raises(Exception) as e:
         apply(game)
     assert 'already has a grade passive' in str(e.value)
+
+
+def test_max_time_counts_mods_toward_longer(game):
+    # 审计 P0-4：技能的最长时长（两层的超时按它算）把本 mod 的觉醒 / 等级被动修正往变长的方向全算上，与 SDK 写进 client.json 的 max_time 同一个数
+    declare_skill(game, sid=9090, key=None, nodes=[('Wait', 'Timer', {'time': 10.0, 'times': 2})])
+    declare_skill(game, sid=9084, key=None, nodes=[('Wait', 'Timer', {'time': 0.2})])
+    declare_skill(game, sid=9081, key='Z', cooldown=6.0, nodes=[('Dash', 'WinkPos', {'distance': 12.0, 'speed': 20.0})])
+    declare_scratch(game)
+    declare_awaken(game, mods=[{'skill': 9090, 'param': 'Wait.time', 'mul': [1.2, 1.5, 2.0]},
+                               {'skill': 9081, 'param': 'Dash.speed', 'mul': 0.5}])
+    declare_grade(game, mods=[{'skill': 9090, 'param': 'Wait.times', 'add': 1}])
+    declare_awaken(game, sid=18502, mod='other', mods=[{'skill': 9090, 'param': 'Wait.time', 'add': 25}])   # 别的 mod 的觉醒不算（SDK 看不到它）
+    apply(game)
+    sk = importlib.import_module('gfmod._skill')
+    assert sk.max_time_of(9090) == 60.0 and sk.timeout_of(9090) == 62.0      # 10 × 2（满级 mul）× (2 + 1)
+    assert sk.max_time_of(9081) == 1.2 and sk.timeout_of(9081) == 20.0       # 12 / (20 × 0.5)

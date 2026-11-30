@@ -81,6 +81,7 @@
           }
         ]
       },
+      "max_time": 1.6,
       "nodes": [
         {
           "index": 0,
@@ -210,6 +211,7 @@
       "hold_move_scale": 1.0,
       "forbid_rule": 0,
       "show": {},
+      "max_time": 3.9,
       "nodes": [
         {
           "index": 0,
@@ -375,6 +377,7 @@
       "hold_move_scale": 1.0,
       "forbid_rule": 0,
       "show": {},
+      "max_time": 3.57,
       "nodes": [
         {
           "index": 0,

@@ -17,7 +17,6 @@
 from . import _log
 
 DISPLACEMENT_KINDS = ('WinkPos', 'JumpAttack', 'JumpCrash')   # 与 _skillspec.DISPLACEMENT_KINDS 同值
-OWNER_MAX_SECONDS = 30.0      # 技能一直没收到 End / Halt（对象被游戏直接回收）时，窗口最长保留多久（同 _skill.ACTIVE_MAX_SECONDS）
 PUSH_GRACE_SECONDS = 1.0      # fx.launch / knockback：被推时长之外再留多久（推动结束 CPushStatus.OnExit 时正常关）
 ACK_MAX_SECONDS = 3.0         # 拉回后等客户端回 MoveBack 的最长时间：期间 C2GSMove 的出盒检查仍放过（这些包本来就被丢掉，cl_movectrl clientctrl.py:615）
 RESTORE_MARGIN = 0.25         # 拉回点比盒边界再往回多少米（下一包接着往外走一点也不会立刻被拒）

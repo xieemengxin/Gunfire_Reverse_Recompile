@@ -7,7 +7,7 @@
   <ItemGroup><Compile Include="../loader/MaterialRules.cs" /><EmbeddedResource Include="../sdk/gfmod_sdk/data/material_rules.json" LogicalName="material_rules.json" /></ItemGroup>
   <ItemGroup><Compile Include="../loader/LoaderCompat.cs" /></ItemGroup>
   <ItemGroup><Compile Include="../loader/CrosshairModel.cs" /></ItemGroup>
-  <ItemGroup><Compile Include="../loader/Owned.cs" /><Compile Include="../loader/HandAnimModel.cs" /><Compile Include="../loader/PresentOwners.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../loader/Owned.cs" /><Compile Include="../loader/HandAnimModel.cs" /><Compile Include="../loader/PresentOwners.cs" /><Compile Include="../loader/SkillTimeout.cs" /></ItemGroup>
   <ItemGroup><Compile Include="../loader/HitEffectsModel.cs" /></ItemGroup>
   <ItemGroup><Compile Include="../loader/ModUiModel.cs" /></ItemGroup>
   <!-- mod 的 C# 插件：纯核心 + 公共接口 + 测试插件程序集（plugins/ 下各自是独立工程，只构建不引用：测试把 dll 拷进临时 mod 目录的 csharp/） -->

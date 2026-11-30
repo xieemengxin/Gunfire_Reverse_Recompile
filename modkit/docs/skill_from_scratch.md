@@ -249,7 +249,7 @@ class GroundSlam:
 平台的处理（运行时 `_bounds.py`）：
 - **受控位移窗口**：@skill 里有位移节点（`WinkPos` / `JumpAttack` / `JumpCrash`，`_skillspec.DISPLACEMENT_KINDS`）时，施放开始就登记；第一个位移节点开始时放过，同一技能后面的节点（如终结技的悬停 `Timer`）保持；技能 End / Halt（含死亡 `HaltAllCasting('Die')`、换场景）时注销。fx.launch / knockback 打英雄时也登记（在 `PushHeroVictim` 之前），`CPushStatus.OnExit`（落地 / 被停）时注销。
 - 放过的方式：逻辑层处理这个英雄的移动时（`CheckMoveAttr`、`C2GSMove`、`CPushStatus.ServerUpdate` 三个入口），两个盒判断（`CLFrameGame.Scene_IsSafePos`——原生方法，包在 Python 子类上——与 `CVirtualScene.ValidWarningPos`）真实答案是"出盒"时改答"在盒内"。其它判断照旧：`startfail`、`dashtime`、`noclient`、空气墙（`Scene_Walk` 的挡人掩码）。普通移动、原版技能、窗口外照常检查。
-- **不会真的离开地图**：窗口没有来源了，下一帧收尾（这一帧里新技能加入就接着用同一个窗口：空中衔接崩拳不拉回；新技能在 `_interrupt_others` 之前登记）。人在盒内 → 结束；不在 → 拉回到路径上最后一个在盒内的点：每帧（`UpdateCtrlFrame` 之后）记下最后一个盒内点与它之后第一个盒外点，在两点间二分出盒边界，再沿来路往回 0.25 米。写法同原版 invalidpos：`Stop` + `WalkTo` + `Stop`（客户端经 `GS2CMapBackCtrl` 拉到新位置）；回 `MoveBack` 之前路上的旧包（起点还在盒外）被移动控制丢掉，`C2GSMove` 的出盒检查对它们放过，不会送回出生点。技能对象 30 秒没有 End / Halt（被游戏直接回收）、推动超时时窗口过期，按同样规则收尾。
+- **不会真的离开地图**：窗口没有来源了，下一帧收尾（这一帧里新技能加入就接着用同一个窗口：空中衔接崩拳不拉回；新技能在 `_interrupt_others` 之前登记）。人在盒内 → 结束；不在 → 拉回到路径上最后一个在盒内的点：每帧（`UpdateCtrlFrame` 之后）记下最后一个盒内点与它之后第一个盒外点，在两点间二分出盒边界，再沿来路往回 0.25 米。写法同原版 invalidpos：`Stop` + `WalkTo` + `Stop`（客户端经 `GS2CMapBackCtrl` 拉到新位置）；回 `MoveBack` 之前路上的旧包（起点还在盒外）被移动控制丢掉，`C2GSMove` 的出盒检查对它们放过，不会送回出生点。技能对象过了它的收尾秒数（「技能的最长时长与超时」，与客户端同一个数）没有 End / Halt（被游戏直接回收）、推动超时时窗口过期，按同样规则收尾。
 - `bounds_check=True`（`@skill(bounds_check=True)` 或节点类属性 `bounds_check = True`）恢复检查：技能级 = 这个技能不开窗口；节点级 = 这个节点期间不放过（位移节点不打开窗口；其它节点写了就关上），fx.launch / knockback 在这个节点的回调里打英雄也照常检查。只在逻辑层用，不写进 `client.json`。
 - 日志：`GFDIAG move bounds-skip sid=… node=… player=… check=IsSafePos|ValidWarningPos pos=… disp=… top=<盒顶>`（每个窗口一条）、`GFDIAG move bounds-restore player=… sid=… node=… why=end|halt:<原因>|push-end|stale from=… to=… top=…`、窗口里放过过但落在盒内时 `GFDIAG move bounds-end … safe=True`；找不到盒内点时 `bounds-restore-fail`。`GFDIAG move reject … safe=` 记的是真实答案。
 
@@ -293,7 +293,7 @@ class GroundSlam:
 音效别名（事件所在的音效包按 `StreamingAssets/wwise/*.pck` 解析核对过）：`sound_hit` = `commoneffect/WeaponHit_Common_Body_1p`、`sound_hit_rock` = `…RockBody_1p`、`sound_headshot` = `commoneffect/HitHeadSound1`、`sound_shotgun` = `ShotgunCasterSound1`（war 包）、`sound_explosion` = `HeroSkill_1302_Explode_1p`（太子 205 的职业技，hero 包）、`sound_slam` = `HeroSkill_1410_Explode`（205 的投掷）、`sound_shot` = `Weapon_1202_1p_Shot`（205 的初始枪；它的 AkEvent 只有 `Restart` 触发，不会自己响，靠上面的保底 Post）。
 原来的 `ExploseSound1` 是手雷表 `grenadeeffectsdata` 1–4 号（旧手雷）的 `BoomSound`，事件在 war 包里也存在；实机无声的原因静态没能完全定下来，最可能的两条：① `CreateObjectAsync` 第一次加载某个资源走异步，先返回一个没有 `AkEvent` 的空占位物体；② 从对象池克隆出来的物体 `Start()` 早已跑过，"Start" 触发不会再来（`AkTriggerHandler.Start` → `SoundEffectManager.AddTrigger` → LateUpdate 里 `ExecTrigger`）。保底 Post 两种都覆盖，`sound result` 那行会说明是哪一种。节点的 `hit` 时间线每个节点只执行一次（第一次命中时），一拳打中五只怪也只震一次屏。
 
-技能结束、被打断或超时（20 秒）时，加载器会恢复现场：
+技能结束、被打断或超时（见下文「技能的最长时长与超时」）时，加载器会恢复现场：
 
 - 执行 `end` 时间线；
 - 还没到点的延时步骤也执行掉；
@@ -342,6 +342,24 @@ class GroundSlam:
 - **平台自动做的只有两件事**：死亡 / 复活 / 换关（形态被清掉）时换底并直接回到 `hand.default`（不淡入，`reset-<原因>`，之前的施放的收尾一律让路）；以及技能没写 `halt` / `cancel` 时的上述缺省复位。
   形态进出没写 `hand_anim` 时切到 `form_idle` / `default` 属于形态的时间线（`mode-enter|exit-auto`）。
 - 日志：`GFDIAG hand-anim play … owner=…`（每次切状态的拥有者）、`adopt`、`settle-skip`、`close-by-mod at=skill9083-halt owner=… steps=N`（mod 接管收尾，`steps=0` 即空列表）、`skip-missing`。
+
+#### 技能的最长时长与超时
+
+技能一直没收到 End / Halt（技能对象被游戏直接回收、包丢了）时，两层都要自己收尾：客户端结束这次施放的表现（`skill finish … why=timeout`），
+逻辑层不再让它阻塞别的技能（`blocked_by` 的记录失效）、关掉它的位移窗口（`_bounds`）。审计 P0-4：以前客户端写死 20 秒（`ModSkills.Tick`）、逻辑层写死 30 秒（`ACTIVE_MAX_SECONDS`），
+而规格允许 Timer 30 秒 × 100 次、16 个节点——20 秒时客户端单方面收尾、逻辑层还在跑，按住超过 20 秒的持续光束被客户端切断。现在两层同一个数：
+
+- **收尾秒数** = `@skill(timeout=秒数)`（[1, 120]）；没写（`timeout="auto"`，缺省）= `max(max_time + 2, 20)`。客户端 `SkillTimeout.Seconds`、逻辑层 `_skill.timeout_of` 都按 `_skillspec.skill_timeout`，常量 `SKILL_TIMEOUT_FLOOR / SLACK / SKILL_MAX_SECONDS` 两边同值（loader.tests 核对）。
+- **`max_time`** 由 SDK 按节点算出写进 client.json（逻辑层按同一函数 `skill_max_seconds` 算）：节点依次运行，各节点最长时长相加（怪物技能再加 `backswing`）。
+  参数取上限：蓄力区间取最大端，`W()` 绑定按它的 `default`（武器属性构建时不知道），本 mod 的 `@awaken` / `@grade` 修正往变长的方向全算上（加的取正、乘的取 > 1，夹到参数范围）。
+  各原语：`Timer` = `time × times`、`Custom` = `time`、`Projectile` = `fuse`、`WinkPos` = 距离 / 速度（空中倍率取变长的一侧）、`JumpAttack` = `time`（同上）、`RayCast` = 射程 / 弹速、
+  `JumpCrash` = `2 × up_speed / 18 + 3`（下落按 30 米左右的落差留）、`MonsterDash` = `time` 或 `max_distance / speed`，再加 `slide`、`DirectPos` = 0；
+  `Charge` 写了 `auto_end=True`（且没有觉醒改它）= `interval × max_level`。
+- **按住决定时长**的技能（`kind="continuous"` 的 `Beam`、没写 `auto_end` 的 `Charge`）`max_time` 为 `null`：不超时，跟着技能对象——客户端只在技能对象被别的技能拿去用了（`SkillID` 变了）时收尾（`why=gone`）。
+- **上限**：节点算出的最长时长超过 120 秒又没写 `timeout=` 时，构建（与运行时登记）报错——缩短节点，或写 `timeout=秒数` 明确在那个时刻收尾（节点没走完也收）；更长的效果用 `@state` / 形态 / 被动。
+- 怪物技能 `repeat_from`：`max_time` 是一遍的时长，客户端每走一遍重新计时。旧的 client.json（没有 `max_time`）按 20 秒。
+- 日志：客户端 `GFDIAG skill timeout sid=… after=… limit=…s max_time=…|held ctrl=…`（之后照常 `skill finish … why=timeout`）、`skill gone sid=… limit=none …`；
+  逻辑层没有单独的日志——过期的记录在下一次 `CanUse` 时不再阻塞（`skill logic refuse … blocked-by` 不再出现）。
 
 #### 表现的持有者（FOV、按住减速、收枪、原版准星、落点预览）
 
@@ -647,7 +665,7 @@ crosshair={"default": {"style": "ring", "skill": 9091, "segments": "charges"},
     | 打断（`m_SkillHalt`、被新技能打断） | `halt` |
     | 自己死亡（`playerProp.Dead`，每帧看；死亡时技能被打断记 `halt`、形态随之退出记 `off`，哪个先到记哪个） | `dead` |
     | 又按住了 `while` 里有声明的技能（同一技能再按住也算：换回实时的数） | `other-hold` |
-    | 超时（技能 20 秒没结束）/ 退出形态（含死亡、换关、离开战斗时的自动退出） | `timeout` / `off` |
+    | 超时（技能过了收尾秒数没结束，见「技能的最长时长与超时」）/ 退出形态（含死亡、换关、离开战斗时的自动退出） | `timeout` / `off` |
     | 松开后 `InitSkill` 被拒（冷却 / 禁止）/ 放出了却没建起施放 | `refused` / `no-run` |
 
     保持按**施放对象**认：`InitSkill` 同步执行技能委托时建起本机施放（`ModSkills.OnAction`，节点开始之前），保持就归属到它；别的施放（旧的同号施放）的节点 / 结束不影响。
@@ -848,7 +866,7 @@ interop 程序集是按 Unity 的完整托管库生成的，游戏打包时裁�
 | E4-3 命中 | 客户端 `skill node hit sid=9081 node=0 victim=<怪物 ID>`；逻辑层 `GFDIAG skill logic Hit sid=9081 node=0 victim=<同一 ID>` | 怪掉血、被推开、硬直即成功。只有客户端那行而逻辑层没有：受击者没通过 `CheckVictimState` |
 | E4-3 冲刺不被拉回 | 冲刺之后没有被拉回，日志里没有逻辑层 `no dash data` | 被拉回原地：两层速度不一致，或者 `DashCtrlCheck` 没登记 |
 | 位移出场景盒 | 逻辑层 `GFDIAG move bounds-skip sid=… node=… check=… top=…`（每个窗口一条）；结束时 `bounds-restore … why= from= to=` 或 `bounds-end … safe=True` | 飞出盒顶没有 reject / halt 即成功；结束后人在盒内。还有 `move reject … safe=False` 且同一时刻没有 bounds-skip：那段位移不在窗口里（节点或技能写了 `bounds_check=True`，或位移不是 @skill 的位移节点）。见「位移被拉回」 |
-| E4-4 结束与冷却 | `skill node end …`；`skill finish sid=9081 why=end ctrl=True`；技能栏出现读秒 | `why=halt`：被打断。`why=timeout`：结束委托没来。技能栏不读秒：冷却包没到，或 `GetCD` 用的键不对 |
+| E4-4 结束与冷却 | `skill node end …`；`skill finish sid=9081 why=end ctrl=True`；技能栏出现读秒 | `why=halt`：被打断。`why=timeout`：结束委托没来（前面有 `skill timeout sid=… after=… limit=…`）。技能栏不读秒：冷却包没到，或 `GetCD` 用的键不对 |
 | 击飞 | 逻辑层 `GFDIAG launch start victim=… height=3.50 time=1.00 stun_frames=29`，或 `GFDIAG launch skip victim=… reason=<原因>`；客户端 `GFDIAG launch start obj=… name=… children=N colliders=M skipped=[…]` → `launch land` | 怪抛起再落下、浮空时还能被打中即成功。只有逻辑层那行：客户端没收到包，或拦截失败（日志里会出现 Unity 的 "Parameter 'gfmod:launch…' does not exist" 警告）。`colliders=0`：命中碰撞体不在子节点下 |
 | 冲天拳起跳 | `skill step sid=9083 at=skill do=jump` | 没跳起来：`OnStartJump` 被 `canOP` 或 `JumpNums` 拦下，可以把 `jump` 改成延时一帧再试 |
 

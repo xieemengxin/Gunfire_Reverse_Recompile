@@ -38,7 +38,7 @@ _LEVEL_PARAMS = ("id", "map", "rooms", "layer", "slot", "weight", "exclusive", "
 _GAME_MAP_PARAMS = ("id", "dir")
 _SKILL_PARAMS = ("sid", "key", "name", "cooldown", "desc", "icon", "hold", "charge_time", "charges", "interval", "cost", "aim", "blocking", "cancel_by",
                  "hold_move_scale", "kind", "category", "host", "range", "interruptible", "backswing", "repeat_from", "bounds_check", "gauges",
-                 "hold_exclusive")
+                 "timeout", "hold_exclusive")
 _RESOURCE_PARAMS = ("id", "max", "gain", "only_in_mode", "decay", "decay_delay", "reset_on_death", "name")   # 与运行时 gfmod.resource 的参数次序相同   # 与运行时 gfmod.skill 的参数次序相同
 _EXTRA_KEY_RESERVED = S.KEY_RESERVED      # 规格在 skillspec（platform_spec.json 的 keys 节）
 _EXTRA_KEY_RE = re.compile(S.KEY_RE)
@@ -771,6 +771,7 @@ def _skill(call, cls, path, lineno):
     hold_move_scale = _spec_call(path, lineno, S.check_move_scale, "skill %s" % sid, args.get("hold_move_scale", 1.0))
     bounds_check = _spec_call(path, lineno, S.check_bounds_check, "skill %s" % sid, args.get("bounds_check", False))   # 只在逻辑层用，不进 client.json
     gauges = _spec_call(path, lineno, S.check_gauges, "skill %s" % sid, args.get("gauges"))     # 仪表量：两层同一条曲线（客户端准星显示、逻辑层结算）
+    timeout = _spec_call(path, lineno, S.check_timeout, "skill %s" % sid, args.get("timeout", "auto"))      # 两层的收尾秒数（auto = 按节点算）
     hold_exclusive = _spec_call(path, lineno, S.check_hold_exclusive, "skill %s" % sid, args.get("hold_exclusive", "refuse"),
                                 bool(hold) or aim is not None)        # 按住它时再按别的按住类技能：refuse / replace（只有客户端用）
     icon = args.get("icon")
@@ -834,6 +835,8 @@ def _skill(call, cls, path, lineno):
     if host == "monster":
         _spec_call(path, lineno, S.check_monster_nodes, "skill %d" % sid, [(n["name"], n["kind"], n["params"]) for n in nodes],
                    host_meta["repeat_from"])
+    max_time = S.skill_max_seconds(sid, plain, host_meta["backswing"])     # 构建时再按本 mod 的觉醒修正算一遍（build._skill_max_times）
+    _spec_call(path, lineno, S.check_max_time, "skill %d" % sid, max_time, timeout)
     if isinstance(base_attr, dict) and "ColdTime" in base_attr:
         if not _is_int(base_attr["ColdTime"]) or base_attr["ColdTime"] <= 0:
             raise DeclarationError(path, lineno, "m_BaseAttrData 的 ColdTime 必须是正整数（1/100 秒）")
@@ -861,6 +864,8 @@ def _skill(call, cls, path, lineno):
         "hold_move_scale": hold_move_scale,
         "bounds_check": bounds_check,
         "gauges": gauges,
+        "timeout": timeout,
+        "max_time": max_time,
         "hold_exclusive": hold_exclusive,
         "forbid_rule": forbid,
         "show": show,
