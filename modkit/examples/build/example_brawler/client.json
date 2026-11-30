@@ -952,20 +952,35 @@
       },
       "crosshair": {
         "default": {
-          "style": "ring",
+          "style": "pips",
           "skill": 9091,
           "segments": "charges",
-          "dot": 3.0,
-          "gap": 10.0,
-          "outline": 1.0,
-          "recover": 0.16,
-          "size": 22.0,
-          "spread": 6.0,
-          "thickness": 2.0,
+          "dot": {
+            "size": 6.0,
+            "outline": 1.0,
+            "color": "#3CD2FF"
+          },
+          "bar": {
+            "length": 256.0,
+            "thickness": 2.0,
+            "offset": 70.0,
+            "end_dots": 5.0,
+            "color": "#BFEFFF73"
+          },
+          "pips": {
+            "shape": "chevron",
+            "width": 26.0,
+            "height": 10.0,
+            "spacing": 4.0,
+            "arc": 5.0,
+            "outline": 1.0,
+            "glow": 0.6,
+            "lit": "#3CD2FF",
+            "dim": "#3CD2FF33",
+            "recharge": "#3CD2FFA0"
+          },
           "hit": true,
-          "empty": "both",
-          "color": "auto",
-          "empty_color": "#FFFFFF38",
+          "empty": "flash",
           "hit_color": "auto",
           "outline_color": "#000000A0",
           "warn_color": "#FF5040"

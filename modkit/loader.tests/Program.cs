@@ -1143,10 +1143,14 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
         Check("示例 example_brawler：拳法形态内可以切枪（手炮按当前那把算），开火 / 开镜 / 装填等仍禁", fm != null && ModeLogic.VanillaAllowed("switch", fm) &&
                                                                                         !ModeLogic.VanillaAllowed("fire", fm) && !ModeLogic.VanillaAllowed("secondary", fm) && !fm.Forbid.Contains("switch_weapon"), ex.Error);
         var xh = ex.Ok ? ex.Mods[0].ModeRows[0].Crosshair : null;
-        Check("示例 example_brawler：拳法形态的准星是圆环、绑手炮 9091、按充能格数分段", xh != null && xh.Style == "ring" && xh.Skill == 9091 && xh.Segments == 0, ex.Error);
+        Check("示例 example_brawler：拳法形态的准星是 pips（中心点 + 下方横杠上的一排充能段）、绑手炮 9091、按充能格数分段", xh != null && xh.Style == "pips" && xh.Skill == 9091 && xh.Segments == 0, ex.Error);
+        Check("示例 example_brawler：pips 的尺寸（1080 画布）——段 26x10、间距 4、横杠 256 宽、在中心下方 70，中间两段拱起 5；16:9 不缩、21:9 整体缩小",
+              xh != null && xh.IsPips && xh.PipShape == "chevron" && Math.Abs(xh.P("pips.width") - 26) < 1e-9 && Math.Abs(xh.P("pips.height") - 10) < 1e-9 &&
+              Math.Abs(xh.P("pips.spacing") - 4) < 1e-9 && Math.Abs(xh.P("bar.length") - 256) < 1e-9 && Math.Abs(xh.P("bar.offset") - 70) < 1e-9 && Math.Abs(xh.P("pips.arc") - 5) < 1e-9 &&
+              xh.Empty == "flash" && xh.PipColor["pips.lit"] != "auto" && Math.Abs(CrosshairLayout.PipsFit(xh, 4, 1920, 1080) - 1) < 1e-9 && CrosshairLayout.PipsFit(xh, 4, 3440, 1440) < 1, ex.Error);
         var xs = xh?.While.Find(s => s.Key == "9082:aim");
         var xp = xh?.While.Find(s => s.Key == "9081:charge");
-        Check("示例 example_brawler：按住砸地显示浮空加成倍率（150 = 1.5 倍、每边 5 个箭头），按住崩拳显示蓄力进度，常驻圆环变淡",
+        Check("示例 example_brawler：按住砸地显示浮空加成倍率（150 = 1.5 倍、每边 5 个箭头），按住崩拳显示蓄力进度，常驻的充能条变淡",
               xs != null && xs.Look.Style == "value" && xs.Look.Value == "slam_mult" && Math.Abs(xs.Look.Scale - 100) < 1e-9 && xs.Look.Ticks == 5 &&
               CrosshairModel.Format(xs.Look.Format, 1.5 * xs.Look.Scale) == "150" && xp != null && xp.Look.Style == "progress" && xs.Look.Base == "dim" && xp.Look.Base == "dim", ex.Error);
     }
