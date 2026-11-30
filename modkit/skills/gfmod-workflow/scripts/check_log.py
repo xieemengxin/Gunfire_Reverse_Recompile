@@ -10,6 +10,7 @@
   - report.json 存在且 ok 为 true（false 时打印 stage 与 error 原文）；
   - LogOutput.log 里没有 PATCHFAIL、[Error；
   - 没有属于这些 mod 的 GFDIAG res-miss（owner=<mod id>）、没有 shader-missing / bundle-failed；
+  - 没有 GFDIAG scan skip（扫描阶段被剔出的 mod：解析失败 / 需要更新的加载器；给了 --mods 时只算这些 mod）；
   - runtime.log 里没有 logic-error / Traceback。
 退出码：0 全部通过；1 有问题；2 缺文件（回报还没写出来）。
 """
@@ -57,6 +58,14 @@ def res_miss(lines, mods):
     hits = [l for l in lines if "GFDIAG res-miss" in l]
     if mods:
         hits = [l for l in hits if any(("owner=%s" % m) in l for m in mods)]
+    return hits
+
+
+def scan_skips(lines, mods):
+    """GFDIAG scan skip folder=<目录> id=<id> status=…：扫描阶段被剔出的 mod（其它 mod 照常加载）。"""
+    hits = [l for l in lines if "GFDIAG scan skip" in l]
+    if mods:
+        hits = [l for l in hits if any(re.search(r"\b(folder|id)=%s\b" % re.escape(m), l) for m in mods)]
     return hits
 
 
@@ -131,8 +140,11 @@ def main(argv=None):
         miss = res_miss(lines, mods)
         if miss:
             found.append(("res-miss" + (" (owner=%s)" % ",".join(mods) if mods else ""), miss[:8], len(miss)))
+        skips = scan_skips(lines, mods)
+        if skips:
+            found.append(("scan skip（这些 mod 没加载，其它照常）", skips[:8], len(skips)))
         if not found:
-            print("LogOutput.log：没有 PATCHFAIL / [Error / res-miss / shader-missing / bundle-failed")
+            print("LogOutput.log：没有 PATCHFAIL / [Error / res-miss / shader-missing / bundle-failed / scan skip")
         for label, hits, n in found:
             problems += 1
             print("LogOutput.log：%s × %d" % (label, n))

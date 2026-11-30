@@ -9,15 +9,17 @@ using System.Text.Json;
 
 namespace GFMod.Loader;
 
-/// <summary>一个 mod 在列表里的状态。后四种都不会被加载。</summary>
+/// <summary>一个 mod 在列表里的状态。除 Enabled 外都不会被加载。</summary>
 public enum ModStatus
 {
     Enabled,            // 已启用（本次启动会加载）
     Disabled,           // 使用者在工坊里禁用了它
-    LoadError,          // mod.json / client.json 无法解析，或逻辑层加载时报了错
+    LoadError,          // 逻辑层加载时报了错（report.json 归因到它）
     DependencyMissing,  // requires 里有没装的 mod（或依赖的依赖没装）
     DependencyDisabled, // 它依赖的 mod 被禁用了
     Conflict,           // 与其它 mod 冲突（SID / id 重复、依赖成环…）
+    ParseError,         // 扫描阶段解析失败（mod.json / client.json 读不了、必填字段缺失、旧写法…）：只剔出它与依赖它的 mod
+    DependencyBroken,   // 它依赖的 mod 在扫描阶段被剔出（解析失败）
 }
 
 /// <summary>mod.json 里供界面显示的元数据。name / description 可以是字符串，也可以是 {语言: 文本}（字符串记在键 "" 下）。</summary>
@@ -99,6 +101,7 @@ public sealed class ModMeta
 public sealed class Resolution
 {
     public List<ModInfo> Order = new();                                            // 参与加载的 mod，依赖在前（无错时即加载顺序）
+    public Dictionary<string, ModInfo> ById = new(StringComparer.Ordinal);         // id -> 登记的那一份（同 id 有被禁用的另一份时是启用的那份）
     public Dictionary<string, ModStatus> Status = new(StringComparer.Ordinal);     // mod id -> 状态
     public Dictionary<string, string> Message = new(StringComparer.Ordinal);       // mod id -> 原因（状态不是 Enabled / Disabled 时有）
     public string Error;                                                           // 非空：整套 mod 不启用（现有规则：任一 mod 出错整套不启用）
@@ -106,21 +109,28 @@ public sealed class Resolution
 
 public static class ModResolver
 {
+    /// <summary>禁用集按 mod id 或 mods/ 下的目录名认（解析失败的 mod 读不到可靠的 id，工坊按目录名禁用它）。</summary>
+    public static bool IsDisabled(ISet<string> disabled, ModInfo mod) => disabled != null && (disabled.Contains(mod.Id) || disabled.Contains(mod.Folder));
+
     /// <summary>
-    ///     all：扫描读到的全部 mod（含被禁用的）；disabled：使用者禁用的 id。
+    ///     all：扫描读到的全部 mod（含被禁用的）；disabled：使用者禁用的 id / 目录名；skipped：扫描阶段被剔出的 mod（解析失败）。
     ///     规则：被禁用的不加载，其冲突 / 校验不再计入；依赖了被禁用（或依赖链上有被禁用 / 缺失）的 mod 随之不加载；
-    ///     其余的按依赖排序后对整套校验，出错时把冲突标给错误文本里提到的、加载顺序最靠后的 mod，整套 Error 置位（与原先"任一 mod 出错整套不启用"一致）。
+    ///     依赖了被剔出的 mod 的随之不加载（DependencyBroken），不影响其它 mod（扫描阶段的单个 mod 出错只剔出它与依赖它的）；
+    ///     其余的按依赖排序后对整套校验，出错时把冲突标给错误文本里提到的、加载顺序最靠后的 mod，整套 Error 置位（校验冲突仍是"整套不启用"）。
     /// </summary>
-    public static Resolution Resolve(IReadOnlyList<ModInfo> all, ISet<string> disabled)
+    public static Resolution Resolve(IReadOnlyList<ModInfo> all, ISet<string> disabled, IReadOnlyList<SkippedMod> skipped = null)
     {
         var res = new Resolution();
         disabled ??= new HashSet<string>();
-        var byId = new Dictionary<string, ModInfo>(StringComparer.Ordinal);
-        foreach (var mod in all.OrderBy(m => m.Id, StringComparer.Ordinal))
+        var byId = res.ById;
+        // 启用的先登记：被禁用的那一份不参与 id 重复判定（同 id 的另一份按目录名禁用后不再算冲突；它在列表里显示为已禁用）
+        foreach (var mod in all.OrderBy(m => IsDisabled(disabled, m) ? 1 : 0).ThenBy(m => m.Id, StringComparer.Ordinal).ThenBy(m => m.Folder, StringComparer.Ordinal))
         {
+            var off = IsDisabled(disabled, mod);
             if (byId.TryGetValue(mod.Id, out var first))
             {
-                var why = $"mod id 重复: '{mod.Id}' 同时出现在 {Path.GetFileName(first.Dir)} 和 {Path.GetFileName(mod.Dir)}";
+                if (off) continue;
+                var why = $"mod id 重复: '{mod.Id}' 同时出现在 {first.Folder} 和 {mod.Folder}";
                 res.Error ??= why;
                 res.Status[mod.Id] = ModStatus.Conflict;
                 res.Message[mod.Id] = why;
@@ -128,19 +138,37 @@ public static class ModResolver
             }
 
             byId[mod.Id] = mod;
-            res.Status[mod.Id] = disabled.Contains(mod.Id) ? ModStatus.Disabled : ModStatus.Enabled;
+            res.Status[mod.Id] = off ? ModStatus.Disabled : ModStatus.Enabled;
         }
 
-        // 缺失 / 被禁用的依赖沿 requires 传播（不动点迭代；缺失优先于被禁用）
+        // 被剔出的 mod（同 id 已有能读的 mod 时以能读的为准）：依赖它的 mod 随之不加载
+        var broken = new Dictionary<string, SkippedMod>(StringComparer.Ordinal);
+        foreach (var sk in skipped ?? Array.Empty<SkippedMod>())
+            if (!byId.ContainsKey(sk.Id) && !broken.ContainsKey(sk.Id)) broken[sk.Id] = sk;
+
+        // 缺失 / 被剔出 / 被禁用的依赖沿 requires 传播（不动点迭代；直接依赖了被剔出的 mod 就剔出、不再计较它的其它依赖；其余缺失优先于被剔出，被剔出优先于被禁用）
         var changed = true;
         while (changed)
         {
             changed = false;
             foreach (var mod in byId.Values.OrderBy(m => m.Id, StringComparer.Ordinal))
             {
-                if (res.Status[mod.Id] != ModStatus.Enabled && res.Status[mod.Id] != ModStatus.DependencyDisabled) continue;
+                var st = res.Status[mod.Id];
+                if (st != ModStatus.Enabled && st != ModStatus.DependencyDisabled && st != ModStatus.DependencyBroken) continue;
                 foreach (var dep in mod.Requires)
                 {
+                    if (broken.TryGetValue(dep, out var bad))
+                    {
+                        if (res.Status[mod.Id] != ModStatus.DependencyBroken)
+                        {
+                            res.Status[mod.Id] = ModStatus.DependencyBroken;
+                            res.Message[mod.Id] = $"依赖的 '{dep}' 未加载（{StatusText.Label(bad.Status, true)}）：{bad.Error}";
+                            changed = true;
+                        }
+
+                        break;
+                    }
+
                     if (!byId.TryGetValue(dep, out _))
                     {
                         var why = $"mod '{mod.Id}' 依赖的 '{dep}' 未安装";
@@ -156,6 +184,14 @@ public static class ModResolver
                     {
                         res.Status[mod.Id] = ModStatus.DependencyMissing;
                         res.Message[mod.Id] = $"依赖的 '{dep}' 缺少它自己的依赖";
+                        changed = true;
+                        break;
+                    }
+
+                    if (ds == ModStatus.DependencyBroken && res.Status[mod.Id] != ModStatus.DependencyBroken)
+                    {
+                        res.Status[mod.Id] = ModStatus.DependencyBroken;
+                        res.Message[mod.Id] = $"依赖的 '{dep}' 未加载（它依赖的 mod 被剔出）";
                         changed = true;
                         break;
                     }
@@ -339,30 +375,39 @@ public static class ModsEnabledConfig
     }
 
     /// <summary>
-    ///     把 id 设为启用 / 禁用。启用会连带启用它依赖的所有 mod（否则它会因"依赖被禁用"仍不加载）；禁用只禁它自己，依赖它的 mod 显示为"依赖被禁用"。
+    ///     把 key 设为启用 / 禁用。key 是 mod id，或解析失败的 mod 的目录名（读不到可靠的 id，按目录名禁用：下次启动不再解析它）。
+    ///     启用会连带启用它依赖的所有 mod（否则它会因"依赖被禁用"仍不加载），id 与目录名两种写法都去掉；禁用只禁它自己，依赖它的 mod 显示为"依赖被禁用"。
     /// </summary>
-    public static HashSet<string> SetEnabled(ISet<string> disabled, string id, bool enable, IReadOnlyList<ModInfo> all)
+    public static HashSet<string> SetEnabled(ISet<string> disabled, string key, bool enable, IReadOnlyList<ModInfo> all)
     {
         var result = new HashSet<string>(disabled, StringComparer.Ordinal);
-        if (!enable) { result.Add(id); return result; }
+        if (!enable) { result.Add(key); return result; }
         var byId = all.GroupBy(m => m.Id).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+        var byFolder = all.GroupBy(m => m.Folder).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
         var todo = new Stack<string>();
-        todo.Push(id);
+        todo.Push(key);
         var seen = new HashSet<string>(StringComparer.Ordinal);
         while (todo.Count > 0)
         {
             var cur = todo.Pop();
             if (!seen.Add(cur)) continue;
             result.Remove(cur);
-            if (byId.TryGetValue(cur, out var mod))
+            if (byId.TryGetValue(cur, out var mod) || byFolder.TryGetValue(cur, out mod))
+            {
+                result.Remove(mod.Id);
+                result.Remove(mod.Folder);
                 foreach (var dep in mod.Requires) todo.Push(dep);
+            }
         }
 
         return result;
     }
 
-    public static HashSet<string> SetAll(bool enable, IReadOnlyList<ModInfo> all) =>
-        enable ? new HashSet<string>(StringComparer.Ordinal) : new HashSet<string>(all.Select(m => m.Id), StringComparer.Ordinal);
+    /// <summary>全部启用 / 全部禁用；skipped：扫描阶段被剔出的 mod，全部禁用时按目录名一并禁用。</summary>
+    public static HashSet<string> SetAll(bool enable, IReadOnlyList<ModInfo> all, IEnumerable<SkippedMod> skipped = null) =>
+        enable
+            ? new HashSet<string>(StringComparer.Ordinal)
+            : new HashSet<string>(all.Select(m => m.Id).Concat((skipped ?? Array.Empty<SkippedMod>()).Select(s => s.Folder)), StringComparer.Ordinal);
 }
 
 public sealed class PendingChange
@@ -374,10 +419,10 @@ public sealed class PendingChange
 public static class WorkshopPending
 {
     /// <summary>本次启动时的禁用集与现在的禁用集（解析依赖后）相比，哪些 mod 的"是否加载"会变。</summary>
-    public static List<PendingChange> Compute(IReadOnlyList<ModInfo> all, ISet<string> startupDisabled, ISet<string> nowDisabled)
+    public static List<PendingChange> Compute(IReadOnlyList<ModInfo> all, ISet<string> startupDisabled, ISet<string> nowDisabled, IReadOnlyList<SkippedMod> skipped = null)
     {
-        var before = ModResolver.Resolve(all, startupDisabled);
-        var after = ModResolver.Resolve(all, nowDisabled);
+        var before = ModResolver.Resolve(all, startupDisabled, skipped);
+        var after = ModResolver.Resolve(all, nowDisabled, skipped);
         var list = new List<PendingChange>();
         foreach (var mod in all.OrderBy(m => m.Id, StringComparer.Ordinal))
         {
@@ -550,7 +595,9 @@ public static class RuntimeReport
 public sealed class WorkshopEntry
 {
     public ModMeta Meta;
-    public ModInfo Info;              // 解析失败的为 null
+    public ModInfo Info;              // 扫描阶段被剔出的（解析失败）为 null；按目录名禁用、没解析的是 Parsed = false 的占位
+    public string Dir = "";           // mod 目录（预览图 / 内容清单；被剔出的也有）
+    public string Folder = "";        // mods/ 下的目录名
     public int Index;                 // 加载顺序（从 1 起）；不参与加载的为 0
     public ModStatus Status;
     public string Message = "";
@@ -558,6 +605,9 @@ public sealed class WorkshopEntry
     public bool PendingChange;        // 与本次启动时相比，下次启动后"是否加载"会变
     public bool PendingWillLoad;
     public string Id => Meta.Id;
+    /// <summary>勾选框切换启用时写进禁用集的键：能解析的按 mod id，被剔出的按目录名（读不到可靠的 id；下次启动按目录名跳过、不再解析）。</summary>
+    public string ToggleKey => Info != null ? Info.Id : Folder;
+    public bool Skipped => Info == null;
 }
 
 public sealed class WorkshopSnapshot
@@ -565,8 +615,9 @@ public sealed class WorkshopSnapshot
     public List<WorkshopEntry> Entries = new();
     public int Total => Entries.Count;
     public int EnabledCount => Entries.Count(e => e.Status == ModStatus.Enabled);
+    public int SkippedCount => Entries.Count(e => e.Skipped && e.UserEnabled);   // 扫描阶段被剔出（且没被禁用）的个数：整套照常生效，状态条提示
     public string Fingerprint = "";
-    public bool GlobalOk;             // 本次启动整套 mod 是否生效
+    public bool GlobalOk;             // 本次启动整套 mod 是否生效（单个 mod 在扫描阶段被剔出不影响）
     public string GlobalMessage = ""; // 不生效的原因 / 逻辑层错误
     public List<PendingChange> Pending = new();
 
@@ -583,8 +634,17 @@ public static class StatusText
         ModStatus.DependencyMissing => zh ? "依赖缺失" : "Missing dependency",
         ModStatus.DependencyDisabled => zh ? "依赖被禁用" : "Dependency disabled",
         ModStatus.Conflict => zh ? "与其它 mod 冲突" : "Conflict",
+        ModStatus.ParseError => zh ? "解析失败" : "Parse error",
+        ModStatus.DependencyBroken => zh ? "依赖未加载" : "Dependency not loaded",
         _ => "?",
     };
+
+    /// <summary>详情 / 日志里的完整状态："解析失败：&lt;原因&gt;"；其它状态与 Label 相同（原因另列）。</summary>
+    public static string Describe(WorkshopEntry e, bool zh) =>
+        e.Status == ModStatus.ParseError && !string.IsNullOrEmpty(e.Message) ? $"{Label(e.Status, zh)}{(zh ? "：" : ": ")}{e.Message}" : Label(e.Status, zh);
+
+    /// <summary>不加载的原因要不要列出来（详情页的"原因"一节）。</summary>
+    public static bool HasReason(ModStatus s) => s != ModStatus.Enabled && s != ModStatus.Disabled;
 }
 
 public static class WorkshopBuilder
@@ -597,24 +657,28 @@ public static class WorkshopBuilder
     {
         var snap = new WorkshopSnapshot { Fingerprint = scan.Fingerprint };
         var infos = scan.All;
-        var res = ModResolver.Resolve(infos, nowDisabled);
-        var pending = WorkshopPending.Compute(infos, startupDisabled, nowDisabled);
+        var res = ModResolver.Resolve(infos, nowDisabled, scan.Skipped);
+        var pending = WorkshopPending.Compute(infos, startupDisabled, nowDisabled, scan.Skipped);
         snap.Pending = pending;
         var attributed = RuntimeReport.Attribute(runtimeError, scan.Mods).Select(m => m.Id).ToHashSet(StringComparer.Ordinal);
 
         // 顺序：先是本次启动实际加载的（加载顺序），其余按 id
-        var loaded = scan.Mods.Select(m => m.Id).ToList();
-        var shown = new HashSet<string>(StringComparer.Ordinal);
+        var shown = new HashSet<string>(StringComparer.Ordinal);       // 按目录认（同 id 的两份各占一行）
         void AddInfo(ModInfo info)
         {
-            if (!shown.Add(info.Id)) return;
-            var meta = info.Meta ?? new ModMeta { Id = info.Id, Folder = Path.GetFileName(info.Dir), Version = info.Version };
-            var e = new WorkshopEntry { Meta = meta, Info = info, UserEnabled = !(nowDisabled?.Contains(info.Id) ?? false) };
+            if (!shown.Add(info.Dir ?? info.Id)) return;
+            var meta = info.Meta ?? new ModMeta { Id = info.Id, Folder = info.Folder, Version = info.Version };
+            var e = new WorkshopEntry { Meta = meta, Info = info, Dir = info.Dir ?? "", Folder = info.Folder, UserEnabled = !ModResolver.IsDisabled(nowDisabled, info) };
             // 状态按"现在的配置"算：这样切换开关后列表立即反映依赖传播；"本次启动是否加载"另由 Pending 标注
             res.Status.TryGetValue(info.Id, out e.Status);
             res.Message.TryGetValue(info.Id, out var msg);
             e.Message = msg ?? "";
-            var idx = loaded.IndexOf(info.Id);
+            if (res.ById.TryGetValue(info.Id, out var owner) && !ReferenceEquals(owner, info))      // 同 id 的另一份（被禁用的那份不登记）
+            {
+                e.Status = e.UserEnabled ? ModStatus.Conflict : ModStatus.Disabled;
+                e.Message = e.UserEnabled ? e.Message : "";
+            }
+            var idx = scan.Mods.IndexOf(info);
             e.Index = idx >= 0 ? idx + 1 : 0;
             var p = pending.FirstOrDefault(x => x.Id == info.Id);
             if (p != null) { e.PendingChange = true; e.PendingWillLoad = p.WillLoad; }
@@ -627,16 +691,23 @@ public static class WorkshopBuilder
             snap.Entries.Add(e);
         }
 
-        foreach (var id in loaded) AddInfo(infos.First(m => m.Id == id));
-        foreach (var info in infos.OrderBy(m => m.Id, StringComparer.Ordinal)) AddInfo(info);
-        foreach (var (folder, error) in scan.Broken)
+        foreach (var m in scan.Mods) AddInfo(m);
+        foreach (var info in infos.OrderBy(m => m.Id, StringComparer.Ordinal).ThenBy(m => m.Folder, StringComparer.Ordinal)) AddInfo(info);
+        // 扫描阶段被剔出的（解析失败）：照样列出、勾选框可用（按目录名禁用）；整套照常生效
+        foreach (var sk in scan.Skipped)
+        {
+            var meta = sk.Meta ?? new ModMeta { Id = sk.Id, Folder = sk.Folder };
+            if (meta.Error != null || string.IsNullOrEmpty(meta.Id)) meta.Id = sk.Folder;
             snap.Entries.Add(new WorkshopEntry
             {
-                Meta = new ModMeta { Id = folder, Folder = folder, Error = error },
-                Status = ModStatus.LoadError,
-                Message = error,
-                UserEnabled = true,
+                Meta = meta,
+                Dir = sk.Dir ?? "",
+                Folder = sk.Folder,
+                Status = sk.Status,
+                Message = sk.Error ?? "",
+                UserEnabled = !(nowDisabled != null && (nowDisabled.Contains(sk.Folder) || nowDisabled.Contains(sk.Id))),
             });
+        }
 
         if (scan.Error != null) { snap.GlobalOk = false; snap.GlobalMessage = scan.Error; }
         else if (runtimeError != null) { snap.GlobalOk = false; snap.GlobalMessage = RuntimeReport.Tail(runtimeError, 8); }

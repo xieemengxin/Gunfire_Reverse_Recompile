@@ -60,7 +60,7 @@ public sealed class OrbitPlugin : IGFModPlugin
 | `Track(IDisposable)` / `OnCleanup(Action)` | 平台不认识的东西（自己挂的游戏委托、线程、句柄）：卸载时逆序执行 |
 | `GameReady` | 游戏是否已就绪 |
 
-**强制规则**（加载器执行，违反即该 mod 加载失败 → 整套 mod 不启用，原因进 `report` 与创意工坊）：
+**强制规则**（加载器在加载插件时执行，违反即该 mod 加载失败 → 整套 mod 不启用（全有或全无），原因进 `report` 与创意工坊；§4 的目录格式问题在扫描阶段就只剔出这一个 mod）：
 
 1. 实现 `IGFModPlugin` 的具体类必须带 `[GFModPlugin]`；`ModId` 必须等于所在 mod 的 id；插件 id 匹配 `^[A-Za-z0-9][A-Za-z0-9_.-]*$` 且在 mod 内唯一；要有无参公共构造。一个 mod 至少一个插件类，可以多个。
 2. 引用的 `GFMod.Api` 必须是平台的那一份（`[GFModPlugin]` 来自别的副本 → 拒绝）。
@@ -73,7 +73,8 @@ public sealed class OrbitPlugin : IGFModPlugin
 
 ## 3. 生命周期与卸载语义
 
-1. **发现**（`ModScanner.ReadMod`）：读 `mod.json` 的 `csharp` 段，核对 `csharp/`（§4）。
+1. **发现**（`ModScanner.ReadMod`）：读 `mod.json` 的 `csharp` 段，核对 `csharp/`（§4）。这一步不合规（`csharp/` 多文件、与平台同名、没有 `csharp` 段却有 dll…）属于扫描阶段的解析失败：
+   **只剔出这个 mod 与依赖它的 mod**，其它照常加载（`GFDIAG scan skip`，工坊状态"解析失败"，见 [workshop_ui.md](workshop_ui.md)「单个 mod 出错」）。下面第 4 步（加载 / `OnLoad`）失败仍是整套回滚。
 2. **自动信任**：带 C# 插件的 mod 与其它 mod 一样缺省加载，不需要使用者确认（§6）；禁用照常在创意工坊里勾掉。
 3. **校验与排序**：与其它 mod 一起（`ModResolver`）；跨 mod 程序集同名、加载器版本低于 `min_loader` 在这里报。
 4. **加载**（`Plugin.Load`，扫描之后、写 session / 打平台补丁之前，`CsharpHost.LoadAll`）：按依赖顺序，每个 mod：建加载上下文 → 按 `assemblies` 顺序从字节加载

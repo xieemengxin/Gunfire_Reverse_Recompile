@@ -101,7 +101,105 @@ static class WorkshopTests
             Directory.CreateDirectory(Path.Combine(root, "bad"));
             File.WriteAllText(Path.Combine(root, "bad", "mod.json"), "{oops");
             var r = ModScanner.Scan(root);
-            Check("坏 mod.json：整套不启用（与原规则一致），但列入 Broken 供界面显示", !r.Ok && r.Mods.Count == 0 && r.Broken.Count == 1 && r.Broken[0].Folder == "bad" && r.All.Count == 1);
+            Check("坏 mod.json：只剔出它自己（解析失败），ok 照常加载", r.Ok && r.Mods.Count == 1 && r.Mods[0].Id == "ok" && r.Skipped.Count == 1 && r.Skipped[0].Folder == "bad" &&
+                  r.Skipped[0].Id == "bad" && r.Skipped[0].Status == ModStatus.ParseError && r.Skipped[0].Error.StartsWith("mod 'bad': mod.json 无法解析") && r.All.Count == 1, r.Error);
+        }
+
+        // ---- 单个坏 mod 不拖垮整套（扫描 / 解析阶段的隔离）
+        {
+            var root = newRoot();
+            Mod(root, "good1", "good1", weapons: W(1901));
+            Mod(root, "good2", "good2");
+            // 坏 mod：mod.json 能读，client.json 的形态缺必填的 enter
+            Mod(root, "broken", "broken", client: "{\"modes\":[{\"id\":\"m0\",\"enter\":9001},{\"id\":\"m1\",\"enter\":9002},{\"id\":\"m2\",\"exit_key\":\"F\"}]}");
+            Mod(root, "addon", "addon", "\"broken\"");          // 依赖坏 mod
+            Mod(root, "addon2", "addon2", "\"addon\"");         // 依赖链上有坏 mod
+            var r = ModScanner.Scan(root);
+            var order = string.Join(",", r.Mods.Select(m => m.Id));
+            Check("一个坏 mod + 两个好 mod：好的照常加载，整套有效", r.Ok && order == "good1,good2", order + " " + r.Error);
+            var sk = r.Skipped.SingleOrDefault();
+            Check("坏 mod 的状态：解析失败，原因带目录名与字段路径", sk != null && sk.Status == ModStatus.ParseError && sk.Folder == "broken" && sk.Id == "broken" &&
+                  sk.Error == "mod 'broken': client.json modes[2].enter 缺失", sk?.Error);
+            var res = ModResolver.Resolve(r.All, Set(), r.Skipped);
+            Check("依赖坏 mod 的也被剔出（DependencyBroken），依赖链传播，不置整套错误",
+                  res.Error == null && res.Status["addon"] == ModStatus.DependencyBroken && res.Status["addon2"] == ModStatus.DependencyBroken &&
+                  res.Message["addon"].Contains("'broken'") && res.Message["addon"].Contains("解析失败") && !r.Mods.Any(m => m.Id == "addon" || m.Id == "addon2"),
+                  string.Join(";", res.Status.Select(kv => kv.Key + "=" + kv.Value)));
+            var onlyGood = NewCopy(root, newRoot(), "good1", "good2");
+            Check("指纹按实际加载的集合算（与只装两个好 mod 时相同）", r.Fingerprint != "" && r.Fingerprint == ModScanner.Scan(onlyGood).Fingerprint);
+            var snap = WorkshopBuilder.Build(r, Set(), Set(), null, "SimpleCN");
+            var be = snap.Entries.Single(x => x.Folder == "broken");
+            Check("列表：坏 mod 在列表里、状态解析失败、勾选框按目录名切换、整套仍生效并提示未加载个数",
+                  be.Status == ModStatus.ParseError && be.UserEnabled && be.ToggleKey == "broken" && be.Skipped && snap.GlobalOk && snap.SkippedCount == 1 &&
+                  StatusText.Describe(be, true) == "解析失败：mod 'broken': client.json modes[2].enter 缺失" &&
+                  snap.Entries.Single(x => x.Id == "addon").Status == ModStatus.DependencyBroken, StatusText.Describe(be, true));
+
+            // 坏 mod 可以按目录名禁用：禁用集写目录名；下次扫描不再解析它（不进 Skipped），列表里是"已禁用"，依赖它的显示依赖被禁用
+            var off = ModsEnabledConfig.SetEnabled(Set(), be.ToggleKey, false, r.All);
+            var r2 = ModScanner.Scan(root, off);
+            var res2 = ModResolver.Resolve(r2.All, off, r2.Skipped);
+            var unparsed = r2.All.SingleOrDefault(m => m.Folder == "broken");
+            Check("坏 mod 按目录名禁用：不再解析、状态已禁用，依赖它的依赖被禁用，好的照常",
+                  off.SetEquals(new[] { "broken" }) && r2.Ok && r2.Skipped.Count == 0 && unparsed != null && !unparsed.Parsed && unparsed.Modules.Count == 1 &&
+                  res2.Status["broken"] == ModStatus.Disabled && res2.Status["addon"] == ModStatus.DependencyDisabled &&
+                  string.Join(",", r2.Mods.Select(m => m.Id)) == "good1,good2", r2.Error);
+            var snap2 = WorkshopBuilder.Build(r2, off, off, null, "SimpleCN");
+            Check("列表：按目录名禁用后列表显示已禁用、勾选框未勾", snap2.Entries.Single(x => x.Folder == "broken") is var e2 && e2.Status == ModStatus.Disabled && !e2.UserEnabled && snap2.SkippedCount == 0);
+            var on = ModsEnabledConfig.SetEnabled(off, "broken", true, r2.All);
+            Check("重新启用：目录名与 id 两种写法都去掉", on.Count == 0);
+            Check("全部禁用连同被剔出的（按目录名）", ModsEnabledConfig.SetAll(false, r.All, r.Skipped).SetEquals(new[] { "addon", "addon2", "good1", "good2", "broken" }));
+        }
+        {
+            // mod.json 读不了的坏 mod：id 取目录名，依赖它（按目录名）的也剔出；按目录名禁用后不再解析
+            var root = newRoot();
+            Mod(root, "fine", "fine");
+            Mod(root, "junk", "junk"); File.WriteAllText(Path.Combine(root, "junk", "mod.json"), "{oops");
+            Mod(root, "uses", "uses", "\"junk\"");
+            var r = ModScanner.Scan(root);
+            var res = ModResolver.Resolve(r.All, Set(), r.Skipped);
+            Check("mod.json 坏：按目录名认，依赖它的剔出，整套照常", r.Ok && string.Join(",", r.Mods.Select(m => m.Id)) == "fine" && res.Status["uses"] == ModStatus.DependencyBroken, r.Error);
+            var r2 = ModScanner.Scan(root, Set("junk"));
+            Check("mod.json 坏的按目录名禁用：不解析、列表里已禁用", r2.Ok && r2.Skipped.Count == 0 && r2.All.Any(m => m.Folder == "junk" && !m.Parsed) &&
+                  ModResolver.Resolve(r2.All, Set("junk"), r2.Skipped).Status["uses"] == ModStatus.DependencyDisabled);
+        }
+        {
+            // 同 id 的两份：被禁用的那份不算 id 重复（坏的那份按目录名禁用后整套照常）
+            var root = newRoot();
+            Mod(root, "dup", "dup");
+            Mod(root, "dup_old", "dup", client: "{\"modes\":[{\"id\":\"x\"}]}");
+            var r = ModScanner.Scan(root);
+            Check("同 id 的坏副本被剔出，不算 id 重复", r.Ok && r.Mods.Count == 1 && r.Mods[0].Folder == "dup" && r.Skipped.Single().Folder == "dup_old", r.Error);
+            var r2 = ModScanner.Scan(root, Set("dup_old"));
+            var snap = WorkshopBuilder.Build(r2, Set("dup_old"), Set("dup_old"), null, "SimpleCN");
+            Check("坏副本按目录名禁用后：不算 id 重复，两行各自显示", r2.Ok && r2.Mods.Count == 1 && r2.Mods[0].Folder == "dup" &&
+                  snap.Entries.Count == 2 && snap.Entries.Single(x => x.Folder == "dup_old").Status == ModStatus.Disabled && snap.Entries.Single(x => x.Folder == "dup").Status == ModStatus.Enabled, r2.Error);
+        }
+
+        // ---- 必填字段缺失：报错带 mod 目录名与字段路径
+        foreach (var (client, want) in new[]
+                 {
+                     ("{\"modes\":[{\"id\":\"m\"}]}", "mod 'f': client.json modes[0].enter 缺失"),
+                     ("{\"skills\":[{\"sid\":9001,\"nodes\":[{\"kind\":\"Timer\"}]}]}", "mod 'f': client.json skills[0].nodes[0].index 缺失"),
+                     ("{\"skills\":[{\"key\":\"E\"}]}", "mod 'f': client.json skills[0].sid 缺失"),
+                     ("{\"weapons\":[{\"sid\":1901,\"template\":1002,\"fire\":{\"0\":{\"trigger\":\"x\"}}}]}", "mod 'f': client.json weapons[0].fire.0.skill 缺失"),
+                     ("{\"weapons\":[{\"sid\":1901,\"template\":1002,\"ammo\":{\"type\":1,\"clip\":30}}]}", "mod 'f': client.json weapons[0].ammo.fill_time 缺失"),
+                     ("{\"heroes\":[{\"name\":{}}]}", "mod 'f': client.json heroes[0].sid 缺失"),
+                     ("{\"heroes\":[{\"sid\":540,\"extra_skills\":[{\"key\":\"G\"}]}]}", "mod 'f': client.json heroes[0].extra_skills[0].skill 缺失"),
+                     ("{\"monsters\":[{\"sid\":880001,\"model\":{\"icon\":\"a.png\"}}]}", "mod 'f': client.json monsters[0].model.motion 缺失"),
+                     ("{\"maps\":[{\"like\":1}]}", "mod 'f': client.json maps[0].id 缺失"),
+                     ("{\"levels\":[{}]}", "mod 'f': client.json levels[0].id 缺失"),
+                     ("{\"patches\":[{\"sid\":1002,\"skills\":{\"0\":{}}}]}", "mod 'f': client.json patches[0].skills.0.skill 缺失"),
+                     ("{\"modes\":[{\"id\":\"m\",\"enter\":\"9001\"}]}", "mod 'f': client.json modes[0].enter 必须是整数（实际是 字符串）"),
+                     ("{\"modes\":{\"id\":\"m\"}}", "mod 'f': client.json modes 必须是数组（实际是 对象）"),
+                     ("{\"skills\":[{\"sid\":9001,\"show\":{\"start\":[{\"delay\":0.1}]}}]}", "mod 'f': client.json skills[0].show.start[0].do 缺失"),
+                 })
+        {
+            var root = newRoot();
+            Mod(root, "f", "f", client: client);
+            Mod(root, "g", "g");
+            var r = ModScanner.Scan(root);
+            var err = r.Skipped.SingleOrDefault()?.Error;
+            Check($"缺字段的报错文本：{want}", err == want && r.Ok && r.Mods.Single().Id == "g", err);
         }
 
         // ---- 配置
@@ -189,7 +287,7 @@ static class WorkshopTests
             Check("快照：逻辑层失败归因到 a，状态条给出原因", snap3.Entries.Single(x => x.Id == "a").Status == ModStatus.LoadError && !snap3.GlobalOk && snap3.GlobalMessage.Contains("ValueError"));
             Mod(root, "bad", "bad"); File.WriteAllText(Path.Combine(root, "bad", "mod.json"), "{oops");
             var snap4 = WorkshopBuilder.Build(ModScanner.Scan(root), Set(), Set(), null, "SimpleCN");
-            Check("快照：坏 mod 作为加载出错的一项出现，整体不生效", snap4.Entries.Any(x => x.Id == "bad" && x.Status == ModStatus.LoadError) && !snap4.GlobalOk);
+            Check("快照：坏 mod 作为解析失败的一项出现，其它照常生效", snap4.Entries.Any(x => x.Id == "bad" && x.Status == ModStatus.ParseError && x.Skipped) && snap4.GlobalOk && snap4.SkippedCount == 1);
         }
 
         return failures;
@@ -199,6 +297,20 @@ static class WorkshopTests
     static string CopyOnly(string root, string folder)
     {
         var dst = Path.Combine(Path.GetTempPath(), "gfmod-tests-copy-" + Guid.NewGuid().ToString("N"));
+        foreach (var f in Directory.GetFiles(Path.Combine(root, folder), "*", SearchOption.AllDirectories))
+        {
+            var target = Path.Combine(dst, folder, Path.GetRelativePath(Path.Combine(root, folder), f));
+            Directory.CreateDirectory(Path.GetDirectoryName(target));
+            File.Copy(f, target);
+        }
+
+        return dst;
+    }
+
+    // 把几个 mod 目录拷到 dst（比较指纹用）
+    static string NewCopy(string root, string dst, params string[] folders)
+    {
+        foreach (var folder in folders)
         foreach (var f in Directory.GetFiles(Path.Combine(root, folder), "*", SearchOption.AllDirectories))
         {
             var target = Path.Combine(dst, folder, Path.GetRelativePath(Path.Combine(root, folder), f));

@@ -72,7 +72,7 @@ string W(int sid) => $"{{\"sid\":{sid},\"template\":1002,\"name\":{{\"English\":
     var root = NewRoot(); Directory.CreateDirectory(Path.Combine(root, "bad"));
     File.WriteAllText(Path.Combine(root, "bad", "mod.json"), "{not json");
     var r = ModScanner.Scan(root);
-    Check("坏的 mod.json", !r.Ok && r.Error.Contains("bad"), r.Error);
+    Check("坏的 mod.json：只剔出它（解析失败，原因带目录名）", r.Ok && r.Mods.Count == 0 && r.Skipped.Count == 1 && r.Skipped[0].Error.Contains("'bad'"), r.Error);
 }
 {
     var r1 = NewRoot(); Mod(r1, "a", "a", weapons: W(20001)); Mod(r1, "b", "b");
@@ -108,8 +108,9 @@ string W(int sid) => $"{{\"sid\":{sid},\"template\":1002,\"name\":{{\"English\":
     File.WriteAllText(Path.Combine(d, "client.json"),
         "{\"weapons\":[{\"sid\":1902,\"base\":1002,\"name\":{},\"desc\":{},\"skills\":{\"0\":{\"skill\":9050,\"trigger\":null}}}]}");
     var r = ModScanner.Scan(root);
-    Check("旧产物里的 @weapon(base=) 克隆武器 -> 整套不启用，指向 template=", !r.Ok && r.Mods.Count == 0 && r.Error.Contains("1902") &&
-          r.Error.Contains("base=1002") && r.Error.Contains("template=") && r.Error.Contains("weapon_fire.md"), r.Error);
+    var err = r.Skipped.FirstOrDefault()?.Error ?? r.Error ?? "";
+    Check("旧产物里的 @weapon(base=) 克隆武器 -> 这个 mod 不启用（解析失败），指向 template=", r.Mods.Count == 0 && r.Skipped.Count == 1 && err.Contains("1902") &&
+          err.Contains("base=1002") && err.Contains("template=") && err.Contains("weapon_fire.md"), err);
 }
 {
     // 旧版本 SDK 打出的 @attack 派生技能：@attack 已删除，整套不启用，指向 @skill
@@ -117,8 +118,9 @@ string W(int sid) => $"{{\"sid\":{sid},\"template\":1002,\"name\":{{\"English\":
     File.WriteAllText(Path.Combine(d, "mod.json"), "{\"id\":\"m\",\"version\":\"1\",\"modules\":[]}");
     File.WriteAllText(Path.Combine(d, "client.json"), "{\"attacks\":[{\"sid\":9050,\"base\":9404,\"name\":{}}],\"weapons\":[]}");
     var r = ModScanner.Scan(root);
-    Check("旧产物里的 @attack 派生技能 -> 整套不启用，指向 @skill", !r.Ok && r.Mods.Count == 0 && r.Error.Contains("9050") && r.Error.Contains("@attack") &&
-          r.Error.Contains("@skill") && r.Error.Contains("skill_from_scratch.md"), r.Error);
+    var err = r.Skipped.FirstOrDefault()?.Error ?? r.Error ?? "";
+    Check("旧产物里的 @attack 派生技能 -> 这个 mod 不启用（解析失败），指向 @skill", r.Mods.Count == 0 && r.Skipped.Count == 1 && err.Contains("9050") && err.Contains("@attack") &&
+          err.Contains("@skill") && err.Contains("skill_from_scratch.md"), err);
 }
 
 {
@@ -501,11 +503,13 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
     {
         root = NewRoot(); HeroMod(root, "a", "a", S(540).Replace("\"name\":", legacy + "\"name\":"), scratchSkills);
         var old = ModScanner.Scan(root);
-        Check($"英雄：旧版本 SDK 的克隆形态（{legacy.TrimEnd(',')}）-> 整套不启用，指向从零的写法", !old.Ok && old.Mods.Count == 0 && old.Error.Contains("克隆形态") &&
-              old.Error.Contains("hero_from_scratch.md") && old.Error.Contains("base=" + (legacy.Contains("220") ? "220" : "205")), old.Error);
+        var err = old.Skipped.FirstOrDefault()?.Error ?? old.Error ?? "";
+        Check($"英雄：旧版本 SDK 的克隆形态（{legacy.TrimEnd(',')}）-> 这个 mod 不启用（解析失败），指向从零的写法", old.Mods.Count == 0 && old.Skipped.Count == 1 && err.Contains("克隆形态") &&
+              err.Contains("hero_from_scratch.md") && err.Contains("base=" + (legacy.Contains("220") ? "220" : "205")), err);
     }
     root = NewRoot(); HeroMod(root, "a", "a", S(540).Replace("\"name\":", "\"base\":null,\"name\":"), scratchSkills);
-    Check("英雄：base 为 null（旧版本 SDK 的从零英雄）照常读", ModScanner.Scan(root).Ok);
+    var baseNull = ModScanner.Scan(root);
+    Check("英雄：base 为 null（旧版本 SDK 的从零英雄）照常读", baseNull.Ok && baseNull.Mods.Count == 1, baseNull.Skipped.FirstOrDefault()?.Error);
     foreach (var sid in new[] { 499, 1000, 220, 0 })
     {
         root = NewRoot(); HeroMod(root, "a", "a", S(sid, career: 600, shape: 10600), scratchSkills);

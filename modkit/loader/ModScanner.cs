@@ -263,6 +263,8 @@ public sealed class ModInfo
     public string Name;
     public string Version;
     public string Dir;
+    public string Folder => Path.GetFileName((Dir ?? "").TrimEnd('/', '\\'));   // mods/ 下的目录名（禁用集按 id 或目录名认）
+    public bool Parsed = true;           // false：按目录名被禁用、没有解析（只有 mod.json 的元数据，没有内容；不参与加载与校验）
     public ModMeta Meta;                 // mod.json 的展示元数据（创意工坊界面用）
     public List<string> Requires = new();
     public List<string> LoadAfter = new();        // mod.json load_after：只影响加载顺序（不是依赖），目标未安装 / 未启用时忽略
@@ -283,15 +285,36 @@ public sealed class ModInfo
     public string UiJson;                         // client.json 的 "ui"（mod 自定义界面，ModUiModel.UiScreenDef.ParseAll 读）
     public CsharpSpec Csharp;                     // mod.json 的 csharp 段（C# 插件，CSharpPlugins.cs）；null = 没有
     public string[] LanguageFallback;             // mod.json language_fallback：本 mod 文本的通用回退（换掉 English -> SimpleCN；LangFallback.cs）；null = 缺省
+
+    /// <summary>按目录名（或 mod.json 的 id）被禁用、不解析的 mod：只有展示用的元数据与依赖声明（列表里显示、依赖传播用），没有任何内容。</summary>
+    public static ModInfo Unparsed(string dir, ModMeta meta) => new()
+    {
+        Id = meta.Id, Version = meta.Version, Dir = dir, Meta = meta, Parsed = false, Name = meta.DisplayName("SimpleCN"),
+        Requires = meta.Requires.ToList(), LoadAfter = meta.LoadAfter.ToList(), LoadBefore = meta.LoadBefore.ToList(), Conflicts = meta.Conflicts.ToList(), Modules = meta.Modules.ToList(),
+    };
+}
+
+/// <summary>
+///     扫描阶段被剔出加载集合的 mod（docs/workshop_ui.md「单个 mod 出错」）：解析失败（mod.json / client.json 读不了、必填字段缺失、已删除的旧写法、C# 段不合规）。
+///     只剔出它自己和依赖它的 mod，其它 mod 照常加载；它不进 ScanResult.All / Mods、不参与校验与指纹。
+/// </summary>
+public sealed class SkippedMod
+{
+    public string Folder;               // mods/ 下的目录名（创意工坊按它禁用）
+    public string Id;                   // mod.json 读得到 id 时是它，否则是目录名
+    public string Dir;
+    public ModMeta Meta;                // 展示用（mod.json 无法解析时 Meta.Error 有原因）
+    public ModStatus Status;            // ParseError
+    public string Error;                // 原因（"mod '<目录>': …"）
 }
 
 public sealed class ScanResult
 {
     public List<ModInfo> Mods = new();   // 已按依赖排序
-    public List<ModInfo> All = new();    // 读到的全部 mod（含被禁用的、依赖缺失的），按 id 排
-    public List<(string Folder, string Error)> Broken = new();   // mod.json / client.json 无法解析的目录
+    public List<ModInfo> All = new();    // 读到的全部 mod（含被禁用的、依赖缺失的），按 id 排；不含 Skipped
+    public List<SkippedMod> Skipped = new();   // 扫描阶段被剔出的（解析失败）：只剔出它和依赖它的 mod
     public string Fingerprint = "";
-    public string Error;                 // 非空表示整套 mod 不启用
+    public string Error;                 // 非空表示整套 mod 不启用（校验冲突、依赖缺失 / 成环、C# 插件加载失败…；扫描阶段的单个 mod 出错不置位）
     public bool Ok => Error == null;
 }
 
@@ -309,30 +332,44 @@ public static class ModScanner
     public const int MonsterModelOffset = Spec.Offsets.MonsterModel;   // 自带模型的怪物：模型号 = SID + 10000
 
     /// <summary>
-    ///     disabled：使用者在创意工坊里禁用的 mod id（BepInEx/gfmod/mods_enabled.json）。被禁用的、以及依赖它们的 mod 仍会被读入 All（列表里显示），但不进 Mods、不参与校验与指纹。
+    ///     disabled：使用者在创意工坊里禁用的 mod（BepInEx/gfmod/mods_enabled.json；按 id 或 mods/ 下的目录名认）。
+    ///     先按目录名（与 mod.json 的 id）查禁用集：被禁用的 mod 不解析（ModInfo.Unparsed，坏 mod 也能在工坊里禁用），连同依赖它们的 mod 仍在 All 里（列表显示），但不进 Mods、不参与校验与指纹。
+    ///     解析失败的 mod 进 Skipped（状态 ParseError），只剔出它与依赖它的 mod（DependencyBroken），其它照常加载，指纹按实际加载的集合算。
     /// </summary>
     public static ScanResult Scan(string modsDir, ISet<string> disabled = null)
     {
         var result = new ScanResult();
         if (!Directory.Exists(modsDir)) return result;
+        disabled ??= new HashSet<string>(StringComparer.Ordinal);
 
         var mods = new List<ModInfo>();
         foreach (var dir in Directory.GetDirectories(modsDir).OrderBy(d => d, StringComparer.Ordinal))
         {
             if (!File.Exists(Path.Combine(dir, "mod.json"))) continue;
+            var folder = Path.GetFileName(dir);
+            var meta = ModMeta.Read(dir);          // 只读展示元数据，坏文件不抛异常
+            if (disabled.Contains(folder) || (meta.Error == null && disabled.Contains(meta.Id)))
+            {
+                mods.Add(ModInfo.Unparsed(dir, meta));
+                continue;
+            }
+
             try
             {
                 mods.Add(ReadMod(dir));
             }
             catch (Exception e)
             {
-                result.Broken.Add((Path.GetFileName(dir), e.Message));
-                result.Error ??= e.Message;
+                result.Skipped.Add(new SkippedMod
+                {
+                    Folder = folder, Id = meta.Error == null ? meta.Id : folder, Dir = dir, Meta = meta, Status = ModStatus.ParseError,
+                    Error = e is InvalidDataException ? e.Message : $"mod '{folder}': {e.GetType().Name}: {e.Message}",
+                });
             }
         }
 
         result.All = mods.OrderBy(m => m.Id, StringComparer.Ordinal).ToList();
-        var res = ModResolver.Resolve(mods, disabled);
+        var res = ModResolver.Resolve(mods, disabled, result.Skipped);
         result.Error ??= res.Error;
         if (result.Error != null) return result;
 
@@ -344,9 +381,29 @@ public static class ModScanner
     /// <summary>对一组 mod 做全部校验（id、依赖、各类 SID 冲突…），返回第一个错误；没错返回 null。</summary>
     public static string ValidateSet(List<ModInfo> mods) => Validate(mods);
 
+    /// <summary>
+    ///     读一个 mod 目录。出错抛 InvalidDataException，文本一律以 "mod '&lt;目录&gt;': " 开头（必填字段缺失是 "mod 'x': client.json modes[2].enter 缺失"）；
+    ///     其它未预料的格式错误（类型不对、键不是数字…）也包成带目录名的 InvalidDataException。
+    /// </summary>
     internal static ModInfo ReadMod(string dir)
     {
         var folder = Path.GetFileName(dir);
+        try
+        {
+            return ReadModCore(dir, folder);
+        }
+        catch (InvalidDataException e) when (!e.Message.StartsWith("mod '", StringComparison.Ordinal))
+        {
+            throw new InvalidDataException($"mod '{folder}': {e.Message}", e);
+        }
+        catch (Exception e) when (e is KeyNotFoundException or InvalidOperationException or FormatException or IndexOutOfRangeException or ArgumentException or OverflowException or JsonException)
+        {
+            throw new InvalidDataException($"mod '{folder}': client.json 格式不对（{e.GetType().Name}: {e.Message}）", e);
+        }
+    }
+
+    static ModInfo ReadModCore(string dir, string folder)
+    {
         JsonElement root;
         try
         {
@@ -357,19 +414,20 @@ public static class ModScanner
             throw new InvalidDataException($"mod '{folder}': mod.json 无法解析: {e.Message}");
         }
 
+        if (root.ValueKind != JsonValueKind.Object) throw new InvalidDataException($"mod '{folder}': mod.json 必须是 JSON 对象");
         var mod = new ModInfo { Dir = dir };
         mod.Meta = new ModMeta { Folder = folder, Id = folder };
         ModMeta.Fill(mod.Meta, root);
-        mod.Id = Str(root, "id") ?? throw new InvalidDataException($"mod '{folder}': mod.json 缺少 id");
-        mod.Version = Str(root, "version") ?? throw new InvalidDataException($"mod '{mod.Id}': mod.json 缺少 version");
+        mod.Id = Str(root, "id") ?? throw new InvalidDataException($"mod '{folder}': mod.json id 缺失");
+        mod.Version = Str(root, "version") ?? throw new InvalidDataException($"mod '{folder}': mod.json version 缺失");
         mod.Name = mod.Meta.DisplayName("SimpleCN");
-        mod.Requires = StrList(root, "requires");
-        mod.LoadAfter = StrList(root, "load_after");
-        mod.LoadBefore = StrList(root, "load_before");
-        mod.Conflicts = StrList(root, "conflicts");
-        mod.Modules = StrList(root, "modules");
+        mod.Requires = StrList(root, "requires", "mod.json");
+        mod.LoadAfter = StrList(root, "load_after", "mod.json");
+        mod.LoadBefore = StrList(root, "load_before", "mod.json");
+        mod.Conflicts = StrList(root, "conflicts", "mod.json");
+        mod.Modules = StrList(root, "modules", "mod.json");
         mod.Csharp = CsharpRules.Read(root, mod.Id, dir, ReservedAssemblies);   // C# 插件：mod.json 的 csharp 段与 csharp/*.dll
-        mod.LanguageFallback = LangFallback.Normalize(StrList(root, "language_fallback"));
+        mod.LanguageFallback = LangFallback.Normalize(StrList(root, "language_fallback", "mod.json"));
 
         var clientPath = Path.Combine(dir, "client.json");
         if (File.Exists(clientPath))
@@ -381,169 +439,155 @@ public static class ModScanner
             }
             catch (Exception e)
             {
-                throw new InvalidDataException($"mod '{mod.Id}': client.json 无法解析: {e.Message}");
+                throw new InvalidDataException($"mod '{folder}': client.json 无法解析: {e.Message}");
             }
+
+            if (client.ValueKind != JsonValueKind.Object) throw new InvalidDataException($"mod '{folder}': client.json 必须是 JSON 对象");
 
             // 旧版本 SDK 打出的 @attack 派生技能（"attacks": [{sid, base, …}]）：@attack 已删除，整个 mod 不启用；空数组照常读
             if (client.TryGetProperty("attacks", out var attacks) && attacks.ValueKind == JsonValueKind.Array && attacks.GetArrayLength() > 0)
             {
                 var a0 = attacks[0];
-                throw new InvalidDataException(AttackRemoved(mod.Id, a0.TryGetProperty("sid", out var asid) && asid.ValueKind == JsonValueKind.Number ? asid.GetInt32() : 0));
+                throw new InvalidDataException(AttackRemoved(mod.Id, OptInt(a0, "sid") ?? 0));
             }
 
             if (client.TryGetProperty("ui", out var uiEl) && uiEl.ValueKind == JsonValueKind.Object) mod.UiJson = uiEl.GetRawText();
 
-            if (client.TryGetProperty("skills", out var skills) && skills.ValueKind == JsonValueKind.Array)
-                foreach (var k in skills.EnumerateArray())
-                    mod.Skills.Add(ReadSkillRow(k, dir));
+            foreach (var (k, path) in Items(client, "skills"))
+                mod.Skills.Add(ReadSkillRow(k, dir, path));
 
-            if (client.TryGetProperty("awakens", out var aw) && aw.ValueKind == JsonValueKind.Array)
-                foreach (var a in aw.EnumerateArray())
-                    mod.Awakens.Add(AwakenRow.Read(a, dir));
+            foreach (var (a, _) in Items(client, "awakens"))
+                mod.Awakens.Add(AwakenRow.Read(a, dir));
 
-            if (client.TryGetProperty("states", out var sts) && sts.ValueKind == JsonValueKind.Array)
-                foreach (var st in sts.EnumerateArray())
-                    mod.States.Add(StateRow.Read(st, dir));
+            foreach (var (st, _) in Items(client, "states"))
+                mod.States.Add(StateRow.Read(st, dir));
 
-            if (client.TryGetProperty("resources", out var res) && res.ValueKind == JsonValueKind.Array)
-                foreach (var r in res.EnumerateArray())
-                    mod.ResourceRows.Add(new ResourceRow
-                    {
-                        Id = Str(r, "id"),
-                        Max = r.TryGetProperty("max", out var mx) && mx.ValueKind == JsonValueKind.Number ? mx.GetInt32() : 0,
-                        Name = StrMap(r, "name"),
-                        OnlyInMode = Str(r, "only_in_mode")
-                    });
-
-            if (client.TryGetProperty("modes", out var modes) && modes.ValueKind == JsonValueKind.Array)
-                foreach (var m in modes.EnumerateArray())
+            foreach (var (r, _) in Items(client, "resources"))
+                mod.ResourceRows.Add(new ResourceRow
                 {
-                    var row = new ModeRow
-                    {
-                        Id = Str(m, "id"),
-                        Enter = m.GetProperty("enter").GetInt32(),
-                        ExitKey = Str(m, "exit_key"),
-                        Forbid = StrList(m, "forbid")
-                    };
-                    ReadKeyBinds(m, "keys", row.Keys);
-                    ReadShow(m, row.Show);
-                    if (m.TryGetProperty("crosshair", out var ch) && ch.ValueKind != JsonValueKind.Null) row.Crosshair = CrosshairModel.Parse(ch);
-                    mod.ModeRows.Add(row);
+                    Id = Str(r, "id"),
+                    Max = OptInt(r, "max") ?? 0,
+                    Name = StrMap(r, "name"),
+                    OnlyInMode = Str(r, "only_in_mode")
+                });
+
+            foreach (var (m, path) in Items(client, "modes"))
+            {
+                var row = new ModeRow
+                {
+                    Id = Str(m, "id"),
+                    Enter = ReqInt(m, "enter", path),
+                    ExitKey = Str(m, "exit_key"),
+                    Forbid = StrList(m, "forbid", path)
+                };
+                ReadKeyBinds(m, "keys", row.Keys);
+                ReadShow(m, row.Show, path);
+                if (m.TryGetProperty("crosshair", out var ch) && ch.ValueKind != JsonValueKind.Null) row.Crosshair = CrosshairModel.Parse(ch);
+                mod.ModeRows.Add(row);
+            }
+
+            foreach (var (p, path) in Items(client, "patches"))
+            {
+                var patch = new PatchRow
+                {
+                    Sid = ReqInt(p, "sid", path),
+                    Name = p.TryGetProperty("name", out var pn) && pn.ValueKind == JsonValueKind.Object ? StrMap(p, "name") : null,
+                    Desc = p.TryGetProperty("desc", out var pd) && pd.ValueKind == JsonValueKind.Object ? StrMap(p, "desc") : null,
+                    EffectsFrom = OptInt(p, "effects") ?? 0
+                };
+                ReadSkills(p, patch.Skills, path);
+                mod.Patches.Add(patch);
+            }
+
+            foreach (var (h, path) in Items(client, "heroes"))
+            {
+                var row = new HeroRow
+                {
+                    Sid = ReqInt(h, "sid", path),
+                    Name = StrMap(h, "name"),
+                    Desc = StrMap(h, "desc"),
+                    StartWeapon = OptInt(h, "start_weapon") ?? 0
+                };
+                // 旧版本 SDK 打出的克隆英雄（"base": 原版英雄号）：克隆形态已删除，整个 mod 不启用（不在这里把它当成从零的英雄）
+                if (h.TryGetProperty("base", out var hb) && hb.ValueKind == JsonValueKind.Number)
+                    throw new InvalidDataException(HeroBaseRemoved(mod.Id, row.Sid, hb.GetInt32()));
+                foreach (var (e, epath) in Items(h, "extra_skills", path))
+                    row.ExtraSkills.Add((Str(e, "key"), ReqInt(e, "skill", epath)));      // key 为 null：取那个 @skill 自己的 key（Validate 里补）
+                row.Modes = StrList(h, "modes", path);
+                ReadKeyBinds(h, "keys", row.Keys);
+                ReadScratchHero(h, row, mod.Dir, path);
+                mod.Heroes.Add(row);
+            }
+
+            foreach (var (m, path) in Items(client, "monsters"))
+            {
+                var row = new MonsterRow
+                {
+                    Sid = ReqInt(m, "sid", path),
+                    Base = OptInt(m, "base") ?? 0,
+                    Name = StrMap(m, "name"),
+                    Shape = OptInt(m, "shape") ?? 0,
+                    Model = m.TryGetProperty("model", out var mm) && mm.ValueKind == JsonValueKind.Object ? ReadModel(mm, path + ".model") : null,
+                    Skeleton = OptInt(m, "skeleton"),
+                    MoveSpeed = OptInt(m, "move_speed"),
+                    Elite = m.TryGetProperty("elite", out var el) && el.ValueKind is JsonValueKind.True or JsonValueKind.False ? el.ValueKind == JsonValueKind.True : null,
+                    Scale = m.TryGetProperty("scale", out var sc) && sc.ValueKind == JsonValueKind.Number ? sc.GetDouble() : null
+                };
+                if (m.TryGetProperty("skills", out var ms) && ms.ValueKind == JsonValueKind.Array)
+                {
+                    row.Skills = new List<int>();
+                    foreach (var x in ms.EnumerateArray())
+                        if (x.ValueKind == JsonValueKind.Number && x.TryGetInt32(out var xs)) row.Skills.Add(xs);
                 }
 
-            if (client.TryGetProperty("patches", out var patches))
-                foreach (var p in patches.EnumerateArray())
+                mod.Monsters.Add(row);
+            }
+
+            foreach (var (m, path) in Items(client, "maps"))
+            {
+                var row = new MapRow
                 {
-                    var patch = new PatchRow
-                    {
-                        Sid = p.GetProperty("sid").GetInt32(),
-                        Name = p.TryGetProperty("name", out var pn) && pn.ValueKind == JsonValueKind.Object ? StrMap(p, "name") : null,
-                        Desc = p.TryGetProperty("desc", out var pd) && pd.ValueKind == JsonValueKind.Object ? StrMap(p, "desc") : null,
-                        EffectsFrom = p.TryGetProperty("effects", out var pfx) && pfx.ValueKind == JsonValueKind.Number ? pfx.GetInt32() : 0
-                    };
-                    ReadSkills(p, patch.Skills);
-                    mod.Patches.Add(patch);
-                }
+                    Id = ReqInt(m, "id", path),
+                    Like = OptInt(m, "like") ?? 0,
+                    Name = StrMap(m, "name"),
+                    Scene = Str(m, "scene"),
+                    Assets = Str(m, "assets"),
+                    Prefabs = StrList(m, "prefabs", path)
+                };
+                foreach (var (a, apath) in Items(m, "areas", path, objects: false)) row.Areas.Add(Int(a, apath));
+                mod.Maps.Add(row);
+            }
 
-            if (client.TryGetProperty("heroes", out var heroes))
-                foreach (var h in heroes.EnumerateArray())
+            foreach (var (l, path) in Items(client, "levels"))
+                mod.Levels.Add(new LevelRow
                 {
-                    var row = new HeroRow
-                    {
-                        Sid = h.GetProperty("sid").GetInt32(),
-                        Name = StrMap(h, "name"),
-                        Desc = StrMap(h, "desc"),
-                        StartWeapon = h.TryGetProperty("start_weapon", out var sw) && sw.ValueKind == JsonValueKind.Number ? sw.GetInt32() : 0
-                    };
-                    // 旧版本 SDK 打出的克隆英雄（"base": 原版英雄号）：克隆形态已删除，整个 mod 不启用（不在这里把它当成从零的英雄）
-                    if (h.TryGetProperty("base", out var hb) && hb.ValueKind == JsonValueKind.Number)
-                        throw new InvalidDataException(HeroBaseRemoved(mod.Id, row.Sid, hb.GetInt32()));
-                    if (h.TryGetProperty("extra_skills", out var es) && es.ValueKind == JsonValueKind.Array)
-                        foreach (var e in es.EnumerateArray())
-                            row.ExtraSkills.Add((e.GetProperty("key").GetString(), e.GetProperty("skill").GetInt32()));
-                    row.Modes = StrList(h, "modes");
-                    ReadKeyBinds(h, "keys", row.Keys);
-                    ReadScratchHero(h, row, mod.Dir);
-                    mod.Heroes.Add(row);
-                }
+                    Id = ReqInt(l, "id", path),
+                    Like = OptInt(l, "like") ?? 0,
+                    Layer = OptInt(l, "layer") ?? 0,
+                    Name = StrMap(l, "name")
+                });
 
-            if (client.TryGetProperty("monsters", out var monsters))
-                foreach (var m in monsters.EnumerateArray())
+            foreach (var (w, path) in Items(client, "weapons"))
+            {
+                var wsid = ReqInt(w, "sid", path);
+                // 旧版本 SDK 打出的 @weapon(base=…)（复制一把原版武器换号）：这种写法已删除，整个 mod 不启用
+                if (!w.TryGetProperty("template", out var wt) || wt.ValueKind != JsonValueKind.Number)
+                    throw new InvalidDataException(WeaponBaseRemoved(mod.Id, wsid, OptInt(w, "base") ?? 0));
+                var row = new WeaponRow
                 {
-                    var row = new MonsterRow
-                    {
-                        Sid = m.GetProperty("sid").GetInt32(),
-                        Base = OptInt(m, "base") ?? 0,
-                        Name = StrMap(m, "name"),
-                        Shape = m.TryGetProperty("shape", out var shape) && shape.ValueKind == JsonValueKind.Number ? shape.GetInt32() : 0,
-                        Model = m.TryGetProperty("model", out var mm) && mm.ValueKind == JsonValueKind.Object ? ReadModel(mm) : null,
-                        Skeleton = OptInt(m, "skeleton"),
-                        MoveSpeed = OptInt(m, "move_speed"),
-                        Elite = m.TryGetProperty("elite", out var el) && el.ValueKind is JsonValueKind.True or JsonValueKind.False ? el.ValueKind == JsonValueKind.True : null,
-                        Scale = m.TryGetProperty("scale", out var sc) && sc.ValueKind == JsonValueKind.Number ? sc.GetDouble() : null
-                    };
-                    if (m.TryGetProperty("skills", out var ms) && ms.ValueKind == JsonValueKind.Array)
-                    {
-                        row.Skills = new List<int>();
-                        foreach (var x in ms.EnumerateArray())
-                            if (x.ValueKind == JsonValueKind.Number) row.Skills.Add(x.GetInt32());
-                    }
+                    Sid = wsid,
+                    Name = StrMap(w, "name"),
+                    Desc = StrMap(w, "desc"),
+                    EffectsFrom = OptInt(w, "effects") ?? 0,
+                    Inscribable = w.TryGetProperty("inscribable", out var insc) && insc.ValueKind == JsonValueKind.True,
+                    Fundamental = w.TryGetProperty("fundamental", out var fund) && fund.ValueKind == JsonValueKind.True
+                };
+                if (w.TryGetProperty("model", out var look) && look.ValueKind == JsonValueKind.Object)
+                    row.Model = ReadModel(look, path + ".model");
 
-                    mod.Monsters.Add(row);
-                }
-
-            if (client.TryGetProperty("maps", out var maps))
-                foreach (var m in maps.EnumerateArray())
-                {
-                    var row = new MapRow
-                    {
-                        Id = m.GetProperty("id").GetInt32(),
-                        Like = m.TryGetProperty("like", out var mlike) && mlike.ValueKind == JsonValueKind.Number ? mlike.GetInt32() : 0,
-                        Name = StrMap(m, "name"),
-                        Scene = Str(m, "scene"),
-                        Assets = Str(m, "assets"),
-                        Prefabs = StrList(m, "prefabs")
-                    };
-                    if (m.TryGetProperty("areas", out var ma) && ma.ValueKind == JsonValueKind.Array)
-                        foreach (var a in ma.EnumerateArray()) row.Areas.Add(a.GetInt32());
-                    mod.Maps.Add(row);
-                }
-
-            if (client.TryGetProperty("levels", out var levels))
-                foreach (var l in levels.EnumerateArray())
-                    mod.Levels.Add(new LevelRow
-                    {
-                        Id = l.GetProperty("id").GetInt32(),
-                        Like = l.TryGetProperty("like", out var like) && like.ValueKind == JsonValueKind.Number ? like.GetInt32() : 0,
-                        Layer = l.TryGetProperty("layer", out var layer) && layer.ValueKind == JsonValueKind.Number ? layer.GetInt32() : 0,
-                        Name = StrMap(l, "name")
-                    });
-
-            if (client.TryGetProperty("weapons", out var weapons))
-                foreach (var w in weapons.EnumerateArray())
-                {
-                    var wsid = w.GetProperty("sid").GetInt32();
-                    // 旧版本 SDK 打出的 @weapon(base=…)（复制一把原版武器换号）：这种写法已删除，整个 mod 不启用
-                    if (!w.TryGetProperty("template", out var wt) || wt.ValueKind != JsonValueKind.Number)
-                        throw new InvalidDataException(WeaponBaseRemoved(mod.Id, wsid,
-                            w.TryGetProperty("base", out var wb) && wb.ValueKind == JsonValueKind.Number ? wb.GetInt32() : 0));
-                    var row = new WeaponRow
-                    {
-                        Sid = wsid,
-                        Name = StrMap(w, "name"),
-                        Desc = StrMap(w, "desc"),
-                        EffectsFrom = w.TryGetProperty("effects", out var fx) && fx.ValueKind == JsonValueKind.Number ? fx.GetInt32() : 0,
-                        Inscribable = w.TryGetProperty("inscribable", out var insc) && insc.ValueKind == JsonValueKind.True,
-                        Fundamental = w.TryGetProperty("fundamental", out var fund) && fund.ValueKind == JsonValueKind.True
-                    };
-                    if (w.TryGetProperty("model", out var look) && look.ValueKind == JsonValueKind.Object)
-                    {
-                        row.Model = ReadModel(look);
-                    }
-
-                    ReadTemplate(w, row);
-                    mod.Weapons.Add(row);
-                }
+                ReadTemplate(w, row, path);
+                mod.Weapons.Add(row);
+            }
         }
 
         LangFallback.TagMod(mod);                 // 本 mod 的文本字典登记上它的 language_fallback
@@ -560,56 +604,60 @@ public static class ModScanner
         $"mod '{mod}' 英雄 {sid}: client.json 里是克隆形态（base={baseSid}），这种写法已删除；请用从零的 @hero（不写 base，见 docs/hero_from_scratch.md）重新构建";
 
     /// <summary>武器的 template / fire / ammo / fly（SDK _weapon_client）。</summary>
-    static void ReadTemplate(JsonElement w, WeaponRow row)
+    static void ReadTemplate(JsonElement w, WeaponRow row, string path)
     {
-        row.Template = w.GetProperty("template").GetInt32();
+        row.Template = ReqInt(w, "template", path);
         if (w.TryGetProperty("fire", out var fire) && fire.ValueKind == JsonValueKind.Object)
             foreach (var slot in fire.EnumerateObject())
-                row.Fire[int.Parse(slot.Name)] = new FireSlot
+            {
+                var spath = $"{path}.fire.{slot.Name}";
+                row.Fire[SlotIndex(slot.Name, $"{path}.fire")] = new FireSlot
                 {
-                    Skill = slot.Value.GetProperty("skill").GetInt32(),
+                    Skill = ReqInt(slot.Value, "skill", spath),
                     Trigger = Str(slot.Value, "trigger"),
-                    Burst = slot.Value.TryGetProperty("burst", out var b) && b.ValueKind == JsonValueKind.Number ? b.GetInt32() : 1,
-                    ContCD = slot.Value.TryGetProperty("cont_cd", out var cd) && cd.ValueKind == JsonValueKind.Number ? cd.GetInt32() : 0,
+                    Burst = OptInt(slot.Value, "burst") ?? 1,
+                    ContCD = OptInt(slot.Value, "cont_cd") ?? 0,
                     Name = Str(slot.Value, "name") ?? ""
                 };
+            }
+
         if (w.TryGetProperty("ammo", out var a) && a.ValueKind == JsonValueKind.Object)
             row.Ammo = new AmmoSpec
             {
-                Type = a.GetProperty("type").GetInt32(), Clip = a.GetProperty("clip").GetInt32(), FillTime = a.GetProperty("fill_time").GetInt32(),
-                ReloadSkill = a.TryGetProperty("reload_skill", out var rs) ? rs.GetInt32() : 1003,
-                DualReloadSkill = a.TryGetProperty("dual_reload_skill", out var ds) ? ds.GetInt32() : 1004
+                Type = ReqInt(a, "type", path + ".ammo"), Clip = ReqInt(a, "clip", path + ".ammo"), FillTime = ReqInt(a, "fill_time", path + ".ammo"),
+                ReloadSkill = OptInt(a, "reload_skill") ?? 1003,
+                DualReloadSkill = OptInt(a, "dual_reload_skill") ?? 1004
             };
         if (w.TryGetProperty("fly", out var fl) && fl.ValueKind == JsonValueKind.Object)
         {
-            row.FlySpeed = fl.GetProperty("bullet_speed").GetDouble();
-            row.FlyDis = fl.GetProperty("att_dis").GetDouble();
+            row.FlySpeed = ReqNum(fl, "bullet_speed", path + ".fly");
+            row.FlyDis = ReqNum(fl, "att_dis", path + ".fly");
         }
     }
 
-    static SkillRow ReadSkillRow(JsonElement k, string dir)
+    static SkillRow ReadSkillRow(JsonElement k, string dir, string path)
     {
         var row = new SkillRow
         {
-            Sid = k.GetProperty("sid").GetInt32(),
+            Sid = ReqInt(k, "sid", path),
             Key = Str(k, "key"),
             Name = StrMap(k, "name"),
             Desc = StrMap(k, "desc"),
             Icon = Str(k, "icon"),
-            Cooldown = k.TryGetProperty("cooldown", out var cd) && cd.ValueKind == JsonValueKind.Number ? cd.GetDouble() : 0,
+            Cooldown = OptNum(k, "cooldown") ?? 0,
             Hold = k.TryGetProperty("hold", out var hold) && hold.ValueKind == JsonValueKind.True,
-            ChargeTime = k.TryGetProperty("charge_time", out var ct) && ct.ValueKind == JsonValueKind.Number ? ct.GetDouble() : 1.0,
-            Charges = k.TryGetProperty("charges", out var cg) && cg.ValueKind == JsonValueKind.Number ? cg.GetInt32() : 1,
-            Interval = k.TryGetProperty("interval", out var iv) && iv.ValueKind == JsonValueKind.Number ? iv.GetDouble() : 0,
-            ForbidRule = k.TryGetProperty("forbid_rule", out var fr) && fr.ValueKind == JsonValueKind.Number ? fr.GetInt32() : 0,
+            ChargeTime = OptNum(k, "charge_time") ?? 1.0,
+            Charges = OptInt(k, "charges") ?? 1,
+            Interval = OptNum(k, "interval") ?? 0,
+            ForbidRule = OptInt(k, "forbid_rule") ?? 0,
             ModDir = dir,
             Kind = Str(k, "kind") ?? "active",
             PerTrajectory = k.TryGetProperty("per_trajectory", out var pt) && pt.ValueKind == JsonValueKind.True,
-            BulletUse = k.TryGetProperty("bullet_use", out var bu) && bu.ValueKind == JsonValueKind.Number ? bu.GetInt32() : 1,
+            BulletUse = OptInt(k, "bullet_use") ?? 1,
             PfType = Str(k, "pf_type"),
             Host = Str(k, "host") ?? MonsterSkillMath.HostHero
         };
-        ReadShow(k, row.Show);
+        ReadShow(k, row.Show, path);
         if (k.TryGetProperty("aim", out var aim) && aim.ValueKind == JsonValueKind.Object)
         {
             double D(string n, double def) => aim.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : def;
@@ -629,55 +677,60 @@ public static class ModScanner
             rg[0].ValueKind == JsonValueKind.Number && rg[1].ValueKind == JsonValueKind.Number)
             row.Range = (rg[0].GetDouble(), rg[1].GetDouble());
         if (k.TryGetProperty("interruptible", out var ir) && ir.ValueKind is JsonValueKind.True or JsonValueKind.False) row.Interruptible = ir.ValueKind == JsonValueKind.True;
-        if (k.TryGetProperty("backswing", out var bs) && bs.ValueKind == JsonValueKind.Number) row.Backswing = bs.GetDouble();
+        if (OptNum(k, "backswing") is double bs) row.Backswing = bs;
         row.RepeatFrom = Str(k, "repeat_from");
-        if (k.TryGetProperty("blocking", out var bl) && bl.ValueKind == JsonValueKind.Number) row.Blocking = bl.GetDouble();
-        if (k.TryGetProperty("hold_move_scale", out var hm) && hm.ValueKind == JsonValueKind.Number) row.HoldMoveScale = hm.GetDouble();
+        if (OptNum(k, "blocking") is double bl) row.Blocking = bl;
+        if (OptNum(k, "hold_move_scale") is double hm) row.HoldMoveScale = hm;
         if (k.TryGetProperty("cancel_by", out var cb) && cb.ValueKind == JsonValueKind.Array)
             foreach (var x in cb.EnumerateArray())
-                if (x.ValueKind == JsonValueKind.Number) row.CancelBy.Add(x.GetInt32());
+                if (x.ValueKind == JsonValueKind.Number && x.TryGetInt32(out var xc)) row.CancelBy.Add(xc);
         if (k.TryGetProperty("cost", out var cost) && cost.ValueKind == JsonValueKind.Object)
             foreach (var c in cost.EnumerateObject())
                 if (c.Value.ValueKind == JsonValueKind.Number) row.Cost[c.Name] = c.Value.GetDouble();
-        if (k.TryGetProperty("nodes", out var nodes) && nodes.ValueKind == JsonValueKind.Array)
-            foreach (var n in nodes.EnumerateArray())
-            {
-                var node = new SkillNodeRow { Index = n.GetProperty("index").GetInt32(), Name = Str(n, "name"), Kind = Str(n, "kind"), SkillSid = row.Sid };
-                if (n.TryGetProperty("params", out var ps) && ps.ValueKind == JsonValueKind.Object)
-                    foreach (var p in ps.EnumerateObject())
-                        switch (p.Value.ValueKind)
+        foreach (var (n, npath) in Items(k, "nodes", path))
+        {
+            var node = new SkillNodeRow { Index = ReqInt(n, "index", npath), Name = Str(n, "name"), Kind = Str(n, "kind"), SkillSid = row.Sid };
+            if (n.TryGetProperty("params", out var ps) && ps.ValueKind == JsonValueKind.Object)
+                foreach (var p in ps.EnumerateObject())
+                    switch (p.Value.ValueKind)
+                    {
+                        case JsonValueKind.Number: node.Num[p.Name] = p.Value.GetDouble(); break;
+                        case JsonValueKind.String: node.Str[p.Name] = p.Value.GetString(); break;
+                        case JsonValueKind.True: node.Flag[p.Name] = true; break;
+                        case JsonValueKind.False: node.Flag[p.Name] = false; break;
+                        case JsonValueKind.Array:
                         {
-                            case JsonValueKind.Number: node.Num[p.Name] = p.Value.GetDouble(); break;
-                            case JsonValueKind.String: node.Str[p.Name] = p.Value.GetString(); break;
-                            case JsonValueKind.True: node.Flag[p.Name] = true; break;
-                            case JsonValueKind.False: node.Flag[p.Name] = false; break;
-                            case JsonValueKind.Array:
-                            {
-                                var vals = new List<double>();
-                                foreach (var x in p.Value.EnumerateArray())
-                                    if (x.ValueKind == JsonValueKind.Number) vals.Add(x.GetDouble());
-                                node.Vec[p.Name] = vals.ToArray();
-                                break;
-                            }
-                            case JsonValueKind.Object when p.Value.TryGetProperty("w", out var wa):
-                            {
-                                var pv = p.Value;
-                                double WD(string key, double def) => pv.TryGetProperty(key, out var x) && x.ValueKind == JsonValueKind.Number ? x.GetDouble() : def;
-                                node.W[p.Name] = new WBinding
-                                {
-                                    Attr = wa.GetString(), Scale = WD("scale", 1), Add = WD("add", 0), Default = WD("default", 0), Min = WD("min", double.MinValue),
-                                    Max = WD("max", double.MaxValue), IsInt = pv.TryGetProperty("int", out var wi) && wi.ValueKind == JsonValueKind.True
-                                };
-                                break;
-                            }
+                            var vals = new List<double>();
+                            foreach (var x in p.Value.EnumerateArray())
+                                if (x.ValueKind == JsonValueKind.Number) vals.Add(x.GetDouble());
+                            node.Vec[p.Name] = vals.ToArray();
+                            break;
                         }
-                if (n.TryGetProperty("charge", out var ch) && ch.ValueKind == JsonValueKind.Object)
-                    foreach (var p in ch.EnumerateObject())
-                        node.Charge[p.Name] = (p.Value[0].GetDouble(), p.Value[1].GetDouble());
-                ReadShow(n, node.Show);
-                if (n.TryGetProperty("args", out var cargs) && cargs.ValueKind == JsonValueKind.Object) node.ArgsJson = cargs.GetRawText();
-                row.Nodes.Add(node);
-            }
+                        case JsonValueKind.Object when p.Value.TryGetProperty("w", out var wa):
+                        {
+                            var pv = p.Value;
+                            double WD(string key, double def) => pv.TryGetProperty(key, out var x) && x.ValueKind == JsonValueKind.Number ? x.GetDouble() : def;
+                            node.W[p.Name] = new WBinding
+                            {
+                                Attr = wa.ValueKind == JsonValueKind.String ? wa.GetString() : throw new InvalidDataException($"client.json {npath}.params.{p.Name}.w 必须是字符串"),
+                                Scale = WD("scale", 1), Add = WD("add", 0), Default = WD("default", 0), Min = WD("min", double.MinValue),
+                                Max = WD("max", double.MaxValue), IsInt = pv.TryGetProperty("int", out var wi) && wi.ValueKind == JsonValueKind.True
+                            };
+                            break;
+                        }
+                    }
+            if (n.TryGetProperty("charge", out var ch) && ch.ValueKind == JsonValueKind.Object)
+                foreach (var p in ch.EnumerateObject())
+                {
+                    var v = p.Value;
+                    if (v.ValueKind != JsonValueKind.Array || v.GetArrayLength() != 2 || v[0].ValueKind != JsonValueKind.Number || v[1].ValueKind != JsonValueKind.Number)
+                        throw new InvalidDataException($"client.json {npath}.charge.{p.Name} 必须是 [下限, 上限]");
+                    node.Charge[p.Name] = (v[0].GetDouble(), v[1].GetDouble());
+                }
+            ReadShow(n, node.Show, npath);
+            if (n.TryGetProperty("args", out var cargs) && cargs.ValueKind == JsonValueKind.Object) node.ArgsJson = cargs.GetRawText();
+            row.Nodes.Add(node);
+        }
 
         return row;
     }
@@ -688,28 +741,32 @@ public static class ModScanner
         foreach (var k in keys.EnumerateObject())
         {
             var b = new KeyBind();
-            if (k.Value.TryGetProperty("skill", out var sk) && sk.ValueKind == JsonValueKind.Number) b.Skill = sk.GetInt32();
+            if (OptInt(k.Value, "skill") is int sk) b.Skill = sk;
             b.Fallback = Str(k.Value, "fallback") ?? "swallow";
             into[k.Name] = b;
         }
     }
 
-    static void ReadShow(JsonElement owner, Dictionary<string, List<SkillStep>> into)
+    static void ReadShow(JsonElement owner, Dictionary<string, List<SkillStep>> into, string path)
     {
         if (!owner.TryGetProperty("show", out var show) || show.ValueKind != JsonValueKind.Object) return;
         foreach (var ev in show.EnumerateObject())
         {
             var list = new List<SkillStep>();
+            var i = 0;
+            if (ev.Value.ValueKind != JsonValueKind.Array) throw new InvalidDataException($"client.json {path}.show.{ev.Name} 必须是步骤列表");
             foreach (var st in ev.Value.EnumerateArray())
             {
-                var step = new SkillStep { Do = Str(st, "do") };
+                var spath = $"{path}.show.{ev.Name}[{i++}]";
+                var step = new SkillStep { Do = ReqStr(st, "do", spath) };
                 foreach (var p in st.EnumerateObject())
                 {
                     if (p.Name == "do") continue;
                     if (p.Name == "delay" && p.Value.ValueKind == JsonValueKind.Number) step.Delay = p.Value.GetDouble();
                     else if (p.Value.ValueKind == JsonValueKind.Number) step.Num[p.Name] = p.Value.GetDouble();
                     else if (p.Value.ValueKind == JsonValueKind.String) step.Str[p.Name] = p.Value.GetString();
-                    else if (p.Value.ValueKind == JsonValueKind.Array) step.Vec = p.Value.EnumerateArray().Select(x => x.GetDouble()).ToArray();
+                    else if (p.Value.ValueKind == JsonValueKind.Array)
+                        step.Vec = p.Value.EnumerateArray().Select(x => x.ValueKind == JsonValueKind.Number ? x.GetDouble() : throw new InvalidDataException($"client.json {spath}.{p.Name} 必须是数字列表")).ToArray();
                 }
 
                 list.Add(step);
@@ -719,48 +776,47 @@ public static class ModScanner
         }
     }
 
-    static float[] Floats(JsonElement owner, string key)
+    static float[] Floats(JsonElement owner, string key, string path)
     {
         if (!owner.TryGetProperty(key, out var a) || a.ValueKind != JsonValueKind.Array) return null;
         var list = new List<float>();
-        foreach (var x in a.EnumerateArray()) list.Add(x.GetSingle());
+        foreach (var x in a.EnumerateArray())
+            list.Add(x.ValueKind == JsonValueKind.Number ? x.GetSingle() : throw new InvalidDataException($"client.json {path}.{key} 必须是数字列表"));
         return list.ToArray();
     }
 
-    static void ReadScratchHero(JsonElement h, HeroRow row, string modDir)
+    static void ReadScratchHero(JsonElement h, HeroRow row, string modDir, string path)
     {
-        row.Career = h.TryGetProperty("career", out var c) && c.ValueKind == JsonValueKind.Number ? c.GetInt32() : row.Sid;
-        row.Shape = h.TryGetProperty("shape", out var sh) && sh.ValueKind == JsonValueKind.Number ? sh.GetInt32() : row.Sid + HeroShapeOffset;
+        row.Career = OptInt(h, "career") ?? row.Sid;
+        row.Shape = OptInt(h, "shape") ?? row.Sid + HeroShapeOffset;
         if (h.TryGetProperty("slots", out var sl) && sl.ValueKind == JsonValueKind.Object)
-            foreach (var slot in sl.EnumerateObject()) row.Slots[slot.Name] = slot.Value.GetInt32();
+            foreach (var slot in sl.EnumerateObject()) row.Slots[slot.Name] = Int(slot.Value, $"{path}.slots.{slot.Name}");
         if (h.TryGetProperty("base_attr", out var ba) && ba.ValueKind == JsonValueKind.Object)
-            foreach (var a in ba.EnumerateObject()) row.BaseAttr[a.Name] = a.Value.GetSingle();
-        if (h.TryGetProperty("defend", out var d) && d.ValueKind == JsonValueKind.Number) row.Defend = d.GetInt32();
-        if (h.TryGetProperty("career_skills", out var cs) && cs.ValueKind == JsonValueKind.Array)
-            foreach (var x in cs.EnumerateArray()) row.CareerSkills.Add(x.GetInt32());
+            foreach (var a in ba.EnumerateObject()) row.BaseAttr[a.Name] = (float)Num(a.Value, $"{path}.base_attr.{a.Name}");
+        if (OptInt(h, "defend") is int d) row.Defend = d;
+        foreach (var (x, xpath) in Items(h, "career_skills", path, objects: false)) row.CareerSkills.Add(Int(x, xpath));
         if (h.TryGetProperty("model", out var m) && m.ValueKind == JsonValueKind.Object) row.Model = HeroModelSpec.Read(m, modDir);
-        if (h.TryGetProperty("trees", out var tr) && tr.ValueKind == JsonValueKind.Array)
-            foreach (var t in tr.EnumerateArray()) row.Trees.Add((StrMap(t, "name"), StrMap(t, "desc")));
-        if (h.TryGetProperty("grades", out var gr) && gr.ValueKind == JsonValueKind.Array)
-            foreach (var g in gr.EnumerateArray())
-            {
-                var grade = AwakenRow.Read(g, modDir);
-                grade.Hero = row.Sid;
-                row.Grades.Add(grade);
-            }
+        foreach (var (t, _) in Items(h, "trees", path)) row.Trees.Add((StrMap(t, "name"), StrMap(t, "desc")));
+        foreach (var (g, _) in Items(h, "grades", path))
+        {
+            var grade = AwakenRow.Read(g, modDir);
+            grade.Hero = row.Sid;
+            row.Grades.Add(grade);
+        }
     }
 
-    static ModelSpec ReadModel(JsonElement m)
+    static ModelSpec ReadModel(JsonElement m, string path)
     {
-        var model = new ModelSpec { Motion = m.GetProperty("motion").GetInt32(), Icon = Str(m, "icon") };
+        var model = new ModelSpec { Motion = ReqInt(m, "motion", path), Icon = Str(m, "icon") };
         if (m.TryGetProperty("materials", out var mats) && mats.ValueKind == JsonValueKind.Object)
             foreach (var mat in mats.EnumerateObject())
             {
                 var slots = model.Materials[mat.Name] = new Dictionary<string, ModelTexture>();
+                if (mat.Value.ValueKind != JsonValueKind.Object) throw new InvalidDataException($"client.json {path}.materials.{mat.Name} 必须是 {{贴图槽: {{file}}}}");
                 foreach (var slot in mat.Value.EnumerateObject())
                     slots[slot.Name] = new ModelTexture
                     {
-                        File = slot.Value.GetProperty("file").GetString(),
+                        File = ReqStr(slot.Value, "file", $"{path}.materials.{mat.Name}.{slot.Name}"),
                         Srgb = !slot.Value.TryGetProperty("srgb", out var srgb) || srgb.ValueKind != JsonValueKind.False
                     };
             }
@@ -769,10 +825,13 @@ public static class ModScanner
             model.Meshes = StrMap(m, "meshes");
         if (m.TryGetProperty("nodes", out var nodes) && nodes.ValueKind == JsonValueKind.Object)
             foreach (var node in nodes.EnumerateObject())
+            {
+                var npath = $"{path}.nodes.{node.Name}";
                 model.Nodes[node.Name] = new NodePose
                 {
-                    Position = Floats(node.Value, "position"), Rotation = Floats(node.Value, "rotation"), Scale = Floats(node.Value, "scale")
+                    Position = Floats(node.Value, "position", npath), Rotation = Floats(node.Value, "rotation", npath), Scale = Floats(node.Value, "scale", npath)
                 };
+            }
         if (m.TryGetProperty("bundle", out var bundle) && bundle.ValueKind == JsonValueKind.Object)
         {
             model.Bundle = Str(bundle, "file");
@@ -784,16 +843,21 @@ public static class ModScanner
         return model;
     }
 
-    static void ReadSkills(JsonElement owner, SortedDictionary<int, SkillSlot> into)
+    static void ReadSkills(JsonElement owner, SortedDictionary<int, SkillSlot> into, string path)
     {
         if (!owner.TryGetProperty("skills", out var skills) || skills.ValueKind != JsonValueKind.Object) return;
         foreach (var slot in skills.EnumerateObject())
-            into[int.Parse(slot.Name)] = new SkillSlot
+            into[SlotIndex(slot.Name, path + ".skills")] = new SkillSlot
             {
-                Skill = slot.Value.GetProperty("skill").GetInt32(),
+                Skill = ReqInt(slot.Value, "skill", $"{path}.skills.{slot.Name}"),
                 Trigger = Str(slot.Value, "trigger")
             };
     }
+
+    static int SlotIndex(string name, string path) =>
+        int.TryParse(name, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var i)
+            ? i
+            : throw new InvalidDataException($"client.json {path} 的键 '{name}' 必须是槽号（整数）");
 
     /// <summary>觉醒：号段同 @skill、英雄是 mod 英雄、等级 / 树 / 修正项合法（SDK 已校验，这里防产物被改坏或版本不匹配）。</summary>
     public static string CheckAwaken(AwakenRow row, IEnumerable<ModInfo> mods, IReadOnlyDictionary<int, SkillRow> skillRows)
@@ -1085,23 +1149,80 @@ public static class ModScanner
         return Convert.ToHexString(sha.ComputeHash(Encoding.UTF8.GetBytes(sb.ToString()))).ToLowerInvariant();
     }
 
+    // ---- 读 JSON 的小工具。必填字段一律走 Req*（缺失 / 类型不对报 "client.json <路径>.<键> 缺失"，ReadMod 在外层补 "mod '<目录>': "）；可选字段走 Opt* / Str（缺省值）
+
+    /// <summary>必填字段：缺失（或为 null）抛 "client.json modes[2].enter 缺失"。</summary>
+    internal static JsonElement Req(JsonElement e, string key, string path)
+    {
+        if (e.ValueKind == JsonValueKind.Object && e.TryGetProperty(key, out var v) && v.ValueKind != JsonValueKind.Null) return v;
+        throw new InvalidDataException($"client.json {path}.{key} 缺失");
+    }
+
+    internal static int ReqInt(JsonElement e, string key, string path) => Int(Req(e, key, path), $"{path}.{key}");
+
+    internal static double ReqNum(JsonElement e, string key, string path) => Num(Req(e, key, path), $"{path}.{key}");
+
+    internal static string ReqStr(JsonElement e, string key, string path)
+    {
+        var v = Req(e, key, path);
+        return v.ValueKind == JsonValueKind.String ? v.GetString() : throw new InvalidDataException($"client.json {path}.{key} 必须是字符串（实际是 {Kind(v)}）");
+    }
+
+    static int Int(JsonElement v, string path) =>
+        v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var i) ? i : throw new InvalidDataException($"client.json {path} 必须是整数（实际是 {Kind(v)}）");
+
+    static double Num(JsonElement v, string path) =>
+        v.ValueKind == JsonValueKind.Number ? v.GetDouble() : throw new InvalidDataException($"client.json {path} 必须是数字（实际是 {Kind(v)}）");
+
+    static string Kind(JsonElement v) => v.ValueKind switch
+    {
+        JsonValueKind.String => "字符串", JsonValueKind.Number => v.GetRawText(), JsonValueKind.Object => "对象", JsonValueKind.Array => "数组",
+        JsonValueKind.True or JsonValueKind.False => "布尔", _ => v.ValueKind.ToString(),
+    };
+
+    /// <summary>
+    ///     数组字段的每一项与它的路径（"skills[3]"、"skills[3].nodes[1]"）；没有这个字段返回空，有但不是数组报错。
+    ///     objects：每一项必须是对象（数字列表如 areas / career_skills 传 false）。
+    /// </summary>
+    static IEnumerable<(JsonElement Item, string Path)> Items(JsonElement owner, string key, string parent = null, bool objects = true)
+    {
+        var path = parent == null ? key : $"{parent}.{key}";
+        if (owner.ValueKind != JsonValueKind.Object || !owner.TryGetProperty(key, out var arr) || arr.ValueKind == JsonValueKind.Null) yield break;
+        if (arr.ValueKind != JsonValueKind.Array) throw new InvalidDataException($"client.json {path} 必须是数组（实际是 {Kind(arr)}）");
+        var i = 0;
+        foreach (var item in arr.EnumerateArray())
+        {
+            var ipath = $"{path}[{i++}]";
+            if (objects && item.ValueKind != JsonValueKind.Object) throw new InvalidDataException($"client.json {ipath} 必须是对象（实际是 {Kind(item)}）");
+            yield return (item, ipath);
+        }
+    }
+
     static int? OptInt(JsonElement e, string name) =>
-        e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var i) ? i : null;
+        e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var i) ? i : null;
+
+    static double? OptNum(JsonElement e, string name) =>
+        e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : null;
 
     static string Str(JsonElement e, string name) =>
-        e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+        e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 
-    static List<string> StrList(JsonElement e, string name) =>
-        e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Array
-            ? v.EnumerateArray().Select(x => x.GetString()).ToList()
-            : new List<string>();
+    /// <summary>字符串列表；有这个字段但不是字符串数组时报 "&lt;文件 / 路径&gt;.&lt;键&gt; 必须是字符串列表"。</summary>
+    static List<string> StrList(JsonElement e, string name, string path = null)
+    {
+        if (e.ValueKind != JsonValueKind.Object || !e.TryGetProperty(name, out var v) || v.ValueKind == JsonValueKind.Null) return new List<string>();
+        if (v.ValueKind != JsonValueKind.Array || v.EnumerateArray().Any(x => x.ValueKind != JsonValueKind.String))
+            throw new InvalidDataException(path == "mod.json" ? $"mod.json {name} 必须是字符串列表" : $"client.json {(path == null ? "" : path + ".")}{name} 必须是字符串列表");
+        return v.EnumerateArray().Select(x => x.GetString()).ToList();
+    }
 
+    /// <summary>{键: 文本}（名称 / 说明 / 网格表…）；不是字符串的值跳过。</summary>
     static Dictionary<string, string> StrMap(JsonElement e, string name)
     {
         var map = new Dictionary<string, string>();
-        if (e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Object)
+        if (e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Object)
             foreach (var p in v.EnumerateObject())
-                map[p.Name] = p.Value.GetString();
+                if (p.Value.ValueKind == JsonValueKind.String) map[p.Name] = p.Value.GetString();
         return map;
     }
 }

@@ -361,10 +361,9 @@ static class WorkshopView
 
             // 行内布局（行宽 628，中心为 0）：启用勾选框 / 序号 / 名称 / 版本作者靠左固定，状态靠右固定，互不依赖对齐设置
             // 勾选框与 mod 自定义界面的 checkbox 是同一个实现（UiWidgets.Checkbox：原版 toggle_common 方框 + icon_checkmark 勾）；点它只切换启用（重启后生效），点行的其它地方是选中
-            var check = UiWidgets.Checkbox(rt, "enabled", 8f, (RowH - 6 - 44f) / 2f, 44f, 44f, null, entry.UserEnabled, 24f, Text,
-                                           v => { Workshop.SetEnabled(entry.Id, v); Workshop.SelectedId = entry.Id; Redraw(); });
-            check.Enabled = entry.Info != null;
-            if (!check.Enabled) check.Root.AddComponent<CanvasGroup>().alpha = 0.35f;
+            // 解析失败的 mod 也能勾掉：按目录名禁用（下次启动不再解析它），玩家在游戏里就能自救
+            UiWidgets.Checkbox(rt, "enabled", 8f, (RowH - 6 - 44f) / 2f, 44f, 44f, null, entry.UserEnabled, 24f, Text,
+                               v => { Workshop.SetEnabled(entry.ToggleKey, v); Workshop.SelectedId = entry.Id; Redraw(); });
             L(rt, "order", entry.Index > 0 ? entry.Index.ToString() : "-", 22f, Dim, -256f, 0f, 30f, 36f);
             L(rt, "name", entry.Meta.DisplayName(Workshop.Lang()) + (entry.Info?.Csharp != null ? "  <color=#ff9a3c>[C#]</color>" : "") + (PatchOverlap.HasHigh(entry.Id, PatchOverlap.Current) ? " <color=#ff5a5a>[!]</color>" : ""), 28f, Text, -222f, 14f, 360f, 40f, true, 76f);   // 带 C# 插件的醒目标记
             L(rt, "sub", $"v{entry.Meta.Version}   {entry.Meta.Author}".TrimEnd(), 22f, Dim, -222f, -32f, 360f, 28f);
@@ -393,7 +392,7 @@ static class WorkshopView
         var sb = new StringBuilder();
         string Hex(Color c) => "#" + ColorUtility.ToHtmlStringRGB(c);
 
-        var sprite = e.Info != null ? LoadPreview(e) : null;
+        var sprite = !string.IsNullOrEmpty(e.Dir) && e.Meta.Error == null ? LoadPreview(e) : null;
         if (sprite != null)
         {
             var h = 230f;
@@ -409,6 +408,7 @@ static class WorkshopView
         sb.Append($"<color={Hex(Dim)}>id  </color>{Esc(e.Id)}     <color={Hex(Dim)}>{Tr("版本", "version")}  </color>{Esc(e.Meta.Version)}\n");
         if (!string.IsNullOrEmpty(e.Meta.Author)) sb.Append($"<color={Hex(Dim)}>{Tr("作者", "author")}  </color>{Esc(e.Meta.Author)}\n");
         if (!string.IsNullOrEmpty(e.Meta.Homepage)) sb.Append($"<color={Hex(Dim)}>{Tr("主页", "homepage")}  </color>{Esc(e.Meta.Homepage)}\n");
+        if (e.Folder.Length > 0 && e.Folder != e.Id) sb.Append($"<color={Hex(Dim)}>{Tr("目录", "folder")}  </color>{Esc(e.Folder)}\n");
         sb.Append($"<color={Hex(Dim)}>{Tr("状态", "status")}  </color><color={Hex(StatusColor(e.Status))}>{StatusText.Label(e.Status, Workshop.IsZh)}</color>");
         if (e.PendingChange) sb.Append($"    <color={Hex(Warn)}>{(e.PendingWillLoad ? Tr("重启后将加载", "will load after restart") : Tr("重启后将不再加载", "will not load after restart"))}</color>");
         sb.Append('\n');
@@ -468,10 +468,12 @@ static class WorkshopView
             }
         }
 
-        if (e.Status == ModStatus.LoadError || e.Status == ModStatus.Conflict || e.Status == ModStatus.DependencyMissing || e.Status == ModStatus.DependencyDisabled)
+        if (StatusText.HasReason(e.Status) && !string.IsNullOrEmpty(e.Message))
         {
             sb.Append($"\n<color={Hex(Bad)}>{Tr("原因", "Reason")}</color>\n");
-            sb.Append($"{Esc(e.Message)}\n");
+            sb.Append($"{Esc(StatusText.Describe(e, Workshop.IsZh))}\n");
+            if (e.Skipped)
+                sb.Append($"<color={Hex(Dim)}>{Tr("只有它（与依赖它的 mod）不加载，其它 mod 照常生效；取消勾选会按目录名禁用它，下次启动不再解析。", "Only this mod (and mods requiring it) is skipped; others load normally. Unticking disables it by folder name.")}</color>\n");
         }
 
         var width = previewImage != null ? 560f : 980f;   // 内容超出时由 Wheel() 滚动
@@ -487,12 +489,11 @@ static class WorkshopView
         var y = 20 + textH + 60;
         if (previewImage != null) y = Math.Max(y, 20 + 230 + 24);
 
-        if (e.Info != null)
         {
-            // 启用勾选框（与列表行里的同一个实现）；"重启后生效"写在文字里，切换后底部还有醒目的提示条
-            var id = e.Id;
+            // 启用勾选框（与列表行里的同一个实现；解析失败的按目录名禁用）；"重启后生效"写在文字里，切换后底部还有醒目的提示条
+            var key = e.ToggleKey;
             UiWidgets.Checkbox(detailContent, "toggle", 20f, y + 10f, 640f, 48f, Tr("启用此 mod（重启游戏后生效）", "Enable this mod (applies after restart)"), e.UserEnabled, 30f, Text,
-                               v => { Workshop.SetEnabled(id, v); Redraw(); });
+                               v => { Workshop.SetEnabled(key, v); Redraw(); });
             y += 64 + 24;
         }
 
@@ -503,12 +504,17 @@ static class WorkshopView
     static void DrawFooter(WorkshopSnapshot snap)
     {
         var sb = new StringBuilder();
-        if (snap.GlobalOk) sb.Append($"<color=#{ColorUtility.ToHtmlStringRGB(Good)}>{Tr("本次启动：mod 已生效", "This session: mods active")}</color>");
+        if (snap.GlobalOk)
+        {
+            sb.Append($"<color=#{ColorUtility.ToHtmlStringRGB(Good)}>{Tr("本次启动：mod 已生效", "This session: mods active")}</color>");
+            if (snap.SkippedCount > 0)       // 扫描阶段被剔出的单个 mod：其它照常生效
+                sb.Append($"   <color=#{ColorUtility.ToHtmlStringRGB(Warn)}>{Tr($"{snap.SkippedCount} 个 mod 未加载（见列表）", $"{snap.SkippedCount} mod(s) skipped (see list)")}</color>");
+        }
         else
         {
             var first = (snap.GlobalMessage ?? "").Replace("\r", "").Split('\n').LastOrDefault(l => l.Trim().Length > 0) ?? "";
             if (first.Length > 100) first = first.Substring(0, 100) + "…";
-            sb.Append($"<color=#{ColorUtility.ToHtmlStringRGB(Bad)}>{Tr("本次启动：mod 未生效（任一 mod 出错整套不启用）", "This session: mods NOT active (any error disables all)")}  {Esc(first)}</color>");
+            sb.Append($"<color=#{ColorUtility.ToHtmlStringRGB(Bad)}>{Tr("本次启动：mod 未生效（校验冲突 / 依赖问题整套不启用）", "This session: mods NOT active (conflicts / dependency errors disable all)")}  {Esc(first)}</color>");
         }
 
         footer.richText = true;
@@ -630,8 +636,8 @@ static class WorkshopView
         try
         {
             var rel = string.IsNullOrEmpty(e.Meta.Preview) ? "preview.png" : e.Meta.Preview;
-            var file = Path.GetFullPath(Path.Combine(e.Info.Dir, rel));
-            if (!file.StartsWith(Path.GetFullPath(e.Info.Dir), StringComparison.Ordinal) || !File.Exists(file)) return null;   // 只读 mod 目录内的文件
+            var file = Path.GetFullPath(Path.Combine(e.Dir, rel));
+            if (!file.StartsWith(Path.GetFullPath(e.Dir), StringComparison.Ordinal) || !File.Exists(file)) return null;   // 只读 mod 目录内的文件
             if (Previews.TryGetValue(file, out var cached) && cached != null) return cached;
             var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false, false);
             if (!ImageConversion.LoadImage(tex, (Il2CppStructArray<byte>)File.ReadAllBytes(file)))

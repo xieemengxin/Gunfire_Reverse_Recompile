@@ -72,9 +72,9 @@ public static class Workshop
             PanelSpriteName = config.Bind("Workshop", "PanelSprite", "bg_popup", "面板本体用的原版精灵名（九宫格，见 workshop_sprites 清单）；none = 纯色底 + 金边。").Value;
             ModalInput.Install();
             var scan = Plugin.Scan;
-            Diag($"init hotkey={Hotkey} entryFont={EntryFontName} panelSprite={PanelSpriteName} mods={scan.All.Count} loaded={scan.Mods.Count} broken={scan.Broken.Count} ok={scan.Ok} disabled=[{string.Join(",", StartupDisabled)}]");
+            Diag($"init hotkey={Hotkey} entryFont={EntryFontName} panelSprite={PanelSpriteName} mods={scan.All.Count} loaded={scan.Mods.Count} skipped={scan.Skipped.Count} ok={scan.Ok} disabled=[{string.Join(",", StartupDisabled)}]");
             foreach (var e in WorkshopBuilder.Build(Plugin.Scan, NowDisabled, StartupDisabled, null, "").Entries)     // 不经 Build()：Build 会查语言（见 GameReady 的说明）
-                Diag($"mod id={e.Id} version={e.Meta.Version} status={e.Status} index={e.Index} msg={Flat(e.Message)}");
+                Diag($"mod id={e.Id} folder={e.Folder} version={e.Meta.Version} status={e.Status} index={e.Index} msg={Flat(e.Message)}");
         }
         catch (Exception e)
         {
@@ -148,18 +148,19 @@ public static class Workshop
         }
 
         NowDisabled = disabled;
-        Diag($"config-saved why={why} disabled=[{string.Join(",", disabled)}] pending={WorkshopPending.Compute(Plugin.Scan.All, StartupDisabled, NowDisabled).Count}");
+        Diag($"config-saved why={why} disabled=[{string.Join(",", disabled)}] pending={WorkshopPending.Compute(Plugin.Scan.All, StartupDisabled, NowDisabled, Plugin.Scan.Skipped).Count}");
         Refresh();
         return null;
     }
 
-    public static void SetEnabled(string id, bool enable)
+    /// <summary>key：mod id，或解析失败的 mod 的目录名（WorkshopEntry.ToggleKey）。</summary>
+    public static void SetEnabled(string key, bool enable)
     {
-        var next = ModsEnabledConfig.SetEnabled(NowDisabled, id, enable, Plugin.Scan.All);
-        Apply(next, $"{(enable ? "enable" : "disable")} {id}");
+        var next = ModsEnabledConfig.SetEnabled(NowDisabled, key, enable, Plugin.Scan.All);
+        Apply(next, $"{(enable ? "enable" : "disable")} {key}");
     }
 
-    public static void SetAll(bool enable) => Apply(ModsEnabledConfig.SetAll(enable, Plugin.Scan.All), enable ? "enable-all" : "disable-all");
+    public static void SetAll(bool enable) => Apply(ModsEnabledConfig.SetAll(enable, Plugin.Scan.All, Plugin.Scan.Skipped), enable ? "enable-all" : "disable-all");
 
     public static void Toggle()
     {

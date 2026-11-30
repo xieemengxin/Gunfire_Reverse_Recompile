@@ -23,7 +23,8 @@ GFMod 是《枪火重生》（Unity 2018.4 IL2CPP）的玩家 mod 工具包，�
 5. 文本字段是 `{语言代号: 文本}`：`SimpleCN`、`TraditionCN`、`English`、`Japanese` …（游戏文本表的后缀）。玩家看到的按同一条回退链选：
    当前语言 → 繁中回退简中 → 字符串写法 → English → SimpleCN → 第一条非空的（mod.json `language_fallback` 可换掉 English → SimpleCN 那段）；
    `gfmod build` 对缺 SimpleCN / English 的文本给"提示："（不报错）。细节：[workshop_ui.md「语言回退」](../../docs/workshop_ui.md)。
-6. 任何一个 mod 加载出错，整套 mod 都不启用，游戏按原版运行；原因在 `report.json` 与 `LogOutput.log`。
+6. 单个 mod 在扫描阶段出错（`mod.json` / `client.json` 读不了、必填字段缺失、旧写法、C# 段不合规）只剔出它与依赖它的 mod，其它照常加载（日志 `GFDIAG scan skip`，工坊里状态"解析失败：原因"，勾掉即按目录名禁用）；
+   校验冲突（SID / id 重复、依赖缺失或成环、`conflicts`）、C# 插件加载失败、逻辑层加载失败时整套 mod 不启用，游戏按原版运行；原因在 `report.json` 与 `LogOutput.log`。
 7. 内容里不要用其它作品的角色名或素材名；用户提供的模型、贴图等素材不入库（产物放被 git 忽略的 `modkit/dev/build/`，或做成 `model.json` 里 `"optional": true` 的包）。
 
 ## 新建与构建
@@ -83,7 +84,7 @@ gfmod run modkit/skills/gfmod-monster/scripts/spawn_monster.py -- 40101 count=3 
   `ModVersion` 带 `has_csharp`）+ `ModVersion` JSON，并更新索引；
   `gfmod market-index <市场目录>` 重建索引；`gfmod market-serve <市场目录> --port 8787` 是只监听 127.0.0.1 的本机模拟服务端。接口约定 [workshop_api.md](../../docs/workshop_api.md)。
 - 游戏内"创意工坊"（主界面"设置"下的入口，热键 `Workshop.OpenKey`，缺省 F6）：列表 / 详情 / 启用禁用（写 `BepInEx/gfmod/mods_enabled.json`，**重启后生效**；
-  启用连带依赖，依赖被禁用的 mod 不加载）、市场页下载安装。详见 [workshop_ui.md](../../docs/workshop_ui.md)。
+  启用连带依赖，依赖被禁用的 mod 不加载；解析失败的 mod 勾选框照样可用，按目录名禁用）、市场页下载安装。详见 [workshop_ui.md](../../docs/workshop_ui.md)。
 - **带 C# 插件的 mod**：自动信任、缺省直接加载（不需要确认），列表里标 `[C#]`；市场安装与其它 mod 一样。**混淆的插件不允许上传**：`gfmod pack` 做混淆检测、命中即失败
   （`gfmod csharp-check --obfuscation` 单独查），服务端用同一份规则加杀毒扫描审核。见 [csharp_plugins.md](../../docs/csharp_plugins.md) §6。
 

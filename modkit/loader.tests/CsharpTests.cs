@@ -127,7 +127,7 @@ static class CsharpTests
             var root = newRoot();
             Mod(root, "csplug", plug, fileName: "GFMod.Api.dll");
             var r = ModScanner.Scan(root);
-            Check("拒绝与平台同名的程序集（文件名与程序集名不一致先报）", !r.Ok && r.Error.Contains("GFMod.Api.dll"), r.Error);
+            Check("拒绝与平台同名的程序集（文件名与程序集名不一致先报）：这个 mod 解析失败", r.Mods.Count == 0 && r.Skipped.Count == 1 && r.Skipped[0].Error.Contains("GFMod.Api.dll"), r.Skipped.FirstOrDefault()?.Error);
             Check("平台保留名：GFMod.* / 0Harmony / BepInEx* / Il2Cpp* / UnityEngine* / Assembly-CSharp", CsharpRules.Reserved("GFMod.Api") != null && CsharpRules.Reserved("0Harmony") != null &&
                   CsharpRules.Reserved("BepInEx.Core") != null && CsharpRules.Reserved("Il2Cppmscorlib") != null && CsharpRules.Reserved("UnityEngine.CoreModule") != null &&
                   CsharpRules.Reserved("Assembly-CSharp") != null && CsharpRules.Reserved("System.Text.Json") != null && CsharpRules.Reserved("GFModTestPlugin") == null &&
@@ -138,7 +138,7 @@ static class CsharpTests
             var d = Mod(root, "csplug", plug);
             File.WriteAllText(Path.Combine(d, "csharp", "Extra.dll"), "x");
             var r = ModScanner.Scan(root);
-            Check("csharp/ 下没登记的文件 -> 整套不启用", !r.Ok && r.Error.Contains("Extra.dll"), r.Error);
+            Check("csharp/ 下没登记的文件 -> 这个 mod 解析失败", r.Mods.Count == 0 && r.Skipped.Count == 1 && r.Skipped[0].Error.Contains("Extra.dll"), r.Skipped.FirstOrDefault()?.Error);
         }
         {
             var root = newRoot();
@@ -147,7 +147,7 @@ static class CsharpTests
             File.Copy(plug, Path.Combine(d, "csharp", "GFModTestPlugin.dll"));
             File.WriteAllText(Path.Combine(d, "mod.json"), "{\"id\":\"plain\",\"version\":\"1.0\"}");
             var r = ModScanner.Scan(root);
-            Check("带了 csharp/*.dll 却没有 csharp 段 -> 报错", !r.Ok && r.Error.Contains("csharp 段"), r.Error);
+            Check("带了 csharp/*.dll 却没有 csharp 段 -> 这个 mod 解析失败", r.Mods.Count == 0 && r.Skipped.Count == 1 && r.Skipped[0].Error.Contains("csharp 段"), r.Skipped.FirstOrDefault()?.Error);
         }
         {
             var root = newRoot();
