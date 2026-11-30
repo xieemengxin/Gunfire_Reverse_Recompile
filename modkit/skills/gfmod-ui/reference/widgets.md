@@ -39,7 +39,7 @@
 ## 回调参数 ev
 
 `ev.player`（发事件的玩家英雄，游戏对象）、`ev.hero`（门面 Unit）、`ev.screen`、`ev.event`、`ev.widget`（控件 id）、`ev.index` / `ev.item`（repeat 里的下标与那一项，取自逻辑层自己的数据）、
-`ev.value`、`ev.data`（这名玩家这个界面的当前数据）、`ev.why`（`on_close`：`esc` / `button` / `death` / `error`）；`ev.update(…)`、`ev.close()`。
+`ev.value`、`ev.data`（这名玩家这个界面的当前数据）、`ev.why`（`on_close`：`esc` / `button` / `force`（按住 Esc 强制关闭）/ `death` / `logic-error`（回调出错，`@ui.screen(on_error="close")` 缺省）/ `error`（客户端出错））；`ev.update(…)`、`ev.close()`。
 
 ## 常用原版精灵（都在清单里）
 

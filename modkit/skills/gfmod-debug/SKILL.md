@@ -67,7 +67,7 @@ python3 modkit/skills/gfmod-debug/scripts/grep_diag.py LogOutput.log -k skill -k
 | 怪物 | `GFDIAG mai …`、`GFDIAG mskill …`、`GFDIAG monster row …` | [monster_from_scratch.md](../../docs/monster_from_scratch.md)「诊断」 |
 | 资源 | `GFDIAG res-miss / res-error / res-preload / res-pool`、`integrity-warning suppressed` | [workshop_ui.md](../../docs/workshop_ui.md)「"检测到资源缺失！"提示的来源」 |
 | 自定义幕（结算显示） | `GFDIAG act-settle label / schedule / label=missing`（替换了什么、来源） | [act_tables.md](../../docs/act_tables.md)「结算界面显示 mod 幕名」 |
-| mod 自定义界面 | `GFDIAG ui …`（客户端 `defs / open / close why= / send / layout-mismatch / render-error / sprite-unknown / buffered`；逻辑层 `register / open / event / event-stale / logic-error`） | [mod_ui.md](../../docs/mod_ui.md)「诊断」 |
+| mod 自定义界面 | `GFDIAG ui …`（客户端 `defs / open / close why= / send / layout-mismatch / render-error / sprite-unknown / sprite-null / buffered / force-close / logic-silent`；逻辑层 `register / open / event / event-stale / logic-error on_error=`） | [mod_ui.md](../../docs/mod_ui.md)「诊断」 |
 | 创意工坊 | `GFDIAG workshop …` | [workshop_ui.md](../../docs/workshop_ui.md)「诊断」 |
 | C# 插件 | `GFDIAG csharp …`：`load / mod-loaded / mod-failed / plugin-loaded / patch / PATCHFAIL … （mod … 插件 …）/ inject / bepinplugin / error … where= / event … / send / recv / node-start / node-end why= owned= destroyed= leaked= / node-leak / node-abort / behaviour-update / behaviour-died / node-missing / unloaded / reload`；逻辑层 `GFDIAG csharp hit … dealt= / hit-stale / hit-cap / hit-reject / msg-nohandler / logic-error` | [csharp_plugins.md](../../docs/csharp_plugins.md) §10、§13 |
 | 开发控制台 | `console: <名字> ok|error`（runtime.log） | [dev_console.md](../../docs/dev_console.md)「实机判据」 |

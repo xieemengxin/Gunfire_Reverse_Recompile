@@ -659,3 +659,129 @@ public static class UiCountdown
             .Replace("$s", s.ToString(CultureInfo.InvariantCulture));
     }
 }
+
+/// <summary>强制关闭模态界面的按键（加载器配置 Ui.ForceCloseKey）："&lt;KeyCode 名&gt;[:&lt;按住秒数&gt;]"，缺省 "Escape:1.5"（按住 Esc 1.5 秒）；
+/// none / off / false / 空 = 关掉。与界面的 esc_close 无关：任何模态界面都能这样关掉（作者回调出错、逻辑层没响应时玩家不至于只能退游戏）。</summary>
+public static class UiForceClose
+{
+    public const string Default = "Escape:1.5";
+    public const float DefaultHold = 1.5f, MinHold = 0.3f, MaxHold = 10f;
+
+    /// <summary>解析配置；返回是否启用。key 是 KeyCode 名（是否真有这个键由 ModUi 用 Enum.TryParse 核对）；note 非空表示写法有问题、已按缺省 / 夹到范围内处理。</summary>
+    public static bool Parse(string spec, out string key, out float hold, out string note)
+    {
+        key = "Escape";
+        hold = DefaultHold;
+        note = null;
+        var s = (spec ?? "").Trim();
+        if (s.Length == 0 || s.Equals("none", StringComparison.OrdinalIgnoreCase) || s.Equals("off", StringComparison.OrdinalIgnoreCase) ||
+            s.Equals("false", StringComparison.OrdinalIgnoreCase)) return false;
+        var parts = s.Split(':');
+        if (parts.Length > 2 || parts[0].Trim().Length == 0)
+        {
+            note = $"bad value '{spec}', using {Default}";
+            return true;
+        }
+
+        key = parts[0].Trim();
+        if (parts.Length == 2)
+        {
+            if (!float.TryParse(parts[1].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var h) || float.IsNaN(h) || float.IsInfinity(h))
+                note = $"bad hold seconds '{parts[1].Trim()}', using {DefaultHold.ToString(CultureInfo.InvariantCulture)}";
+            else if (h < MinHold || h > MaxHold)
+            {
+                hold = Math.Clamp(h, MinHold, MaxHold);
+                note = $"hold seconds {h.ToString(CultureInfo.InvariantCulture)} clamped to {hold.ToString(CultureInfo.InvariantCulture)}";
+            }
+            else hold = h;
+        }
+
+        return true;
+    }
+
+    public static string KeyLabel(string key) => key == "Escape" ? "Esc" : key;
+
+    /// <summary>模态界面打开时角落里的淡提示（配置 Ui.ForceCloseHint 可关）。</summary>
+    public static string Hint(string key, string lang) => lang switch
+    {
+        "SimpleCN" or "" or null => $"按住 {KeyLabel(key)} 强制关闭",
+        "TraditionalCN" => $"按住 {KeyLabel(key)} 強制關閉",
+        _ => $"Hold {KeyLabel(key)} to force close",
+    };
+}
+
+/// <summary>按住强制关闭的计时（纯逻辑，每帧喂一次）：只从"有模态界面时按下"开始计时，松开或没有模态界面就清零；
+/// 这次按下已被普通 Esc 关闭（esc_close=True 的界面）用掉的不计时；触发一次后要松开再按才会再触发（按住不放不会连着关掉下面的界面）。</summary>
+public sealed class UiHoldClose
+{
+    public float Hold;
+    float since = -1f;
+
+    public UiHoldClose(float hold) { Hold = hold; }
+
+    public bool Holding => since >= 0;
+
+    public float Progress(float now) => since < 0 || Hold <= 0 ? 0f : Math.Clamp((now - since) / Hold, 0f, 1f);
+
+    public float HeldFor(float now) => since < 0 ? 0f : now - since;
+
+    /// <summary>hasModal：现在有模态界面；pressed：这一帧按下；down：按着；consumed：这次按下已被普通 Esc 关闭用掉。返回 true = 现在强制关闭最上面的模态界面。</summary>
+    public bool Update(bool hasModal, bool pressed, bool down, bool consumed, float now)
+    {
+        if (Hold <= 0 || !down || !hasModal)
+        {
+            since = -1f;
+            return false;
+        }
+
+        if (pressed) since = consumed ? -1f : now;
+        if (since < 0 || now - since < Hold) return false;
+        since = -1f;
+        return true;
+    }
+}
+
+/// <summary>逻辑层久不响应模态界面的提示（只记日志，不自动关闭）：玩家对这个界面发出事件后，逻辑层对它一直没有任何消息（更新 / 关闭 / 重开）
+/// 满 Timeout 秒时报一次（GFDIAG ui logic-silent）；逻辑层再发来消息就清零。回调本来就不改界面的事件（如勾选框）也会报，所以只是提示。</summary>
+public sealed class UiLogicWatch
+{
+    public const float Timeout = 30f;
+    float since = -1f;
+    string first;
+    int count;
+    bool warned;
+
+    public void OnSend(string evt, float now)
+    {
+        if (since < 0) { since = now; first = evt; count = 0; warned = false; }
+        count++;
+    }
+
+    public void OnLogic()
+    {
+        since = -1f;
+        first = null;
+        count = 0;
+        warned = false;
+    }
+
+    /// <summary>该报了返回 true（每段等待只报一次）；evt 是这段等待里第一个没得到响应的事件，count 是这段里发出的事件数。</summary>
+    public bool Poll(float now, out string evt, out int sent, out float waited)
+    {
+        evt = first;
+        sent = count;
+        waited = since < 0 ? 0f : now - since;
+        if (since < 0 || warned || waited < Timeout) return false;
+        warned = true;
+        return true;
+    }
+}
+
+/// <summary>游戏图集精灵的取用与缓存键："图集路径/名字"——与 DYResourceManager.LoadSubSpriteInAtlas 的参数是同一个串
+/// （IDA 0x181388580：按最后一个 / 分成图集路径与名字，Load(图集路径, SpriteAtlas) 后 GetSprite(名字)，结果按整串缓存在 gameObjectPool）。
+/// 同名精灵在多个图集里（清单 game_sprites.json 有约 190 个名字重名，如 1001 在 pet / monster / weaponicon），按名字取或按名字缓存都会取错图集，所以没有图集不取。</summary>
+public static class UiSpriteKey
+{
+    public static string Of(string atlas, string name) =>
+        string.IsNullOrEmpty(atlas) || string.IsNullOrEmpty(name) || name.IndexOf('/') >= 0 || name.IndexOf('\\') >= 0 ? null : atlas.TrimEnd('/') + "/" + name;
+}

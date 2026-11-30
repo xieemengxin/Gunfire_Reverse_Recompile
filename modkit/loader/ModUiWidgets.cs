@@ -1,6 +1,7 @@
 // mod 自定义界面与平台自己的界面（创意工坊）共用的控件底层：取精灵（游戏图集精灵 / mod 图片）、原版风格的按钮与勾选框、文字。
 // 游戏精灵只按"图集路径 + 名字"经 DYResourceManager.LoadSubSpriteInAtlas 取（IDA 0x181388580：取不到会 LoseResource 触发"资源缺失"提示），
 // 所以这里只取两类名字：平台缺省皮肤（Defaults，均在游戏精灵清单里核对过）与 mod 在 client.json ui.sprites 里登记过的（SDK 构建期核对）。
+// 不按名字在已加载的精灵里找、也不按名字缓存：清单里约 190 个名字在多个图集里重名，按名字会取到别的图集的图（UiSpriteKey）。
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -38,17 +39,23 @@ static class UiSprites
         ["slider_bg_setting"] = Setting, ["slider_bar_setting"] = Setting, ["slider_btn_setting"] = Setting,
     };
 
-    static readonly Dictionary<string, Sprite> cache = new(StringComparer.Ordinal);
+    static readonly Dictionary<string, Sprite> cache = new(StringComparer.Ordinal);     // 键 "图集路径/名字"（UiSpriteKey）
 
-    /// <summary>游戏图集精灵（先看已加载的同名精灵，再经游戏的图集入口取）。</summary>
+    /// <summary>游戏图集精灵：只按"图集路径/名字"经游戏的图集入口精确取（与游戏自己的界面取图同一入口），结果按同一个串缓存。
+    /// 不按名字在已加载的精灵里找：同名精灵在多个图集里（如 1001 在 pet / monster / weaponicon），按名字取会拿到别的图集的、而且之后一直错。</summary>
     public static Sprite Game(string atlas, string name)
     {
-        var key = atlas + "/" + name;
+        var key = UiSpriteKey.Of(atlas, name);
+        if (key == null)
+        {
+            UiDiag.Log("sprite-no-atlas-" + name, $"sprite-no-atlas name={name} (game sprites are taken by atlas path + name only)", 3);
+            return null;
+        }
+
         if (cache.TryGetValue(key, out var s) && s != null) return s;
         try
         {
-            s = UiKit.FindSprite(name);
-            if (s == null) s = GameCoder.Engine.DYResourceManager.LoadSubSpriteInAtlas(key);
+            s = GameCoder.Engine.DYResourceManager.LoadSubSpriteInAtlas(key);
         }
         catch (Exception e)
         {

@@ -129,6 +129,84 @@ static class UiTests
         var defs = UiScreenDef.ParseAll("m", "/x", "{\"screens\":[{\"id\":\"pick\",\"modal\":true,\"dim\":0.6,\"esc_close\":false,\"close_on_death\":true,\"layer\":0,\"layout\":{\"type\":\"text\"},\"defaults\":{\"a\":1},\"hash\":\"abcd0123\"}]," +
                                             "\"sprites\":{\"game:UIbase\":{\"atlas\":\"Res/Atlas/Common/Common\",\"name\":\"UIbase\",\"w\":32,\"h\":32,\"border\":[5,5,5,5]}},\"images\":{}}");
         Check("界面定义", defs.Count == 1 && defs[0].Full == "m.pick" && !defs[0].EscClose && defs[0].Sprites.ContainsKey("game:UIbase") && defs[0].Defaults["a"] != null);
+
+        SpriteKeys();
+        ForceClose();
+        LogicWatch();
         return failures;
+    }
+
+    // 错图：同名精灵在多个图集里（1001 在 pet / monster / weaponicon），取用与缓存都按"图集路径/名字"（= LoadSubSpriteInAtlas 的参数）
+    static void SpriteKeys()
+    {
+        var defs = UiScreenDef.ParseAll("m", "/x", "{\"screens\":[{\"id\":\"a\",\"layout\":{\"type\":\"text\"}}],\"sprites\":{" +
+                                                  "\"game:1001\":{\"atlas\":\"Res/Atlas/Pet/Pet\",\"name\":\"1001\",\"w\":252,\"h\":180,\"border\":[0,0,0,0]}," +
+                                                  "\"game:weaponicon/1001\":{\"atlas\":\"Res/Atlas/Weaponicon/Weaponicon\",\"name\":\"1001\",\"w\":500,\"h\":500,\"border\":[0,0,0,0]}}}");
+        var sp = defs[0].Sprites;
+        var k1 = UiSpriteKey.Of(UiJson.Str(sp["game:1001"]["atlas"]), UiJson.Str(sp["game:1001"]["name"]));
+        var k2 = UiSpriteKey.Of(UiJson.Str(sp["game:weaponicon/1001"]["atlas"]), UiJson.Str(sp["game:weaponicon/1001"]["name"]));
+        Check("精灵键：同名不同图集是两个键", k1 == "Res/Atlas/Pet/Pet/1001" && k2 == "Res/Atlas/Weaponicon/Weaponicon/1001" && k1 != k2, $"{k1} {k2}");
+        Check("精灵键：没有图集不取（不按名字）", UiSpriteKey.Of(null, "1001") == null && UiSpriteKey.Of("", "1001") == null && UiSpriteKey.Of("Res/Atlas/Pet/Pet", "") == null);
+        Check("精灵键：名字里不能带路径分隔（LoadSubSpriteInAtlas 按最后一个 / 切）", UiSpriteKey.Of("Res/Atlas/Pet/Pet", "a/b") == null && UiSpriteKey.Of("Res/Atlas/Pet/Pet/", "1001") == "Res/Atlas/Pet/Pet/1001");
+    }
+
+    // 软锁：按住强制关闭键（缺省 Esc 1.5 秒）关最上面的模态界面
+    static void ForceClose()
+    {
+        Check("强制关闭配置：缺省", UiForceClose.Parse(UiForceClose.Default, out var k, out var h, out var note) && k == "Escape" && h == 1.5f && note == null);
+        Check("强制关闭配置：关掉", !UiForceClose.Parse("none", out _, out _, out _) && !UiForceClose.Parse(" OFF ", out _, out _, out _) && !UiForceClose.Parse("", out _, out _, out _) && !UiForceClose.Parse(null, out _, out _, out _));
+        Check("强制关闭配置：只写键", UiForceClose.Parse("F8", out k, out h, out note) && k == "F8" && h == UiForceClose.DefaultHold && note == null);
+        Check("强制关闭配置：秒数夹到范围", UiForceClose.Parse("Escape:30", out _, out h, out note) && h == UiForceClose.MaxHold && note != null &&
+                                         UiForceClose.Parse("Escape:0", out _, out h, out _) && h == UiForceClose.MinHold);
+        Check("强制关闭配置：写错按缺省", UiForceClose.Parse("Escape:abc", out _, out h, out note) && h == UiForceClose.DefaultHold && note != null &&
+                                        UiForceClose.Parse("a:b:c", out k, out _, out note) && k == "Escape" && note != null);
+        Check("强制关闭提示文字", UiForceClose.Hint("Escape", "SimpleCN") == "按住 Esc 强制关闭" && UiForceClose.Hint("Escape", "English") == "Hold Esc to force close" &&
+                                 UiForceClose.Hint("F8", "") == "按住 F8 强制关闭");
+
+        var s = new UiHoldClose(1.5f);
+        // 有模态界面时按下、一直按着：满 1.5 秒触发一次，之后不松开不会再触发
+        var fired = new System.Collections.Generic.List<float>();
+        for (var t = 0f; t <= 5f; t += 0.1f)
+            if (s.Update(true, t == 0f, true, false, t)) fired.Add(t);
+        Check("按住满时长触发一次（不连关下面的界面）", fired.Count == 1 && Math.Abs(fired[0] - 1.5f) < 0.11f, string.Join(",", fired));
+        // 中途松开：清零
+        s = new UiHoldClose(1.5f);
+        var any = s.Update(true, true, true, false, 0f) | s.Update(true, false, true, false, 1.0f) | s.Update(true, false, false, false, 1.1f) |
+                  s.Update(true, true, true, false, 1.2f) | s.Update(true, false, true, false, 2.6f);
+        Check("中途松开清零", !any && s.Update(true, false, true, false, 2.7f), $"progress={s.Progress(2.6f)}");
+        // 这次按下被普通 Esc 关闭（esc_close=True）用掉：不开始计时，下面还有 esc_close=False 的界面也不会被连带关掉
+        s = new UiHoldClose(1.5f);
+        var c1 = s.Update(true, true, true, true, 0f);
+        var c2 = s.Update(true, false, true, false, 3f);
+        Check("普通 Esc 关闭用掉的那一下不计时", !c1 && !c2 && !s.Holding);
+        // 没有模态界面时按着：不计时；模态界面在按着的过程中出现：要重新按下才开始
+        s = new UiHoldClose(1.5f);
+        var n1 = s.Update(false, true, true, false, 0f);
+        var n2 = s.Update(true, false, true, false, 2f);
+        var n3 = s.Update(true, true, true, false, 2.1f);
+        var n4 = s.Update(true, false, true, false, 3.7f);
+        Check("模态界面出现后要重新按下", !n1 && !n2 && !n3 && n4);
+        // 关掉（Hold = 0）：永不触发；进度
+        s = new UiHoldClose(0f);
+        Check("配置关掉不触发", !s.Update(true, true, true, false, 0f) && !s.Update(true, false, true, false, 99f));
+        s = new UiHoldClose(2f);
+        s.Update(true, true, true, false, 10f);
+        Check("按住进度", Math.Abs(s.Progress(11f) - 0.5f) < 1e-4 && Math.Abs(s.HeldFor(11f) - 1f) < 1e-4 && s.Progress(20f) == 1f);
+    }
+
+    // 逻辑层久不响应：只提示一次，逻辑层再发消息就清零
+    static void LogicWatch()
+    {
+        var w = new UiLogicWatch();
+        Check("没发事件不提示", !w.Poll(100f, out _, out _, out _));
+        w.OnSend("choose", 10f);
+        w.OnSend("choose", 12f);
+        Check("不满 30 秒不提示", !w.Poll(39.9f, out _, out _, out _));
+        Check("满 30 秒提示一次（从第一个没响应的事件算）", w.Poll(40f, out var evt, out var sent, out var waited) && evt == "choose" && sent == 2 && Math.Abs(waited - 30f) < 1e-4 &&
+                                                       !w.Poll(80f, out _, out _, out _));
+        w.OnLogic();
+        Check("逻辑层有消息后清零", !w.Poll(200f, out _, out _, out _));
+        w.OnSend("reroll", 300f);
+        Check("清零后重新计时", !w.Poll(329f, out _, out _, out _) && w.Poll(330f, out evt, out sent, out _) && evt == "reroll" && sent == 1);
     }
 }

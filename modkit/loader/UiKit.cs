@@ -1,5 +1,5 @@
 // 运行时用 UGUI 搭界面的小辅助（自绘进度条用；以后其它自绘 UI 复用）：建 RectTransform / Image / Text、拷贝版面、
-// 按名字找游戏已加载的 Sprite / 字体。全部在主线程调用；没有的资源返回 null，由调用方决定退路。
+// 找游戏已加载的字体与（只有名字时的）Sprite——知道图集的精灵走 UiSprites.Game。全部在主线程调用；没有的资源返回 null，由调用方决定退路。
 using System;
 using System.Collections.Generic;
 using UnityEngine;
@@ -10,7 +10,6 @@ namespace GFMod.Loader;
 
 public static class UiKit
 {
-    static readonly Dictionary<string, Sprite> Sprites = new();
     static Font font;
 
     /// <summary>在 parent 下建一个带 RectTransform 的空物体，默认锚在中心、枢轴在中心、大小 size、位置 pos。</summary>
@@ -65,24 +64,22 @@ public static class UiKit
         to.sizeDelta = from.sizeDelta;
     }
 
-    /// <summary>记下一个已加载的 Sprite（按名字），之后 FindSprite 优先从这里取——从原界面节点上拿到的引用最稳。</summary>
-    public static void Remember(Sprite sprite)
-    {
-        if (sprite != null && !string.IsNullOrEmpty(sprite.name)) Sprites[sprite.name] = sprite;
-    }
-
-    /// <summary>按名字取 Sprite：先看记下的，再在已加载的所有 Sprite 里找。找不到返回 null。</summary>
+    /// <summary>按名字在已加载的 Sprite 里找——只给"只有名字、不在游戏精灵清单的图集里"的场合用（创意工坊面板精灵的配置名 Workshop.PanelSprite）。
+    /// 知道图集的一律用 UiSprites.Game(图集路径, 名字)：同名精灵可能在多个图集里（清单里约 190 个名字重名），按名字取不保证是哪一张，
+    /// 所以这里不缓存（以前按名字缓存，第一次取错之后一直错），同名的不止一张时记 GFDIAG ui sprite-ambiguous。找不到返回 null。</summary>
     public static Sprite FindSprite(string name)
     {
-        if (Sprites.TryGetValue(name, out var known) && known != null) return known;
+        Sprite first = null;
+        var count = 0;
         foreach (var s in Resources.FindObjectsOfTypeAll<Sprite>())
         {
             if (s == null || s.name != name) continue;
-            Sprites[name] = s;
-            return s;
+            count++;
+            first ??= s;
         }
 
-        return null;
+        if (count > 1) UiDiag.Log("sprite-ambiguous-" + name, $"sprite-ambiguous name={name} loaded={count} (by-name lookup takes the first; use an atlas-qualified sprite instead)", 3);
+        return first;
     }
 
     /// <summary>游戏里已加载的字体（Text 用的 Font，不是 TMP 字体）；没有就用内置 Arial。</summary>

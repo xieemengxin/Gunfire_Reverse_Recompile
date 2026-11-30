@@ -48,10 +48,14 @@ class Supply:
   运行时 `ui.open(英雄, 界面, data)` / `ui.update(英雄, 界面, 增量)` / `ui.close(英雄, 界面=None)` / `ui.is_open` / `ui.data_of` 只下发数据（json → zlib → base64 分片，每片 ≤ 210 字节；压缩后上限约 36 KB）。
 - **绑定**：参数整串写 `"{键}"` 取数据里那个值（任意类型，可绑 `value` / `enabled` / `visible` / `color` / `src`…），字符串里夹 `{键}` 是插值，`{{` 转义；文本可以是 `{语言: 文本}`。
 - **资源**：游戏精灵只能用清单里的名字（`game:<名字>` 或 `game:<图集>/<名字>`，清单外的名字会让游戏记"资源缺失"，所以构建期就报错）；mod 图片 `mod:<mod 目录内相对路径>.png`（九宫格写 `border=[左, 下, 右, 上]`）。
+  **同名精灵**（186 个名字在多个图集里，如 `1001` 在 pet / monster / weaponicon）：没写图集时构建警告并列出候选、取清单里的第一个——要哪一张就写 `game:weaponicon/1001`；图集写错构建报错。加载器只按"图集路径/名字"取。
   逻辑代码里任何这两种写法的字符串字面量都会被核对并登记——运行时拼出来的、源码里没出现过的引用，客户端不取（`GFDIAG ui sprite-unknown`）。
-- **事件**：控件的 `on_click` / `on_change` / `on_submit` / `on_end` 写方法名；可选 `on_close(cls, ev)`（`ev.why` = `esc` / `button` / `death` / `error`）。回调跑在主机的逻辑层，`ev.player` 是发事件的玩家；
+- **事件**：控件的 `on_click` / `on_change` / `on_submit` / `on_end` 写方法名；可选 `on_close(cls, ev)`（`ev.why` = `esc` / `button` / `force`（按住 Esc 强制关闭）/ `death` / `logic-error`（回调出错）/ `error`（客户端出错））。回调跑在主机的逻辑层，`ev.player` 是发事件的玩家；
   只信任 `ev.index` / `ev.item`（取自逻辑层自己保存的数据）与自己记的状态，**不要把客户端发来的 value 当成已校验的选择**（示例里只认这次发出去的牌）。
-- **模态与 HUD**：`modal=False` 是 HUD：不屏蔽输入、所有图形不接收射线（不拦鼠标），悬停提示只在鼠标可见时出现。`esc_close=False` 的模态界面玩家必须在界面里做选择。
+- **回调出错**：`@ui.screen(on_error="close")`（缺省）——事件回调抛异常时平台关掉这个界面、记 `logic-error`、回调 `on_close(why="logic-error")`；`on_error="keep"` 只记日志、界面留着。
+- **模态与 HUD**：`modal=False` 是 HUD：不屏蔽输入、所有图形不接收射线（不拦鼠标），悬停提示只在鼠标可见时出现。`esc_close=False` 的模态界面玩家要在界面里做选择，
+  但**任何模态界面都能按住 Esc 1.5 秒强制关闭**（加载器配置 `[Ui] ForceCloseKey`，右下角有淡提示，`ForceCloseHint` 可关），之后照常 `on_close(why="force")`。
+  所以带奖励的 `esc_close=False` 界面要在 `on_close` 里把"这次没选"记下来、下次再给（`example_boons`：手牌留着，下一个房间原样再发，不白送重抽也不吞奖励）。
 - **生命周期**：界面挂在英雄对象上——死亡时关 `close_on_death=True`（缺省）的界面；**换关重建英雄、结算、回大厅时客户端全部销毁**，HUD 要在 `enter_level` 时重新 `ui.open`（示例的做法，客户端加载完地图后才发）。
 - **联机**：每个玩家各自的界面与回调；点击经原版 C2S 包 `C2GSClientEvent`（类型 71）到主机。界面消息挂在目标玩家的英雄上广播到场景，各客户端只处理本机英雄的。
 - **坐标与缩放**：画布单位，按高度匹配——画布永远 1080 高、宽随屏幕比例（超宽屏更宽）；`anchor` 决定贴哪条边 / 居中，`pos` 是相对锚点的偏移（y 向上）。根控件放不下（窄屏）时整体等比缩小并夹在屏幕内；所以窗口宽度尽量 ≤ 1408（4:3 下也不缩），HUD 用边上的锚点。`preview_screen.py --screen-size 3440x1440` 可离线看不同比例。
@@ -72,5 +76,6 @@ gfmod run modkit/skills/gfmod-ui/scripts/check_ui.py -- example_boons.hud data='
 
 ## 诊断
 
-客户端 `LogOutput.log`：`GFDIAG ui layout screen= canvas= scale= root= fit= screen_rect=`（排版结果，另自动截图 `ui-<界面>`）、`layout-wait`、`defs / open / close why= / send / layout-mismatch / render-error / sprite-unknown / sprite-null / image-unknown / buffered / msg-bad / update-stale`；
-逻辑层 `runtime.log`：`GFDIAG ui register / open / update / close / event / event-stale / event-unknown / event-bad / client-error / logic-error`。判读见 mod_ui.md「诊断」。
+客户端 `LogOutput.log`：`GFDIAG ui layout screen= canvas= scale= root= fit= screen_rect=`（排版结果，另自动截图 `ui-<界面>`）、`layout-wait`、`defs / open / close why= / send / layout-mismatch / render-error / sprite-unknown / sprite-null / sprite-no-atlas / sprite-ambiguous / image-unknown / buffered / msg-bad / update-stale`、
+`force-close-config / force-close screen= held=`（按住强制关闭）、`logic-silent screen= event= waited=`（发出事件后逻辑层 30 秒没响应，只提示不关）；
+逻辑层 `runtime.log`：`GFDIAG ui register / open / update / close why= / event / event-stale / event-unknown / event-bad / client-error / logic-error on_error=`。判读见 mod_ui.md「诊断」。

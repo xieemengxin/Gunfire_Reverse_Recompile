@@ -15,8 +15,9 @@ from gfmod import _ui, ui
 
 print('登记的界面：')
 for sFull, dSpec in sorted(_ui.g_Screens.items()):
-    print('  %-32s modal=%s esc_close=%s close_on_death=%s hash=%s events=%s' % (sFull, dSpec['modal'], dSpec['esc_close'], dSpec['close_on_death'],
-                                                                               dSpec['hash'], ', '.join(sorted(_ui.U.events(dSpec['layout'])))))
+    print('  %-32s modal=%s esc_close=%s close_on_death=%s on_error=%s hash=%s events=%s' % (
+        sFull, dSpec['modal'], dSpec['esc_close'], dSpec['close_on_death'], dSpec.get('on_error', 'close'), dSpec['hash'],
+        ', '.join(sorted(_ui.U.events(dSpec['layout'])))))
 lGames = cl_framegame.GetAllGame()
 if not lGames:
     print('不在对局中：先进入关卡')

@@ -3,7 +3,8 @@
 // 做法：1) 屏蔽原版——给原版 point_schedule 挂一个 CanvasGroup 把 alpha 设 0（不销毁、不改激活状态，原脚本照常跑、取组件不会报空）；
 //       2) 在同一个 SceneProNew 下、与原进度条同一块区域（拷贝 point_schedule 的版面）、排在最后（盖在背景之上）建一条自己的：
 //          连线（纯色矩形）+ 各节点图标（游戏自己的 icon_* 精灵，灰 / 青着色表示未到 / 已过，当前关加高亮光圈）+ mod 关的小菱形角标（图标本身与普通关同色）。
-// 素材：优先取原面板节点上 Image 的 Sprite 引用（Remember），取不到再按名字在已加载 Sprite 里找，再取不到就退成纯色方块（日志会写缺哪个）。
+// 素材：优先取原面板节点上 Image 的 Sprite 引用（Harvest，正在画的这块面板自己用的那张），取不到再按"图集路径/名字"从游戏图集取（AtlasOf，
+// 不按名字在已加载 Sprite 里找：icon_begin 在 PanelLoading 与 PanelWarend 两个图集里重名），再取不到就退成纯色方块（日志会写缺哪个）。
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -30,6 +31,8 @@ static class LevelBarView
     static Sprite BaseSprite(BarKind k)
     {
         if (k != BarKind.Normal) return Get(BaseName(k)) ?? (k == BarKind.Boss ? Get(GlowName(k)) : null);
+        foreach (var n in NormalFallbacks)          // 先看这块面板自己用的（加载界面 icon_normal2、结算界面 icon_normal1 / icon_normal）
+            if (harvested.TryGetValue(n, out var own) && own != null) return own;
         foreach (var n in NormalFallbacks)
         {
             var sp = Get(n);
@@ -40,7 +43,14 @@ static class LevelBarView
     }
     static readonly string[] AllSprites = { "icon_begin", "icon_begin1", "icon_normal2", "icon_normal_loading1", "icon_boss0", "icon_boss_current1" };
 
-    internal static Sprite Get(string name) => UiKit.FindSprite(name);
+    // 这些图标所在的图集（game_sprites.json）：icon_normal 只在结算界面的 PanelWarend；icon_begin 两个图集都有，取不到面板上的就用加载界面的那张
+    const string LoadingAtlas = "Res/Atlas/PanelLoading/PanelLoading", WarendAtlas = "Res/Atlas/PanelWarend/PanelWarend";
+    static string AtlasOf(string name) => name == "icon_normal" ? WarendAtlas : LoadingAtlas;
+
+    static readonly Dictionary<string, Sprite> harvested = new(StringComparer.Ordinal);    // 名字 -> 最近一次 Harvest 的面板上用的那张
+
+    internal static Sprite Get(string name) =>
+        harvested.TryGetValue(name, out var own) && own != null ? own : AllSprites.Contains(name) || NormalFallbacks.Contains(name) ? UiSprites.Game(AtlasOf(name), name) : null;
 
     static Transform FindSchedule(Transform root)
     {
@@ -53,12 +63,15 @@ static class LevelBarView
         return null;
     }
 
-    /// <summary>从原面板的节点上记下游戏自己的图标 Sprite。</summary>
+    /// <summary>从原面板的节点上记下游戏自己的图标 Sprite（按名字，后记的盖前面的：正在画的这块面板用的那张优先）。</summary>
     internal static void Harvest(Transform schedule)
     {
         if (schedule == null) return;
         foreach (var img in schedule.GetComponentsInChildren<Image>(true))
-            UiKit.Remember(img.sprite);
+        {
+            var s = img.sprite;
+            if (s != null && !string.IsNullOrEmpty(s.name)) harvested[s.name] = s;
+        }
     }
 
     internal static void Suppress(Transform schedule, bool hide)

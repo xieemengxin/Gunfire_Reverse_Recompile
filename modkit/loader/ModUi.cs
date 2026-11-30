@@ -1,7 +1,9 @@
 // mod 自定义界面（gfmod.ui）在客户端的一半：收逻辑层的界面消息（"gfmod:ui:…"，经 LaunchTriggerPatch 转来）、按 client.json 的静态布局 + 数据画 UGUI、
 // 把点击 / 勾选 / 选择经原版 C2S 包 s2cnetwar.C2GSClientEvent(71, lstKey) 发回逻辑层（单机发本机、联机发主机：与所有玩家输入同一发送路径）。
 // 生命周期：本机英雄重建（换关）/ 离开战斗时全部销毁；模态界面打开时屏蔽游戏输入并显示鼠标（ModalInput）；任何渲染异常整屏销毁并通知逻辑层。
-// 纯逻辑（分片、绑定、布局、事件打包）在 ModUiModel.cs。见 modkit/docs/mod_ui.md。
+// 防卡死：任何模态界面都能按住强制关闭键（配置 Ui.ForceCloseKey，缺省按住 Esc 1.5 秒）关掉并通知逻辑层（on_close why="force"），角落有淡提示（Ui.ForceCloseHint）；
+// 玩家发出事件后逻辑层 30 秒没有任何响应只记 GFDIAG ui logic-silent，不自动关。
+// 纯逻辑（分片、绑定、布局、事件打包、强制关闭计时、无响应提示）在 ModUiModel.cs。见 modkit/docs/mod_ui.md。
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -44,6 +46,7 @@ static class ModUi
         public RectTransform TitleBar;
         public bool Pending;          // 画布还没被 CanvasScaler 定好尺寸：下一帧再画
         public bool Shot;             // 打开后截图诊断只请求一次
+        public readonly UiLogicWatch Watch = new();      // 玩家发出事件后逻辑层久不响应：只记日志
     }
 
     static Dictionary<string, UiScreenDef> defs;
@@ -54,8 +57,41 @@ static class ModUi
     static RectTransform tipRoot;
     static TextMeshProUGUI tipText;
     static Image focusFrame;
+    static TextMeshProUGUI hintText;
     static bool inputPushed;
     static int lastW, lastH;
+
+    // 强制关闭（配置 Ui.ForceCloseKey / Ui.ForceCloseHint，Configure 读）
+    static KeyCode forceKey = KeyCode.Escape;
+    static string forceKeyName = "Escape";
+    static readonly UiHoldClose forceHold = new(UiForceClose.DefaultHold);
+    static bool forceHint = true;
+
+    /// <summary>Plugin.Load 里调：读强制关闭键与提示开关。</summary>
+    public static void Configure(BepInEx.Configuration.ConfigFile config)
+    {
+        try
+        {
+            var spec = config.Bind("Ui", "ForceCloseKey", UiForceClose.Default,
+                "强制关闭 mod 自定义界面（gfmod.ui）里的模态界面：\"<UnityEngine.KeyCode 名>[:<按住秒数>]\"，缺省 Escape:1.5（按住 Esc 1.5 秒）；" +
+                "none = 关掉。任何模态界面都能这样关掉（含 esc_close=False 的），关闭后照常回调 on_close(why=\"force\")。秒数 0.3–10。").Value;
+            forceHint = config.Bind("Ui", "ForceCloseHint", true, "模态界面打开时在屏幕右下角显示一行很淡的\"按住 Esc 强制关闭\"提示；false = 不显示。").Value;
+            var on = UiForceClose.Parse(spec, out var key, out var hold, out var note);
+            if (on && !Enum.TryParse(key, true, out forceKey))
+            {
+                note = $"unknown key '{key}', using Escape";
+                forceKey = KeyCode.Escape;
+            }
+
+            forceKeyName = forceKey.ToString();
+            forceHold.Hold = on ? hold : 0f;
+            Plugin.L.LogMessage($"GFDIAG ui force-close-config key={(on ? forceKeyName : "off")} hold={forceHold.Hold:0.##}s hint={forceHint}{(note != null ? " note=" + note : "")}");
+        }
+        catch (Exception e)
+        {
+            Plugin.L.LogError($"GFDIAG ui force-close-config-failed {e}");
+        }
+    }
 
     static Dictionary<string, UiScreenDef> Defs
     {
@@ -149,6 +185,7 @@ static class ModUi
             case "update":
                 if (live.TryGetValue(sid ?? "", out var lu) && lu.Token == token)
                 {
+                    lu.Watch.OnLogic();
                     UiBind.Merge(lu.Data, p["d"] as JsonObject);
                     Render(lu);
                 }
@@ -176,6 +213,7 @@ static class ModUi
             var list = new Il2CppSystem.Collections.Generic.List<int>();
             foreach (var w in words) list.Add(w);
             s2cnetwar.C2GSClientEvent(UiConst.EventType, list);
+            if (l.Def.Modal && !evt.StartsWith("__", StringComparison.Ordinal)) l.Watch.OnSend(evt, Time.unscaledTime);
             UiDiag.Log("send-" + l.Def.Full + "-" + evt, $"send screen={l.Def.Full} event={evt} widget={n?.Id} index={n?.Index ?? -1} bytes={bytes.Length} words={words.Count}", 30);
         }
         catch (Exception e)
@@ -240,6 +278,12 @@ static class ModUi
         focusFrame = UiWidgets.Img(canvas.transform, "gfmod_ui_focus", UiSprites.Default("frame_selected"), UiWidgets.Gold);
         focusFrame.rectTransform.anchorMin = focusFrame.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
         focusFrame.gameObject.SetActive(false);
+        // 强制关闭的淡提示：右下角一行小字（不接收射线）；按住时变亮。界面的根每次排版都挪到最前，它总在界面之上、提示框与焦点框之下
+        var hint = UiWidgets.Rect(canvas.transform, "gfmod_ui_force_hint", 0, 0, 560, 34);
+        hint.anchorMin = hint.anchorMax = hint.pivot = new Vector2(1f, 0f);
+        hint.anchoredPosition = new Vector2(-24f, 16f);
+        hintText = UiWidgets.Tmp(hint, "text", "", 20f, new Color(UiWidgets.Cream.r, UiWidgets.Cream.g, UiWidgets.Cream.b, HintAlpha), TextAlignmentOptions.BottomRight);
+        hint.gameObject.SetActive(false);
         _ = bg; _ = edge;
         return canvas;
     }
@@ -907,6 +951,7 @@ static class ModUi
 
     public static void Tick()
     {
+        ForceTick();                 // 单独一段 try：后面任何一步每帧出错，强制关闭也照样能用
         if (live.Count == 0 && buffered.Count == 0) return;
         try
         {
@@ -932,6 +977,11 @@ static class ModUi
             if (resized) SyncInput();
             foreach (var l in live.Values.ToList())
             {
+                if (l.Def.Modal && l.Watch.Poll(now, out var silentEvt, out var silentSent, out var silentWait))
+                    UiDiag.Log("logic-silent-" + l.Def.Full,
+                               $"logic-silent screen={l.Def.Full} token={l.Token} event={silentEvt} sent={silentSent} waited={silentWait:0}s " +
+                               $"(modal screen still open, no update / close from the logic layer since this event; not closing it — {ForceHelp()}; " +
+                               "check runtime.log for 'GFDIAG ui event' / 'logic-error')", 10);
                 if (l.Root == null) continue;
                 foreach (var c in l.Counts)
                 {
@@ -980,6 +1030,70 @@ static class ModUi
     }
 
     static Live Top() => live.Values.Where(x => x.Root != null && x.Def.Modal).OrderBy(x => x.Def.Layer).ThenBy(x => x.Root.transform.GetSiblingIndex()).LastOrDefault();
+
+    // ------------------------------------------------------------ 强制关闭（防卡死）
+
+    const float HintAlpha = 0.32f;
+
+    static string ForceHelp() => forceHold.Hold > 0 ? $"the player can hold {UiForceClose.KeyLabel(forceKeyName)} {forceHold.Hold:0.#}s to force-close it" : "force-close is off (Ui.ForceCloseKey=none)";
+
+    static bool IsEscKey(KeyCode k) => k == KeyCode.Escape || k == KeyCode.JoystickButton1;
+
+    /// <summary>每帧：按住强制关闭键满时长就关掉最上面的模态界面（与 esc_close 无关）；还没画出来的模态界面（layout-wait）也算——输入已被屏蔽。</summary>
+    static void ForceTick()
+    {
+        try
+        {
+            var now = Time.unscaledTime;
+            var top = Top();
+            var target = top ?? live.Values.FirstOrDefault(x => x.Def.Modal);
+            var hasModal = target != null && !Workshop.Open;          // 创意工坊在上层时按键归它
+            var down = hasModal && forceHold.Hold > 0 && Input.GetKey(forceKey);
+            var pressed = down && Input.GetKeyDown(forceKey);
+            var consumed = pressed && IsEscKey(forceKey) && top != null && top.Def.EscClose;     // 这一下 Esc 会被普通关闭用掉（Keys），不算强制关闭的开始
+            var held = forceHold.HeldFor(now);
+            if (forceHold.Update(hasModal, pressed, down, consumed, now))
+            {
+                UiDiag.Log("force-close-" + target.Def.Full,
+                           $"force-close screen={target.Def.Full} token={target.Token} esc_close={target.Def.EscClose} key={forceKeyName} held={Math.Max(held, forceHold.Hold):0.0}s drawn={target.Root != null}", 20);
+                UserClose(target, "force");
+                hasModal = live.Values.Any(x => x.Def.Modal);
+            }
+
+            UpdateHint(hasModal, now);
+        }
+        catch (Exception e)
+        {
+            UiDiag.Log("force-tick-failed", $"force-tick-failed {e}", 3);
+        }
+    }
+
+    static void UpdateHint(bool show, float now)
+    {
+        var on = show && forceHint && forceHold.Hold > 0;
+        if (hintText == null)
+        {
+            if (!on) return;
+            EnsureCanvas();
+        }
+
+        var go = hintText.transform.parent.gameObject;
+        if (!on)
+        {
+            if (go.activeSelf) go.SetActive(false);
+            return;
+        }
+
+        if (!go.activeSelf)
+        {
+            hintText.text = UiForceClose.Hint(forceKeyName, Lang());       // 语言只在出现时取一次
+            go.SetActive(true);
+        }
+
+        var c = hintText.color;
+        c.a = HintAlpha + (0.95f - HintAlpha) * forceHold.Progress(now);       // 按住时逐渐变亮
+        hintText.color = c;
+    }
 
     static void Drag(Live l)
     {

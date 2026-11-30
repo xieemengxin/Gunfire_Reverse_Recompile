@@ -48,8 +48,9 @@ static class WorkshopView
     static TMP_FontAsset boldFont;
 
     // 面板底板 / 按钮底：取自原版（见 workshop_sprites 清单）。UIbase 是游戏通用的 5px 九宫格纯底（界面里到处用，染色后当底板），btn_common2 是游戏通用按钮底（九宫格 33,29,34,29）。
-    internal static Sprite BaseSprite() => UiKit.FindSprite("UIbase");
-    static Sprite ButtonSprite() => UiKit.FindSprite("btn_common2");
+    // 两张都在 Common 图集：按"图集路径/名字"精确取（UiSprites.Default，与 mod 自定义界面同一份缺省皮肤），不按名字在已加载的精灵里找。
+    internal static Sprite BaseSprite() => UiSprites.Default("UIbase");
+    static Sprite ButtonSprite() => UiSprites.Default("btn_common2");
 
     /// <summary>入口按钮克隆时顺手记下原版菜单按钮上的精灵（诊断用）。</summary>
     public static void Borrow(Transform settingButton)
@@ -159,7 +160,8 @@ static class WorkshopView
         dim.raycastTarget = true;
 
         root = UiKit.NewRect(canvas.transform, "panel", new Vector2(1740, 960), Vector2.zero);
-        // 面板本体：配置 Workshop.PanelSprite（缺省 bg_popup）指定的原版精灵（九宫格），取不到 / 配成 none 时用 UIbase 纯底 + 自画金边
+        // 面板本体：配置 Workshop.PanelSprite（缺省 bg_popup）指定的原版精灵（九宫格），取不到 / 配成 none 时用 UIbase 纯底 + 自画金边。
+        // bg_popup 不在 res/atlas 的图集清单里（没有图集路径可用），只能按名字在已加载的精灵里找；同名不止一张时 FindSprite 记 sprite-ambiguous
         var panelName = Workshop.PanelSpriteName;
         var panelSprite = string.IsNullOrEmpty(panelName) || panelName == "none" ? null : UiKit.FindSprite(panelName);
         Workshop.Diag($"panel-sprite want={panelName} got={(panelSprite != null ? panelSprite.name + " border=" + panelSprite.border + " rect=" + panelSprite.rect.width.ToString("0") + "x" + panelSprite.rect.height.ToString("0") : "null")}");

@@ -104,6 +104,42 @@ def test_missing_method(tmp_path):
         built(tmp_path, src)
 
 
+def test_duplicate_sprite_names(tmp_path, capsys):
+    # 1001 同时在 pet / monster / weaponicon 三个图集里：写了图集就按图集登记（加载器按"图集路径/名字"取），没写图集警告并列出候选
+    from gfmod_sdk import ui as uimod
+    e, problem = uimod.resolve_sprite("game:weaponicon/1001")
+    assert problem is None and e["atlas"] == "Res/Atlas/Weaponicon/Weaponicon" and (e["w"], e["h"]) == (500, 500)
+    e, problem = uimod.resolve_sprite("game:WeaponIcon/1001")                  # 图集名不分大小写
+    assert problem is None and e["atlas"].endswith("/Weaponicon")
+    e, problem = uimod.resolve_sprite("game:1001")
+    assert problem[0] == "ambiguous" and set(problem[1]) == {"pet", "monster", "weaponicon"} and e["atlas"].lower().endswith("/pet")
+    assert uimod.resolve_sprite("game:UIbase")[1] is None                      # 不重名：不警告
+    capsys.readouterr()
+    c, _ = built(tmp_path, SRC + '\nA = "game:1001"\nB = "game:1001"\nC = "game:monster/1001"\n')
+    err = capsys.readouterr().err
+    assert err.count("重名") == 1 and "game:pet/1001" in err and "game:weaponicon/1001" in err and "game:monster/1001" in err
+    sp = c["ui"]["sprites"]
+    assert sp["game:monster/1001"]["atlas"].lower().endswith("/monster") and sp["game:monster/1001"]["name"] == "1001"
+    assert sp["game:1001"]["atlas"] != sp["game:monster/1001"]["atlas"]       # 两种写法是两个条目，各自带图集路径
+
+
+def test_wrong_atlas_is_an_error(tmp_path):
+    with pytest.raises(DeclarationError, match="图集 'common' 里没有 '1001'.*pet, monster, weaponicon"):
+        built(tmp_path, SRC + '\nX = "game:common/1001"\n')
+    with pytest.raises(DeclarationError, match="图集 'nosuch' 不存在.*weaponicon"):
+        built(tmp_path / "b", SRC + '\nX = "game:nosuch/1001"\n')
+
+
+def test_on_error_in_client_json(tmp_path):
+    c, _ = built(tmp_path, SRC.replace('@ui.screen(id="pick", esc_close=False)', '@ui.screen(id="pick", esc_close=False, on_error="keep")'))
+    pick = [s for s in c["ui"]["screens"] if s["id"] == "pick"][0]
+    assert pick["on_error"] == "keep"
+    c2, _ = built(tmp_path / "b")
+    assert "on_error" not in [s for s in c2["ui"]["screens"] if s["id"] == "pick"][0]       # 缺省 close 不写进描述
+    with pytest.raises(DeclarationError, match="on_error"):
+        built(tmp_path / "c", SRC.replace('@ui.screen(id="pick", esc_close=False)', '@ui.screen(id="pick", on_error="ignore")'))
+
+
 def test_unknown_sprite(tmp_path):
     with pytest.raises(DeclarationError, match="不在游戏精灵清单"):
         built(tmp_path, SRC + '\nX = "game:no_such_sprite_xyz"\n')

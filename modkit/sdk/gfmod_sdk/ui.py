@@ -4,6 +4,8 @@
 不执行作者代码：layout 只能由 ui.<控件>(...) 调用、字面量、模块顶层常量（含模块顶层的控件常量）与 + 组成。
 资源引用：逻辑代码里**任何**形如（其它写法的 mod: 字符串——如技能表现的 "mod:<包>.bundle#<资源>"——不归这里管） "game:<名字>" / "game:<图集>/<名字>" / "mod:<路径>.png|jpg" 的字符串字面量都在这里核对（数据里要用的图标也算），
 游戏精灵查 data/game_sprites.json（gfassets ui-sprites 生成），mod 图片查文件并随产物带上。见 modkit/docs/mod_ui.md。
+同名精灵在多个图集里（清单里约 190 个名字，如 1001 同时在 pet / monster / weaponicon）：写了图集按图集取、图集写错报错；
+没写图集时取清单里的第一个并警告（列出候选图集）。登记进 client.json 的条目总带图集路径，加载器按"图集路径/名字"精确取。
 """
 import ast
 import json
@@ -16,7 +18,7 @@ from . import uispec as U
 SPRITES_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "game_sprites.json")
 GAME_REF_RE = re.compile(r"^game:([A-Za-z0-9_]+/)?[A-Za-z0-9_.\-]+$")
 MOD_REF_RE = re.compile(r"^mod:[^\s:*?\"<>|]+\.(png|jpg|jpeg)$", re.I)
-SCREEN_PARAMS = ("id", "modal", "dim", "esc_close", "close_on_death", "layer")
+SCREEN_PARAMS = ("id", "modal", "dim", "esc_close", "close_on_death", "layer", "on_error")
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 # 平台自己用到的默认精灵（控件缺省皮肤，加载器 ModUiWidgets.Defaults 同名）：构建时总是登记
 DEFAULT_SPRITES = ("UIbase", "btn_common2", "btn_common2_selected", "btn_common_close", "toggle_common", "icon_checkmark", "bg_inframe_1",
@@ -42,15 +44,41 @@ def catalog():
     return _catalog
 
 
-def lookup_sprite(ref):
-    """'game:名字' / 'game:图集/名字' -> client.json 的精灵条目；没有返回 None。"""
+def resolve_sprite(ref):
+    """'game:名字' / 'game:图集/名字' -> (client.json 的精灵条目或 None, 问题或 None)。
+    问题：("missing",) 清单里没有这个名字；("unknown-atlas", 图集, 候选图集) 写的图集不在清单里；("wrong-atlas", 图集, 候选图集) 那个图集里没有这个名字；
+    ("ambiguous", 候选图集) 名字在多个图集里重名、又没写图集（条目取清单里的第一个）。
+    加载器按条目里的"图集路径/名字"经 LoadSubSpriteInAtlas 精确取（同名精灵按名字取会取错图集，见 mod_ui.md §4）。"""
     body = ref[len("game:"):]
     atlas, _, name = body.rpartition("/")
     cat = catalog()
-    for e in cat["sprites"].get(name, ()):
-        if not atlas or e["atlas"] == atlas.lower():
-            return {"atlas": cat["atlases"][e["atlas"]], "name": name, "w": e["w"], "h": e["h"], "border": e["border"]}
-    return None
+    hits = cat["sprites"].get(name, ())
+    where = [e["atlas"] for e in hits]
+
+    def entry(e):
+        return {"atlas": cat["atlases"][e["atlas"]], "name": name, "w": e["w"], "h": e["h"], "border": e["border"]}
+
+    if atlas:
+        key = atlas.lower()
+        if key not in cat["atlases"]:
+            return None, ("unknown-atlas", atlas, where)
+        for e in hits:
+            if e["atlas"] == key:
+                return entry(e), None
+        return None, ("wrong-atlas", atlas, where)
+    if not hits:
+        return None, ("missing",)
+    return entry(hits[0]), (("ambiguous", where) if len(hits) > 1 else None)
+
+
+def lookup_sprite(ref):
+    """'game:名字' / 'game:图集/名字' -> client.json 的精灵条目；没有返回 None（重名不写图集时取清单里的第一个）。"""
+    return resolve_sprite(ref)[0]
+
+
+def _warn(msg):
+    import sys
+    print("警告: %s" % msg, file=sys.stderr)
 
 
 # ---------------------------------------------------------------- 静态求值
@@ -212,13 +240,25 @@ def collect(src_dir, sources, decls, mod_id):
             raise _err(d["path"], d["lineno"], "界面 id %r 重复，另一处在 %s" % (d["sid"], seen[d["sid"]]))
         seen[d["sid"]] = "%s:%s" % (d["path"], d["lineno"])
     sprites, images, assets = {}, {}, set()
+    warned = set()
     for full, _rel in sources:
         for s, line in _string_literals(full):
             if GAME_REF_RE.match(s):
-                e = lookup_sprite(s)
+                e, problem = resolve_sprite(s)
+                if problem is not None and problem[0] in ("unknown-atlas", "wrong-atlas"):
+                    name = s.rpartition("/")[2]
+                    has = "；%r 在这些图集里：%s，写成 game:<图集>/%s" % (name, ", ".join(problem[2]), name) if problem[2] else "；清单里也没有叫 %r 的精灵" % name
+                    what = "图集 %r 不存在" % problem[1] if problem[0] == "unknown-atlas" else "图集 %r 里没有 %r" % (problem[1], name)
+                    raise _err(full, line, "游戏精灵 %r 不在游戏精灵清单里：%s%s（查找：modkit/skills/gfmod-ui/scripts/list_sprites.py <关键字>）" % (s, what, has))
                 if e is None:
                     raise _err(full, line, "游戏精灵 %r 不在游戏精灵清单里（modkit/sdk/gfmod_sdk/data/game_sprites.json；"
                                            "查找：modkit/skills/gfmod-ui/scripts/list_sprites.py <关键字>）。引用清单外的名字会让游戏记\"资源缺失\"" % s)
+                if problem is not None and problem[0] == "ambiguous" and s not in warned:
+                    warned.add(s)
+                    name = s[len("game:"):]
+                    _warn("%s:%s: 游戏精灵 %r 在 %d 个图集里重名（%s），没写图集时取第一个（%s）；要哪一张就写成 %s"
+                          % (full, line, s, len(problem[1]), ", ".join(problem[1]), problem[1][0],
+                             " / ".join("game:%s/%s" % (a, name) for a in problem[1])))
                 sprites[s] = e
             elif MOD_REF_RE.match(s):
                 rel = s[len("mod:"):]

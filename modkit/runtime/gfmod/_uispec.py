@@ -20,7 +20,8 @@ WINDOW_PADDING, WINDOW_TITLE, TAB_HEADER = 36.0, 72.0, 64.0     # window 的内�
 ID_RE = r'^[a-z][a-z0-9_]{0,31}$'
 EVENT_RE = r'^[a-z][a-z0-9_]{0,47}$'
 BUILTIN_EVENTS = ('__close', '__error')
-SCREEN_PARAMS = ('id', 'modal', 'dim', 'esc_close', 'close_on_death', 'layer')
+SCREEN_PARAMS = ('id', 'modal', 'dim', 'esc_close', 'close_on_death', 'layer', 'on_error')
+ON_ERROR = ('close', 'keep')  # 作者回调抛异常时：关掉界面（缺省；记 logic-error，再回调 on_close(why="logic-error")）/ 留着不动
 
 ANCHORS = {'center': (0.5, 0.5), 'top': (0.5, 1.0), 'bottom': (0.5, 0.0), 'left': (0.0, 0.5), 'right': (1.0, 0.5),
            'top_left': (0.0, 1.0), 'top_right': (1.0, 1.0), 'bottom_left': (0.0, 0.0), 'bottom_right': (1.0, 0.0)}
@@ -268,6 +269,9 @@ def check_screen(sId, dMeta, layout, defaults=None, where=None):
         raise SpecError('%s: esc_close / close_on_death must be True / False' % where)
     if isinstance(iLayer, bool) or not isinstance(iLayer, int) or not 0 <= iLayer <= 9:
         raise SpecError('%s: layer must be an integer 0..9' % where)
+    sOnError = dMeta.get('on_error', 'close')
+    if sOnError not in ON_ERROR:
+        raise SpecError('%s: on_error must be "close" (default) or "keep"' % where)
     if layout is None:
         raise SpecError('%s: the class must define layout = ui.<widget>(...)' % where)
     dLayout = check_widget(layout, '%s.layout' % where)
@@ -279,6 +283,8 @@ def check_screen(sId, dMeta, layout, defaults=None, where=None):
         raise SpecError('%s: defaults must contain only JSON values (str / number / bool / list / dict)' % where)
     out = {'id': sId, 'modal': bModal, 'dim': fDim, 'esc_close': bEsc and bModal, 'close_on_death': bDeath, 'layer': iLayer,
            'layout': dLayout, 'defaults': dict(defaults or {})}
+    if sOnError != 'close':
+        out['on_error'] = sOnError    # 缺省值不写进描述：没写 on_error 的界面，布局哈希与以前的构建相同
     out['hash'] = layout_hash(out)
     return out
 

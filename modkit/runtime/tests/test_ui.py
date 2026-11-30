@@ -220,3 +220,145 @@ def test_bad_data_rejected(game):
         game.gfmod.ui.open(hero_obj(1), Pick, {'x': object()})
     with pytest.raises(ValueError, match='not registered'):
         game.gfmod.ui.open(hero_obj(1), 'nothing')
+
+
+def declare_faulty(game, sid='faulty', **meta):
+    ui = game.gfmod.ui
+    calls = []
+
+    class Faulty:
+        __module__ = 'gfmods.alpha.y'
+        layout = ui.window(children=[ui.button(id='boom', on_click='boom'), ui.button(id='late', on_click='late'),
+                                     ui.button(id='again', on_click='again'), ui.button(id='fine', on_click='fine')])
+
+        def boom(cls, ev):
+            calls.append('boom')
+            raise RuntimeError('author bug')
+
+        def late(cls, ev):                 # 先自己关掉再出错：平台不再关、不回调 on_close
+            ev.close()
+            raise RuntimeError('after close')
+
+        def again(cls, ev):                # 重开之后出错：新开的那一次与这次出错无关，不动它
+            ui.open(ev.player, sid, {})
+            raise RuntimeError('after reopen')
+
+        def fine(cls, ev):
+            calls.append('fine')
+
+        @classmethod
+        def on_close(cls, ev):
+            calls.append(('close', ev.why))
+
+    ui.screen(id=sid, esc_close=False, **meta)(Faulty)
+    return Faulty, calls
+
+
+def logged(monkeypatch):
+    lines = []
+    monkeypatch.setattr(importlib.import_module('gfmod._log'), 'write', lines.append)
+    return lines
+
+
+def test_logic_error_closes_screen_by_default(game, monkeypatch):
+    # esc_close=False 的模态界面：作者回调抛异常时缺省关掉（不然玩家既动不了也关不掉），记 logic-error，回调 on_close(why="logic-error")
+    Faulty, calls = declare_faulty(game)
+    apply(game)
+    install(game)
+    lines = logged(monkeypatch)
+    snet = importlib.import_module('cl_snetwar')
+    del snet.g_Sent[:]
+    hero = hero_obj(7)
+    ui = game.gfmod.ui
+    token = ui.open(hero, Faulty, {})
+    client_event(hero, {'t': token, 's': 'alpha.faulty', 'e': 'boom', 'w': 'boom'})
+    assert calls == ['boom', ('close', 'logic-error')] and not ui.is_open(hero, Faulty)
+    assert sent_payloads(snet)[-1][1] == {'o': 'close', 's': 'alpha.faulty', 't': token}
+    assert any('logic-error screen=alpha.faulty event=boom on_error=close' in s and 'author bug' in s for s in lines)
+    assert any('close screen=alpha.faulty hero=7 why=logic-error' in s for s in lines)
+    client_event(hero, {'t': token, 's': 'alpha.faulty', 'e': 'fine'})                 # 之后到的同一令牌的事件已过期
+    assert calls[-1] == ('close', 'logic-error')
+    assert game.gfmod._ui.inspect_screen('alpha.faulty')['on_error'] == 'close'
+
+
+def test_logic_error_keep(game, monkeypatch):
+    Faulty, calls = declare_faulty(game, on_error='keep')
+    apply(game)
+    install(game)
+    lines = logged(monkeypatch)
+    hero = hero_obj(7)
+    ui = game.gfmod.ui
+    token = ui.open(hero, Faulty, {})
+    client_event(hero, {'t': token, 's': 'alpha.faulty', 'e': 'boom'})
+    assert calls == ['boom'] and ui.is_open(hero, Faulty)
+    assert any('logic-error screen=alpha.faulty event=boom on_error=keep' in s for s in lines)
+    client_event(hero, {'t': token, 's': 'alpha.faulty', 'e': 'fine'})                 # 界面照常可用
+    assert calls[-1] == 'fine'
+
+
+def test_logic_error_after_close_or_reopen(game):
+    Faulty, calls = declare_faulty(game)
+    apply(game)
+    install(game)
+    snet = importlib.import_module('cl_snetwar')
+    hero = hero_obj(7)
+    ui = game.gfmod.ui
+    token = ui.open(hero, Faulty, {})
+    client_event(hero, {'t': token, 's': 'alpha.faulty', 'e': 'late'})
+    assert calls == [] and not ui.is_open(hero, Faulty)                                 # 回调自己关了：不再回调 on_close
+    token = ui.open(hero, Faulty, {})
+    del snet.g_Sent[:]
+    client_event(hero, {'t': token, 's': 'alpha.faulty', 'e': 'again'})
+    assert calls == [] and ui.is_open(hero, Faulty)                                     # 重开的那一次留着
+    [(_, p)] = sent_payloads(snet)
+    assert p['o'] == 'open' and p['t'] != token
+
+
+def test_error_in_on_close_is_only_logged(game, monkeypatch):
+    ui = game.gfmod.ui
+    seen = []
+
+    class Twice:
+        __module__ = 'gfmods.alpha.z'
+        layout = ui.button(id='b', on_click='b')
+
+        def b(cls, ev):
+            raise ValueError('first')
+
+        @classmethod
+        def on_close(cls, ev):
+            seen.append(ev.why)
+            raise ValueError('second')
+
+    ui.screen(id='twice', esc_close=False)(Twice)
+    apply(game)
+    install(game)
+    lines = logged(monkeypatch)
+    hero = hero_obj(3)
+    token = ui.open(hero, Twice, {})
+    client_event(hero, {'t': token, 's': 'alpha.twice', 'e': 'b'})
+    assert seen == ['logic-error'] and not ui.is_open(hero, Twice)
+    assert sum('logic-error screen=alpha.twice' in s for s in lines) == 2                # 两次异常各记一次，不递归
+
+
+def test_force_close_from_client(game):
+    # 玩家按住 Esc 强制关闭（加载器 Ui.ForceCloseKey）：客户端本地已关，发 __close v="force"；逻辑层清状态并回调 on_close(why="force")
+    Faulty, calls = declare_faulty(game)
+    apply(game)
+    install(game)
+    hero = hero_obj(7)
+    ui = game.gfmod.ui
+    token = ui.open(hero, Faulty, {})
+    client_event(hero, {'t': token, 's': 'alpha.faulty', 'e': '__close', 'v': 'force'})
+    assert calls == [('close', 'force')] and not ui.is_open(hero, Faulty)
+
+
+def test_on_error_spec():
+    S = U()
+    lay = S.widget('button', on_click='a')
+    base = S.check_screen('x', {}, lay)
+    assert 'on_error' not in base and S.check_screen('x', {'on_error': 'close'}, lay) == base     # 缺省值不进描述：老构建的哈希不变
+    keep = S.check_screen('x', {'on_error': 'keep'}, lay)
+    assert keep['on_error'] == 'keep' and keep['hash'] != base['hash']
+    with pytest.raises(S.SpecError, match='on_error'):
+        S.check_screen('x', {'on_error': 'ignore'}, lay)

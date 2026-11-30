@@ -5,6 +5,8 @@
 #   * 客户端 -> 逻辑层：原版 C2S 包 C2GSClientEvent(iType=71, lstKey)（CL/cl_cnetwar.py:443 原版只处理 1 / 2）；包一层 cl_cnetwar.C2GSClientEvent，
 #     who 是发包玩家的英雄（游戏按连接认人）。lstKey = [魔数, 字节数, 15 位一字...]，内容是事件 JSON。
 #   * 界面状态挂在英雄对象上（_gfmod_ui）：英雄重建（换关）即作废；死亡时关掉 close_on_death 的界面。
+#   * 作者回调抛异常：on_error="close"（缺省）关掉这个界面（下发 close）并回调 on_close(why="logic-error")——不让 esc_close=False 的模态界面卡住玩家；
+#     "keep" 只记日志。玩家在客户端按住 Esc 强制关闭（加载器 Ui.ForceCloseKey）时逻辑层收到 __close，ev.why == "force"。
 # 见 modkit/docs/mod_ui.md。
 import base64
 import json
@@ -240,15 +242,39 @@ def decode_event(lstKey):
     return dMsg if isinstance(dMsg, dict) else None
 
 
-def _call(dSpec, sName, ev):
+def on_error_of(dSpec):
+    return dSpec.get('on_error', 'close')
+
+
+def _call(dSpec, sName, ev, oHero=None, dState=None):
+    """调作者回调；异常记 logic-error。事件回调（给了 oHero / dState）出错且 on_error="close" 时关掉这个界面并回调 on_close。"""
     fn = _handler(dSpec['cls'], sName)
     if fn is None:
         return False
     try:
         fn(ev)
     except Exception:
-        _log.write('GFDIAG ui logic-error screen=%s event=%s\n%s' % (dSpec['full'], sName, traceback.format_exc()))
+        bClose = oHero is not None and dState is not None and on_error_of(dSpec) == 'close'
+        _log.write('GFDIAG ui logic-error screen=%s event=%s on_error=%s\n%s' % (dSpec['full'], sName, on_error_of(dSpec), traceback.format_exc()))
+        if bClose:
+            _close_after_error(oHero, dSpec, dState)
     return True
+
+
+def _close_after_error(oHero, dSpec, dState):
+    """on_error="close"：回调出错的那一次打开（同一个状态对象）还开着就关掉、下发 close，再回调 on_close(why="logic-error")。
+    回调里已经 ev.close() 或重开过（状态对象换了）就不动——新开的那一个与这次出错无关。"""
+    sFull = dSpec['full']
+    dStates = _states(oHero)
+    if dStates.get(sFull) is not dState:
+        return
+    dStates.pop(sFull, None)
+    try:
+        _send(oHero, {'o': 'close', 's': sFull, 't': dState['token']})
+    except Exception as e:
+        _log.write('GFDIAG ui close-error screen=%s: %s' % (sFull, e))
+    _log.write('GFDIAG ui close screen=%s hero=%s why=logic-error' % (sFull, getattr(oHero, 'm_ID', '?')))
+    _call(dSpec, 'on_close', UiEvent(oHero, dSpec, dState, {'e': '__close', 'why': 'logic-error'}))
 
 
 def handle_event(oHero, lstKey):
@@ -268,7 +294,7 @@ def handle_event(oHero, lstKey):
     _log.write('GFDIAG ui event hero=%s screen=%s event=%s widget=%s index=%s value=%r' % (getattr(oHero, 'm_ID', '?'), sScreen, sEvent, dMsg.get('w'),
                                                                                           dMsg.get('i'), dMsg.get('v')))
     if sEvent in U.BUILTIN_EVENTS:
-        dStates.pop(sScreen, None)        # 客户端已经关掉（Esc / 关闭钮 / 渲染出错）
+        dStates.pop(sScreen, None)        # 客户端已经关掉（Esc / 关闭钮 / 按住 Esc 强制关闭 v="force" / 渲染出错）
         if sEvent == '__error':
             _log.write('GFDIAG ui client-error screen=%s hero=%s detail=%s' % (sScreen, getattr(oHero, 'm_ID', '?'), dMsg.get('v')))
         dMsg.setdefault('why', 'error' if sEvent == '__error' else dMsg.get('v') or 'closed')
@@ -277,7 +303,7 @@ def handle_event(oHero, lstKey):
     if sEvent not in U.events(dSpec['layout']):
         _log.write('GFDIAG ui event-unknown screen=%s event=%s' % (sScreen, sEvent))
         return
-    _call(dSpec, sEvent, UiEvent(oHero, dSpec, dState, dMsg))
+    _call(dSpec, sEvent, UiEvent(oHero, dSpec, dState, dMsg), oHero, dState)
 
 
 def _on_client_event(orig, who, iType, lstClientKey, *args, **kwargs):
@@ -318,7 +344,7 @@ def inspect_screen(sFull):
     dSpec = g_Screens.get(sFull)
     if dSpec is None:
         return {'found': False}
-    return {'found': True, 'modal': dSpec['modal'], 'hash': dSpec['hash'], 'events': sorted(U.events(dSpec['layout']))}
+    return {'found': True, 'modal': dSpec['modal'], 'hash': dSpec['hash'], 'events': sorted(U.events(dSpec['layout'])), 'on_error': on_error_of(dSpec)}
 
 
 def _declare(mod_id, sid, cls, meta):

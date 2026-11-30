@@ -211,10 +211,11 @@ def offer(hero):
     if ui.is_open(hero, Pick):
         st["pending"] += 1                 # 正在选：排队，选完再来一次
         return
-    st["hand"] = roll(st)
-    if not st["hand"]:
-        return                              # 全部满级
-    st["rerolls"] = REROLLS_PER_PICK + (1 if st["boons"].get(18712) else 0)
+    if not st["hand"]:                      # 上一次没选完就关掉的那手牌（见 Pick.on_close）原样再发：剩余重抽次数也照旧，关掉不等于白送一次重抽
+        st["hand"] = roll(st)
+        if not st["hand"]:
+            return                          # 全部满级
+        st["rerolls"] = REROLLS_PER_PICK + (1 if st["boons"].get(18712) else 0)
     ui.open(hero, Pick, _pick_data(st))
 
 
@@ -234,6 +235,8 @@ def refresh_hud(hero):
 
 
 # ---------------------------------------------------------------- 界面
+# esc_close=False：玩家必须在界面里选。卡死的兜底在平台：回调出错时缺省关掉界面（on_error="close"），玩家也能按住 Esc 强制关闭；
+# 两种情况都走 on_close，这一次抉择欠着、下一个房间清完原样再发（见 on_close）。
 @ui.screen(id="pick", esc_close=False)
 class Pick:
     defaults = {"title": {"SimpleCN": "秘纹抉择", "English": "Sigil Choice"}}
@@ -252,6 +255,8 @@ class Pick:
         if sid not in st["hand"]:                  # 逻辑层权威：只认这次发出去的牌
             return
         level = st["boons"].get(sid, 0) + 1
+        # 先生效再记账：grant 抛异常时什么都没记、手牌还在，平台关掉界面并回调 on_close("logic-error")，这次抉择留到下个房间再发（不吞）；
+        # grant 是"设成这一级"（已有则改等级），重发后再选同一张也只是同一级，不会多给（不白给）
         grant(ev.player, sid, level=level)
         st["boons"][sid] = level
         st["picks"] += 1
@@ -272,10 +277,11 @@ class Pick:
 
     @classmethod
     def on_close(cls, ev):
-        # 只会是死亡（esc_close=False、没有关闭钮）或客户端出错：这次抉择留到下一个房间
+        # 没选就关掉了（esc_close=False、没有关闭钮，所以只会是这几种）：死亡 "death"、玩家按住 Esc 强制关闭 "force"、
+        # 回调出错 "logic-error"（平台 on_error="close"）、客户端出错 "error"。手牌还在 = 这次抉择没记账：欠着（pending + 1），
+        # 下一个房间清完把同一手牌原样再发（offer 复用 hand 与剩余重抽次数）。已经选过的（choose 里清空了 hand）不会走到这里。
         st = progress(ev.player)
         if st["hand"]:
-            st["hand"] = []
             st["pending"] += 1
 
 
