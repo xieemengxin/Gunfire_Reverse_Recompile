@@ -163,7 +163,7 @@ def _mesh_vertex_count(mesh_obj) -> int:
     return int(getattr(vc, "m_VertexCount", 0) or 0) if vc is not None else 0
 
 
-def check_hand_bundle(bundle_path: str, prefab_name: str, career, states: List[str]) -> List[str]:
+def check_hand_bundle(bundle_path: str, prefab_name: str, career, states: List[str], rig=None) -> List[str]:
     """第一人称技能手预制体的核对，返回错误清单。"""
     errs: List[str] = []
     try:
@@ -197,7 +197,7 @@ def check_hand_bundle(bundle_path: str, prefab_name: str, career, states: List[s
     if not anim:
         errs.append("根节点没有 Animator")
     else:
-        errs.extend(_check_animator(b, anim[0][0], anim[0][1], paths, states, nodes))
+        errs.extend(_check_animator(b, anim[0][0], anim[0][1], paths, states, nodes if rig is None else None))
 
     # 手臂渲染器
     bone_set = handskel.WEAPON_FPP_BONE_SET
@@ -215,10 +215,22 @@ def check_hand_bundle(bundle_path: str, prefab_name: str, career, states: List[s
             continue
         e2, bone_names = _check_smr(b, smr[0][0], smr[0][1], nm, child["path"], tid_path, W)
         errs.extend(e2)
-        errs.extend(_check_weapon_hand_scale(nm, child["path"], bone_names, nodes, W))
-        outside = [x for x in bone_names if x not in bone_set]
-        if outside:
-            errs.append("%s 蒙了武器骨架名单之外的骨（换武器时找不到，骨骼数组会错位）: %s" % (nm, ", ".join(outside)))
+        if rig is None:
+            errs.extend(_check_weapon_hand_scale(nm, child["path"], bone_names, nodes, W))
+            outside = [x for x in bone_names if x not in bone_set]
+            if outside:
+                errs.append("%s 蒙了武器骨架名单之外的骨（换武器时找不到，骨骼数组会错位）: %s" % (nm, ", ".join(outside)))
+        else:
+            from . import handrig_check
+            csf, co = smr[0]
+            bone_paths = []
+            for ptr in co.read_typetree()["m_Bones"]:
+                ref = b.resolve(csf, ptr)
+                bone_paths.append(tid_path.get((ref[0].name, ref[1].path_id)) if ref else None)
+            errs.extend(handrig_check.skin_paths(rig, bone_paths, side))
+    if rig is not None:
+        from . import handrig_check
+        errs.extend(handrig_check.check(b, root, rig))
     # 其余渲染器（只在技能手里显示的部件）：骨骼与 bindpose 自洽即可
     for n in _walk(root):
         if n["name"] in ("hero_fpp_%s_A_L" % career, "hero_fpp_%s_A_R" % career):
@@ -696,7 +708,7 @@ def check_hero_model(model_dir: str, doc: dict, career, notes: Optional[List[str
                 if not states:
                     errs.append("%s: model.json 没有 hand.states，没法核对技能手的 controller" % f)
                 effective = not hand_at or i == hand_at[-1]
-                errs.extend("%s[%s]: %s" % (f, prefab, e) for e in check_hand_bundle(path, prefab, career, states if effective else []))
+                errs.extend("%s[%s]: %s" % (f, prefab, e) for e in check_hand_bundle(path, prefab, career, states if effective else [], bd.get("hand_rig")))
                 continue
             if not body_loaded:
                 body, body_loaded = _body_checker(), True

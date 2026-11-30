@@ -314,6 +314,16 @@ public static class GFModHeroHandBuild
 
         // ---------------- AnimatorController
         var ctrl = AnimatorController.CreateAnimatorControllerAtPath(gen + prefabName + ".controller");
+        object parameters;
+        if (ctrlDesc.TryGetValue("parameters", out parameters))
+            foreach (var raw in Lst(parameters))
+            {
+                var p = D(raw); var parameter = new AnimatorControllerParameter { name = S(p, "name"), type = (AnimatorControllerParameterType)(int)F(p, "type") };
+                if (parameter.type == AnimatorControllerParameterType.Float) parameter.defaultFloat = F(p, "default");
+                else if (parameter.type == AnimatorControllerParameterType.Int) parameter.defaultInt = (int)F(p, "default");
+                else parameter.defaultBool = B(p, "default");
+                ctrl.AddParameter(parameter);
+            }
         var sm = ctrl.layers[0].stateMachine;
         var stateObjs = new Dictionary<string, AnimatorState>();
         var col = 0;
@@ -322,8 +332,17 @@ public static class GFModHeroHandBuild
             var name = S(st, "name");
             var s = sm.AddState(name, new Vector3(250 + 220 * (col % 4), 60 * (col / 4), 0));
             col++;
-            s.motion = made[name]; s.writeDefaultValues = true;
+            s.motion = made[name]; s.writeDefaultValues = true; s.speed = F(st, "speed", 1f);
             stateObjs[name] = s;
+            var trigger = S(st, "trigger");
+            if (trigger != null)
+            {
+                if (!ctrl.parameters.Any(p => p.name == trigger)) ctrl.AddParameter(trigger, AnimatorControllerParameterType.Trigger);
+                var tr = sm.AddAnyStateTransition(s);
+                tr.AddCondition(AnimatorConditionMode.If, 0f, trigger);
+                tr.hasExitTime = false; tr.hasFixedDuration = true; tr.duration = F(ctrlDesc, "transition", 0.06f);
+                tr.canTransitionToSelf = true;
+            }
         }
         sm.defaultState = stateObjs[S(ctrlDesc, "default", S(states[0], "name"))];
         var dur = F(ctrlDesc, "transition", 0.06f);
@@ -335,6 +354,21 @@ public static class GFModHeroHandBuild
             var tr = stateObjs[S(st, "name")].AddTransition(stateObjs[next]);
             tr.hasExitTime = true; tr.exitTime = 1f; tr.hasFixedDuration = true; tr.duration = dur;
         }
+        object transitions;
+        if (ctrlDesc.TryGetValue("transitions", out transitions))
+            foreach (var raw in Lst(transitions))
+            {
+                var t = D(raw); var from = S(t, "from");
+                var tr = from == null ? sm.AddAnyStateTransition(stateObjs[S(t, "to")]) : stateObjs[from].AddTransition(stateObjs[S(t, "to")]);
+                tr.hasExitTime = B(t, "has_exit"); tr.exitTime = F(t, "exit_time");
+                tr.hasFixedDuration = B(t, "fixed"); tr.duration = F(t, "duration"); tr.offset = F(t, "offset");
+                tr.canTransitionToSelf = B(t, "self"); tr.interruptionSource = (TransitionInterruptionSource)(int)F(t, "interruption"); tr.orderedInterruption = B(t, "ordered");
+                foreach (var rawCondition in Lst(t["conditions"]))
+                {
+                    var c = D(rawCondition);
+                    tr.AddCondition((AnimatorConditionMode)(int)F(c, "mode"), F(c, "threshold"), S(c, "parameter"));
+                }
+            }
         L("controller states=" + states.Count + " default=" + sm.defaultState.name);
 
         // ---------------- 根上的组件
@@ -365,6 +399,33 @@ public static class GFModHeroHandBuild
         var prefabPath = gen + prefabName + ".prefab";
         GFModMaterials.VanillaRenderers(root, x => Debug.Log("GFModHeroHandBuild " + x));
         PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
+        var prefabPaths = new List<string> { prefabPath };
+        var addresses = new List<string> { prefabName };
+        object rigDescription;
+        if (desc.TryGetValue("hand_rig", out rigDescription))
+        {
+            var rd = D(rigDescription);
+            var rigName = S(rd, "prefab");
+            var rigRoot = new GameObject(rigName);
+            rigRoot.layer = layer;
+            var transforms = new List<Transform>();
+            foreach (var raw in Lst(D(rd["profile"])["nodes"]))
+            {
+                var n = D(raw); var source = canon[S(n, "path")];
+                var parentIndex = (int)F(n, "parent");
+                var t = new GameObject(source.name).transform;
+                t.SetParent(parentIndex < 0 ? rigRoot.transform : transforms[parentIndex], false);
+                t.localPosition = source.localPosition; t.localRotation = source.localRotation; t.localScale = source.localScale;
+                t.gameObject.layer = layer;
+                transforms.Add(t);
+            }
+            // 独立的静止 rig 没有 Animator / renderer / Biped 同名挂点，不能复制技能手当前帧。
+            var rigPath = gen + rigName + ".prefab";
+            PrefabUtility.SaveAsPrefabAsset(rigRoot, rigPath);
+            UnityEngine.Object.DestroyImmediate(rigRoot);
+            prefabPaths.Add(rigPath); addresses.Add(rigName);
+            L("hand rig " + rigName + " nodes=" + transforms.Count);
+        }
         UnityEngine.Object.DestroyImmediate(root);
         UnityEngine.Object.DestroyImmediate(inst);
         AssetDatabase.SaveAssets();
@@ -374,7 +435,7 @@ public static class GFModHeroHandBuild
         if (Directory.Exists(tmp)) Directory.Delete(tmp, true);
         Directory.CreateDirectory(tmp);
         var shaders = GFModMaterials.PlaceholderShaders();       // 只有替身进丢弃的包；mod 自带 shader（kept）随材质留在本包
-        var builds = new List<AssetBundleBuild> { new AssetBundleBuild { assetBundleName = bundleName, assetNames = new[] { prefabPath }, addressableNames = new[] { prefabName } } };
+        var builds = new List<AssetBundleBuild> { new AssetBundleBuild { assetBundleName = bundleName, assetNames = prefabPaths.ToArray(), addressableNames = addresses.ToArray() } };
         if (shaders.Length > 0) builds.Add(new AssetBundleBuild { assetBundleName = PlaceholderBundle, assetNames = shaders });
         var manifestObj = BuildPipeline.BuildAssetBundles(tmp, builds.ToArray(), BuildAssetBundleOptions.ChunkBasedCompression, BuildTarget.StandaloneWindows64);
         if (manifestObj == null) throw new Exception("BuildAssetBundles returned null");

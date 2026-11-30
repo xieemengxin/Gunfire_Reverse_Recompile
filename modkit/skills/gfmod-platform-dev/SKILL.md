@@ -120,6 +120,13 @@ modkit/skills/gfmod-platform-dev/scripts/verify_all.sh     # 上面这些 + skil
 - 装机：`modkit/skills/gfmod-workflow/scripts/deploy.sh --loader [--devtools] <mod 目录>...`（构建 → kill → 装 mod 与加载器 → 删 report → launch → 等回报 → 判据）。
   启动后游戏停在公告页，要用户手动确认进大厅；发出启动就先回报，再去看日志，等待要短。
 
+### 自定义第一人称骨架验收补充
+
+- FPP 保留骨架：`run_skeleton_pipeline.py --fpp-mode retarget --native-states`，再以实际包跑 `gfassets.handrig_preview` 的 13 样本武器，并把 parity.json 送到 loader.tests 的 `hand-rig-poses`。新 hand_rig 声明在包条目，不按同文件最后一个 body 条目取 hand 拥有者。
+- 共享反例须覆盖骨盆平移、不同臂长的扭转骨 IK 摆动 / 锚定、手骨空间旋转带动指骨、A pose 挂点轴、膝盖方向；不能只看腕或脚踝残差。原版姿态有突变 / 反向超伸时如实对照，不夹平数据蒙混。
+- 进入 / 离局的源码接线守门不等于 Unity 生命周期验证。实际三入口、双持显隐、材质、包围盒和跨局仍由用户实机验收。
+- 完整干净验收先编译 DevConsole，使裁剪检查不跳过；用仓库自有示例经 SDK build / pack 生成 `dev/build/market/index.json`，让市场契约也实际执行。不要改测试或降低断言。
+
 ## IDA 与反编译源码（只读）
 
 - 逻辑层：反编译源码 `decompiled_data1_full/clientlogic`（CL）、`decompiled_data3_full/scriptclient`（SC）；客户端：IDA 数据库 `reverse_bin/*.i64`（IDA MCP 工具）、

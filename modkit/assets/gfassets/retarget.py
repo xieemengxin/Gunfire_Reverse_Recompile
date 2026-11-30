@@ -96,7 +96,10 @@ def two_bone(shoulder, target, upper, lower, normal, rest_direction, stretch=0.0
         wrist = list(shoulder)
     else:
         c = max(-1.0, min(1.0, (upper * upper + d * d - effective_lower * effective_lower) / (2 * upper * d)))
-        elbow = add(shoulder, add(mul(direction, upper * c), mul(bend, upper * math.sqrt(max(0.0, 1 - c * c)))))
+        # 海伦乘积在 d=a+b 时严格为零；1-c*c 会把余弦舍入差放大成可见的肘抖动。
+        h = math.sqrt(max(0.0, (upper + effective_lower - d) * (upper + effective_lower + d)
+                          * (d + upper - effective_lower) * (d - upper + effective_lower))) / (2 * d)
+        elbow = add(shoulder, add(mul(direction, upper * c), mul(bend, h)))
         wrist = add(shoulder, mul(direction, d))
     return {"elbow": elbow, "wrist": wrist, "upper": upper, "lower": effective_lower,
             "extension": effective_lower - lower, "error": length(sub(target, wrist))}

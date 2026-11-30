@@ -9,5 +9,10 @@
     {"name": "too_near", "shoulder": [0,0,0], "target": [0.1,0,0], "upper": 0.7, "lower": 0.3, "normal": [0,0,1], "rest_direction": [1,0,0], "stretch": 0, "elbow": [0.7,0,0], "wrist": [0.4,0,0], "extension": 0, "error": 0.3},
     {"name": "fully_folded", "shoulder": [0,0,0], "target": [0,0,0], "upper": 0.5, "lower": 0.5, "normal": [0,0,1], "rest_direction": [1,0,0], "stretch": 0, "elbow": [0,0.5,0], "wrist": [0,0,0], "extension": 0, "error": 0},
     {"name": "translated", "shoulder": [3,-2,4], "target": [3.6,-1.6,4], "upper": 0.6, "lower": 0.4, "normal": [0,0,-1], "rest_direction": [1,0,0], "stretch": 0, "elbow": [3.6,-2,4], "wrist": [3.6,-1.6,4], "extension": 0, "error": 0}
+  ],
+  "offset": [
+    {"name":"bone_and_palm_z90","template_rotation":[0,0,0,1],"author_rotation":[0,0,0,1],"author_axis":[0,-1,0],"author_normal":[1,0,0],"template_direction":[1,0,0],"template_normal":[0,1,0],"offset":[0,0,0.7071067811865476,0.7071067811865476]},
+    {"name":"template_already_z90","template_rotation":[0,0,0.7071067811865476,0.7071067811865476],"author_rotation":[0,0,0,1],"author_axis":[0,-1,0],"author_normal":[1,0,0],"template_direction":[1,0,0],"template_normal":[0,1,0],"offset":[0,0,0,1]},
+    {"name":"arbitrary_author_axes","template_rotation":[0,0,0,1],"author_rotation":[0,0.7071067811865476,0,0.7071067811865476],"author_axis":[1,0,0],"author_normal":[0,0,1],"template_direction":[1,0,0],"template_normal":[0,0,1],"offset":[0,0,0,1]}
   ]
 }

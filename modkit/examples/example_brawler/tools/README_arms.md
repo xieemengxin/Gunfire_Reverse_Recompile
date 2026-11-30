@@ -40,7 +40,7 @@ modkit/examples/example_brawler/tools/build_arms.sh --fresh   # 连 gfmod export
 | `arms_mesh.py` | 网格（原创设计，粗模）：`GLOVE` / `GAUNTLET` 参数，部件按骨骼局部空间定义，贴图格子 `CELLS` |
 | `arms_textures.py` | 512×512、4×4 格子图集：深灰装甲、橙色发光条、手套、作战服、炮膛 |
 | `arms_blender.py` | Blender 入口：调用上面三个模块，导出 FBX、真值和 Unity 构建描述 |
-| `arms_render.py` | 第一人称机位的软件光栅化：FOV 45、近裁面 0.1、16:9、背面剔除 |
+| `modkit/assets/gfassets/fpp_raster.py` | 第一人称机位的软件光栅化：FOV 45、近裁面 0.1、16:9、背面剔除 |
 | `arms_sheet.py` | 联系表。`design` 直接渲染设计数据，改参数时用；`bundle` 从包里渲染 |
 | `handbundle.py` | 从包里读出预制体、网格、clip 和贴图，做 FK 与蒙皮 |
 | `arms_check.py` | 离线核对 |

@@ -11,6 +11,11 @@ if (args.Length > 0 && args[0] == "stripped")
     Environment.Exit(StrippedCheck.CheckPlugins(args.Skip(1).ToArray()));
 }
 
+if (args.Length == 2 && args[0] == "hand-rig-poses")
+{
+    return HandRigPoseTests.VerifyFile(args[1]);
+}
+
 var failures = 0;
 void Check(string name, bool ok, string detail = "")
 {
@@ -1633,6 +1638,9 @@ failures += LangTests.Run(NewRoot);
 failures += VersionTests.Run(NewRoot);
 failures += OwnedTests.Run();
 failures += HandAnimTests.Run(NewRoot);
+failures += HandRigMathTests.Run();
+failures += HandRigPoseTests.Run();
+failures += HandRigHooksTests.Run();
 failures += PresentTests.Run();
 failures += TimeoutTests.Run(NewRoot);
 

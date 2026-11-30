@@ -117,16 +117,6 @@ def world_transforms(bones: Sequence[dict]) -> List[Tuple[List[float], List[floa
 
 
 # ---------------------------------------------------------------- 读模板
-class _Ex(export_core.Exporter):
-    LOCATORS = False
-
-    def prefab_dirs(self):
-        return []
-
-    def export_glbs(self):
-        return {}, {}, {}
-
-
 class Template:
     """一个原版英雄的第三人称预制体（5 种）、它们 controller 用到的全部 clip（路径已反查）。"""
 
@@ -234,30 +224,11 @@ def _clip_brief(c: Optional[animclip.Clip]) -> Optional[dict]:
 def load_template(model: str = TEMPLATE_DEFAULT, workdir: Optional[str] = None, index_path: str = paths.INDEX_PATH,
                   cache_dir: str = paths.CACHE_DIR) -> Template:
     """导出模板英雄的 5 种第三人称预制体（与其 controller、clip）。workdir 放导出器的参考输出（默认临时目录）。"""
+    from . import animsource
     model = str(model)
-    idx = Index.load(index_path)
-    tmp = workdir or tempfile.mkdtemp(prefix="gf_herobody_")
-    ex = _Ex(model, tmp, idx, cache_dir)
-    os.makedirs(ex.ref, exist_ok=True)
-    d = "res/characters/hero/%s" % model
-    entries = {posixpath.basename(norm): (norm, raw, b) for norm, raw, b in idx.entries_in_dir(d)}
-    trees: Dict[str, dict] = {}
-    for role, pat in ROLE_PREFABS.items():
-        name = pat.format(m=model)
-        e = entries.get(name.lower())
-        if e is None:
-            raise FileNotFoundError("索引里没有 %s/%s（先跑 gfassets.py index）" % (d, name))
-        ex.export_prefab(*e)
-        trees[role] = ex.prefab_trees[next(k for k in ex.prefab_trees if k.lower() == name.lower())]
-    cands = set()
-    for tree in trees.values():
-        cands.update(animclip.candidate_paths_from_tree(tree))
-    clips: Dict[str, animclip.Clip] = {}
-    for k, clip in ex.clip_objs.items():
-        animclip.resolve_paths(clip, cands, ex.avatar_tos)
-        clips.setdefault(clip.name, clip)
-    ctrls = {v.get("name"): v for v in ex.controllers.values() if v}
-    return Template(model, trees, clips, ctrls)
+    resources = {role: "res/characters/hero/%s/%s" % (model, pat.format(m=model)) for role, pat in ROLE_PREFABS.items()}
+    source = animsource.load(resources, workdir, model, index_path, cache_dir)
+    return Template(model, source.trees, source.clips, source.controllers)
 
 
 # ---------------------------------------------------------------- clip 转换

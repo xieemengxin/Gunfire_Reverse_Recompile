@@ -310,3 +310,12 @@ def test_ik_rejects_invalid_inputs_and_antiparallel_is_deterministic():
         with pytest.raises(ValueError):
             rt.two_bone([0, 0, 0], [1, 0, 0], upper, 1, normal, [1, 0, 0], stretch)
     assert qrot(rt.between([1, 0, 0], [-1, 0, 0], [0, 0, 1]), [1, 0, 0]) == pytest.approx([-1, 0, 0])
+
+
+def test_shared_rest_offset_vectors():
+    with open(os.path.join(os.path.dirname(__file__), "data", "retarget_vectors.json"), encoding="utf-8") as f:
+        data = json.load(f)
+    for row in data["offset"]:
+        got = rt.rest_offset(**{k: row[k] for k in ("template_rotation", "author_rotation", "author_axis", "author_normal", "template_direction", "template_normal")})
+        for axis in ([1, 0, 0], [0, 1, 0]):
+            assert qrot(got, axis) == pytest.approx(qrot(row["offset"], axis), abs=1e-9), row["name"]

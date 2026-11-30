@@ -20,7 +20,7 @@ PYTHONPATH=modkit/assets python3 -m gfassets.matpreview <资源包> <预制体�
   转成游戏角色 shader 的槽（打包贴图 `_OcclusionMap`：R 金属、G 遮蔽、B 自发光遮罩、A 光滑），就地改写构建描述（技能手 `_build.json`、身体规格 `body.json`）。
   来源命名在 `sdk/gfmod_sdk/data/material_rules.json` 的 `pbr_sources`，通道在 `packed_map`。来源表与转换规则：`skills/gfmod-hero/reference/replace_model.md`「2.1 材质」。
 - `gfassets/matpreview.py`：按游戏前向 pass 的公式在近似的大厅 / 局内光照下软件渲染资源包里的预制体，和原版 101 并排；`gfmod build --preview-materials` 调它。近似程度写在模块说明里。
-- `gfassets/skelmap.py`：语义映射 / 校准 / 骨架 SVG，规格只读 `sdk/gfmod_sdk/data/skeleton_spec.json`。`heromodel.py` / `rebind.py` 负责源构建与改绑，复用 Unity 手 / 身体构建器和 PBR 转换；已能输出模板格式，TPP `bodyretarget.py` 另保留作者骨架、构建期转动作 / 生成挂点，FPP retarget 尚未交付，见 [custom_skeleton.md](../docs/custom_skeleton.md)。
+- `gfassets/skelmap.py`：语义映射 / 校准 / 骨架 SVG，规格只读 `sdk/gfmod_sdk/data/skeleton_spec.json`。`heromodel.py` / `rebind.py` 负责源构建与改绑，复用 Unity 手 / 身体构建器和 PBR 转换；已能输出模板格式，TPP `bodyretarget.py` 另保留作者骨架、构建期转动作 / 生成挂点，FPP retarget 已实现并完整离线验收（未实机），见 [custom_skeleton.md](../docs/custom_skeleton.md)。
 
 - `gfassets/posepreview.py`：从实际身体包 CPU FK / 蒙皮，输出六姿态联系表；`--weapon 1202` 按实际 Prop1 挂载原版 TPP 武器。用法：`PYTHONPATH=modkit/assets python3 -m gfassets.posepreview <包> <前缀> -o <图.png> --title "来源 / 离线"`。不是实机渲染。
 
@@ -191,3 +191,5 @@ container 路径有三种写法并存：`res/characters/weapons/1002/1002`（Res
 - 外观（Prefab Variant / 嵌套预制体）未做特殊处理；预制体层级只沿 Transform 树展开。
 - 不要用 UnityPy 的 `env.container`：它对外部引用会在当前工作目录里满盘搜索（在仓库根目录下一次要 40 秒），本工具自己读 AssetBundle 对象的 `m_Container`。
 - 未处理 LZMA 压缩的包、块目录在文件末尾的包（零售版没有）；会回退到整包读取。
+
+第一人称保留骨架的实际包 / 武器动作预览：`PYTHONPATH=modkit/assets python3 -m gfassets.handrig_preview <运行时模型目录> --career <Career> --weapons 1202,1002 -o <目录>`。相机软件光栅器已从示例提升为 `gfassets.fpp_raster`，示例和平台共用；状态图与 clip 读法在 `animsource / animgraph`，TPP 模板复用。用法、报告范围与实机门槛见 `docs/custom_skeleton.md` §8。

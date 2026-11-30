@@ -9,7 +9,7 @@
 | 0 | 语义映射、声明解析、静止偏移 / 等比缩放、解析 IK、离线骨架图 | 已实现；纯离线，无实机项目 |
 | 1 | 作者模型 / 动作自动改绑到现有模板格式 | 已实现，工具链离线验证；未进游戏 |
 | 2 | 第三人称保留作者骨架，构建期转换 29 个 clip 键并生成挂点 | 已实现，工具链离线验证；未进游戏 |
-| 3 | 第一人称拦截 ChangeHandSkin、运行时重定向与两段 IK、武器动作预览 | 未实现 |
+| 3 | 第一人称拦截 ChangeHandSkin、运行时重定向与两段 IK、武器动作预览 | 已实现，完整离线验收；未进游戏 |
 | 4 | 按实机证据处理大包围盒、手掌贴合、弹簧等 | 未实现，按需 |
 
 **源目录与运行时模型目录分开。** `gfmod build-model` 读取带骨架声明的源目录，生成不含源段的运行时模型目录；`@hero(model=...)` 指向生成目录，之后照常 `gfmod build`。普通 `gfmod build` 不启动 Blender / Unity，不把未转换的源声明当成已构建资源。阶段 0–2 没有新增 client.json 字段、加载器代码或游戏逻辑接口，因此没有提升加载器 / API 版本。
@@ -106,8 +106,8 @@ modkit/sdk/gfmod build-model <源模型目录> -o <空目录> --career <Career> 
 - 源格式：FBX、blend、glTF / GLB、VRM。Blender 以 `--factory-startup --disable-autoexec --python-exit-code 1` 运行，不保存源文件。
 - `skeleton.source` 是共用源文件；分开的手 / 身体可用 `fpp.source`、`tpp.source` 指定，仍只维护一张 map。单元格可为字符串、null 或 `{fpp: ..., tpp: ...}`；没指定某视图时走该视图的自动识别。
 - VRM 0 / 1 `humanBones`、Unity `.fbx.meta` 的 `humanDescription.human` 先于名字预设。VRM 1 拇指的 Metacarpal / Proximal / Distal 对应 thumb1 / 2 / 3。
-- 目前 FPP 可用 `template`、`rebind`，TPP 另支持 `retarget`（见第 7 节）；FPP `retarget` 尚未交付，明确报错。FPP `scale` 是整体缩放；`little` 的 ring / rest 将模板缺失的小指权重并到无名指 / 手掌。`ik`、`offsets`、`retarget_states`、`feet=plant` 不用于 rebind，写了就报错，不接受后忽略。
-- rebind 会合并额外骨，`extra_bones=anim` 不能保留，明确报错；保留额外骨与作者骨架请用 TPP retarget。
+- 目前 FPP 可用 `template`、`rebind`，TPP 另支持 `retarget`（见第 7 节）；FPP `retarget` 见第 8 节，输出加载器 0.5.0 的驱动表。FPP `scale` 是整体缩放；`little` 的 ring / rest 将模板缺失的小指权重并到无名指 / 手掌。`ik`、`offsets`、`retarget_states`、`feet=plant` 不用于 rebind，写了就报错，不接受后忽略。
+- rebind 会合并额外骨，`extra_bones=anim` 不能保留，明确报错；保留额外骨与作者骨架请用 retarget（TPP 见第 7 节，FPP 见第 8 节）。
 
 ### 6.1 模型、动作与材质描述
 
@@ -175,4 +175,70 @@ PYTHONPATH=modkit/assets python3 -m gfassets.posepreview <包> <前缀> -o <持�
 
 端到端用仓库自有 389 骨夹具，真实 Blender → Unity → herocheck → 普通 gfmod build，骨数保持 389，同时回归 FPP rebind。`posepreview` 从**实际包**解码 clip、bindpose、骨索引、材质，CPU FK / 蒙皮，无需 GPU；持枪预览按 TPP 第一个子节点规则挂到 Prop1，保留武器预制体变换。光照是 matpreview 的近似模型，不含游戏阴影、描边、法线贴图，不能当实机图。
 
-**未实机验证**。本阶段没有新运行时诊断行，实机须看既有 `GFDIAG hero-scratch res-hit-*`、`GFDIAG mat owner=hero:<号> role=... missing=0`，没有挂点 / Center 空引用、PATCHFAIL、res-miss；用户检查五种展示站位、队友站跑 / 倒地爬行 / 救援、主副武器 / 双持挂载、标记与观战。离线契约通过不能代替这些画面验收。第一人称保留作者骨架仍待阶段 3。
+**未实机验证**。本阶段没有新运行时诊断行，实机须看既有 `GFDIAG hero-scratch res-hit-*`、`GFDIAG mat owner=hero:<号> role=... missing=0`，没有挂点 / Center 空引用、PATCHFAIL、res-miss；用户检查五种展示站位、队友站跑 / 倒地爬行 / 救援、主副武器 / 双持挂载、标记与观战。离线契约通过不能代替这些画面验收。第一人称保留作者骨架见第 8 节。
+
+
+## 8. 阶段 3：第一人称保留作者骨架
+
+本阶段已实现并通过完整离线验收，未实机；下面是当前格式，不把离线通过当成游戏验证。
+
+```json
+"fpp": {
+  "mode": "retarget", "scale": "auto", "ik": {"stretch": 0.03}, "little": "ring",
+  "offsets": {"L": {"pos": [0,0,0], "rot": [0,0,0]}, "R": {"pos": [0,0,0], "rot": [0,0,0]}},
+  "retarget_states": ["Throw", "SKill", "52009_charge", "52009_shoot"]
+}
+```
+
+### 8.1 构建与运行时
+
+- `handrig.py` 编译统一缩放、双轴校准、双臂 / 手指 / 扭转骨驱动表。作者只写源 map；编译结果放在**提供 hand 的包条目** `bundles[].hand_rig={prefab,profile}`，不是全局 hand。可选包缺失时资源和骨架声明一起不生效；同一个文件分别声明 hand / body 时，仍按“角色的包条目”取拥有者，不能按文件名拿最后一个条目。
+- 新增 client.json 功能已登记加载器 0.5.0；GFMod.Api 没有新增接口，仍是 1.2。普通 `gfmod build` 复制已经构建好的目录，不启动 Unity。
+- Unity 另打一个没有 Animator / renderer / Biped 同名挂点的静止 rig。技能手自己保留作者动作，给已映射语义骨生成 Biped 同名空挂点；挂点局部旋转使用编译校准 O 的逆，不用尚未对齐的作者 A pose 朝向。
+- `HandRigSpec` 在扫描入口校验；`HandRigPose` / Python 解算使用相同数据。`rigsource` 共用 TPP / FPP 作者权重和动作归一化。
+- `ChangeHandSkin` 是唯一接管点；当前 interop 签名为 `(int,Transform,Il2CppReferenceArray<Transform>,SkinnedMeshRenderer,string)`，Init 没有参数。内部也接受 GetComponentsInChildren 返回的 ArrayBase，不猜重载。
+- 克隆与模板 Bip001 同级，统一在其父（武器 Home）空间解算。复用原 renderer、技能手实例材质和原 rootBone / bounds，维持双持左手显隐、MaterialCtrl / 覆盖材质的原有路径。每副模板根只建一份克隆，两次左右手调用共用。
+- 骨盆位置跟模板；上臂 / 前臂 / 手腕由两段 IK 定位。只拷旋转而不跟骨盆，会让锁骨旁支扭转骨整体漂到作者原点——试验夹具曾偏约 1.32 m，已用实际包数值定位并加共享反例。
+- 扭转骨不只拷模板旋转：它继承所属主段的 IK 摆动，按作者静止相对位置锚到该段关节；否则不同上臂 / 前臂比例下会撤掉 IK，旁支也会脱离肩肘。`skeleton_spec.roles.*.anchor` 定义所属段，不拿段末扭转骨的零长 tail 定轴。额外未映射骨仍保持静止局部姿态并跟父骨走。
+- 手腕 pos / rot 偏移都在模板手骨空间；旋转增量带动映射手指，保持相对弯曲。没有模板小指，ring 跟无名指 / rest 静止的限制仍在。
+- Biped 的骨向为 -X，使用前臂世界 **-Z** 定固定肘面；+Z 会解到镜像肘。部分原版动作（含近战与 1306 技能换弹）有反向超伸，固定肘面不跟着翻肘，报告肘点差；腕仍对齐。TPP 腿 IK 的几何法线也须取负，专项反例验证同等比例时膝盖在模板那一侧，而不只看脚腕残差。
+- C# 纯解算 1000 帧零托管堆分配；它不等于整个 Unity 帧 / interop 的分配或实测帧耗。游戏里必须测。
+
+### 8.2 原版通用状态（可选）
+
+`retarget_states` 按原版 101 controller 的**状态名**导入，不猜 clip 文件名；未知 / 重名状态报错。动作经同一解算器转成作者骨架。参数、AnyState 入口、条件、自动退出、过渡时长 / offset 与播放速度一起搬，引用未导入状态时要求补齐（或作者自己提供）。
+
+特别是 `52009_charge`：原 clip 不循环，但原状态等 shoot Trigger 才退出，不能据“不循环”自动接回 Hidden。现已从实际包核对这种条件过渡。已有同名作者动作 / 状态不被覆盖，作者自己的收尾不被原版状态图替换。
+
+### 8.3 实际包预览与判据
+
+```bash
+PYTHONPATH=modkit/assets python3 -m gfassets.handrig_preview <运行时模型目录> --career <Career> \
+  --weapons 1202,1002,1101,1105,1201,1214,1306,1404,1410,1412,1601,1602,1603 -o <输出目录> --frames 6 --title "来源 / offline only"
+# 用同一份真实包输入输出做 C# 对照（先编译加载器和 loader.tests）：
+dotnet run --project modkit/loader.tests/loader.tests.csproj -- hand-rig-poses <输出目录>/parity.json
+```
+
+- `animsource` 复用 export_core 的预制体、Avatar、controller / override / clip 解析；TPP 模板也用同一个入口。模板 Rig 只收 Bip001 骨，不把 Prop 下合法重名的特效池节点当骨架。1214_Left 缺 Nub 可以正常解算；驱动表不需要末端 Nub。
+- 从实际包读 profile、网格、bindpose；灰色作者手、蓝色原版 101 叠图、原版武器几何，FOV 45 / 近裁面 0.1。只画平直光照检查姿态，不是材质验收或实机图，也不包含程序化晃动 / 开镜 / Animator 混合过渡。相机基准取 Home 空间。
+- 60 fps 核对关节步长 / 手腕误差 / 拉伸量 / 肘点差；网格按 `--frames` 抽样，报告真实末节主导顶点的指尖差、可见近裁面切割、模板 rootBone 空间包围盒超出量和可能剔除。没有末节网格证据就列缺失，不把关节冒充指尖。
+- 包围盒“超出”不等于“会被剔除”；只有原模板 AABB 在基准视锥外而该侧作者网格仍有可见像素，才计潜在剔除。包围盒运行时 API 被裁剪的限制没有消失。
+- 原版武器会以零缩放折叠弹壳 / 特效骨；位置蒙皮可正常算，不能为了未使用的法线逆矩阵报奇异错误。骨架驱动与角色本体不因此放宽零缩放检查。
+- 不驱动模板骨的材质等 clip 单独列出，不拿绑定姿势冒充它的手动画。1001 / 1301 等没有 Home/Bip001、1005 没有 Home，原版本就不挂英雄手，工具明确列不支持的原版入口。
+
+### 8.4 生命周期与实机验收
+
+开始新英雄或离局时恢复目标 renderer 原网格 / 骨表 / 材质，销毁克隆。原版跨局保留的赛季 / 装置手，在本局 Init 完成后确定性重挂，不轮询。IDA `0x1817c7430 / 0x1817c7140` 两个入口只创建 / 挂相机 / 调 ChangeHandSkin，没有另补 MaterialCtrl；实际 data3297 的 seasonhand 根只有 Animator、两个 SMR，没有 MaterialCtrl。不要据猜测增加一套材质缓存同步。
+
+离线包归属反例和源码接线守门不能证明 Unity 生命周期已验证。实机须看：
+
+- `GFDIAG hand-rig bind where=weapon|season|installation ... missing=0`；双持两副模板各一份克隆；
+- `pose ... wristError=...`，真的够不到则有受限次的 `reach-short`；
+- 离局 `clear ... rigs=...`；没有 `bind-error / persistent-error / tick-error`；
+- 开火 / 换弹 / 开镜 / 快速转头不滞后一帧；双持左手显隐、透明 / 元素 / 覆盖材质照常；袖子 / 大拳套不突然被剔除；死亡、换关、回大厅及换英雄没有旧手残留。
+
+阶段 3 干净副本验收（2026-11-30）：runtime 1976、SDK 1224、assets 271、maps 88，无跳过；41 / 15 个 pyc failed=0，10 个示例构建、加载器 0 Error(s)、loader.tests ALL PASSED。裁剪核对 loader 608 / devconsole 33 方法；自有回弹炮经 SDK pack 生成市场样例，C# 索引 / SHA256 / 指纹 / 安装契约实际通过，没有为通过而跳过。
+
+实际 Blender / Unity / SDK 链路保留 FPP 132 / TPP 389 骨，原版四状态参数和条件过渡已从实际包核对。13 把武器 / 双侧共 121 个手动作 clip、8571 帧姿态、484 个几何抽样；C# 对同一实际包输入输出的 484 组 / 132 节点对照通过，最大位置差 3.09e-14 m、轴差 6.92e-14。手腕最大残差 3.16e-16 m，抽样未发现潜在剔除或可见近裁面切割。仍需关注的数值：盒外最大 0.890 m（盒外不等于剔除）、指尖最大差 0.0474 m；固定肘面与原版反向超伸的肘点最大差 0.132 m。最大局部单帧转角约 100.94°，已对照确认原模板 1603_skill 同帧约 100.94°，不是重定向额外翻转；不夹平原版动作去让数值好看。24 个材质等非手 clip 单独列出。
+
+**尚未实机验证。** 平台测试不依赖用户第三方素材，测试图不代表目标模型；最终的作者模型大小 / 姿态 / 包围盒仍要各自预览和实机验收。

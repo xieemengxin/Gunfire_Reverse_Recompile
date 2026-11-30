@@ -8,6 +8,7 @@ from collections import defaultdict
 import math
 
 from . import glb, retarget as rt, skelmap
+from .rigmath import matrix_quaternion
 
 
 class RebindError(ValueError):
@@ -26,8 +27,10 @@ def _parent_role(report, role):
 
 
 def _segment(rig, report, role):
-    p = _path(report, role)
-    for child in skelmap.SPEC["roles"][role]["aim"]:
+    definition = skelmap.SPEC["roles"][role]
+    # 扭转骨可位于段中或段末；骨向取它所属的主段，不拿“扭转点到腕”的余长当段长。
+    p = _path(report, definition.get("anchor", role))
+    for child in definition["aim"]:
         cp = _path(report, child)
         if cp and rt.length(rt.sub(rig.position[cp], rig.position[p])) > skelmap.EPS:
             return rt.sub(rig.position[cp], rig.position[p])
@@ -69,6 +72,21 @@ def _at(frame, position, scales=(1, 1, 1)):
             m[row * 4 + col] *= scales[col]
         m[row * 4 + 3] = position[row]
     return m
+
+
+def rotation_drivers(source, source_map, template, template_map, little=None):
+    """同一份语义双轴校准供 TPP 曲线编译和 FPP 运行时配置使用。"""
+    result = {}
+    for role in skelmap.SPEC["roles"]:
+        sp, tr = _path(source_map, role), role
+        if little == "ring" and "_little" in role and not _path(template_map, role):
+            tr = role.replace("_little", "_ring")
+        tp = _path(template_map, tr)
+        if sp and tp:
+            a = glb.mat_mul(_frame(template, template_map, tr), glb.mat_inv(_frame(source, source_map, role)))
+            aligned = rt.qmul(matrix_quaternion(a), source.rotation[sp])
+            result[sp] = {"template": tp, "rotation": rt.qmul(rt.qinv(template.rotation[tp]), aligned), "role": role}
+    return result
 
 
 def role_affines(source, source_map, target, target_map, thickness_scale):

@@ -37,7 +37,7 @@ static class VersionTests
         // ---- 版本号单一来源：功能表 -> 编译时生成的常量；GFMod.Api 的程序集版本
         Check("加载器版本来自功能表（GFModVersion.props 生成），各处同值", LoaderVersionInfo.Loader == t.GetProperty("loader_version").GetString() &&
               CsharpRules.LoaderVersion == LoaderVersionInfo.Loader && LoaderCompat.Version == LoaderVersionInfo.Loader, LoaderVersionInfo.Loader);
-        Check("本次升到 0.4.0、GFMod.Api 1.2、结构版本 1", LoaderVersionInfo.Loader == "0.4.0" && LoaderVersionInfo.Api == "1.2" && LoaderCompat.Structure == t.GetProperty("structure").GetInt32() && LoaderCompat.Structure == 1);
+        Check("本次升到 0.5.0、GFMod.Api 1.2、结构版本 1", LoaderVersionInfo.Loader == "0.5.0" && LoaderVersionInfo.Api == "1.2" && LoaderCompat.Structure == t.GetProperty("structure").GetInt32() && LoaderCompat.Structure == 1);
         Check("GFMod.Api 1.2：ctx.Camera / ctx.Crosshair（按持有者的视野偏移与原版准星显隐）",
               typeof(GFMod.Api.IGFModContext).GetProperty("Camera") != null && typeof(GFMod.Api.IGFModContext).GetProperty("Crosshair") != null &&
               typeof(PluginContext).GetProperty("Camera") != null && typeof(PluginContext).GetProperty("Crosshair") != null);

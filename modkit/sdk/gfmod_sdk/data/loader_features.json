@@ -6,7 +6,7 @@
     "client：client.json 的已知结构。keys = 规范化路径（数组项记 []，maps 里的对象的子键记 *）；maps = 键是名字的对象（值为 null 表示键随意，列表表示已知键）；values = 枚举字段的已知取值；opaque = 不细分的子树。",
     "规则：新增 GFMod.Api 接口、client.json 字段 / 取值、mod.json 键、逻辑层接口 => 递增 loader_version（新增接口同时递增 api_version 并在 api 里登记），在 features 里登记 since = 新版本，再更新 sdk/tests/test_loader_features.py 的快照。"
   ],
-  "loader_version": "0.4.0",
+  "loader_version": "0.5.0",
   "api_version": "1.2",
   "structure": 1,
   "floor": "0.2.0",
@@ -416,6 +416,12 @@
       "path": "GFMod.Api.ICrosshairControl",
       "since": "0.4.0",
       "what": "按持有者隐藏原版准星 ICrosshairControl"
+    },
+    {
+      "where": "client",
+      "path": "heroes[].model.bundles[].hand_rig",
+      "since": "0.5.0",
+      "what": "第一人称保留作者骨架，运行时姿态重定向与两段 IK"
     }
   ],
   "client": {
@@ -1066,7 +1072,37 @@
       "modes[].crosshair.default.pips.glow",
       "modes[].crosshair.default.pips.lit",
       "modes[].crosshair.default.pips.dim",
-      "modes[].crosshair.default.pips.recharge"
+      "modes[].crosshair.default.pips.recharge",
+      "heroes[].model.bundles[].hand_rig",
+      "heroes[].model.bundles[].hand_rig.prefab",
+      "heroes[].model.bundles[].hand_rig.profile",
+      "heroes[].model.bundles[].hand_rig.profile.arms",
+      "heroes[].model.bundles[].hand_rig.profile.arms[].axes",
+      "heroes[].model.bundles[].hand_rig.profile.arms[].bones",
+      "heroes[].model.bundles[].hand_rig.profile.arms[].lengths",
+      "heroes[].model.bundles[].hand_rig.profile.arms[].position",
+      "heroes[].model.bundles[].hand_rig.profile.arms[].rotation",
+      "heroes[].model.bundles[].hand_rig.profile.arms[].side",
+      "heroes[].model.bundles[].hand_rig.profile.arms[].templates",
+      "heroes[].model.bundles[].hand_rig.profile.drivers",
+      "heroes[].model.bundles[].hand_rig.profile.drivers[].bone",
+      "heroes[].model.bundles[].hand_rig.profile.drivers[].offset",
+      "heroes[].model.bundles[].hand_rig.profile.drivers[].template",
+      "heroes[].model.bundles[].hand_rig.profile.format",
+      "heroes[].model.bundles[].hand_rig.profile.hinge",
+      "heroes[].model.bundles[].hand_rig.profile.nodes",
+      "heroes[].model.bundles[].hand_rig.profile.nodes[].parent",
+      "heroes[].model.bundles[].hand_rig.profile.nodes[].path",
+      "heroes[].model.bundles[].hand_rig.profile.nodes[].position",
+      "heroes[].model.bundles[].hand_rig.profile.nodes[].rotation",
+      "heroes[].model.bundles[].hand_rig.profile.stretch",
+      "heroes[].model.bundles[].hand_rig.profile.templates",
+      "heroes[].model.bundles[].hand_rig.profile.drivers[].translate",
+      "heroes[].model.bundles[].hand_rig.profile.twists",
+      "heroes[].model.bundles[].hand_rig.profile.twists[].bone",
+      "heroes[].model.bundles[].hand_rig.profile.twists[].anchor",
+      "heroes[].model.bundles[].hand_rig.profile.twists[].offset",
+      "heroes[].model.bundles[].hand_rig.profile.arms[].fingers"
     ],
     "values": [
       {

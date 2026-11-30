@@ -122,18 +122,21 @@ class Probe:
     assert not {"skeleton", "fpp", "tpp"} & set(hero["model"])
 
 
-def run(out, blender, tpp_mode="rebind", feet="none"):
+def run(out, blender, tpp_mode="rebind", feet="none", fpp_mode="rebind", native_states=False):
     for view, total, target_count in (("fpp", 132, 68), ("tpp", 389, 61)):
         case = out / view; case.mkdir()
         source = case / "source"
         doc = baseline(source)
         data, mapping, original = fixture(view, total)
         doc.update(skeleton={"source": "source.fbx", "preset": "auto", "map": mapping}, fpp={"mode": "template"}, tpp={"mode": "template"})
-        doc[view] = {"mode": tpp_mode if view == "tpp" else "rebind", "build": "build.json"}
+        doc[view] = {"mode": tpp_mode if view == "tpp" else fpp_mode, "build": "build.json"}
         if view == "tpp":
             doc[view]["feet"] = feet
             target_count = total if tpp_mode == "retarget" else target_count
         if view == "fpp":
+            target_count = total if fpp_mode == "retarget" else target_count
+            if native_states:
+                doc[view]["retarget_states"] = ["Throw", "SKill", "52009_charge", "52009_shoot"]
             data["materials"][1]["shader"] = "GFMod/example_brawler/GauntletPulse"
             shutil.copyfile(MODKIT / "examples" / "example_brawler" / "tools" / "shaders" / "GauntletPulse.shader", source / "pulse.shader")
             doc["hand"] = {"states": ["Hidden", "Idle", "Fire"], "default": "Hidden", "form_idle": "Idle"}
@@ -157,6 +160,9 @@ def run(out, blender, tpp_mode="rebind", feet="none"):
         pf = hc.read_prefab(str(case / "built" / ("pipeline_%s_%s.bundle" % (view, "hand" if view == "fpp" else "body"))),
                             "pipeline_%s_%s" % (view, "hand" if view == "fpp" else "teammate"))
         if view == "fpp":
+            if native_states:
+                params = pf["animators"][0]["controller"]["params"]
+                assert all(params[n]["type"] == 9 for n in doc[view]["retarget_states"])
             left = next(s for s in pf["smrs"] if s["node"].endswith("_L"))
             assert len(left["materials"]) == len(left["mesh"]["submeshes"]) == 2
             for smr in pf["smrs"]:
@@ -185,6 +191,8 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--out", required=True)
     p.add_argument("--blender")
+    p.add_argument("--native-states", action="store_true")
+    p.add_argument("--fpp-mode", choices=("rebind", "retarget"), default="rebind")
     p.add_argument("--tpp-mode", choices=("rebind", "retarget"), default="rebind")
     p.add_argument("--feet", choices=("none", "plant"), default="none")
     args = p.parse_args()
@@ -193,5 +201,5 @@ if __name__ == "__main__":
         p.error("输出目录必须为空")
     out.mkdir(parents=True, exist_ok=True)
     os.environ["GFMOD_STRICT_FEATURES"] = "1"
-    run(out, find_blender(args.blender), args.tpp_mode, args.feet)
+    run(out, find_blender(args.blender), args.tpp_mode, args.feet, args.fpp_mode, args.native_states)
     print("ALL SKELETON PIPELINES PASSED")

@@ -5,10 +5,9 @@
 from __future__ import annotations
 
 import copy
-import math
 
-from . import glb, handskel, rebind, retarget as rt, skelmap
-from .rigmath import matrix_quaternion, decompose_trs
+from . import glb, handskel, rebind, retarget as rt, rigsource, skelmap
+from .rigmath import decompose_trs
 
 
 def world_rotations(rig, local):
@@ -30,14 +29,8 @@ class Profile:
     def __init__(self, source, source_map, template, template_map, ground):
         self.source, self.sm, self.template, self.tm, self.ground = source, source_map, template, template_map, ground
         self.spec = skelmap.SPEC["tpp"]
-        self.offsets = {}
+        self.offsets = rebind.rotation_drivers(source, source_map, template, template_map)
         self.clip_reports = {}
-        for role in skelmap.SPEC["roles"]:
-            sp, tp = source_map["mapping"][role]["path"], template_map["mapping"][role]["path"]
-            if sp and tp:
-                a = glb.mat_mul(rebind._frame(template, template_map, role), glb.mat_inv(rebind._frame(source, source_map, role)))
-                aligned = rt.qmul(matrix_quaternion(a), source.rotation[sp])
-                self.offsets[sp] = {"template": tp, "rotation": rt.qmul(rt.qinv(template.rotation[tp]), aligned), "role": role}
         self.hips = self.path("hips")
         def height(rig, mapping):
             return rig.position[mapping["mapping"]["hips"]["path"]][1] - min(rig.position[mapping["mapping"][s + "_toes"]["path"]][1] for s in ("l", "r"))
@@ -48,7 +41,7 @@ class Profile:
         self.rename, self.names = {}, {}
         self.nodes = [{"name": self.root, "path": self.root, "parent": "", "position": [0, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1], "bone": False}]
         for n in source.nodes:
-            name = self.spec["namespace"] + n["name"]
+            name = skelmap.SPEC["namespace"] + n["name"]
             parent = self.rename[n["parent"]] if n["parent"] else self.root
             path = parent + "/" + name
             self.rename[n["path"]], self.names[n["path"]] = path, name
@@ -151,13 +144,13 @@ class Profile:
             b = rt.length(rt.sub(self.source.position[sp[2]], self.source.position[sp[1]]))
             upper = rt.sub(self.template.position[tp[1]], self.template.position[tp[0]])
             lower = rt.sub(self.template.position[tp[2]], self.template.position[tp[1]])
-            plane = rt.cross(upper, lower)
+            plane = rt.mul(rt.cross(upper, lower), -1)
             if rt.length(plane) <= skelmap.EPS:
                 plane = rt.cross(upper, [0, 0, 1])
             pole = rt.qrot(rt.qmul(tr[tp[0]], rt.qinv(self.template.rotation[tp[0]])), rt.unit(plane))
             current_plane = rt.cross(rt.sub(pos(tw[tp[1]]), pos(tw[tp[0]])), rt.sub(pos(tw[tp[2]]), pos(tw[tp[1]])))
             if rt.length(current_plane) > skelmap.EPS:
-                pole = rt.unit(current_plane)
+                pole = rt.mul(rt.unit(current_plane), -1)
             foot_rotation = rotation[sp[2]]
             solved = rt.two_bone(pos(world[sp[0]]), goal, a, b, pole, upper)
             for p, target in ((sp[0], solved["elbow"]), (sp[1], solved["wrist"])):
@@ -178,20 +171,7 @@ class Profile:
         return local, world, rotation
 
     def data(self, snapshot):
-        meshes = []
-        for m in snapshot["meshes"]:
-            if not (len(m["positions"]) == len(m["normals"]) == len(m["uv0"]) == len(m["weights"])):
-                raise ValueError("网格 %s 的位置 / 法线 / UV / 权重数量不一致" % m["name"])
-            weights = []
-            for i, row in enumerate(m["weights"]):
-                if not row or any(not math.isfinite(w) or w < 0 or p not in self.rename for p, w in row):
-                    raise ValueError("网格 %s 顶点 %d 的骨 / 权重无效" % (m["name"], i))
-                active = [(p, w) for p, w in row if w > 0]
-                if not active or len(active) > 4:
-                    raise ValueError("网格 %s 顶点 %d 需要 1–4 个正权重" % (m["name"], i))
-                total = sum(w for _, w in active)
-                weights.append([[self.rename[p], w / total] for p, w in active])
-            meshes.append(dict(copy.deepcopy(m), weights=weights))
+        meshes = rigsource.meshes(snapshot["meshes"], self.rename)
         source_height = max(v[1] for m in meshes for v in m["positions"]) - self.ground
         contract = {"format": 1, "mode": "retarget", "author_nodes": self.nodes[1:1 + len(self.source.nodes)], "center": self.spec["center"],
                     "sockets": [{k: s[k] for k in ("name", "parent", "position", "rotation")} for s in self.sockets]}

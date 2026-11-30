@@ -287,7 +287,7 @@ shading_normals=[<网格>:tangent(none->smooth),…]`（每个副本一行），
 
 ## 8. 第一人称技能手
 
-下面是运行时模板格式的契约。任意源骨架已可通过 `gfmod build-model` 自动改绑成此格式（阶段 1，只离线通过）；TPP retarget 已可保留作者骨架（阶段 2，未实机），FPP retarget 仍在后续阶段，状态与入口见 [custom_skeleton.md](custom_skeleton.md)。
+下面是运行时模板格式的契约。任意源骨架已可通过 `gfmod build-model` 自动改绑成此格式（阶段 1，只离线通过）；TPP retarget 已可保留作者骨架（阶段 2，未实机），FPP retarget 已实现（阶段 3，加载器 0.5.0，未实机），状态与入口见 [custom_skeleton.md](custom_skeleton.md)。
 
 - `HeroHandSkinCtrl.Init`（0x1817c76e0）：节点名 SID 201 → `hero_fpp_102_A_L/R`，205 或 0 → `hero_fpp_101_A_L/R`，其它 → `hero_fpp_<herodata.Career>_A_L/R`，在 HandModelFile 实例的**直接子节点**里 `Find`。
 - 换武器时 `ChangeWeaponHand / ChangeHandSkin`（0x1817c6b00 / 0x1817c6710）把这两个 SMR 的网格与材质复制到武器自己的 `Home/hero_fpp_101_A_L/R` 上，骨骼**按名字**在武器 `Home/Bip001` 子树里找（找不到的骨被跳过，骨数组变短、与 bindposes 错位）；不改 rootBone / bounds。

@@ -11,13 +11,28 @@ import numpy as np
 from . import animclip, herocheck, herocheck_body as hc, matpreview as mp
 
 
-def skin_mesh(mesh, bone_world):
+def _skin_matrices(mesh, bone_world):
     bind = np.array([b["bindpose"] for b in mesh["bones"]], dtype=np.float64).reshape(-1, 4, 4)
-    matrices = np.asarray(bone_world).reshape(-1, 4, 4) @ bind
+    return np.asarray(bone_world).reshape(-1, 4, 4) @ bind
+
+
+def _skin_positions(mesh, matrices):
     ids = np.array(mesh["bone_indices"], dtype=np.int32)
     weights = np.array(mesh["bone_weights"], dtype=np.float64)
     v = np.concatenate([np.array(mesh["positions"]), np.ones((len(ids), 1))], axis=1)
-    position = (np.einsum("nabc,nc->nab", matrices[ids], v) * weights[:, :, None]).sum(axis=1)[:, :3]
+    return (np.einsum("nabc,nc->nab", matrices[ids], v) * weights[:, :, None]).sum(axis=1)[:, :3]
+
+
+def skin_positions(mesh, bone_world):
+    # 原版武器会用零缩放折叠弹壳 / 特效骨；只求位置不该为了未使用的法线去求奇异矩阵的逆。
+    return _skin_positions(mesh, _skin_matrices(mesh, bone_world))
+
+
+def skin_mesh(mesh, bone_world):
+    matrices = _skin_matrices(mesh, bone_world)
+    position = _skin_positions(mesh, matrices)
+    ids = np.array(mesh["bone_indices"], dtype=np.int32)
+    weights = np.array(mesh["bone_weights"], dtype=np.float64)
     normals = np.array(mesh["normals"])
     normal_matrices = np.linalg.inv(matrices[:, :3, :3]).transpose(0, 2, 1)
     normal = (np.einsum("nabc,nc->nab", normal_matrices[ids], normals) * weights[:, :, None]).sum(axis=1)

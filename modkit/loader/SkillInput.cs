@@ -46,6 +46,8 @@ public class SkillTicker : MonoBehaviour
     void LateUpdate()
     {
         if (!Plugin.Active) return;
+        try { HandRigRuntime.Tick(); }
+        catch (Exception e) { Plugin.L.LogError($"GFDIAG hand-rig tick-error: {e}"); HandRigRuntime.Clear("tick-error"); }
         try
         {
             FovTween.LateTick();

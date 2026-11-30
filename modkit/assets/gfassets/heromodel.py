@@ -1,4 +1,4 @@
-"""英雄模型的通用构建管线。阶段 1：任意骨架改绑，复用现有 Unity 手 / 身体构建入口。"""
+"""英雄源模型构建：自动改绑或保留作者骨架，复用 Unity 手 / 身体入口与统一材质管线。"""
 from __future__ import annotations
 
 import copy
@@ -194,6 +194,10 @@ def validate_hand_description(doc, data, desc, career):
     if not required <= set(names):
         raise rebind.RebindError("fpp.build.controller.states 缺 hand.states 中的状态: " + ", ".join(sorted(required - set(names))))
     for i, state in enumerate(states):
+        if 'speed' in state and (isinstance(state['speed'], bool) or not isinstance(state['speed'], (float, int)) or not math.isfinite(state['speed']) or state['speed'] <= 0):
+            raise rebind.RebindError('fpp.build.controller.states[%d].speed 必须是有限正数' % i)
+        if 'trigger' in state and (not isinstance(state['trigger'], str) or not state['trigger']):
+            raise rebind.RebindError('fpp.build.controller.states[%d].trigger 必须是非空字符串' % i)
         if "loop" in state and not isinstance(state["loop"], bool):
             raise rebind.RebindError("fpp.build.controller.states[%d].loop 必须是布尔值" % i)
         if state.get("next") and state["next"] not in names:
@@ -201,6 +205,11 @@ def validate_hand_description(doc, data, desc, career):
         if "length" in state and (isinstance(state["length"], bool) or not isinstance(state["length"], (float, int))
                                   or not math.isfinite(state["length"]) or state["length"] < 0):
             raise rebind.RebindError("fpp.build.controller.states[%d].length 必须是有限非负数" % i)
+    from . import animgraph
+    animgraph.validate(desc['controller'])
+    triggers = [s['trigger'] for s in states if 'trigger' in s]
+    if len(set(triggers)) != len(triggers):
+        raise rebind.RebindError('fpp.build.controller.states 的 trigger 必须唯一')
     materials = {m["name"] for m in data["materials"]}
     if not materials or len(materials) != len(data["materials"]):
         raise rebind.RebindError("fpp.build.materials 必须有不重复的材质名")
@@ -355,7 +364,7 @@ def unity_build(view, work, name, output, bundle):
 
 
 def build_model(model_dir, output, name=None, career=None, hero_sid=0, blender=None, prepare_only=False):
-    from . import bodyretarget, export_hand, herobody, herobody_anim, humanoid, pbr
+    from . import bodyretarget, handrig, export_hand, herobody, herobody_anim, humanoid, pbr
     model_dir, output = Path(model_dir).resolve(), Path(output).resolve()
     doc = read(model_dir / "model.json")
     if doc.get("format") != 1 or doc.get("kind") != "hero":
@@ -370,11 +379,9 @@ def build_model(model_dir, output, name=None, career=None, hero_sid=0, blender=N
         raise rebind.RebindError("输出目录必须为空: " + str(output))
     views = [v for v in ("fpp", "tpp") if config[v]["mode"] != "template"]
     if not views:
-        raise rebind.RebindError("至少一个视图需声明 mode=rebind")
+        raise rebind.RebindError("至少一个视图需声明 mode=rebind 或 retarget")
     for view in views:
-        if config[view]["mode"] != "rebind" and not (view == "tpp" and config[view]["mode"] == "retarget"):
-            raise rebind.RebindError("%s.mode=%s 尚未实现" % (view, config[view]["mode"]))
-        if view == "fpp":
+        if view == "fpp" and config[view]["mode"] == "rebind":
             unavailable = set(doc.get("fpp", {})) & {"ik", "offsets", "retarget_states"}
             if unavailable:
                 raise rebind.RebindError("fpp.%s 是运行时 retarget 参数，当前 rebind 不使用它" % sorted(unavailable)[0])
@@ -430,7 +437,10 @@ def build_model(model_dir, output, name=None, career=None, hero_sid=0, blender=N
             _copy_material_files(materials, (model_dir / config[view]["build"]).parent, stage, declared.get("shader_sources", []))
             snapshot["materials"] = materials
         profile = None
-        if view == "tpp" and config[view]["mode"] == "retarget":
+        if view == "fpp" and config[view]["mode"] == "retarget":
+            data, report = handrig.prepare(snapshot, template_nodes, config)
+            data["materials"] = normalize_materials(data["materials"])
+        elif view == "tpp" and config[view]["mode"] == "retarget":
             data, report, profile = bodyretarget.prepare(snapshot, template_nodes, config)
             data["materials"] = normalize_materials(data["materials"])
         else:
@@ -439,14 +449,31 @@ def build_model(model_dir, output, name=None, career=None, hero_sid=0, blender=N
             data["shader_sources"] = [Path(f).name for f in declared["shader_sources"]]
         reports.append(report)
         if view == "fpp":
+            imported = []
+            if config['fpp']['retarget_states']:
+                from . import animsource
+                native_source = animsource.load({'native':'res/characters/hero/101/101'}, str(stage / 'native_states'))
+                existing = {s['name']:s for s in declared['controller']['states']} if declared else {}
+                imported, native_graph = handrig.import_states(data, template_nodes, config['fpp']['retarget_states'], existing, native_source)
+                report['imported_states'] = imported
             desc = hand_description(doc, data, name, career, declared)
+            if imported:
+                handrig.add_imported_states(desc, imported, career, native_graph)
+            validate_hand_description(doc, data, desc, career)
+            if imported:
+                result_doc['hand']['states'] = list(dict.fromkeys(result_doc['hand']['states'] + [s['name'] for s in imported]))
             if declared:
                 desc["materials"] = data["materials"]
                 if "shader_sources" in desc:
                     desc["shader_sources"] = [Path(f).name for f in desc["shader_sources"]]
+            if "hand_rig" in data:
+                desc["hand_rig"] = {"prefab": name + "_rig", "profile": data["hand_rig"]}
+                skeleton = handrig.build_skeleton(reference, data, desc)
+            else:
+                skeleton = hand_skeleton(reference, data, desc)
             write(stage / "converted.json", data)
             blender_run(blender, "export", {"data": str(stage / "converted.json"), "output": str(stage / "model.fbx")}, stage)
-            write(stage / "skeleton.json", hand_skeleton(reference, data, desc))
+            write(stage / "skeleton.json", skeleton)
             write(stage / "hand_build.json", desc)
             pbr.convert_desc(str(stage / "hand_build.json"))
             prefabs = {"hand": desc["prefab"]}
@@ -492,6 +519,8 @@ def build_model(model_dir, output, name=None, career=None, hero_sid=0, blender=N
                 used = {name for renderer in desc["renderers"] for name in renderer.get("materials", [renderer.get("material", first)])}
                 used_materials = [m for m in used_materials if m["name"] in used]
             entry = bundle_declaration(result_doc, bundle, prefabs, used_materials)
+            if view == "fpp" and "hand_rig" in desc:
+                entry["hand_rig"] = desc["hand_rig"]
             result_doc.setdefault("bundles", []).append(entry)
     write(output / "build_report.json", {"format": 1, "views": reports})
     if prepare_only:

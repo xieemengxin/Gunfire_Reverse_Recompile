@@ -7,6 +7,7 @@
   <ItemGroup><Compile Include="../loader/MaterialRules.cs" /><EmbeddedResource Include="../sdk/gfmod_sdk/data/material_rules.json" LogicalName="material_rules.json" /></ItemGroup>
   <ItemGroup><Compile Include="../loader/LoaderCompat.cs" /></ItemGroup>
   <ItemGroup><Compile Include="../loader/CrosshairModel.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../loader/HandRigMath.cs" /><Compile Include="../loader/HandRigSpec.cs" /><Compile Include="../loader/HandRigPose.cs" /></ItemGroup>
   <ItemGroup><Compile Include="../loader/Owned.cs" /><Compile Include="../loader/HandAnimModel.cs" /><Compile Include="../loader/PresentOwners.cs" /><Compile Include="../loader/SkillTimeout.cs" /></ItemGroup>
   <ItemGroup><Compile Include="../loader/HitEffectsModel.cs" /></ItemGroup>
   <ItemGroup><Compile Include="../loader/ModUiModel.cs" /></ItemGroup>

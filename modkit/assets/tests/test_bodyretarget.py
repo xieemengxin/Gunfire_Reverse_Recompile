@@ -151,3 +151,13 @@ def test_preserved_author_loop_rejects_extra_bone_position_and_scale_seams(tmp_p
     clip = profile.author_actions({"idle": {"fps": 30, "frames": frames}})["idle"][0]
     errors, _ = herobody_anim.check_override(body, clip, True)
     assert any("Decoration" in e and field in e for e in errors)
+
+
+def test_leg_ik_keeps_the_template_knee_side_for_equal_proportions():
+    source, data, report, profile = prepared()
+    local={profile.tm['mapping'][side+'_lower_leg']['path']:{'rotation':qaxis([1,0,0],-30)} for side in ('l','r')}
+    expected=handskel.world_matrices(profile.template.nodes,local)
+    actual=handskel.world_matrices(data['nodes'],profile.evaluate(local,feet='plant'))
+    for side in ('l','r'):
+        knee=profile.path(side+'_lower_leg');target=profile.tm['mapping'][side+'_lower_leg']['path']
+        assert [actual[profile.rename[knee]][i] for i in (3,7,11)]==pytest.approx([expected[target][i] for i in (3,7,11)],abs=1e-8)

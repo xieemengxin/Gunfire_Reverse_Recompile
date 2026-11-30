@@ -15,6 +15,7 @@ MODKIT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file_
 # 功能表的快照：loader_version -> table_digest()。功能 / client.json 已知键 / 取值 / 接口表任何变化都会改变摘要：
 #   改了表 -> 递增 loader_version（新增接口同时递增 api_version 并登记进 api），再把新版本与新摘要加到这里（旧的保留，作为历史）。
 SNAPSHOTS = {
+    "0.5.0": "ee529ff5f9fee131ebf6578e77869b3820f4ae9d76cecc541dbd7ea666c201ae",
     "0.3.0": "00634e5834c5cba0aa2f73590c87ea3146afac0fd29efd355b5b93824bd95cbd",
     "0.4.0": "ef0976e7c9288a2a80abdf1bdfe598b8706413dbfef202cefe7f8a23fb50fa8c",
 }

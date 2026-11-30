@@ -1497,7 +1497,7 @@ def _load_hero_model(src_dir, model_rel, career, hero_check, mod_id=None, shader
     if not isinstance(doc.get("bundles"), list) or not doc["bundles"]:
         raise _ModelError("%s 的 bundles 必须是非空列表" % where)
     for i, b in enumerate(doc["bundles"]):
-        if not isinstance(b, dict) or set(b) - {"file", "optional", "prefabs", "shader", "materials", "shaders"} - set(MAT.DECL_KEYS) \
+        if not isinstance(b, dict) or set(b) - {"file", "optional", "prefabs", "shader", "materials", "shaders", "hand_rig"} - set(MAT.DECL_KEYS) \
                 or not isinstance(b.get("prefabs"), dict) or not b["prefabs"]:
             raise _ModelError("%s 的 bundles[%d] 必须是 {file, prefabs: {角色: 预制体名}, optional?, shader?, materials?, shaders?, %s}"
                               % (where, i, ", ".join(k + "?" for k in MAT.DECL_KEYS)))
@@ -1533,6 +1533,14 @@ def _load_hero_model(src_dir, model_rel, career, hero_check, mod_id=None, shader
         if mats:
             entry["materials"] = dict(sorted(mats.items()))
         entry.update(decl)
+        if "hand_rig" in b:
+            from . import handrig
+            if "hand" not in b["prefabs"]:
+                raise _ModelError("%s 的 bundles[%d].hand_rig 只用于技能手包" % (where, i))
+            try:
+                entry["hand_rig"] = handrig.resource(b["hand_rig"], "%s.bundles[%d].hand_rig" % (where, i))
+            except handrig.RigError as e:
+                raise _ModelError(str(e))
         bundles.append(entry)
     missing = [r for r in HERO_REQUIRED_ROLES if r not in roles]
     if missing:

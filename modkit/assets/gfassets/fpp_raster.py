@@ -6,8 +6,10 @@ import math
 
 import numpy as np
 
-FOV = 45.0
-NEAR = 0.1
+from .skelmap import SPEC
+
+FOV = SPEC["fpp"]["camera"]["fov"]
+NEAR = SPEC["fpp"]["camera"]["near"]
 LIGHT = np.array([-0.35, 0.75, -0.55])
 LIGHT = LIGHT / np.linalg.norm(LIGHT)
 
