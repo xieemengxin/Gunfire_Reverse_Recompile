@@ -236,6 +236,9 @@ static class CsharpTests
                   Chk(Zip("demo/mod.json", "demo/csharp/sub/X.dll")) != null && Chk(Zip("demo/mod.json", "demo/csharp/X.exe")) != null);
             var v = MarketJson.Version(JsonDocument.Parse("{\"version\":\"1.0\",\"has_csharp\":true}").RootElement);
             Check("市场：ModVersion.has_csharp", v.HasCsharp && !MarketJson.Version(JsonDocument.Parse("{\"version\":\"1.0\"}").RootElement).HasCsharp);
+            var rv = MarketJson.Version(JsonDocument.Parse("{\"version\":\"1.0\",\"has_csharp\":true,\"review\":{\"status\":\"passed\",\"scanned_at\":\"2026-11-29T12:00:00Z\"}}").RootElement);
+            Check("市场：ModVersion.review 只读出状态用于显示", rv.ReviewStatus == "passed" && MarketRules.ReviewLabel("pending", true) == "审核中" && MarketRules.ReviewLabel("odd", false) == "odd" &&
+                  MarketJson.Version(JsonDocument.Parse("{\"version\":\"1.0\"}").RootElement).ReviewStatus == "");
         }
 
         // ---- 加载 -> OnLoad -> 卸载（宿主进程） ----

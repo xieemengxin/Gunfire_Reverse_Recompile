@@ -94,6 +94,8 @@ def cmd_csharp_reload(args):
 
 def cmd_csharp_check(args):
     from . import csharp
+    if args.obfuscation:
+        return csharp.obfuscation_check(args.dlls)
     return csharp.stripped_check(args.dlls)
 
 
@@ -336,8 +338,9 @@ def make_parser():
     cr.add_argument("--game", help="游戏目录（缺省取环境变量 GFMOD_GAME_DIR）")
     cr.add_argument("--timeout", type=float, default=10.0)
     cr.set_defaults(fn=cmd_csharp_reload)
-    cc = sub.add_parser("csharp-check", help="C# 插件的被裁剪方法检查（对照 Il2CppDumper 的 dump.cs；需要 modkit/dev 下的 dump 与 interop）")
+    cc = sub.add_parser("csharp-check", help="C# 插件的检查：缺省是被裁剪方法检查（对照 Il2CppDumper 的 dump.cs）；--obfuscation 是混淆检测（市场不收混淆的插件）")
     cc.add_argument("dlls", nargs="+")
+    cc.add_argument("--obfuscation", action="store_true", help="只做混淆检测（规则 gfmod_sdk/data/csharp_obfuscation_rules.json，gfmod pack 与服务端审核同一份）")
     cc.set_defaults(fn=cmd_csharp_check)
     b = sub.add_parser("build", help="构建 mod")
     b.add_argument("src_dir", nargs="?", default=".")

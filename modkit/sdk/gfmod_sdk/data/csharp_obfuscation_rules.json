@@ -1,0 +1,75 @@
+{
+  "_doc": "C# 插件的混淆检测规则（gfmod_sdk/obfuscation.py 执行；市场服务端审核复用同一份，见 modkit/docs/workshop_api.md「C# 插件的审核」）。命中任意一条即拒绝上传 / 打包。只收误报低、能只读元数据与 IL 判定的规则；阈值是对正常的 C# 编译产物（含编译器生成的 <>c__DisplayClass 一类名字）不触发的值。",
+  "version": 1,
+  "rules": [
+    {
+      "id": "obfuscator-marker",
+      "desc": "程序集里有混淆器留下的标记类型 / 特性（定义或引用）",
+      "names": [
+        "ConfusedByAttribute",
+        "DotfuscatorAttribute",
+        "PreEmptive.ObfuscationAttributes",
+        "SmartAssembly.Attributes.PoweredByAttribute",
+        "SmartAssembly.Attributes",
+        "BabelAttribute",
+        "BabelObfuscatorAttribute",
+        "EazfuscatorAttribute",
+        "Eazfuscator.NET",
+        "ObfuscatedByGoliath",
+        "CryptoObfuscator.ProtectedWithCryptoObfuscatorAttribute",
+        "ProtectedWithCryptoObfuscatorAttribute",
+        "Xenocode.Client.Attributes.AssemblyAttributes.ProcessedByXenocode",
+        "YanoAttribute",
+        "ObfuscatedByAgileDotNetAttribute",
+        "SecureTeam.Attributes.ObfuscatedByAgileDotNetAttribute",
+        "ObfuscatedByCliSecureAttribute",
+        "MaxtoCodeAttribute",
+        "NineRays.Obfuscator.Evaluation",
+        "ZYXDNGuarder",
+        "BeduAttribute",
+        "NETGuard.Attributes",
+        "NetGuard",
+        "VMProtect",
+        "ConfuserEx",
+        "SpicesObfuscator",
+        "DNGuard",
+        "ILProtector"
+      ]
+    },
+    {
+      "id": "unprintable-names",
+      "desc": "类型 / 方法 / 字段名里有不可打印字符、零宽 / 双向控制字符或私用区字符",
+      "min_count": 3,
+      "ranges": [[0, 31], [127, 159], [8203, 8207], [8234, 8238], [8288, 8303], [65279, 65279], [57344, 63743], [65520, 65535]]
+    },
+    {
+      "id": "random-long-names",
+      "desc": "大量超长的随机名（只有字母数字、不是十六进制哈希、大小写 / 字母数字切换频繁；随机名混淆）",
+      "min_length": 64,
+      "min_count": 10,
+      "min_flip_ratio": 0.35,
+      "compiler_markers": ["<", ">", "$", "`", "_", "."]
+    },
+    {
+      "id": "module-methods",
+      "desc": "<Module> 里有多于一个方法（解密 / 反篡改壳；C# 的 [ModuleInitializer] 只生成一个 .cctor）",
+      "max_methods": 1
+    },
+    {
+      "id": "metadata-anomaly",
+      "desc": "元数据异常：多余或重复的元数据流、未压缩表流 #-、字符串索引越界、同一命名空间下重名的类型",
+      "allowed_streams": ["#~", "#Strings", "#US", "#GUID", "#Blob"]
+    },
+    {
+      "id": "encrypted-strings",
+      "desc": "#US 堆里大部分字符串是不可打印 / 私用区字符（字符串加密）",
+      "min_strings": 20,
+      "min_fraction": 0.5
+    },
+    {
+      "id": "calli",
+      "desc": "IL 里大量 calli（混淆器的代理调用 / 控制流隐藏；C# 只有 delegate* 函数指针才会生成）",
+      "min_count": 5
+    }
+  ]
+}

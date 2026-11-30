@@ -7,7 +7,6 @@ import json
 import os
 import re
 import shutil
-import struct
 import subprocess
 import time
 
@@ -43,103 +42,12 @@ def reserved(name):
 
 
 def assembly_name(path):
-    """读 .NET 程序集的简单名（元数据 Assembly 表的 Name），不是 .NET 程序集抛 BuildError。只用标准库：解析 PE / CLI 头与 #~、#Strings 流。"""
-    with open(path, "rb") as f:
-        data = f.read()
+    """读 .NET 程序集的简单名（元数据 Assembly 表的 Name；dotnet_meta.py，纯标准库），不是 .NET 程序集抛 BuildError。"""
+    from .dotnet_meta import Metadata, MetadataError
     try:
-        pe = struct.unpack_from("<I", data, 0x3C)[0]
-        if data[pe:pe + 4] != b"PE\0\0":
-            raise ValueError("not PE")
-        nsec = struct.unpack_from("<H", data, pe + 6)[0]
-        optsz = struct.unpack_from("<H", data, pe + 20)[0]
-        opt = pe + 24
-        magic = struct.unpack_from("<H", data, opt)[0]
-        dd = opt + (96 if magic == 0x10B else 112)
-        cli_rva, cli_size = struct.unpack_from("<II", data, dd + 14 * 8)
-        if cli_rva == 0:
-            raise ValueError("no CLI header")
-        secs = []
-        for i in range(nsec):
-            s = opt + optsz + i * 40
-            vsize, vaddr, rsize, raddr = struct.unpack_from("<IIII", data, s + 8)
-            secs.append((vaddr, max(vsize, rsize), raddr))
-
-        def off(rva):
-            for vaddr, size, raddr in secs:
-                if vaddr <= rva < vaddr + size:
-                    return rva - vaddr + raddr
-            raise ValueError("rva")
-
-        cli = off(cli_rva)
-        meta_rva = struct.unpack_from("<I", data, cli + 8)[0]
-        meta = off(meta_rva)
-        vlen = struct.unpack_from("<I", data, meta + 12)[0]
-        p = meta + 16 + vlen + 2
-        nstreams = struct.unpack_from("<H", data, p)[0]
-        p += 2
-        streams = {}
-        for _ in range(nstreams):
-            o, size = struct.unpack_from("<II", data, p)
-            p += 8
-            e = data.index(b"\0", p)
-            name = data[p:e].decode("ascii")
-            p = (e + 4) & ~3
-            streams[name] = (meta + o, size)
-        tbl = streams.get("#~") or streams["#-"]
-        t = tbl[0]
-        heap_sizes = data[t + 6]
-        valid = struct.unpack_from("<Q", data, t + 8)[0]
-        rows = {}
-        q = t + 24
-        for i in range(64):
-            if valid >> i & 1:
-                rows[i] = struct.unpack_from("<I", data, q)[0]
-                q += 4
-        if heap_sizes & 0x40:
-            q += 4          # 扩展数据（#- 流的未压缩表）
-        str_idx = 4 if heap_sizes & 1 else 2
-        guid_idx = 4 if heap_sizes & 2 else 2
-        blob_idx = 4 if heap_sizes & 4 else 2
-
-        def idx(*tables, bits=0):
-            n = max([rows.get(x, 0) for x in tables] or [0])
-            return 2 if n < (1 << (16 - bits)) else 4
-
-        # 行宽：只需要排在 Assembly（0x20）之前的表
-        res_scope = idx(0x00, 0x1A, 0x23, 0x01, bits=2)
-        tdor = idx(0x02, 0x01, 0x1B, bits=2)
-        has_const = idx(0x04, 0x08, 0x17, bits=2)
-        has_ca = idx(0x06, 0x04, 0x01, 0x02, 0x08, 0x09, 0x0A, 0x00, 0x0E, 0x17, 0x14, 0x11, 0x1A, 0x1B, 0x20, 0x23, 0x26, 0x27, 0x28, 0x2A, 0x2C, 0x2B, bits=5)
-        has_fm = idx(0x04, 0x08, bits=1)
-        has_decl = idx(0x02, 0x06, 0x20, bits=2)
-        mrp = idx(0x02, 0x01, 0x1A, 0x06, 0x1B, bits=3)
-        has_sem = idx(0x14, 0x17, bits=1)
-        mdor = idx(0x06, 0x0A, bits=1)
-        mf = idx(0x04, 0x06, bits=1)
-        cat = idx(0x06, 0x0A, bits=3)
-
-        def simple(t_):
-            return idx(t_)
-        widths = {
-            0x00: 2 + str_idx + guid_idx * 3, 0x01: res_scope + str_idx * 2, 0x02: 4 + str_idx * 2 + tdor + simple(0x04) + simple(0x06),
-            0x03: simple(0x04), 0x04: 2 + str_idx + blob_idx, 0x05: simple(0x06), 0x06: 4 + 2 + 2 + str_idx + blob_idx + simple(0x08),
-            0x07: simple(0x08), 0x08: 2 + 2 + str_idx, 0x09: simple(0x02) + tdor, 0x0A: mrp + str_idx + blob_idx, 0x0B: 2 + has_const + blob_idx,
-            0x0C: has_ca + cat + blob_idx, 0x0D: has_fm + blob_idx, 0x0E: 2 + has_decl + blob_idx, 0x0F: 2 + 4 + simple(0x02), 0x10: 4 + simple(0x04),
-            0x11: blob_idx, 0x12: simple(0x02) + simple(0x14), 0x13: simple(0x14), 0x14: 2 + str_idx + tdor, 0x15: simple(0x02) + simple(0x17),
-            0x16: simple(0x17), 0x17: 2 + str_idx + blob_idx, 0x18: 2 + simple(0x06) + has_sem, 0x19: simple(0x02) + mdor * 2, 0x1A: str_idx,
-            0x1B: blob_idx, 0x1C: 2 + mf + str_idx + simple(0x1A), 0x1D: 4 + simple(0x04), 0x1E: 4 + 4, 0x1F: 4,
-        }
-        if 0x20 not in rows:
-            raise ValueError("no Assembly row")
-        q2 = q
-        for i in range(0x20):
-            if i in rows:
-                q2 += rows[i] * widths[i]
-        name_off = q2 + 4 + 2 * 4 + 4 + blob_idx
-        sidx = struct.unpack_from("<I" if str_idx == 4 else "<H", data, name_off)[0]
-        sstart = streams["#Strings"][0] + sidx
-        return data[sstart:data.index(b"\0", sstart)].decode("utf-8")
-    except (ValueError, KeyError, IndexError, struct.error) as e:
+        with open(path, "rb") as f:
+            return Metadata(f.read()).assembly_name()
+    except (MetadataError, OSError) as e:
         raise BuildError("%s 不是 .NET 程序集（%s）" % (path, e))
 
 
@@ -194,6 +102,26 @@ def check(meta, src_dir):
     if extra:
         raise BuildError("csharp/ 里只能放 csharp.assemblies 登记的程序集，多出 %s（.pdb / 依赖的平台程序集不要放进来）" % ", ".join(extra[:5]))
     return {"assemblies": list(asms), "nodes": list(nodes), "min_loader": min_loader, "names": names}
+
+
+def obfuscation_hits(cs_dir, assemblies):
+    """对 csharp/ 下的程序集做混淆检测（obfuscation.py，规则在 data/csharp_obfuscation_rules.json）。返回 [(文件名, [(规则, 说明, 证据)])]，只列命中的。"""
+    from . import obfuscation
+    rules = obfuscation.load_rules()
+    out = []
+    for a in assemblies:
+        hits = obfuscation.check(os.path.join(cs_dir, a), rules)
+        if hits:
+            out.append((a, hits))
+    return out
+
+
+def obfuscation_report(found):
+    lines = []
+    for a, hits in found:
+        for rid, desc, ev in hits:
+            lines.append("  csharp/%s：[%s] %s（%s）" % (a, rid, desc, ev))
+    return "\n".join(lines)
 
 
 def check_custom_nodes(mod_id, spec, decls):
@@ -404,6 +332,22 @@ def request_reload(game_dir, mod_ids, timeout=10.0):
                 return f.read()
         time.sleep(0.25)
     return None
+
+
+def obfuscation_check(dlls):
+    """gfmod csharp-check --obfuscation：只做混淆检测。返回退出码（有命中 = 1）。"""
+    from . import obfuscation
+    rules = obfuscation.load_rules()
+    bad = 0
+    for d in dlls:
+        hits = obfuscation.check(d, rules)
+        if hits:
+            bad += 1
+            print("%s：命中 %d 条混淆规则（市场不收混淆的插件）" % (d, len(hits)))
+            print(obfuscation.format_hits(d, hits))
+        else:
+            print("%s：没有发现混淆" % d)
+    return 1 if bad else 0
 
 
 def stripped_check(dlls):

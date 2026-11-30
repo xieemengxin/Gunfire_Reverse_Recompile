@@ -16,5 +16,6 @@
     <ProjectReference Include="plugins/GFModTestPlugin/GFModTestPlugin.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="plugins/GFModTestPluginDep/GFModTestPluginDep.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="plugins/GFModTestPluginBad/GFModTestPluginBad.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="plugins/GFModTestObfuscated/GFModTestObfuscated.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 </Project>

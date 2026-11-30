@@ -69,7 +69,8 @@ SDK：`gfmod pack` / `gfmod market-index` / `gfmod market-serve`（`sdk/gfmod_sd
 | `declares` | `{种类: [编号]}` | 它注册的**全部编号**，**下载前**判断注册冲突用；见下 |
 | `fingerprint` | string | 装好后应得到的 mod 指纹（该 mod 单独的指纹，算法同 `ModScanner.Fingerprint`）；缺省则不校验 |
 | `changelog` | string | 更新说明 |
-| `has_csharp` | bool | 带 C# 插件（`<id>/csharp/*.dll`，可执行代码）；客户端在详情里注明（安装照常一次确认；装好后自动信任、直接加载，docs/csharp_plugins.md §6）。缺省 false |
+| `has_csharp` | bool | 带 C# 插件（`<id>/csharp/*.dll`）；客户端只做显示（`[C#]` 标记），安装照常一次确认，装好后自动信任、直接加载（docs/csharp_plugins.md §6）。缺省 false |
+| `review` | object | 可选，服务端对这个版本的审核结果：`{"status": "passed" \| "pending" \| "rejected", "scanned_at": "<ISO 8601>", "notes": "…"}`。**客户端只做显示**（市场详情"审核：已通过 / 审核中 / 未通过"），不据此放行或拦截——放不放行由服务端决定（没通过的版本不应出现在列表里） |
 
 **`declares`**：与 `client.json` 同源——`client.json` 每个顶层数组（`weapons patches skills modes resources heroes awakens monsters levels maps acts passives states …`，不限于已知种类），
 条目有 `sid` 就记 `sid`，否则记 `id`，统一写成字符串（数字也接受）。`gfmod pack` 自动生成。
@@ -115,7 +116,15 @@ demo/mod.json  demo/client.json  demo/logic/*.pyc  demo/assets/...  demo/preview
 * `sha256` 与 `size` 必须与实际文件一致；换文件就要换版本号（客户端会缓存缩略图，不缓存 zip）。
 * 缩略图与 zip 可以放 CDN；必须 https。不要在重定向里跳到 http。
 * 不要依赖任何客户端标识；限流请按 IP。
-* 上传 / 审核时建议复用 `ZipSafety` 同样的规则（拒绝可执行文件、路径穿越…）再收录；mod 含可执行的游戏逻辑脚本（`.pyc`）与可能的 C# 插件（`csharp/*.dll`），**只应收录可信来源**。客户端界面也会提示用户这一点。
+* 上传 / 审核时建议复用 `ZipSafety` 同样的规则（拒绝可执行文件、路径穿越…）再收录。含 C# 插件的 mod 见下一节。
+
+## C# 插件的审核（服务端）
+
+* 上传的含 C# 插件的 mod（`csharp/*.dll`）必须通过：① **混淆检测**——与 `gfmod pack` 同一份规则 `sdk/gfmod_sdk/data/csharp_obfuscation_rules.json`
+  （检测代码 `sdk/gfmod_sdk/obfuscation.py`、元数据读取 `sdk/gfmod_sdk/dotnet_meta.py`，都是纯标准库 Python，可以原样部署在服务端），命中任何一条即拒收，**混淆的插件不允许上传**；
+  ② **杀毒扫描**（服务端自己的引擎）。两项都过才把版本放进列表；结果写进 `ModVersion.review`（`status` / `scanned_at` / `notes`）。
+* 规则文件带 `version`；改规则时 SDK 与服务端同时更新，旧版本 SDK 打出的包以服务端的检测为准。
+* 客户端安装时**不再弹任何额外的 C# 警告**（与不含 C# 的 mod 一样一次确认），装好后自动信任、直接加载；`has_csharp` 与 `review` 只用于显示。
 * 评分、评论、上传、账号、自动更新不在 v1 范围内；加这些时请只**新增**接口与字段。
 
 ## 本地联调（模拟服务端）

@@ -29,7 +29,8 @@ public sealed class MarketVersion
     public SortedDictionary<string, List<string>> Declares = new(StringComparer.Ordinal);   // 种类 -> 编号（统一成字符串）
     public string Fingerprint = "";
     public string Changelog = "";
-    public bool HasCsharp;                                         // 带 C# 插件（csharp/*.dll）：安装前要求使用者确认，装好后启用前还要再确认一次
+    public bool HasCsharp;                                         // 带 C# 插件（csharp/*.dll）：只做显示（[C#] 标记）
+    public string ReviewStatus = "";                               // 服务端审核状态 review.status（passed / pending / rejected）：只做显示，不据此放行或拦截一次
 }
 
 public sealed class MarketSummary
@@ -99,6 +100,7 @@ public static class MarketJson
             Version = S(e, "version"), Download = S(e, "download"), Size = L(e, "size"), Sha256 = S(e, "sha256").ToLowerInvariant(),
             MinLoader = S(e, "min_loader"), GameVersions = Strs(e, "game_versions"), Fingerprint = S(e, "fingerprint"), Changelog = S(e, "changelog"),
             HasCsharp = e.ValueKind == JsonValueKind.Object && e.TryGetProperty("has_csharp", out var hc) && hc.ValueKind == JsonValueKind.True,
+            ReviewStatus = e.ValueKind == JsonValueKind.Object && e.TryGetProperty("review", out var rv) && rv.ValueKind == JsonValueKind.Object ? S(rv, "status") : "",
         };
         if (e.ValueKind == JsonValueKind.Object && e.TryGetProperty("requires", out var req) && req.ValueKind == JsonValueKind.Array)
             foreach (var r in req.EnumerateArray())
@@ -193,6 +195,15 @@ public static class MarketRules
     public const long MaxUnpackedBytes = 512L * 1024 * 1024;
     public const int MaxEntries = 4000;
     public const long MaxThumbBytes = 512 * 1024;
+
+    /// <summary>服务端审核状态的显示文字（不认识的原样显示）。</summary>
+    public static string ReviewLabel(string status, bool zh) => status switch
+    {
+        "passed" => zh ? "已通过" : "passed",
+        "pending" => zh ? "审核中" : "pending",
+        "rejected" => zh ? "未通过" : "rejected",
+        _ => status ?? "",
+    };
 
     /// <summary>压缩包内相对 &lt;id&gt;/ 的路径段是不是 C# 插件程序集：恰好 csharp/&lt;文件&gt;.dll。</summary>
     public static bool CsharpDll(string[] partsAfterRoot) =>

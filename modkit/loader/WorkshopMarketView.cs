@@ -496,7 +496,7 @@ static class WorkshopMarketView
             status.color = installing ? WorkshopView.Warn : messageColor;
             DrawList(installed);
             DrawDetail(installed);
-            WorkshopView.SetHint(Tr("mod 含可执行的游戏逻辑脚本，只从信任的来源安装。Esc 关闭", "Mods contain executable game logic scripts: install only from sources you trust. Esc to close"));
+            WorkshopView.SetHint(Tr("Esc 关闭", "Esc to close"));
         }
         catch (Exception e)
         {
@@ -599,8 +599,10 @@ static class WorkshopMarketView
 
         if (latest != null && latest.HasCsharp)
         {
-            sb.Append($"\n<color=#ff9a3c>{Tr("含 C# 插件（可执行代码）", "Contains C# plugins (executable code)")}</color>\n");
-            sb.Append($"<color={Hex(WorkshopView.Dim)}>{Tr("C# 插件与 mod 的 Python 逻辑一样，能在你的电脑上做任何事（读写文件、联网……）。只安装你信任的作者的 mod。", "Like the mod's Python logic, C# plugins can do anything on your computer (files, network...). Only install mods from authors you trust.")}</color>\n");
+            sb.Append($"\n<color=#ff9a3c>{Tr("含 C# 插件", "Contains C# plugins")}</color>");
+            if (!string.IsNullOrEmpty(latest.ReviewStatus))      // 服务端审核状态只做显示：放不放行由服务端决定（workshop_api.md「C# 插件的审核」）
+                sb.Append($"   <color={Hex(WorkshopView.Dim)}>{Tr("审核", "review")}: {MarketRules.ReviewLabel(latest.ReviewStatus, Workshop.IsZh)}</color>");
+            sb.Append('\n');
         }
 
         if (latest != null && latest.Declares.Count > 0)

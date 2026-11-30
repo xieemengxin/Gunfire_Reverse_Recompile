@@ -125,6 +125,15 @@ def _check_files(mod_dir):
         raise BuildError("构建产物里有市场不允许的文件类型（只允许 %s）: %s" % (" ".join(sorted(ALLOWED_EXT)), ", ".join(bad[:10])))
 
 
+def _check_obfuscation(mod_dir):
+    """混淆的 C# 插件不允许上传：csharp/*.dll 命中任何一条混淆规则（data/csharp_obfuscation_rules.json，服务端审核同一份）就拒绝打包。"""
+    from . import csharp
+    dlls = [rel.split("/", 1)[1] for rel, _ in mod_files(mod_dir) if csharp_dll(rel)]
+    found = csharp.obfuscation_hits(os.path.join(mod_dir, "csharp"), dlls)
+    if found:
+        raise BuildError("C# 插件疑似混淆，市场不收混淆的插件（规则见 gfmod_sdk/data/csharp_obfuscation_rules.json）：\n" + csharp.obfuscation_report(found))
+
+
 def _zip_bytes(mod_dir, mod_id):
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
@@ -157,6 +166,7 @@ def pack(mod_dir, out_dir, now=None):
     if not os.path.isfile(os.path.join(mod_dir, "client.json")):
         raise BuildError("没有 client.json：先用 gfmod build 构建，再对 build/<id> 打包")
     _check_files(mod_dir)
+    _check_obfuscation(mod_dir)
     client = _read_json(os.path.join(mod_dir, "client.json"))
     data = _zip_bytes(mod_dir, mid)
     vdir = os.path.join(out_dir, "files", mid, ver)

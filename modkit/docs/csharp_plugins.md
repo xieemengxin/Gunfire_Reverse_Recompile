@@ -165,12 +165,18 @@ sealed class OrbitNode : ICustomNode { void Start(INodeContext n); void Update(I
 
 ## 6. 创意工坊与市场
 
-- **已安装页**：带 C# 插件的 mod 在列表名称后标橙色 `[C#]`；详情里有"C# 插件（可执行代码）"一节：程序集、自定义节点、说明（"和 mod 的 Python 逻辑一样能在你的电脑上做任何事，只启用你信任的作者的 mod"）、
+- **已安装页**：带 C# 插件的 mod 在列表名称后标橙色 `[C#]`；详情里有"C# 插件"一节：程序集、自定义节点、
   确认状态、插件最近的错误。
 - **自动信任**（用户决定）：带 C# 插件的 mod 缺省直接加载，没有"待确认"状态与确认按钮。早期版本写进 `mods_enabled.json` 的 `csharp_trusted` 读到时忽略、不报错，保存时去掉。
   加载日志 `GFDIAG csharp load mod=… assemblies=[…]`。
 - **市场**：压缩包白名单只放行 `<id>/csharp/<文件>.dll`（不能有子目录；别处的 `.dll` 仍拒绝），`gfmod pack` 同一规则；`ModVersion` 增加 `has_csharp`（`gfmod pack` 自动填），
-  含 C# 的版本 `min_loader` 至少是 `csharp.min_loader`。市场详情里多一段说明（含可执行代码），安装与其它 mod 一样点一次。
+  含 C# 的版本 `min_loader` 至少是 `csharp.min_loader`。市场详情里标"含 C# 插件"（有服务端审核状态时一并显示，只做显示），安装与其它 mod 一样点一次，客户端不弹额外的警告。
+- **混淆的插件不允许上传**：`gfmod pack` 对 `csharp/*.dll` 做混淆检测，命中任何一条规则就拒绝打包（报出程序集与规则）；`gfmod build` 只警告（本地开发照常能用）；
+  `gfmod csharp-check --obfuscation <dll>` 单独检查。规则是一份数据 `sdk/gfmod_sdk/data/csharp_obfuscation_rules.json`（检测代码 `obfuscation.py` + 纯标准库的元数据读取 `dotnet_meta.py`），
+  市场服务端审核复用同一份，另做杀毒扫描（`workshop_api.md`「C# 插件的审核」）。规则：混淆器标记（ConfusedBy / Dotfuscator / SmartAssembly / Babel / Eazfuscator / Crypto Obfuscator / Agile.NET …）、
+  名字里的不可打印 / 零宽 / 双向控制 / 私用区字符、大量超长随机名、`<Module>` 里多于一个方法（解密 / 反篡改壳）、元数据异常（多余或重复的流、`#-`、索引越界、同命名空间重名类型）、
+  `#US` 大部分不可读（字符串加密）、大量 `calli`。阈值按正常编译产物不触发来定（对本仓库的插件、加载器、全部 interop、BepInEx 与 .NET 运行库约 500 个程序集核对过：
+  只有 .NET 运行库自己用函数指针的 `System.Private.CoreLib` / `System.Net.Quic` 命中 calli）。
 
 ## 7. 与逻辑层通信（复用 `gfmod.ui` 调研过的通道，`mod_ui.md` §1）
 

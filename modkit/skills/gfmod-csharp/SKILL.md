@@ -26,11 +26,13 @@ gfmod new mymod --csharp                         # mod.json 写 csharp 段；plu
 gfmod sdk-refs ~/gfmod-refs --game "<游戏目录>"   # 编译用引用（GFMod.Api、BepInEx 核心、本机 interop；只给编译用，不分发）
 dotnet build mymod/plugin -p:GFModRefs=$HOME/gfmod-refs     # 产物 -> mymod/csharp/MymodPlugin.dll
 gfmod csharp-check mymod/csharp/MymodPlugin.dll  # 被裁剪方法检查（ERROR 必抛；WARN 要实机核对）
+gfmod csharp-check --obfuscation mymod/csharp/MymodPlugin.dll   # 混淆检测：市场不收混淆的插件（gfmod pack 命中即失败，build 只警告）
 gfmod build mymod -o /tmp/out && gfmod install /tmp/out/mymod "<游戏目录>"
 ```
 
 `mod.json`：`"csharp": {"assemblies": ["MymodPlugin.dll"], "nodes": ["strike"], "min_loader": "0.2.0"}`。
-带 C# 插件的 mod **自动信任**、缺省直接加载（不需要确认）；创意工坊列表里标 `[C#]`，详情里有说明与插件最近的错误。
+带 C# 插件的 mod **自动信任**、缺省直接加载（不需要确认）；创意工坊列表里标 `[C#]`，详情里有程序集、节点与插件最近的错误。
+**不要混淆插件**：`gfmod pack` 对 `csharp/*.dll` 做混淆检测（规则 `modkit/sdk/gfmod_sdk/data/csharp_obfuscation_rules.json`，市场服务端审核同一份，另加杀毒扫描），命中即拒绝打包。
 
 ## 自定义节点（`node.Custom`）
 

@@ -447,11 +447,10 @@ static class WorkshopView
         var cs = e.Info?.Csharp;
         if (cs != null)
         {
-            // 带 C# 插件：醒目说明它是可执行代码；没确认过的要使用者明确确认才会加载
-            sb.Append($"\n<color=#ff9a3c>{Tr("C# 插件（可执行代码）", "C# plugins (executable code)")}</color>\n");
+            // 带 C# 插件：程序集、自定义节点、插件最近的错误（带插件的 mod 自动信任；审核由市场服务端做，客户端不另外提示）
+            sb.Append($"\n<color=#ff9a3c>{Tr("C# 插件", "C# plugins")}</color>\n");
             sb.Append($"  {Tr("程序集", "assemblies")}  {Esc(string.Join(", ", cs.Assemblies))}\n");
             if (cs.Nodes.Count > 0) sb.Append($"  {Tr("自定义节点", "custom nodes")}  {Esc(string.Join(", ", cs.Nodes))}\n");
-            sb.Append($"  <color={Hex(Dim)}>{Tr("C# 插件和 mod 的 Python 逻辑一样能在你的电脑上做任何事（读写文件、联网……）。只启用你信任的作者的 mod。", "C# plugins, like the mod's Python logic, can do anything on your computer (files, network...). Only enable mods from authors you trust.")}</color>\n");
             var plugErr = PluginErrors.Of(e.Id);
             if (plugErr.Count > 0)
             {

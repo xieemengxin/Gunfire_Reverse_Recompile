@@ -1603,6 +1603,9 @@ def build(src_dir, out_dir, compile_file=None, hero_check=_default_hero_check, s
     csharp.check_custom_nodes(mid, cs_spec, decls)         # node.Custom 的名字都要登记在 csharp.nodes
     if cs_spec:
         assets = sorted(set(assets) | set("%s/%s" % (csharp.DIR, a) for a in cs_spec["assemblies"]))
+        found = csharp.obfuscation_hits(os.path.join(src_dir, csharp.DIR), cs_spec["assemblies"])
+        if found:          # 构建只警告（本地开发可以用）；gfmod pack 会拒绝（市场不收混淆的插件）
+            _warn("C# 插件疑似混淆，gfmod pack 会拒绝打包：\n" + csharp.obfuscation_report(found))
     map_products = _build_maps(src_dir, decls)
     final_meta = dict(meta)
     if cs_spec:
