@@ -1,7 +1,11 @@
 # 形态准星：@mode(crosshair={...}) 的校验、缺省值补齐与 client.json 输出（加载器按同一份缺省值与范围解析，见 loader/CrosshairModel.cs）。
+import os
+import re
+
 import pytest
 
-from gfmod_sdk.extract import DeclarationError, read_declarations
+from gfmod_sdk import skillspec as S
+from gfmod_sdk.extract import _CROSSHAIR_UNTILS, DeclarationError, read_declarations
 from test_skill import MODE_SRC, build_mod, err, w
 
 SRC = MODE_SRC.replace('show={"enter": [{"do": "weapon_down"}]})',
@@ -80,7 +84,8 @@ class Cannon:
 class FistMode:
     pass
 '''
-STATE_DEFAULTS = {"format": "{:.0f}", "base": "dim", "color": "auto", "full_color": "#FFF2C8", "empty_color": "#FFFFFF38", "outline_color": "#000000A0", "outline": 1.0}
+STATE_DEFAULTS = {"format": "{:.0f}", "base": "dim", "until": "release", "color": "auto", "full_color": "#FFF2C8", "empty_color": "#FFFFFF38",
+                  "outline_color": "#000000A0", "outline": 1.0}
 
 
 def test_crosshair_states_defaults_and_client_json(tmp_path):
@@ -132,6 +137,8 @@ def test_crosshair_states_cross_checked_at_build(tmp_path, old, new, msg):
     ('"scale": 100', '"format": "{:.0f}%{}"', "format"),
     ('"scale": 100', '"format": "{:x}"', "format"),
     ('"scale": 100', '"base": "fade"', "base"),
+    ('"scale": 100', '"until": "fly"', "until"),
+    ('"scale": 100', '"until": 1', "until"),
     ('"color": "#FF8A2A"', '"color": "orange"', "color"),
     ('crosshair={"default": {"style": "ring", "skill": 9091}, ', 'crosshair={', "必须有 default"),
     ('"default": {"style": "ring", "skill": 9091}', '"default": {"style": "ring", "skill": 9091}, "extra": 1', "只有 default / while"),
@@ -147,3 +154,34 @@ def test_crosshair_state_formats_accepted(tmp_path):
         src = STATES_SRC.replace('"scale": 100', '"scale": 100, "format": "%s"' % fmt)
         m = [d for d in read_declarations(w(tmp_path, src)) if d["kind"] == "mode"][0]
         assert m["crosshair"]["while"]["9082:aim"]["format"] == fmt
+
+
+# ---- 松手后保持（until）：release（缺省，松开即回到常驻）/ land（本次施放的最后一个位移节点结束 = 落地）/ end（技能结束） ----
+def test_crosshair_state_until_accepted(tmp_path):
+    for until in ("release", "land", "end"):
+        src = STATES_SRC.replace('"scale": 100', '"scale": 100, "until": "%s"' % until).replace('"9081:charge": {"style": "progress"}', '"9081:charge": {"style": "progress", "until": "%s"}' % until)
+        m = [d for d in read_declarations(w(tmp_path, src)) if d["kind"] == "mode"][0]
+        assert m["crosshair"]["while"]["9082:aim"]["until"] == until and m["crosshair"]["while"]["9081:charge"]["until"] == until
+        c = build_mod(tmp_path / ("b_" + until), {"logic/m.py": src})
+        assert c["modes"][0]["crosshair"]["while"]["9082:aim"]["until"] == until
+
+
+def test_crosshair_state_until_land_needs_displacement_node(tmp_path):
+    # until="land" 按技能的最后一个位移节点（WinkPos / JumpAttack / JumpCrash）结束判断落地：没有位移节点的技能构建时拒绝（用 "end"）
+    src = STATES_SRC.replace("class Dash(node.WinkPos):\n        distance = 5", "class Dash(node.Timer):\n        time = 0.3")
+    assert src != STATES_SRC
+    land = src.replace('"9081:charge": {"style": "progress"}', '"9081:charge": {"style": "progress", "until": "land"}')
+    assert "没有位移节点" in build_err(tmp_path, land)
+    build_mod(tmp_path / "ok", {"logic/m.py": land.replace('"until": "land"', '"until": "end"')})
+
+
+def test_crosshair_until_constants_same_as_loader():
+    here = os.path.dirname(os.path.abspath(__file__))
+    with open(os.path.join(here, "..", "..", "loader", "CrosshairModel.cs"), encoding="utf-8") as f:
+        src = f.read()
+
+    def arr(name):
+        m = re.search(r"static readonly string\[\] %s =\s*\{(.*?)\};" % name, src, re.S)
+        return tuple(re.findall(r'"([^"]+)"', m.group(1)))
+
+    assert arr("Untils") == _CROSSHAIR_UNTILS and arr("LandKinds") == tuple(S.DISPLACEMENT_KINDS)

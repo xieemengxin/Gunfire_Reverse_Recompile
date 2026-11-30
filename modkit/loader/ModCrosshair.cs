@@ -20,6 +20,8 @@
 //   每帧看 SkillInput.Holding()（正在按住的技能与蓄力比例）选一个（CrosshairModel.Select），只切换激活与常驻圆环的 alpha（CanvasGroup），不重建、不闪；
 //   value：中心上方一个数（游戏字体 Art_font SDF，取不到用正文字体）+ 下方左右对称的箭头按数在仪表量范围里的位置由内向外点亮；
 //   progress：圆环按蓄力比例填充，蓄满时闪一下（向外扩散的光圈）并换成 full_color、缓慢脉动。数来自技能的仪表量（ClientGauges，本机预测，不走网络）。
+// 松手后保持（while 项的 until = land / end）：选哪一项由状态机 CrosshairPicker 决定——松开释放时（SkillInput，InitSkill 之前）数定格为松开那一刻的预测
+//   （与 skill gauge-predict at=release 同一份），图层不切换、到顶的颜色 / 脉动照旧；之后由本次施放的节点结束（落地）/ 技能结束 / 打断 / 死亡离开，都是本机事件。
 using System;
 using System.Collections.Generic;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
@@ -58,6 +60,8 @@ static class ModCrosshair
     static CanvasGroup baseGroup;
     static readonly List<StateView> views = new();
     static StateView current;
+    static readonly CrosshairPicker picker = new();      // 此刻换上哪一项（含松手后保持）；current 总是它的 Current 对应的图层
+    static float keptAt = float.NaN;                     // 转为松手后保持的时刻（离开时日志 kept= 保持了多久）
     static Sprite barSprite, barGlowSprite, blobSprite;
     static RectTransform toast;                          // 切枪提示：准星下方的武器图标 + 名字，淡入、停留、淡出
     static CanvasGroup toastGroup;
@@ -112,6 +116,7 @@ static class ModCrosshair
         shown = false;
         hiddenWhy = null;
         current = null;
+        picker.Reset();
         if (builtFor != spec || canvas == null || root == null) Build();
         else ReadColors();
         if (builtFor == spec) VanillaSight.Hide("enter-" + row.Id);      // 没建成（异常已记）就不藏原版准星：宁可两个都没换，也不能一个都没有
@@ -125,7 +130,8 @@ static class ModCrosshair
     {
         var id = specMode?.Id;
         VanillaSight.Restore("exit-" + why);
-        if (current != null) SwitchState(null, "off");
+        if (current != null) SwitchState(null, "off", picker.Kept);
+        picker.Reset();
         if (canvas != null) canvas.gameObject.SetActive(false);
         spec = null;
         specMode = null;
@@ -499,16 +505,19 @@ static class ModCrosshair
         v.Edge = ParseOr(v.Look.OutlineColor, new Color(0, 0, 0, 0.63f));
     }
 
-    /// <summary>选中的状态变了：只切换激活（都已建好），常驻圆环的 alpha 在每帧里按 base 设。</summary>
-    static void SwitchState(StateView next, string why)
+    /// <summary>选中的状态变了：只切换激活（都已建好），常驻圆环的 alpha 在每帧里按 base 设。wasKept：离开的那一项是松手后保持中（日志带保持了多久）。</summary>
+    static void SwitchState(StateView next, string why, bool wasKept = false)
     {
         var prev = current;
         if (prev != null)
         {
             prev.Root.gameObject.SetActive(false);
             SkillDiag.Log($"crosshair-state-leave-{prev.St.Key}-{why}", $"crosshair state leave key={prev.St.Key} why={why} last={(double.IsNaN(prev.LastValue) ? "-" : prev.LastValue.ToString("0.000"))}" +
-                                                                        $" input={(double.IsNaN(prev.LastInput) ? "-" : prev.LastInput.ToString("0.00"))} t={prev.LastT:0.00}", 200);
+                                                                        $" input={(double.IsNaN(prev.LastInput) ? "-" : prev.LastInput.ToString("0.00"))} t={prev.LastT:0.00}" +
+                                                                        (wasKept && !float.IsNaN(keptAt) ? $" kept={Time.time - keptAt:0.00}s" : ""), 200);
         }
+
+        keptAt = float.NaN;
 
         current = next;
         if (next != null)
@@ -523,21 +532,66 @@ static class ModCrosshair
         if (baseGroup != null) baseGroup.alpha = (float)CrosshairModel.BaseAlpha(next?.Look);
     }
 
+    static StateView ViewOf(CrosshairState st)
+    {
+        if (st == null) return null;
+        foreach (var v in views)
+            if (v.St == st) return v;
+        return null;
+    }
+
+    /// <summary>执行状态机给出的一次切换：换图层（Keep 时不换，只是数定格）并记日志。</summary>
+    static void Take(CrosshairChange ch)
+    {
+        if (ch == null) return;
+        if (!ch.Keep) SwitchState(ViewOf(ch.Entered), ch.Why, ch.WasKept);
+        if (!picker.Kept || ch.Why != "release") return;
+        keptAt = Time.time;          // 转为松手后保持：数定格在松开那一刻（与 skill gauge-predict at=release 同一份）
+        var st = picker.Current;
+        var v = ViewOf(st);
+        if (v != null)
+        {
+            v.LastValue = picker.KeptValue;
+            v.LastInput = picker.KeptInput;
+            v.LastT = picker.KeptT;
+        }
+
+        SkillDiag.Log($"crosshair-state-keep-{st.Key}", $"crosshair state keep key={st.Key} until={st.Look.Until} value={(double.IsNaN(picker.KeptValue) ? "-" : picker.KeptValue.ToString("0.000"))}" +
+                                                       $" input={(double.IsNaN(picker.KeptInput) ? "-" : picker.KeptInput.ToString("0.00"))} t={picker.KeptT:0.00}", 200);
+    }
+
+    static bool Dead()
+    {
+        try
+        {
+            var prop = HeroCtrlMgr.HeroObj?.playerProp;
+            return prop != null && prop.Dead != 0;
+        }
+        catch { return false; }
+    }
+
     static void TickState(double now)
     {
         var hold = SkillInput.Holding();
         var phase = hold != null ? CrosshairModel.PhaseOf(hold.Value.Row) : null;
-        var st = CrosshairModel.Select(spec, hold?.Row.Sid, phase);
-        StateView view = null;
-        if (st != null)
-            foreach (var v in views)
-                if (v.St == st) view = v;
-        if (view != current) SwitchState(view, view != null ? "hold" : hold != null ? "other-hold" : "release");
+        Take(picker.Frame(spec, hold?.Row.Sid, phase, Dead()));
+        var view = current;
         if (view == null) return;
-        var ratio = hold.Value.Ratio;
         double value = double.NaN, input = double.NaN, t;
-        if (view.Gauge != null) value = ClientGauges.Value(view.Gauge, ratio, out input);
-        t = view.Look.Style == "progress" ? ratio : view.Gauge != null ? GaugeMath.Normalized(view.Gauge, value) : 0;
+        if (picker.Kept)
+        {
+            // 松手后保持：松开那一刻的数，不再随高度 / 时间变化
+            value = picker.KeptValue;
+            input = picker.KeptInput;
+            t = picker.KeptT;
+        }
+        else
+        {
+            var ratio = hold?.Ratio ?? 0;
+            if (view.Gauge != null) value = ClientGauges.Value(view.Gauge, ratio, out input);
+            t = CrosshairModel.Position(view.Look, view.Gauge, ratio, value);
+        }
+
         view.LastValue = value;
         view.LastInput = input;
         view.LastT = t;
@@ -779,6 +833,36 @@ static class ModCrosshair
         if (!Bound(sid) || !spec.Hit) return;
         fx.Hit(Time.time);
         SkillDiag.Log($"crosshair-hit-{sid}-{src}", $"crosshair hit sid={sid} src={src}", 10);
+    }
+
+    // 松手后保持（until = land / end）的事件：都是本机的按键与技能回调（不走网络），交给状态机 CrosshairPicker 决定
+
+    /// <summary>松开释放（SkillInput 的 Fire 决定，InitSkill 之前）。values：松开那一刻预测的仪表量（skill gauge-predict at=release 同一份）。</summary>
+    public static void OnRelease(SkillRow row, double ratio, IReadOnlyDictionary<string, (double Value, double Input)> values) =>
+        Event("release", () => picker.Release(spec, row, ratio, values));
+
+    /// <summary>InitSkill 里建起了本机的一次施放（ModSkills.OnAction，节点开始之前）：保持归属到它。</summary>
+    public static void OnCast(object run, int sid)
+    {
+        if (spec == null) return;
+        try { picker.Cast(run, sid); }
+        catch (Exception e) { SkillDiag.Error("crosshair cast", e); }
+    }
+
+    /// <summary>松开后的 InitSkill 返回了（ok = 放出去了）。</summary>
+    public static void OnFired(int sid, bool ok) => Event("fired", () => picker.Fired(sid, ok));
+
+    /// <summary>本机施放的一个节点结束（SkillRun.OnNodeEnd）：until=land 的落地。</summary>
+    public static void OnNodeEnd(object run, int key) => Event("node-end", () => picker.NodeEnd(run, key));
+
+    /// <summary>本机施放结束（SkillRun.Finish：end / halt / interrupted / timeout / out-war）。</summary>
+    public static void OnCastEnd(object run, string why) => Event("cast-end", () => picker.Finish(run, why));
+
+    static void Event(string what, Func<CrosshairChange> step)
+    {
+        if (spec == null) return;
+        try { Take(step()); }
+        catch (Exception e) { SkillDiag.Error("crosshair " + what, e); }
     }
 }
 

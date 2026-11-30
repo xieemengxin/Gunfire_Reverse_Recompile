@@ -373,6 +373,7 @@ static class ModSkills
             runs[skill.Pointer] = run;
             SkillDiag.Log("skill-action-" + row.Sid, $"skill action sid={row.Sid} ctrl={ctrl} act={skill.ActNum} att={skill.AttID} charge={charge:0.000}{(row.IsMonster ? " host=monster" : "")}", 10);
             if (row.IsWeapon) SkillDiag.Log($"fire-action-{row.Sid}-{ctrl}", $"fire action sid={row.Sid} kind={row.Kind} ctrl={ctrl} act={skill.ActNum} att={skill.AttID} per_trajectory={row.PerTrajectory}", 30);
+            if (ctrl) ModCrosshair.OnCast(run, row.Sid);      // 形态准星松手后保持（until = land / end）归属到这次施放（节点开始之前）
             run.Start();
         }
         catch (Exception e)
@@ -1074,6 +1075,7 @@ sealed partial class SkillRun
 
         hits.TryGetValue(i, out var count);
         SkillDiag.Log($"skill-end-{Row.Sid}-{i}", $"skill node end sid={Row.Sid} node={i} hits={count}", 40);
+        if (Ctrl) ModCrosshair.OnNodeEnd(this, i);           // 形态准星 until=land：最后一个位移节点结束 = 落地
         Steps(n.Show, "end", $"node{i}");
         var (chain, index) = SkillMath.SplitKey(i);
         if (index + 1 < Row.Nodes.Count && SkillMath.NeedsHit(Row.Nodes[index + 1]) && count == 0)
@@ -1353,6 +1355,7 @@ sealed partial class SkillRun
 
         var rise = float.IsNaN(startY) ? "-" : (maxY - startY).ToString("0.00");
         SkillDiag.Log($"skill-finish-{Row.Sid}-{why}", $"skill finish sid={Row.Sid} why={why} ctrl={Ctrl} weaponRestored={weaponDown} rise={rise}", 40);
+        if (Ctrl) ModCrosshair.OnCastEnd(this, why);         // 形态准星松手后保持：技能结束 / 打断 / 超时即离开
     }
 }
 

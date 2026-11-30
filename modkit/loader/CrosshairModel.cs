@@ -1,5 +1,6 @@
 // 形态准星（@mode(crosshair=...)）的纯逻辑：client.json 里 crosshair 的解析与校验、分段数、每段的填充、开火扩散 / 空仓反馈 / 命中闪光的状态机；
-// 按技能状态切换（{"default": 圆环, "while": {"<SID>:aim" | "<SID>:charge": 数值 / 进度}}）的选择、刻度点亮、数字格式、满值提示。
+// 按技能状态切换（{"default": 圆环, "while": {"<SID>:aim" | "<SID>:charge": 数值 / 进度}}）的选择、刻度点亮、数字格式、满值提示；
+// 松手后保持（while 项的 until = land / end）的状态机 CrosshairPicker。
 // 不碰 Unity（loader.tests 离线测试）；画法与原版准星的隐藏见 ModCrosshair.cs。
 using System;
 using System.Collections.Generic;
@@ -42,6 +43,7 @@ public sealed class CrosshairSpec
     public int Ticks = 5;               // value：数下方左右对称的箭头，每边几个，按数在仪表量范围里的位置由内向外点亮（0 = 不画）
     public string Base = "dim";         // 这期间常驻的圆环：dim 变淡 / keep 照常 / hide 隐藏
     public string FullColor = "#FFF2C8";    // 到顶（value 到仪表量的最大值 / progress 蓄满）时的颜色
+    public string Until = "release";    // 什么时候离开：release 松开 / 取消即离开；land 松开释放后数定格、显示到本次施放落地（最后一个位移节点结束）；end 显示到技能结束
 }
 
 /// <summary>按技能状态换上的准星：键 "<SID>:aim"（按住瞄准）/ "<SID>:charge"（按住蓄力）。</summary>
@@ -60,15 +62,17 @@ public static class CrosshairModel
     public static readonly string[] StateStyles = { "value", "progress" };  // 按技能状态换上的（while）
     public static readonly string[] Phases = { "aim", "charge" };
     public static readonly string[] Bases = { "dim", "keep", "hide" };
+    public static readonly string[] Untils = { "release", "land", "end" };              // 与 SDK 的 _CROSSHAIR_UNTILS 相同
+    public static readonly string[] LandKinds = { "WinkPos", "JumpAttack", "JumpCrash" };   // 位移节点（与 SDK skillspec.DISPLACEMENT_KINDS 相同）：最后一个结束 = 落地
     public static readonly string[] EmptyModes = { "shake", "flash", "both", "none" };
     public const double DimAlpha = 0.35;
 
     static readonly HashSet<string> RingKeys = new(StringComparer.Ordinal)
         { "style", "skill", "segments", "size", "thickness", "gap", "dot", "outline", "spread", "recover", "hit", "empty", "color", "empty_color", "outline_color", "hit_color", "warn_color" };
     static readonly HashSet<string> ValueKeys = new(StringComparer.Ordinal)
-        { "style", "value", "format", "scale", "font_size", "ticks", "base", "color", "full_color", "empty_color", "outline", "outline_color" };
+        { "style", "value", "format", "scale", "font_size", "ticks", "base", "until", "color", "full_color", "empty_color", "outline", "outline_color" };
     static readonly HashSet<string> ProgressKeys = new(StringComparer.Ordinal)
-        { "style", "size", "thickness", "value", "format", "scale", "font_size", "base", "color", "full_color", "empty_color", "outline", "outline_color" };
+        { "style", "size", "thickness", "value", "format", "scale", "font_size", "base", "until", "color", "full_color", "empty_color", "outline", "outline_color" };
 
     // 按技能状态换上的准星的数值范围（与 SDK 的 _CROSSHAIR_STATE_RANGES 相同；size / thickness / outline 同 Ranges）
     public static readonly Dictionary<string, (double Lo, double Hi)> StateRanges = new(StringComparer.Ordinal)
@@ -181,6 +185,7 @@ public static class CrosshairModel
                 case "ticks": if (v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var tk)) c.Ticks = tk; else Bad(c, p.Name); break;
                 case "base": c.Base = v.ValueKind == JsonValueKind.String ? v.GetString() : Bad(c, p.Name); break;
                 case "full_color": c.FullColor = v.ValueKind == JsonValueKind.String ? v.GetString() : Bad(c, p.Name); break;
+                case "until": c.Until = v.ValueKind == JsonValueKind.String ? v.GetString() : Bad(c, p.Name); break;
             }
         }
 
@@ -231,6 +236,8 @@ public static class CrosshairModel
             if (st.Phase == "aim" && sk.Aim == null) return $"技能 {st.Sid} 没有 aim（没有按住瞄准的阶段）";
             if (st.Phase == "charge" && (!sk.Hold || sk.Aim != null)) return $"技能 {st.Sid} 不是 hold=True 的按住蓄力技能（有 aim 的技能按住是瞄准，用 :aim）";
             if (c.Value != null && !sk.Gauges.ContainsKey(c.Value)) return $"技能 {st.Sid} 没有仪表量 '{c.Value}'（@skill(gauges=)）";
+            if (c.Until == "land" && LandNode(sk) < 0)
+                return $"技能 {st.Sid} 没有位移节点（{string.Join(" / ", LandKinds)}），until=\"land\" 无从判断落地（用 \"end\"：显示到技能结束）";
         }
 
         foreach (var (name, v, lo, hi) in new[]
@@ -242,6 +249,7 @@ public static class CrosshairModel
             if (double.IsNaN(v) || v < lo || v > hi) return $"{name} 必须在 [{lo}, {hi}] 内";
         if (c.Ticks < 0 || c.Ticks > MaxTicks) return $"ticks 必须是 0–{MaxTicks} 的整数";
         if (Array.IndexOf(Bases, c.Base) < 0) return $"base '{c.Base}' 不认识（dim / keep / hide）";
+        if (Array.IndexOf(Untils, c.Until) < 0) return $"until '{c.Until}' 不认识（release 松开即离开 / land 松开后定格显示到落地 / end 显示到技能结束）";
         if (!FormatOk(c.Format)) return $"format '{c.Format}' 不对：只能有一个 {{}} / {{:.Nf}}（N = 0–3）/ {{:d}}，前后可带文字（最多 24 个字符）";
         foreach (var (name, v, auto) in new[] { ("color", c.Color, true), ("full_color", c.FullColor, false), ("empty_color", c.EmptyColor, false), ("outline_color", c.OutlineColor, false) })
             if (!(auto && v == "auto") && !TryColor(v, out _)) return $"{name} '{v}' 不是 #RRGGBB / #RRGGBBAA{(auto ? " / auto" : "")}";
@@ -352,6 +360,25 @@ public static class CrosshairModel
             if (st.Sid == holdSid && st.Phase == phase) return st;
         return null;
     }
+
+    /// <summary>
+    ///     until="land" 的"落地"：技能的最后一个位移节点（<see cref="LandKinds" />：WinkPos / JumpAttack / JumpCrash）的序号，它结束就是落地
+    ///     （之后的节点是落地冲击 / 收招；动量阶段不算）。没有位移节点为 -1。
+    /// </summary>
+    public static int LandNode(SkillRow row)
+    {
+        if (row == null) return -1;
+        for (var i = row.Nodes.Count - 1; i >= 0; i--)
+            if (Array.IndexOf(LandKinds, row.Nodes[i].Kind) >= 0) return i;
+        return -1;
+    }
+
+    /// <summary>
+    ///     数在显示范围里的位置（0..1）：progress 是蓄力比例，value 是仪表量的数在曲线取值范围里的位置（没有仪表量为 0）。
+    ///     每帧的实时显示与松手时的定格用同一个算法。
+    /// </summary>
+    public static double Position(CrosshairSpec look, GaugeSpec gauge, double ratio, double value) =>
+        look.Style == "progress" ? ratio : gauge != null && !double.IsNaN(value) ? GaugeMath.Normalized(gauge, value) : 0;
 
     /// <summary>换上状态期间常驻圆环的不透明度：keep 1、dim DimAlpha、hide 0；没换上（state = null）为 1。</summary>
     public static double BaseAlpha(CrosshairSpec state) => state == null ? 1 : state.Base == "hide" ? 0 : state.Base == "dim" ? DimAlpha : 1;
@@ -507,4 +534,119 @@ public sealed class CrosshairCue
         var pulse = 0.5 - 0.5 * Math.Cos(2 * Math.PI * PulseHz * dt);
         return (true, flash, pulse, rose);
     }
+}
+
+/// <summary>
+///     准星的一次切换（<see cref="CrosshairPicker" /> 的方法返回；没有变化返回 null）：Left 离开的、Entered 换上的（null = 常驻圆环）、Why 原因。
+///     Keep：同一项从实时转为松手后保持（不切换图层，只是数定格）；WasKept：离开的那一项是松手后保持中。
+/// </summary>
+public sealed class CrosshairChange
+{
+    public CrosshairState Left, Entered;
+    public string Why;
+    public bool Keep, WasKept;
+}
+
+/// <summary>
+///     形态准星此刻换上哪一项（纯逻辑状态机；ModCrosshair 每帧调 Frame，SkillInput / SkillRun 的事件调其余方法；loader.tests 覆盖）：
+///       常驻 --按住某技能、while 有它这一阶段（Frame）--> 换上（实时的数，why=hold）
+///       换上 --松开 / 取消，until=release（Frame）--> 常驻（why=release；改按别的技能为 other-hold）
+///       换上 --松开释放，until=land / end（Release）--> 松手后保持（Keep）：数定格在松开那一刻（SkillInput 在松开时算的那一份，
+///             与日志 skill gauge-predict at=release 同一个数；progress 定格蓄力比例），到顶的颜色 / 脉动照旧
+///       保持 --InitSkill 里建起这次施放（Cast）--> 归属于这次施放；InitSkill 被拒（Fired ok=false）-> 常驻（why=refused），放出了却没建起施放 -> why=no-run
+///       保持 --这次施放的最后一个位移节点结束、until=land（NodeEnd）--> 常驻（why=land）
+///       保持 --这次施放结束（Finish）--> 常驻（why=end；打断 halt / interrupted -> halt；超时 timeout、离开战斗 out-war 原样）
+///       保持 --死亡（Frame dead）--> 常驻（why=dead）；又按住了 while 里有声明的技能（Frame）--> 换上那一项（why=other-hold）
+///     只认这次施放（按对象认）：旧施放的节点 / 结束事件不影响。决定离开的全是本机的按键与技能节点 / 结束回调，不走网络。
+/// </summary>
+public sealed class CrosshairPicker
+{
+    public CrosshairState Current { get; private set; }
+    public bool Kept { get; private set; }               // 松手后保持中（数定格）
+    public double KeptValue = double.NaN, KeptInput = double.NaN, KeptT;     // 定格的数（仪表量；progress 没写 value 时 NaN）、它的输入、位置（0..1）
+    public object Owner { get; private set; }            // 保持归属的施放（SkillRun）；null = 松开了、还没建起施放
+    int keptSid, landNode = -1;
+
+    public void Reset()
+    {
+        Current = null;
+        Drop();
+    }
+
+    void Drop()
+    {
+        Kept = false;
+        Owner = null;
+        keptSid = 0;
+        landNode = -1;
+        KeptValue = KeptInput = double.NaN;
+        KeptT = 0;
+    }
+
+    CrosshairChange Switch(CrosshairState next, string why)
+    {
+        var ch = new CrosshairChange { Left = Current, Entered = next, Why = why, WasKept = Kept };
+        Current = next;
+        Drop();
+        return ch;
+    }
+
+    /// <summary>每帧：holdSid / phase = 此刻按住中的技能与它的阶段（SkillInput.Holding）；dead = 自己死了。</summary>
+    public CrosshairChange Frame(CrosshairSpec root, int? holdSid, string phase, bool dead)
+    {
+        var held = CrosshairModel.Select(root, holdSid, phase);
+        if (held != null)
+        {
+            if (Kept) return Switch(held, held == Current ? "hold" : "other-hold");      // 保持中又按住（同一技能再按住 = 重新换上实时的）
+            return held == Current ? null : Switch(held, Current == null ? "hold" : "other-hold");
+        }
+
+        if (Kept) return dead ? Switch(null, "dead") : null;      // 保持中：没按住不离开（等落地 / 技能结束）
+        return Current == null ? null : Switch(null, holdSid != null ? "other-hold" : "release");
+    }
+
+    /// <summary>
+    ///     松开释放（SkillInput 的 Fire 决定，InitSkill 之前）：这个技能这一阶段的那一项写了 until=land / end 就转为保持，数定格。
+    ///     values：松开那一刻客户端预测的仪表量（名字 -> (值, 输入)），ratio：蓄力比例。
+    /// </summary>
+    public CrosshairChange Release(CrosshairSpec root, SkillRow row, double ratio, IReadOnlyDictionary<string, (double Value, double Input)> values)
+    {
+        var st = CrosshairModel.Select(root, row?.Sid, CrosshairModel.PhaseOf(row));
+        if (st == null || st.Look.Until == "release") return null;
+        var prev = Current;
+        var wasKept = Kept;
+        Current = st;
+        Drop();
+        Kept = true;
+        keptSid = row.Sid;
+        landNode = st.Look.Until == "land" ? CrosshairModel.LandNode(row) : -1;
+        GaugeSpec gauge = null;
+        if (st.Look.Value != null && row.Gauges.TryGetValue(st.Look.Value, out gauge) && values != null && values.TryGetValue(st.Look.Value, out var v))
+        {
+            KeptValue = v.Value;
+            KeptInput = v.Input;
+        }
+
+        KeptT = CrosshairModel.Position(st.Look, gauge, ratio, KeptValue);
+        return new CrosshairChange { Left = prev, Entered = st, Why = "release", Keep = prev == st, WasKept = wasKept };
+    }
+
+    /// <summary>InitSkill 里建起了本机的一次施放（ModSkills.OnAction）：松开后还没归属的保持归到它。返回是否归属了。</summary>
+    public bool Cast(object owner, int sid)
+    {
+        if (!Kept || Owner != null || keptSid != sid || owner == null) return false;
+        Owner = owner;
+        return true;
+    }
+
+    /// <summary>松开后的 InitSkill 返回了（ok = 放出去了）：保持还没归属到施放就离开（被拒 refused / 没建起施放 no-run）。</summary>
+    public CrosshairChange Fired(int sid, bool ok) => Kept && Owner == null && keptSid == sid ? Switch(null, ok ? "no-run" : "refused") : null;
+
+    /// <summary>本机施放的一个节点结束（key = 节点号，含链号）：until=land 时这次施放的最后一个位移节点结束即落地，离开。</summary>
+    public CrosshairChange NodeEnd(object owner, int key) =>
+        Kept && owner != null && owner == Owner && landNode >= 0 && SkillMath.SplitKey(key).Index == landNode ? Switch(null, "land") : null;
+
+    /// <summary>本机施放结束（SkillRun.Finish 的原因）：end -> end，halt / interrupted -> halt，其余（timeout / out-war）原样。</summary>
+    public CrosshairChange Finish(object owner, string why) =>
+        Kept && owner != null && owner == Owner ? Switch(null, why == "interrupted" ? "halt" : why ?? "end") : null;
 }

@@ -89,7 +89,8 @@ from gfmod import mode, resource
       keys={"Mouse0": 9091, "Mouse1": 9081, "LeftShift": {"skill": 9083, "fallback": "vanilla"}, "E": 9082},
       show={"enter": [{"do": "weapon_down", "time": 0.15}], "exit": [{"do": "weapon_up", "time": 0.25}]},
       crosshair={"default": {"style": "ring", "skill": 9091, "segments": "charges"},     # 形态准星：常驻按充能格数分段的圆环
-                 "while": {"9082:aim": {"style": "value", "value": "slam_mult", "scale": 100, "ticks": 5},   # 按住砸地瞄准：倍率数字 + 对称箭头
+                 "while": {"9082:aim": {"style": "value", "value": "slam_mult", "scale": 100, "ticks": 5,    # 按住砸地瞄准：倍率数字 + 对称箭头，
+                                        "until": "land"},                                                  # 松手后定格显示这一次的倍率直到落地
                            "9081:charge": {"style": "progress"}}})                                         # 按住崩拳蓄力：进度环，蓄满闪一下
 class FistStance:
     pass
@@ -103,6 +104,9 @@ class Rage:
 - 挂上：`@hero(modes=["fist"], keys={"E": 9090, "Q": None})`（形态外的按键覆盖，`None` = 只吃掉原版键）。死亡 / 换关自动退出形态。
 - 形态准星：只写一个圆环 `crosshair={"style": "ring", …}` 也行（旧写法）。`while` 的键是 `"<SID>:aim"`（有 aim 的技能按住瞄准）/ `"<SID>:charge"`（hold 技能按住蓄力），
   松开 / 取消即回到 `default`；`value` 读这个技能的仪表量；`base`（`dim` / `keep` / `hide`）是这期间常驻圆环怎么显示；`format` 用 Python 写法（`{:.0f}`）。
+  `until`：`"release"`（缺省，松开即离开）/ `"land"`（松开释放后数定格在松开那一刻——与日志 `skill gauge-predict at=release` 同一个数，到顶的颜色 / 脉动照旧——
+  一直显示到这次施放的最后一个位移节点 `WinkPos / JumpAttack / JumpCrash` 结束，即落地；技能要有位移节点）/ `"end"`（显示到技能结束）。
+  任何一种都在技能结束 / 打断 / 死亡时离开，全由本机技能回调决定（日志 `crosshair state keep …`、`crosshair state leave … why=land|end|halt|dead …`）。
 - 读写：`gfmod.mode_of(who)`、`gfmod.resource_value(who, id)`、`gfmod.resource_add(who, id, n)`。
 - 细节：skill_from_scratch.md「形态与按键覆盖」「形态准星」「资源与花费」。
 

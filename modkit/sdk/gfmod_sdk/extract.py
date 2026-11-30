@@ -452,6 +452,9 @@ _COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$")
 _CROSSHAIR_STATE_STYLES = ("value", "progress")
 _CROSSHAIR_PHASES = ("aim", "charge")
 _CROSSHAIR_BASES = ("dim", "keep", "hide")
+# 什么时候离开（until）：release = 松开 / 取消即回到常驻（缺省）；land = 松开释放后数定格、一直显示到本次施放的最后一个位移节点
+# （skillspec.DISPLACEMENT_KINDS）结束（落地）；end = 一直到技能结束。任何一种都在技能结束 / 打断 / 死亡时离开。与加载器 CrosshairModel.Untils 同值
+_CROSSHAIR_UNTILS = ("release", "land", "end")
 _CROSSHAIR_MAX_TICKS = 8
 _CROSSHAIR_MAX_STATES = 8
 _CROSSHAIR_STATE_RANGES = {     # 样式 -> {参数: (下限, 上限, 缺省)}
@@ -486,8 +489,9 @@ def _crosshair(value, mid, keys, path, lineno):
 
 
 def _crosshair_state(key, value, where, keys, path, lineno):
-    """while 里的一项：键 "<SID>:aim"（按住瞄准）/ "<SID>:charge"（按住蓄力），SID 必须绑在形态的 keys 里；值是 value / progress 样式。
-    技能有没有那个阶段、仪表量在不在，由构建时的跨声明检查（build._check_crosshair_states）核对。"""
+    """while 里的一项：键 "<SID>:aim"（按住瞄准）/ "<SID>:charge"（按住蓄力），SID 必须绑在形态的 keys 里；值是 value / progress 样式，
+    until 决定什么时候离开（release / land / end）。技能有没有那个阶段、仪表量在不在、until="land" 的技能有没有位移节点，
+    由构建时的跨声明检查（build._check_crosshair_states）核对。"""
     w = "%s 的 while[%r]" % (where, key)
     m = re.match(r"^(\d+):(aim|charge)$", key) if isinstance(key, str) else None
     if not m:
@@ -502,7 +506,7 @@ def _crosshair_state(key, value, where, keys, path, lineno):
     if style not in _CROSSHAIR_STATE_STYLES:
         raise DeclarationError(path, lineno, "%s 的 style 必须是 %s 之一" % (w, " / ".join(_CROSSHAIR_STATE_STYLES)))
     ranges = _CROSSHAIR_STATE_RANGES[style]
-    known = {"style", "value", "format", "base"} | set(ranges) | set(_CROSSHAIR_STATE_COLORS) | ({"ticks"} if style == "value" else set())
+    known = {"style", "value", "format", "base", "until"} | set(ranges) | set(_CROSSHAIR_STATE_COLORS) | ({"ticks"} if style == "value" else set())
     for k in value:
         if k not in known:
             raise DeclarationError(path, lineno, "%s 没有参数 %r（%s 样式可用：%s）" % (w, k, style, "、".join(sorted(known))))
@@ -532,6 +536,11 @@ def _crosshair_state(key, value, where, keys, path, lineno):
     if base not in _CROSSHAIR_BASES:
         raise DeclarationError(path, lineno, "%s 的 base 必须是 %s 之一（这期间常驻圆环：变淡 / 照常 / 隐藏）" % (w, " / ".join(_CROSSHAIR_BASES)))
     out["base"] = base
+    until = value.get("until", "release")
+    if until not in _CROSSHAIR_UNTILS:
+        raise DeclarationError(path, lineno, "%s 的 until 必须是 %s 之一（release 松开即离开 / land 松开后定格显示到落地 / end 显示到技能结束）"
+                               % (w, " / ".join(_CROSSHAIR_UNTILS)))
+    out["until"] = until
     for k, (dv, auto) in sorted(_CROSSHAIR_STATE_COLORS.items()):
         v = value.get(k, dv)
         if not (auto and v == "auto") and not (isinstance(v, str) and _COLOR_RE.match(v)):

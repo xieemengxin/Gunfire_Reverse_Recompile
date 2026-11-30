@@ -839,7 +839,8 @@ def _check_resources(decls):
 
 def _check_crosshair_states(decls):
     """形态准星按技能状态换上的（while）：本 mod 的 @skill 要有那个阶段（aim = 有 aim=；charge = hold=True 且没有 aim），
-    value 引用的仪表量要在那个技能的 gauges 里。别的 mod 的技能由加载器在载入时核对（CrosshairModel.Check）。"""
+    value 引用的仪表量要在那个技能的 gauges 里，until="land" 的技能要有位移节点（WinkPos / JumpAttack / JumpCrash：最后一个结束 = 落地）。
+    别的 mod 的技能由加载器在载入时核对（CrosshairModel.Check）。"""
     skills = {d["sid"]: d for d in decls if d["kind"] == "skill"}
     for d in decls:
         if d["kind"] != "mode" or not isinstance(d.get("crosshair"), dict) or "while" not in d["crosshair"]:
@@ -857,6 +858,9 @@ def _check_crosshair_states(decls):
             if st.get("value") is not None and st["value"] not in (sk.get("gauges") or {}):
                 raise DeclarationError(d["path"], d["lineno"], "%s：技能 %s 没有仪表量 %r（@skill(gauges=)，已有：%s）"
                                        % (w, sid, st["value"], "、".join(sorted(sk.get("gauges") or {})) or "无"))
+            if st.get("until") == "land" and not any(n["kind"] in S.DISPLACEMENT_KINDS for n in sk["nodes"]):
+                raise DeclarationError(d["path"], d["lineno"], "%s：技能 %s 没有位移节点（%s），until=\"land\" 无从判断落地（用 \"end\"：显示到技能结束）"
+                                       % (w, sid, " / ".join(S.DISPLACEMENT_KINDS)))
 
 
 def _check_modes(decls):

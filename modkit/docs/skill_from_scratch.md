@@ -220,7 +220,8 @@ class GroundSlam:
 逻辑层用 `cl_action.GetGroundPos(skill, pos)`（`Scene_GroundDistance(Scene, (x, y + 0.2, z), 25, PXMASK_GROUNDBLK)`，`ac_pfative.py:7836`，偏移与最远距离正是这组数）；
 客户端用 `Physics.Raycast`，掩码 `0xC1000001`（游戏的落地检测；客户端 `SkillBolt.CArgBase.GetGroundPos` 0x181318de0 用的同一个掩码），起点是 `CharacterMotionManager.HeroTran`（`SuperCharacterController` 的根在脚底）。
 **逻辑层什么时候量**：技能放出的那一刻（`Action` 开头、作者的 `Start` 之前，即客户端松开按键、技能发出的时刻）量一次，存进这次施放的缓存，整次施放都用它——之后的起跳、突进、落地都不改变它。
-这样地面上放恰好是曲线的起点，而按住瞄准时准星上显示的数就是松手后结算的数（两层的差只在位置同步的延迟：下落中松手，逻辑层的位置晚几十毫秒）。没在放出时量过（怪物 / 武器技能、测试直接调节点）就在第一次读时量。
+这样地面上放恰好是曲线的起点，而按住瞄准时准星上显示的数就是松手后结算的数（两层的差只在位置同步的延迟：下落中松手，逻辑层的位置晚几十毫秒）；
+准星那一项写 `until="land"` 时，松手后把这个数定格显示到落地（「形态准星」的「松手后保持」）。没在放出时量过（怪物 / 武器技能、测试直接调节点）就在第一次读时量。
 日志：客户端松手时 `skill gauge-predict sid=9082 at=release slam_mult=1.420(height=4.20)`，逻辑层 `skill logic gauge-input sid=9082 height=4.25 pos=(…) values=slam_mult=1.425`、结算时 `skill logic gauge sid=9082 name=slam_mult from=height input=4.25 value=1.425`——两行对照就能看出两层是否一致。
 
 **按住期间减速**：`@skill(hold_move_scale=0.45)`（按住蓄力）或 `aim={"move_scale": 0.45}`（按住瞄准；两个都写时取 aim 的），1 = 不减速。用游戏自己的移速入口 `HMMJS.SetSpeed`（游戏的"专注"减速同样是 `SetSpeed(倍数 × 基础速度)`），基础速度每次现取 `PlayerProp.Speed / 100`（`PlayerPropChange` 写进 `SetSpeed` 的同一个值），恢复时不会写回过期的值；按住期间属性变了就每帧补回。任何退出路径都恢复：松开释放、取消、换绑（换形态 / 换英雄 / 新的一局），以及绑定不再处于按住状态（死亡、打断等，每帧检查）。逻辑层普通 MOVE 不校验速度。日志 `skill slow on sid=… scale=… base=… speed=…` / `skill slow off … why=release|cancel|rebind|reset|not-holding`。
@@ -527,12 +528,14 @@ class FistStance:
 
 颜色写 `"#RRGGBB"` 或 `"#RRGGBBAA"`。
 
-**按技能状态切换**：`crosshair` 也可以写成 `{"default": 上面这种圆环, "while": {"<SID>:aim" | "<SID>:charge": {...}}}`——常驻的是 `default`；按住某个技能时换上对应的那一项，松开 / 取消（含死亡、开界面导致的取消）即回到常驻的。
+**按技能状态切换**：`crosshair` 也可以写成 `{"default": 上面这种圆环, "while": {"<SID>:aim" | "<SID>:charge": {...}}}`——常驻的是 `default`；按住某个技能时换上对应的那一项，松开 / 取消（含死亡、开界面导致的取消）即回到常驻的
+（写了 `until="land"` / `"end"` 的那一项松开释放后还会保持一段，见下面「松手后保持」）。
 `<SID>:aim` = 有 `aim=` 的技能按住瞄准，`<SID>:charge` = `hold=True` 的技能按住蓄力；SID 必须绑在这个形态的 `keys` 里。旧的单个圆环写法照旧（输出不变）。
 
 ```python
 crosshair={"default": {"style": "ring", "skill": 9091, "segments": "charges"},
-           "while": {"9082:aim": {"style": "value", "value": "slam_mult", "format": "{:.0f}", "scale": 100, "ticks": 5, "color": "#FF8A2A", "full_color": "#FFE2A0"},
+           "while": {"9082:aim": {"style": "value", "value": "slam_mult", "format": "{:.0f}", "scale": 100, "ticks": 5, "color": "#FF8A2A", "full_color": "#FFE2A0",
+                                  "until": "land"},          # 松手后在空中一直显示这一次的倍率，落地才回到常驻圆环
                      "9081:charge": {"style": "progress", "color": "#FF8A2A", "full_color": "#FFE2A0"}}}
 ```
 
@@ -545,14 +548,35 @@ crosshair={"default": {"style": "ring", "skill": 9091, "segments": "charges"},
 | `ticks` | 5 | value：每边几个箭头（0–8；0 = 不画）。点亮规则见下 |
 | `size` / `thickness` | 30 / 3 | progress：进度环的半径 / 线宽（比常驻圆环大一圈，套在外面） |
 | `base` | `"dim"` | 这期间常驻圆环：`dim` 变淡（不透明度 0.35，手炮的发数仍看得见）/ `keep` 照常 / `hide` 隐藏 |
+| `until` | `"release"` | 什么时候离开：`release` 松开 / 取消即离开；`land` 松开释放后**数定格**、一直显示到这次施放落地（技能的最后一个位移节点结束）；`end` 一直显示到技能结束。见下「松手后保持」 |
 | `color` / `full_color` | `"auto"` / `"#FFF2C8"` | 平时的颜色（`auto` = 原版准星颜色）/ 到顶时的颜色 |
 | `empty_color` / `outline` / `outline_color` | `"#FFFFFF38"` / 1 / `"#000000A0"` | 没点亮的箭头 / 进度环底槽；描边 |
 
 - **到顶**：value 的数到了仪表量曲线的最大值、progress 蓄满。刚到顶时闪一下（value：数放大 22% 并泛白、箭头发光；progress：一圈光向外扩散），随后保持 `full_color` 并缓慢脉动；掉下来再到顶会再闪（`CrosshairCue`）。
 - **箭头的点亮**：t = 数在仪表量曲线取值范围里的位置（0..1），每边 n 个由内向外，第 i 个的亮度 = clamp(t × n − i)——连续变化、不跳；t = 0 全暗、t = 1 全亮。示例砸地 1.0 → 1.5 倍、每边 5 个：每 0.1 倍点亮一个。
-- **不闪**：进形态时把每一项的图层都建好（不激活），每帧按 `SkillInput.Holding()`（此刻按住中的技能与蓄力比例，与松手时发出去的比例同一个算法）选一项（`CrosshairModel.Select`），只切换激活与常驻圆环外层 `CanvasGroup` 的 alpha，不重建；
+- **不闪**：进形态时把每一项的图层都建好（不激活），每帧按 `SkillInput.Holding()`（此刻按住中的技能与蓄力比例，与松手时发出去的比例同一个算法）选一项（状态机 `CrosshairPicker`，按住时用 `CrosshairModel.Select`），只切换激活与常驻圆环外层 `CanvasGroup` 的 alpha，不重建；
   没有"一个都不显示"的帧（常驻圆环最多变淡）。显隐（死亡、开着界面、鼠标没锁定、俯视镜头、原版此刻在隐藏准星）对整个准星生效，与以前相同。
-- 校验：SDK 逐项校验、补缺省（`extract._crosshair_state`），构建时再跨声明核对本 mod 的技能有没有那个阶段、`value` 是不是它的仪表量（`build._check_crosshair_states`）；加载器载入时同一套规则再查一遍（`CrosshairModel.Check`，含别的 mod 的技能）。
+- **松手后保持**（`until="land"` / `"end"`）：示例砸地按住瞄准时数随离地高度实时变；松开释放后人在空中跃起、扑落，这期间准星仍显示**这一次结算用的倍率**，落地才回到常驻圆环。
+  - **数定格在松开那一刻**：`SkillInput` 在松开（`InitSkill` 之前）把这个技能的仪表量算一次，同一份数既写日志 `skill gauge-predict at=release`、又交给准星定格（progress 定格蓄力比例）——
+    与逻辑层放出时量一次、整次施放都用它的规则对应（见「仪表量」），之后不再随高度 / 时间变化。图层不切换、到顶提示（`CrosshairCue`）不重置：满额的 `full_color` 与脉动照旧，不会再闪一次。
+  - **什么时候离开**全由本机的技能回调决定，不走网络（状态机 `CrosshairPicker`，`loader.tests` 覆盖每条转换）：
+
+    | 事件（本机） | 离开的原因 `why` |
+    |---|---|
+    | `until="land"`：这次施放的**最后一个位移节点**（`WinkPos` / `JumpAttack` / `JumpCrash`）结束（节点结束回调；砸地 = 扑向落点 `Dive` 结束，紧接着就是落地冲击 `Impact`） | `land` |
+    | 技能结束（`m_SkillEnd`；`until="end"` 只等这一项） | `end` |
+    | 打断（`m_SkillHalt`、被新技能打断） | `halt` |
+    | 自己死亡（`playerProp.Dead`，每帧看；死亡时技能被打断记 `halt`、形态随之退出记 `off`，哪个先到记哪个） | `dead` |
+    | 又按住了 `while` 里有声明的技能（同一技能再按住也算：换回实时的数） | `other-hold` |
+    | 超时（技能 20 秒没结束）/ 退出形态（含死亡、换关、离开战斗时的自动退出） | `timeout` / `off` |
+    | 松开后 `InitSkill` 被拒（冷却 / 禁止）/ 放出了却没建起施放 | `refused` / `no-run` |
+
+    保持按**施放对象**认：`InitSkill` 同步执行技能委托时建起本机施放（`ModSkills.OnAction`，节点开始之前），保持就归属到它；别的施放（旧的同号施放）的节点 / 结束不影响。
+    位移节点结束后靠动量（`carry_*`）继续飞的那一段不算（落地 = 受控位移结束）。没有位移节点的技能写 `until="land"` 构建时报错（用 `end`）。
+  - 为什么是 `until` 而不是新的阶段键（如 `"9082:cast"`）：松手后显示的就是按住时那一项、那一个数的延续——同一套外观、同一个图层，单独一个阶段键要把外观再抄一遍，
+    切换时到顶提示会重置（满额再闪一次），而且仍要另一个参数说明"到落地还是到结束"；`while` 说什么时候开始、`until` 说什么时候结束，读起来就是一句话。
+- 校验：SDK 逐项校验、补缺省（`extract._crosshair_state`），构建时再跨声明核对本 mod 的技能有没有那个阶段、`value` 是不是它的仪表量、`until="land"` 的技能有没有位移节点（`build._check_crosshair_states`）；
+  加载器载入时同一套规则再查一遍（`CrosshairModel.Check`，含别的 mod 的技能）。`until` 的取值与位移节点的种类两边同值（`_CROSSHAIR_UNTILS` / `skillspec.DISPLACEMENT_KINDS` 与 `CrosshairModel.Untils` / `LandKinds`，SDK 测试核对）。
 - 画法（原创，不用贴图资源）：数是 TMP 文字 + 偏移的黑色投影 + 背后一块柔光（运行时生成的柔边圆角矩形）；每个箭头是两条短杠（运行时生成的圆角杠贴图）在尖端相接、尖朝外，底下一层描边、外面一层柔光；进度环沿用圆环贴图与 `Radial360` 填充。
 
 显示：外圈分段**只表示可用的整发**——前 `left` 段亮、其余暗，每开一枪整整暗掉一段；恢复进度单独画成外圈内侧一条更细、更暗的弧，
@@ -598,7 +622,10 @@ crosshair={"default": {"style": "ring", "skill": 9091, "segments": "charges"},
 - `crosshair fire sid=…`、`crosshair empty sid=… feedback=both`、`crosshair hit sid=… src=node0|pellets`；`crosshair off mode=fist why=…`；
 - 按技能状态切换：`crosshair state built key=9082:aim style=value value=slam_mult ticks=5 base=dim …`（`value=…(missing)` = 那个技能没有这个仪表量）、`crosshair digits font=Art_font SDF|fallback`；
   `crosshair state enter key=9082:aim style=value base=dim mode=fist`、`crosshair state full key=9082:aim style=value t=1.00 value=1.500 input=5.31`（到顶）、
-  `crosshair state leave key=9082:aim why=release|other-hold|off last=1.420 input=4.20 t=0.84`（离开时的最后一个数，与 `skill gauge-predict` / 逻辑层 `gauge-input` 对照）。
+  `crosshair state leave key=9082:aim why=release|other-hold|off last=1.420 input=4.20 t=0.84`（离开时的最后一个数，与 `skill gauge-predict` / 逻辑层 `gauge-input` 对照）；
+- 松手后保持：`crosshair state keep key=9082:aim until=land value=1.420 input=4.20 t=0.84`（松开那一刻定格的数，与同一帧的 `skill gauge-predict sid=9082 at=release slam_mult=1.420(height=4.20)` 相同）；
+  离开 `crosshair state leave key=9082:aim why=land|end|halt|dead|other-hold|timeout|off|refused|no-run last=1.420 input=4.20 t=0.84 kept=0.62s`（`kept=` 松手后保持了多久；
+  `why=land` 紧跟在 `skill node end sid=9082 node=1` 之后）。
 
 ## 平台效果：击退（`gfmod.fx.knockback`）
 

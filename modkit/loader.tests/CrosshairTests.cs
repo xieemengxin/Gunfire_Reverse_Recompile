@@ -1,5 +1,6 @@
 // 形态准星（@mode(crosshair=...)）的纯逻辑：解析与校验、分段数、每段填充、弧、反馈状态机（CrosshairModel.cs）。
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using GFMod.Loader;
@@ -171,12 +172,22 @@ static class CrosshairTests
     const string ProgSt = "{\"style\":\"progress\",\"size\":30.0,\"thickness\":3.0,\"format\":\"{:.0f}\",\"scale\":1.0,\"font_size\":26.0,\"base\":\"dim\",\"color\":\"#FF8A2A\"," +
                           "\"full_color\":\"#FFE2A0\",\"empty_color\":\"#FFFFFF38\",\"outline\":1.0,\"outline_color\":\"#000000A0\"}";
 
+    const string TimerNodes = "\"nodes\":[{\"index\":0,\"name\":\"W\",\"kind\":\"Timer\",\"params\":{\"time\":0.2},\"charge\":{},\"show\":{}}]";
+
+    // 砸地的节点图（同示例拳师）：起跳 JumpAttack -> 扑向落点 JumpAttack（最后一个位移节点：它结束 = 落地）-> 落地冲击 DirectPos -> 收招 Timer
+    const string SlamNodes = "\"nodes\":[{\"index\":0,\"name\":\"Hop\",\"kind\":\"JumpAttack\",\"params\":{\"toward\":\"mark\",\"time\":0.15},\"charge\":{},\"show\":{}}," +
+                             "{\"index\":1,\"name\":\"Dive\",\"kind\":\"JumpAttack\",\"params\":{\"toward\":\"mark\",\"time\":0.6},\"charge\":{},\"show\":{}}," +
+                             "{\"index\":2,\"name\":\"Impact\",\"kind\":\"DirectPos\",\"params\":{\"radius\":3.0},\"charge\":{},\"show\":{}}," +
+                             "{\"index\":3,\"name\":\"Recover\",\"kind\":\"Timer\",\"params\":{\"time\":0.25},\"charge\":{},\"show\":{}}]";
+
     static string StateSkills() =>
         $"{Sk(9090, "X")},{Sk(9091, "Z", 4)}," +
-        // 崩拳：hold=True（按住蓄力）
+        // 崩拳：hold=True（按住蓄力）；这里只有一个 Timer 节点（没有位移节点）
         Sk(9081, "V").Replace("\"hold\":false", "\"hold\":true") + "," +
         // 砸地：有 aim（按住瞄准）与仪表量 slam_mult（离地 0 -> 1 倍、5 米 -> 1.5 倍）
-        Sk(9082, "B").Replace("\"show\":{}", "\"show\":{},\"aim\":{\"max_range\":25.0,\"shape\":\"cone\",\"line\":false},\"gauges\":{\"slam_mult\":{\"from\":\"height\",\"curve\":[[0.0,1.0],[5.0,1.5]]}}");
+        Sk(9082, "B").Replace(TimerNodes, SlamNodes)
+                     .Replace("\"forbid_rule\":0,\"show\":{}", "\"forbid_rule\":0,\"show\":{},\"aim\":{\"max_range\":25.0,\"shape\":\"cone\",\"line\":false}," +
+                                                                "\"gauges\":{\"slam_mult\":{\"from\":\"height\",\"curve\":[[0.0,1.0],[5.0,1.5]]}}");
 
     static ScanResult ScanStates(Func<string> newRoot, string crosshair)
     {
@@ -192,6 +203,8 @@ static class CrosshairTests
 
     static string Both(string states) => "{\"default\":" + Ring + ",\"while\":{" + states + "}}";
 
+    static string Until(string look, string until) => look.Replace("\"base\":\"dim\"", $"\"base\":\"dim\",\"until\":\"{until}\"");
+
     static void States(Func<string> newRoot)
     {
         var r = ScanStates(newRoot, Both($"\"9082:aim\":{ValueSt},\"9081:charge\":{ProgSt}"));
@@ -205,6 +218,12 @@ static class CrosshairTests
                                                         sp.Look.Value == null && sp.Look.FullColor == "#FFE2A0");
         r = ScanStates(newRoot, Ring);
         Check("旧写法（单个圆环）照旧：没有按状态换上的", r.Ok && r.Mods[0].ModeRows[0].Crosshair.While.Count == 0 && r.Mods[0].ModeRows[0].Crosshair.Skill == 9091, r.Error);
+        Check("until：没写是 release（松开即离开，原有行为）", sv?.Look.Until == "release" && sp?.Look.Until == "release");
+        r = ScanStates(newRoot, Both($"\"9082:aim\":{Until(ValueSt, "land")},\"9081:charge\":{Until(ProgSt, "end")}"));
+        Check("until：land（砸地有位移节点）/ end（任何技能）", r.Ok && r.Mods[0].ModeRows[0].Crosshair.While.Find(s => s.Key == "9082:aim").Look.Until == "land" &&
+                                                           r.Mods[0].ModeRows[0].Crosshair.While.Find(s => s.Key == "9081:charge").Look.Until == "end", r.Error);
+        Check("until 的取值与落地节点的种类（与 SDK 的 _CROSSHAIR_UNTILS / skillspec.DISPLACEMENT_KINDS 相同）",
+              CrosshairModel.Untils.SequenceEqual(new[] { "release", "land", "end" }) && CrosshairModel.LandKinds.SequenceEqual(new[] { "WinkPos", "JumpAttack", "JumpCrash" }));
 
         foreach (var (bad, why) in new[]
                  {
@@ -221,6 +240,9 @@ static class CrosshairTests
                      (Both($"\"9082:aim\":{ValueSt.Replace("\"base\":\"dim\"", "\"base\":\"fade\"")}"), "base"),
                      (Both($"\"9082:aim\":{ValueSt.Replace("#FFE2A0", "gold")}"), "full_color"),
                      (Both($"\"9081:charge\":{ProgSt.Replace("\"size\":30.0", "\"ticks\":3")}"), "不认识的参数 'ticks'"),
+                     (Both($"\"9082:aim\":{Until(ValueSt, "fly")}"), "until 'fly'"),
+                     (Both($"\"9082:aim\":{ValueSt.Replace("\"base\":\"dim\"", "\"base\":\"dim\",\"until\":1")}"), "until 的类型不对"),
+                     (Both($"\"9081:charge\":{Until(ProgSt, "land")}"), "没有位移节点"),
                      ("{\"while\":{}}", "必须有 default"),
                      ("{\"default\":" + Ring + ",\"extra\":1}", "default / while"),
                  })
@@ -301,6 +323,149 @@ static class CrosshairTests
             var cue2 = new CrosshairCue();
             var rises = held.Select(h => cue2.Sample(SkillMath.ChargeRatio(h, 1.0), h)).Count(s => s.Rose);
             Check("崩拳蓄力：进度 = 按住时长 / 蓄满时长，蓄满那一帧闪一次", rises == 1 && Near(SkillMath.ChargeRatio(0.5, 1.0), 0.5));
+        }
+
+        Keep(newRoot);
+    }
+
+    // ---- 松手后保持（until = land / end）：松开释放那一刻的数定格，空中一直显示，由本次施放的节点 / 结束事件决定何时离开 ----
+
+    static string Desc(CrosshairChange ch) =>
+        ch == null ? "-" : $"{(ch.Keep ? "keep" : "switch")}:{ch.Left?.Key ?? "base"}->{ch.Entered?.Key ?? "base"}:{ch.Why}{(ch.WasKept ? ":kept" : "")}";
+
+    static void Keep(Func<string> newRoot)
+    {
+        var scan = ScanStates(newRoot, Both($"\"9082:aim\":{Until(ValueSt, "land")},\"9081:charge\":{Until(ProgSt, "end")}"));
+        var xh = scan.Mods[0].ModeRows[0].Crosshair;
+        var slam = scan.Mods[0].Skills.Find(k => k.Sid == 9082);
+        var fist = scan.Mods[0].Skills.Find(k => k.Sid == 9081);
+        var g = slam.Gauges["slam_mult"];
+        Check("落地节点：最后一个位移节点（砸地：起跳 0、扑向落点 1 -> 1）；没有位移节点为 -1",
+              CrosshairModel.LandNode(slam) == 1 && CrosshairModel.LandNode(fist) == -1 && CrosshairModel.LandNode(null) == -1);
+
+        // 松开那一刻客户端预测的仪表量（SkillInput 在松开时算一次：gauge-predict at=release 日志与准星定格的是同一份）
+        var release = new Dictionary<string, (double Value, double Input)> { ["slam_mult"] = (GaugeMath.Curve(g.Curve, 4.2), 4.2) };   // 1.42 倍
+
+        {
+            // 按住瞄准 -> 松开（定格）-> 起跳结束（还在空中）-> 扑向落点结束（落地）-> 离开
+            var p = new CrosshairPicker();
+            var log = new List<string>
+            {
+                Desc(p.Frame(xh, 9082, "aim", false)), Desc(p.Frame(xh, 9082, "aim", false)),
+                Desc(p.Release(xh, slam, 0.3, release))
+            };
+            var run = new object();
+            var bound = p.Cast(run, 9082);
+            log.Add(Desc(p.Fired(9082, true)));
+            var frozen = p.Kept && Near(p.KeptValue, 1.42) && Near(p.KeptInput, 4.2) && Near(p.KeptT, GaugeMath.Normalized(g, 1.42)) && p.Current?.Key == "9082:aim";
+            log.Add(Desc(p.Frame(xh, null, null, false)));          // 松手后的帧：没有按住，仍保持
+            log.Add(Desc(p.NodeEnd(new object(), 1)));              // 别的施放（旧的同号施放）的事件不影响
+            log.Add(Desc(p.Finish(new object(), "end")));
+            log.Add(Desc(p.NodeEnd(run, 0)));                       // 起跳结束：还在空中
+            var still = p.Kept && Near(p.KeptValue, 1.42);
+            log.Add(Desc(p.NodeEnd(run, 1)));                       // 扑向落点结束 = 落地
+            log.Add(Desc(p.Frame(xh, null, null, false)));
+            log.Add(Desc(p.Finish(run, "end")));                    // 落地后技能结束：已经离开了，不再有变化
+            var want = "switch:base->9082:aim:hold,-,keep:9082:aim->9082:aim:release,-,-,-,-,-,switch:9082:aim->base:land:kept,-,-";
+            Check("until=land：按住瞄准 -> 松开定格（数 = 松开那一刻的预测）-> 起跳结束仍保持 -> 扑向落点结束（落地）离开",
+                  bound && frozen && still && string.Join(",", log) == want && p.Current == null && !p.Kept, string.Join(",", log));
+        }
+        {
+            // 定格后不再随高度变化：之后每帧按住别的没有声明的技能 / 没按住都不改数
+            var p = new CrosshairPicker();
+            p.Frame(xh, 9082, "aim", false);
+            p.Release(xh, slam, 0.3, new Dictionary<string, (double Value, double Input)> { ["slam_mult"] = (1.5, 6.1) });
+            p.Cast("run", 9082);
+            var changes = new[] { p.Frame(xh, null, null, false), p.Frame(xh, 9091, null, false), p.Frame(xh, null, null, false) };
+            Check("定格：到顶（1.5 倍、t = 1）一直保持，按住没有声明的技能（手炮）不打断",
+                  changes.All(x => x == null) && p.Kept && Near(p.KeptValue, 1.5) && Near(p.KeptT, 1) && p.Current?.Key == "9082:aim");
+        }
+        {
+            // 打断 / 死亡 / 超时：离开
+            string Leave(Func<CrosshairPicker, object, CrosshairChange> after)
+            {
+                var p = new CrosshairPicker();
+                p.Frame(xh, 9082, "aim", false);
+                p.Release(xh, slam, 0.3, release);
+                var run = new object();
+                p.Cast(run, 9082);
+                p.NodeEnd(run, 0);
+                var ch = after(p, run);
+                return Desc(ch) + (p.Current == null && !p.Kept ? "" : ":still");
+            }
+
+            var halt = Leave((p, run) => p.Finish(run, "halt"));
+            var interrupted = Leave((p, run) => p.Finish(run, "interrupted"));
+            var dead = Leave((p, _) => p.Frame(xh, null, null, true));
+            var timeout = Leave((p, run) => p.Finish(run, "timeout"));
+            Check("空中被打断（halt / interrupted）-> why=halt；死亡 -> why=dead；超时 -> why=timeout",
+                  halt == "switch:9082:aim->base:halt:kept" && interrupted == halt && dead == "switch:9082:aim->base:dead:kept" && timeout == "switch:9082:aim->base:timeout:kept",
+                  $"{halt} {interrupted} {dead} {timeout}");
+        }
+        {
+            // until=end：落地不离开，技能结束才离开（progress：定格的是松开那一刻的蓄力比例）
+            var p = new CrosshairPicker();
+            p.Frame(xh, 9081, "charge", false);
+            var keep = Desc(p.Release(xh, fist, 0.62, new Dictionary<string, (double Value, double Input)>()));
+            p.Cast("fist-run", 9081);
+            var t = p.KeptT;
+            var nodeEnd = Desc(p.NodeEnd("fist-run", 0));
+            var end = Desc(p.Finish("fist-run", "end"));
+            Check("until=end：节点结束不离开、技能结束离开（why=end）；progress 定格松开时的蓄力比例",
+                  keep == "keep:9081:charge->9081:charge:release" && Near(t, 0.62) && double.IsNaN(p.KeptValue) && nodeEnd == "-" && end == "switch:9081:charge->base:end:kept", $"{keep} {t} {nodeEnd} {end}");
+        }
+        {
+            // InitSkill 被拒（冷却 / 禁止）或没建起施放：不保持
+            var p = new CrosshairPicker();
+            p.Frame(xh, 9082, "aim", false);
+            p.Release(xh, slam, 0.3, release);
+            var refused = Desc(p.Fired(9082, false));
+            var p2 = new CrosshairPicker();
+            p2.Frame(xh, 9082, "aim", false);
+            p2.Release(xh, slam, 0.3, release);
+            var noRun = Desc(p2.Fired(9082, true));
+            Check("松开后 InitSkill 被拒 -> why=refused；放出了但没建起施放 -> why=no-run", refused == "switch:9082:aim->base:refused:kept" && noRun == "switch:9082:aim->base:no-run:kept",
+                  $"{refused} {noRun}");
+        }
+        {
+            // 保持中又按住了有声明的技能：换上那一项（why=other-hold），之前那次施放的落地不再影响
+            var p = new CrosshairPicker();
+            p.Frame(xh, 9082, "aim", false);
+            p.Release(xh, slam, 0.3, release);
+            var run = new object();
+            p.Cast(run, 9082);
+            var other = Desc(p.Frame(xh, 9081, "charge", false));
+            var land = Desc(p.NodeEnd(run, 1));
+            var back = Desc(p.Frame(xh, null, null, false));
+            // 同一个技能再按住（充能技能）：实时的那一项重新换上
+            var p2 = new CrosshairPicker();
+            p2.Frame(xh, 9082, "aim", false);
+            p2.Release(xh, slam, 0.3, release);
+            p2.Cast("r1", 9082);
+            var again = Desc(p2.Frame(xh, 9082, "aim", false));
+            Check("保持中按住别的有声明的技能 -> 换上（other-hold），旧施放落地不影响；同一技能再按住 -> 重新换上实时的",
+                  other == "switch:9082:aim->9081:charge:other-hold:kept" && land == "-" && back == "switch:9081:charge->base:release" &&
+                  again == "switch:9082:aim->9082:aim:hold:kept" && !p2.Kept, $"{other} {land} {back} {again}");
+        }
+        {
+            // until 没写（release）：松开即离开，与原来一致；Reset（退出形态）清掉保持
+            var plain = ScanStates(newRoot, Both($"\"9082:aim\":{ValueSt}")).Mods[0].ModeRows[0].Crosshair;
+            var p = new CrosshairPicker();
+            var seq = new[] { Desc(p.Frame(plain, 9082, "aim", false)), Desc(p.Release(plain, slam, 0.3, release)), Desc(p.Fired(9082, true)), Desc(p.Frame(plain, null, null, false)) };
+            var p2 = new CrosshairPicker();
+            p2.Frame(xh, 9082, "aim", false);
+            p2.Release(xh, slam, 0.3, release);
+            p2.Cast("r", 9082);
+            p2.Reset();
+            Check("until=release：松开即回到常驻（why=release）；Reset 清掉保持",
+                  string.Join(",", seq) == "switch:base->9082:aim:hold,-,-,switch:9082:aim->base:release" && p2.Current == null && !p2.Kept && p2.NodeEnd("r", 1) == null,
+                  string.Join(",", seq));
+        }
+        {
+            // 没按住就松开（按下即放的技能、没有声明的阶段）：什么都不变
+            var p = new CrosshairPicker();
+            var cannon = scan.Mods[0].Skills.Find(k => k.Sid == 9091);
+            Check("没有那一阶段的声明：松开不保持", p.Release(xh, cannon, 0, release) == null && p.Fired(9091, true) == null && p.Current == null);
         }
     }
 }

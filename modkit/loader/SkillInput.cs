@@ -386,8 +386,10 @@ static class SkillInput
                         if (p is Vector3 pv) pendingAim[b.Row.Sid] = pv;
                     }
 
-                    if (b.Row.Gauges.Count > 0) LogGauges(b.Row, ratio);
-                    Fire(b, ratio);
+                    var gauges = ReleaseGauges(b.Row, ratio);
+                    ModCrosshair.OnRelease(b.Row, ratio, gauges);      // 形态准星：until=land / end 的那一项定格为这一份数（与 gauge-predict 同一份）
+                    var fired = Fire(b, ratio);
+                    ModCrosshair.OnFired(b.Row.Sid, fired);
                     pendingAim.Remove(b.Row.Sid);
                     break;
             }
@@ -406,15 +408,21 @@ static class SkillInput
         }
     }
 
-    /// <summary>松开释放时客户端预测的仪表量（与逻辑层 GFDIAG skill logic gauge-input / gauge 对照：两层同一条曲线，输入差在位置同步的延迟）。</summary>
-    static void LogGauges(SkillRow row, double ratio)
+    /// <summary>
+    ///     松开释放时客户端预测的仪表量（名字 -> (值, 输入)），算一次：记 gauge-predict 日志（与逻辑层 GFDIAG skill logic gauge-input / gauge 对照：
+    ///     两层同一条曲线，输入差在位置同步的延迟），也交给形态准星定格（until = land / end），两处是同一份数。没有仪表量返回空表、不记日志。
+    /// </summary>
+    static Dictionary<string, (double Value, double Input)> ReleaseGauges(SkillRow row, double ratio)
     {
+        var values = new Dictionary<string, (double Value, double Input)>(StringComparer.Ordinal);
+        if (row.Gauges.Count == 0) return values;
         try
         {
             var parts = new List<string>();
             foreach (var g in row.Gauges.Values)
             {
                 var v = ClientGauges.Value(g, ratio, out var input);
+                values[g.Name] = (v, input);
                 parts.Add($"{g.Name}={v:0.000}({g.From}={input:0.00})");
             }
 
@@ -424,6 +432,8 @@ static class SkillInput
         {
             SkillDiag.Error("gauge predict", e);
         }
+
+        return values;
     }
 
     /// <summary>此刻按住中（蓄力 / 瞄准）的技能与蓄力比例（按住时长 / 蓄满时长，与松开时 Fire 的同一个算法）；没有按住的返回 null。形态准星按它切换。</summary>
@@ -445,7 +455,8 @@ static class SkillInput
         return false;
     }
 
-    static void Fire(SkillBinding b, double ratio)
+    /// <summary>放技能（InitSkill：同步执行技能委托、建起这次施放，再发开始包）；返回是否放出去了。</summary>
+    static bool Fire(SkillBinding b, double ratio)
     {
         var sid = b.Row.Sid;
         try
@@ -456,7 +467,7 @@ static class SkillInput
             {
                 // 逻辑层没把这个技能加给英雄（英雄声明里没有它，或 mod 没在逻辑层启用）
                 SkillDiag.Log("skill-not-owned-" + sid, $"skill fire-refused sid={sid} reason=not-owned (Sid2Id has no entry)", 5);
-                return;
+                return false;
             }
 
             var performId = map[sid];
@@ -472,11 +483,14 @@ static class SkillInput
                 ModCrosshair.OnFire(sid);
                 ModeState.OnSkillFired(sid);       // enter 切换技能：先在本地切换（逻辑层的广播随后确认）
             }
+
+            return skill != null;
         }
         catch (Exception e)
         {
             pendingCharge.Remove(sid);
             SkillDiag.Error($"fire sid={sid}", e);
+            return false;
         }
     }
 }
