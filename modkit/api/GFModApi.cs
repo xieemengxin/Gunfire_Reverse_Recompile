@@ -115,7 +115,10 @@ public interface IModLog
 /// <summary>由平台托管、卸载时自动销毁的对象。</summary>
 public interface IManagedObjects
 {
-    /// <summary>新建 GameObject（persistent = 过场景不销毁）。卸载时销毁。</summary>
+    /// <summary>
+    ///     新建 GameObject（persistent = 过场景不销毁：平台设 HideAndDontSave + DontDestroyOnLoad）。卸载时销毁。
+    ///     OnLoad（加载期，第一个场景还没载入）里要建常驻物体（例如 Attach 托管组件的宿主）必须用它——自己 new GameObject 只做 DontDestroyOnLoad 会在场景载入时被销毁。
+    /// </summary>
     GameObject Create(string name, bool persistent = true);
 
     /// <summary>go.AddComponent&lt;T&gt;()（T 是游戏 / Unity 的组件，或经 RegisterType 注入的自定义 MonoBehaviour），卸载时销毁这个组件。</summary>

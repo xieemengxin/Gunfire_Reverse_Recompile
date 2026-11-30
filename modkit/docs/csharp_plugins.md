@@ -67,6 +67,9 @@ public sealed class OrbitPlugin : IGFModPlugin
 3. 日志用 `ctx.Log`。`Console.WriteLine` / `UnityEngine.Debug.Log` 不拦截，但不进 GFMod 的错误统计，也不保证进 `LogOutput.log`。
 4. 经平台分发的回调（`OnLoad` / `OnUnload`、事件、托管组件、通道处理函数、自定义节点）里的异常由平台捕获，按 mod 记 `GFDIAG csharp error mod=… plugin=… where=…`，不传给游戏；
    同一个事件处理函数 / 托管组件连续出错 10 次后停用，自定义节点的 `Update` 出错 3 次后停调。插件自己用 Harmony 打的补丁里的异常不经平台，照 Harmony 的规矩。
+5. **`OnLoad` 里建的物体用 `ctx.Objects.Create`**：`OnLoad` 跑在 BepInEx 链式加载期，游戏的第一个场景还没载入，这时 `new GameObject` 只做 `DontDestroyOnLoad` 会在场景载入时被销毁。
+   `Objects.Create(name, persistent: true)` 由平台设 `HideAndDontSave + DontDestroyOnLoad`（与 BepInEx 自己的组件宿主相同）。实机记录：示例的 `HitMarkers` 宿主曾在 `Chainloader startup complete` 之后立刻
+   `behaviour-died`，代理组件的 `Update` 一次都没跑，命中光点留在地图上。`Attach` 到加载期新建、没设 `DontSave` 的物体上会警告；日志 `behaviour-attach … active= flags= ready=` / `behaviour-update … first=1` / `behaviour-died … ready= disposing= updated=`。
 
 ## 3. 生命周期与卸载语义
 
@@ -273,7 +276,7 @@ interop 程序集是 Il2CppInterop 从**使用者本机的游戏**生成的（Be
 | `error mod= plugin= where=…` | 经平台分发的回调里的异常 |
 | `event level= war-start=` / `event war-end` / `event lobby` / `event game-ready` | 平台事件 |
 | `send mod= msg <频道> bytes= words=` / `recv mod= channel= obj= local= handlers=` / `send-skip … 不在局内` / `msg-bad` | 通道（客户端） |
-| `node-start name= sid= node= local= time= max_hits=` / `node-hit name= object= point= caster= tag=` / `node-end … why= reported= tree= owned= destroyed= leaked=`（结束后两帧写）/ `node-leak … leaked-names=` / `node-abort why= mod= nodes=` / `node-late-own` / `behaviour-update … first=1`（托管组件的 Update 确实在跑）/ `behaviour-died` / `node-missing name=` | 自定义节点（客户端） |
+| `node-start name= sid= node= local= time= max_hits=` / `node-hit name= object= point= caster= tag=` / `node-end … why= reported= tree= owned= destroyed= leaked=`（结束后两帧写）/ `node-leak … leaked-names=` / `node-abort why= mod= nodes=` / `node-late-own` / `behaviour-attach … active= flags= ready=` / `behaviour-update … first=1`（托管组件的 Update 确实在跑）/ `behaviour-died … ready= disposing= updated=` / `node-missing name=` | 自定义节点（客户端） |
 | `unloaded mod= why= errors= injected=` / `reload mod= ok` / `reload … refused: …` | 停用与重载 |
 | 逻辑层 `runtime.log`：`send mod= channel=` / `msg-nohandler` / `node-start` / `hit sid= node= object=<号>[ rejected=原因] … candidates= dealt= total= point= self= nearest=` / `hit-stale` / `hit-cap` / `hit-reject … reason=range` / `node-event-*` / `logic-error` | 逻辑层通道与命中核对 |
 

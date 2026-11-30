@@ -77,6 +77,14 @@ static class NodeObjectsTests
         Check("插件停用：只结束这个 mod 的节点", NodeReaper.InScope("a", "a") && !NodeReaper.InScope("b", "a"));
         Check("结束后隔两帧才核对", !NodeReaper.SweepDue(100, 101) && NodeReaper.SweepDue(100, 102));
 
+        // 托管物体：加载期建的宿主要 HideAndDontSave（只做 DontDestroyOnLoad 会在第一个场景载入时被销毁，代理组件的 Update 一次都不跑）
+        Check("持久的托管物体设 HideAndDontSave（61，含 DontSave 52）", ManagedObjectRules.HostFlags(true) == 61
+            && (ManagedObjectRules.HostFlags(true) & ManagedObjectRules.DontSave) == ManagedObjectRules.DontSave);
+        Check("非持久的不设", ManagedObjectRules.HostFlags(false) == 0);
+        Check("宿主死亡提示：加载期 / 运行中 / 插件撤销",
+            ManagedObjectRules.DeathHint(true, false, false).Contains("加载期") && ManagedObjectRules.DeathHint(true, true, false).Contains("被销毁")
+            && ManagedObjectRules.DeathHint(true, true, true) == "插件撤销" && ManagedObjectRules.DeathHint(false, false, false) == "插件撤销");
+
         // Finish：ShootEnd 挂在技能对象上，连发时新旧施放共用——旧节点不能置位
         Check("Finish：当前施放、技能对象上只有自己 -> 置 ShootEnd（载体与逻辑层一起结束）",
             NodeReaper.Finish(true, false, false, true, 0) == NodeReaper.FinishMode.Carrier);

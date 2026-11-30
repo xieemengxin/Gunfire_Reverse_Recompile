@@ -72,6 +72,7 @@ def on_stats(ev): ev.reply({"ok": True})          # <- ctx.Logic.Send("stats", j
 - 停用顺序：`OnUnload` → 结束正在跑的自定义节点 → 注销节点 → `UnpatchSelf` → 逆序 `Track / OnCleanup` → 事件 / 通道 / 托管对象 / 资源包。程序集留在进程里（不可回收的加载上下文，原因见文档 §1）。
 - 开发期：`gfmod install` 新产物后 `gfmod csharp-reload mymod --game "<游戏目录>"`（只换插件；表行与 Python 要重启；指纹仍是启动时的）。
 - **注入过 il2cpp 类型（`ctx.RegisterType` 或直接 `ClassInjector`）的插件只能停用、不能热重载**（重载被拒绝并提示重启游戏）。要热重载就用 `ctx.Objects.Attach(go, IBehaviour)`（平台代理组件，不需要注入）。
+- **`OnLoad` 里建的常驻物体（托管组件的宿主等）用 `ctx.Objects.Create`**（平台设 HideAndDontSave + DontDestroyOnLoad）；自己 `new GameObject` 会在第一个场景载入时被销毁（`behaviour-died … ready=False`，Update 不再跑）。
 
 ## 多个 mod 补丁同一个函数
 

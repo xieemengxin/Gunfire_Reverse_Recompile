@@ -417,7 +417,11 @@ sealed class ManagedObjects : IManagedObjects
     public GameObject Create(string name, bool persistent = true)
     {
         var go = new GameObject($"[{ctx.ModId}] {name}");
-        if (persistent) UnityEngine.Object.DontDestroyOnLoad(go);
+        if (persistent)
+        {
+            go.hideFlags = (HideFlags)ManagedObjectRules.HostFlags(true);     // 加载期建的物体只做 DontDestroyOnLoad 会在第一个场景载入时被销毁（ManagedObjectRules）
+            UnityEngine.Object.DontDestroyOnLoad(go);
+        }
         tracked.Add(go);
         return go;
     }
@@ -437,6 +441,13 @@ sealed class ManagedObjects : IManagedObjects
         var h = new BehaviourHandle(ctx, go, proxy, behaviour, handles);
         BehaviourProxy.Bind(proxy, h);
         handles.Add(h);
+        bool active;
+        try { active = go.activeInHierarchy && proxy != null && proxy.enabled; }
+        catch { active = false; }
+        CsharpHost.Diag($"behaviour-attach-{ctx.ModId}-{behaviour.GetType().Name}",
+            $"behaviour-attach mod={ctx.ModId} plugin={ctx.PluginId} type={behaviour.GetType().Name} go={go.name} active={active} proxy={(proxy != null)} flags={go.hideFlags} ready={PluginHost.GameReady}", 10);
+        if (!PluginHost.GameReady && ((int)go.hideFlags & ManagedObjectRules.DontSave) != ManagedObjectRules.DontSave)
+            ctx.PLog.Warning($"托管组件 {behaviour.GetType().Name} 挂在加载期新建、没设 HideAndDontSave 的物体 {go.name} 上：第一个场景载入时它会被销毁、Update 不再运行（用 ctx.Objects.Create 建宿主）");
         return h;
     }
 
@@ -518,14 +529,18 @@ sealed class BehaviourHandle : IBehaviourHandle
     {
         if (dead) return;
         dead = true;
-        CsharpHost.Diag($"behaviour-died-{ctx.ModId}-{Behaviour.GetType().Name}", $"behaviour-died mod={ctx.ModId} plugin={ctx.PluginId} type={Behaviour.GetType().Name} loaded={ctx.Loaded}（宿主物体被销毁或插件撤销：之后不再有 Update）", 10);
+        CsharpHost.Diag($"behaviour-died-{ctx.ModId}-{Behaviour.GetType().Name}",
+            $"behaviour-died mod={ctx.ModId} plugin={ctx.PluginId} type={Behaviour.GetType().Name} loaded={ctx.Loaded} ready={PluginHost.GameReady} disposing={disposing} updated={firstUpdate}（{ManagedObjectRules.DeathHint(ctx.Loaded, PluginHost.GameReady, disposing)}）", 10);
         Call("OnDestroy", b => b.OnDestroy());
         owner.Remove(this);
     }
 
+    bool disposing;
+
     public void Dispose()
     {
         if (dead) return;
+        disposing = true;
         var p = Proxy;
         Died();
         BehaviourProxy.Unbind(p);

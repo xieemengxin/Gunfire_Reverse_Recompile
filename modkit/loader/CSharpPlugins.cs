@@ -545,6 +545,27 @@ public static class NodeReaper
     }
 }
 
+/// <summary>
+///     插件托管物体（ctx.Objects.Create）的规则。插件的 OnLoad 跑在 BepInEx 链式加载期——游戏的第一个场景还没载入；
+///     这时新建的 GameObject 只做 DontDestroyOnLoad 不够，第一个场景载入时会被销毁（实机：HitMarkers 的宿主在 Chainloader startup complete 之后立刻 behaviour-died，
+///     代理组件的 Update 一次都没跑，命中光点永远不消失）。BepInEx 自己的组件宿主（BasePlugin.AddComponent）同样设 HideAndDontSave + DontDestroyOnLoad。
+/// </summary>
+public static class ManagedObjectRules
+{
+    /// <summary>UnityEngine.HideFlags 的值（纯逻辑核心不引用 Unity）：DontSave = 52，HideAndDontSave = 61（HideInHierarchy 1 | HideInInspector 2 | DontSave 52 | NotEditable 8）。</summary>
+    public const int DontSave = 52, HideAndDontSave = 61;
+
+    public static int HostFlags(bool persistent) => persistent ? HideAndDontSave : 0;
+
+    /// <summary>托管组件的宿主在插件还加载着时被销毁：给出原因提示（加载期 = 游戏就绪之前，多半是场景载入把加载期建的物体清掉了）。</summary>
+    public static string DeathHint(bool pluginLoaded, bool gameReady, bool disposed)
+    {
+        if (disposed || !pluginLoaded) return "插件撤销";
+        return gameReady ? "宿主物体被销毁（插件或游戏销毁了它；之后不再有 Update）"
+            : "宿主物体在加载期被销毁（游戏就绪之前：加载期建的物体要用 ctx.Objects.Create，平台设 HideAndDontSave + DontDestroyOnLoad）";
+    }
+}
+
 public enum ModPluginState { NotLoaded, Loaded, Unloaded, Failed }
 
 /// <summary>一个 mod 的全部插件：自己的加载上下文、程序集、插件类的上下文。</summary>
