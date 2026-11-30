@@ -87,6 +87,9 @@ gfmod export weapon 1002 -o mymod/assets/proto3      # 导出原版外形为模�
 改里面的 PNG / glb 后在 `@weapon(..., model="assets/proto3")` 里声明。新武器有自己的外形号（= sid），`model.json` 的 `motion` 指明动作、骨架、持握沿用哪个原版外形号；
 没改的贴图 / 网格（sha1 与 `origin` 相同）不进产物。需要 UnityPy 与游戏资源索引。格式：[assets/README.md](../../assets/README.md)、[gfmesh_format.md](../../docs/gfmesh_format.md)；
 （`model=` 与 `template=` 一起用时，外观换成模型目录里的，动作仍按 `motion`。）
+自带 Unity 资源包（`model.json` 的 `bundle`：`prefabs` 整个替换模板预制体、`animations` 覆盖片段）时，材质换成游戏 shader 由加载器统一处理（`ModMaterials`）：
+`bundle.shader` / `materials` 写目标游戏 shader（不写：坏掉的换成模板的主 shader，武器是 `M1/TempCharacter`），`outline_width` / `material_props` / `effect_textures` / `normalize`
+同英雄（角色 = 模板预制体名，如 `1002`、`1002_TPP`）。写法：[assets/README.md「model.json 的 bundle」](../../assets/README.md)。日志 `GFDIAG mat owner=weapon:<外形号> role=<预制体> …`。
 
 ## 修改原版武器（不是新增）
 

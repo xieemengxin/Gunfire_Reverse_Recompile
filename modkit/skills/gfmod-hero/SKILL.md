@@ -79,6 +79,10 @@ class Sturdy:
     工程里用同名替身（属性表照抄游戏的，可接 `_EmissionMap` 等），打包丢弃，加载器按表从游戏的 shader 包取。写错名字构建失败。
   - mod 自带的（注册类）：`"shaders": [{"name": "GFMod/<mod id>/…", "file": "<含它的包>"}]` 注册，`materials` 引用；源文件随构建描述带进 Unity（`shader_sources`），原样打进包里。
     `gfmod build` 读包做匹配检查：游戏角色特效会写的参数 / 关键字（`modkit/docs/character_shader_interface.md`）缺一项就失败。示例：拳师拳套的 `GFMod/example_brawler/GauntletPulse`。
+- 材质声明（包条目，hero_from_scratch.md 第 7 节「材质声明」；武器 / 怪物的 `bundle` 同样支持）：`outline_width`（数或 {角色: 数}，缺省技能手 0.004、其余不动）、
+  `material_props`（{"*" 或材质名: {属性: 数 / [r,g,b,a], keywords, render}}，属性名按 shader 属性表核对——发白、太亮、要关自发光直接在这里改，不用回 Unity）、
+  `effect_textures`（缺省 game：补原版的 `_FresnelAniTex`）、`normalize.shield_off`（缺省 true：`_EnableShield` 写 0）。手臂与身体同包时按角色克隆材质。
+  日志 `GFDIAG mat owner=hero:<号> role=<角色> …` 每个角色一行汇总（`missing>0` 的副本下次取用时重试）。
 - 图标：`icons`（`head / head_big / head_shop / head_locked / addition / benediction / talent[3]`），PNG。
 - 规格：hero_from_scratch.md 第 7–9 节；管线：`modkit/examples/example_brawler/tools/README_arms.md`（技能手）、`README_body.md`（身体与展示模型）。
   技能手骨架参考：`gfmod export hand 101 -o <目录>`（`skeleton.json`、`poses.json`、Blender 起始脚本 `blender_skeleton.py`、原版手臂网格）。

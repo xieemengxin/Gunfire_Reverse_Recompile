@@ -84,6 +84,17 @@ color = lit + edge * _EnableShield                                  // 开 _EMIS
 游戏代码里没有写 `_OverlayColor` 的地方（IDA 字符串表里没有这个名字），原版材质全是 0。`gfmod build` 对 `_EnableShield ≠ 0`、HDR `_Color`、无贴图的自发光、
 线性导入的底色贴图、底色贴图在网格 UV 处几乎全白给提示（`gfassets.herocheck.material_value_notes`）。
 
+**加载器怎么用这些结论**（`ModMaterials`，规则文件 `sdk/gfmod_sdk/data/material_rules.json`，细节见 `hero_from_scratch.md` 第 7 节）：
+
+- 游戏 shader 按表取（`data468` 里的资源路径），不靠 `Shader.Find`；
+- 接了贴图的槽开关键字，只开目标 shader 编进去了的（`M1/Character` 编了 `_EMISSION` / `_METALLICSPECGLOSSMAP` / `_OCCLUSIONMAP`，没有 `_NORMALMAP`；`TempCharacter` 有 `_NORMALMAP`）；
+- 裁剪：`M1/Character` / `TempCharacter` 的关键字表里没有 `_ALPHATEST_ON`，前向 pass 也不读 `_Cutoff`，所以角色 shader 画不了硬裁剪，加载器退成写深度的半透明；
+  `M1/Scene` 有 `_ALPHATEST_ON`，地图的裁剪材质用它；
+- 半透明写原版队友材质（`101_Teammate`、`110_teammate_1_Alpha`）同样的值：`_Surface` 1、`_SrcBlend` 5、`_DstBlend` 10、`_ZWrite` 0、队列 3000；
+- `_FresnelAniTex`：原版角色材质都接着 `Res/Effects/Res/materials_change/NoiseCaustic03`（101 / 110 / 2101 核对过），护盾和技能边缘光按它滚动；
+  `ShowShield` / `SetMatListEdgeLight` 不一定写这张贴图，mod 材质空着时加载器补上这张（`effect_textures: "game"`）；
+- `_EnableShield`：缺省由加载器写 0（`normalize.shield_off`）。
+
 溶解关键字（`ENABLE_DISSOLVE / ENABLE_DIR_DISSOLVE / ENABLE_DIR_CHANGE`）在 `LightweightForward`、`OutLine`、`SHADOWCASTER`、`DepthOnly` 四个 pass 里都编了：溶掉的部分，描边、影子、深度一起没。
 
 匹配检查对管线的要求：

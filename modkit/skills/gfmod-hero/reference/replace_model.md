@@ -137,18 +137,23 @@ modkit/examples/example_brawler/tools/build_body.sh --ybot <模型.fbx>
   `… 开了 _EMISSION … 却没有自发光贴图`、`… 是按线性导入的（sRGB 关）`、`… 平均颜色是 …（几乎白色）`）。游戏日志记下模型显示出来那一刻的实例材质：
   `GFDIAG hero-scratch show-home hero=… renderer=… material=… shader=… main=<贴图>:<宽>x<高>:<格式> color=… shield=… edge=… emission=… emission_map=… surface=… kw=… rq=…`
   （主界面），`team-body …`（组队大厅），`mat-<角色> …`（换完 shader 的预制体材质）。
-- **改法**：按提示改材质——`_EnableShield` 设 0；`_Color` 设 (1,1,1)；不要自发光就关 `_EMISSION` 或把 `_EmissionColor` 设黑，要局部发光就接 `_EmissionMap`；
-  底色 / 自发光贴图导入时勾 sRGB（Color Texture）；核对 UV 与贴图。用游戏 shader 的替身（`gfassets.shaderinfo placeholder`）新建材质最省事：缺省值与原版一致。
-- **判据**：`gfmod build` 没有上面五类提示；日志的 `show-home` 行里 `shield=0`、`color=1/1/1/1`、`main=` 是你的贴图、`kw=` 里没有不需要的 `_EMISSION`。
+- **平台已修**：`_EnableShield` 缺省由加载器写 0（包条目 `normalize.shield_off`，缺省 true：原版材质全是 0，游戏在护盾时才打开），这一种不用改素材；
+  日志 `GFDIAG mat owner=hero:540 role=show_home … shield_off=N`，N > 0 就是材质上原来开着。
+- **改法**：不用回 Unity 重新打包，直接在本地 `model.json` 的身体包条目里写 `material_props` 覆盖（`hero_from_scratch.md` 第 7 节「材质声明」），例如
+  `"material_props": {"*": {"_Color": [1, 1, 1, 1], "keywords": {"_EMISSION": false}}}`——`_Color` 回到 (1,1,1)、关掉整体自发光；属性名写错 `gfmod build` 会报错。
+  贴图本身的问题（线性导入、UV 对到空白处）仍要改素材：底色 / 自发光贴图导入时勾 sRGB（Color Texture），核对 UV 与贴图。
+  重新做材质时用游戏 shader 的替身（`gfassets.shaderinfo placeholder`）最省事：缺省值与原版一致。
+- **判据**：`gfmod build` 没有上面五类提示（json 里已经覆盖了的、缺省会关掉的 `_EnableShield` 不再提示）；日志的 `show-home` 行里 `shield=0`、`color=1/1/1/1`、`main=` 是你的贴图、`kw=` 里没有不需要的 `_EMISSION`。
 
 ### 2. 第一人称（变身形态）模型边缘有很厚的黑边
 
 - **原因**：`M1/Character` 的 `OutLine` pass 把顶点沿世界法线外扩 `_OutlineWidth` **米**（与模型 / 骨骼缩放无关，依据见 `modkit/docs/character_shader_interface.md` 第 2 节「描边」）。
   原版第一人称手臂材质是 0.004，第三人称身体 0.015；替身 shader 与游戏 shader 的缺省值是 0.015。离相机 0.1–1 米的手臂用 0.015，黑边比原版粗近 4 倍。
   这是平台问题（以前没有给技能手设第一人称的值），不是素材问题；平台自带的示例手臂也一样粗。
-- **平台已修**：加载器给技能手预制体里所有带 `_OutlineWidth` 的材质（游戏 shader 与注册的 mod shader）设 0.004；`model.json` 包条目可写 `"outline_width": <米>` 覆盖，0 = 不画描边。
+- **平台已修**：加载器给技能手预制体里所有带 `_OutlineWidth` 的材质（游戏 shader 与注册的 mod shader）设 0.004；`model.json` 包条目可写 `"outline_width": <米>` 或 `{"<角色>": <米>}` 覆盖，0 = 不画描边。
+  手臂与身体打在同一个包里时，技能手用克隆的材质，0.004 不会写进队友 / 展示模型（`hero_from_scratch.md` 第 7 节「材质声明」）。
 - **改法**：素材不用改。想要更细 / 不要描边，在本地 `model.json` 的手臂包条目里加 `"outline_width": 0.002`（或 0）。描边断成一段一段的，是网格法线在硬边 / UV 缝处不连续，在 Blender 里把这些边设平滑（或用加权法线）再导出。
-- **判据**：`GFDIAG hero-scratch outline hero=540 role=hand width=0.004 source=first-person-default materials=N`（写了 `outline_width` 时 `source=model.json`），N 等于手臂包的材质数。
+- **判据**：`GFDIAG mat owner=hero:540 role=hand … outline=0.004xN cloned=…`，N 等于手臂包里带描边属性的材质数；手臂和身体打在同一个包里时 `cloned=yes`，队友 / 展示模型那一行的 `outline=-`（不动）。
 
 ### 3. 拿枪时手变得很细
 
@@ -194,7 +199,7 @@ modkit/skills/gfmod-workflow/scripts/deploy.sh --keep modkit/dev/build/logs modk
 - `GFDIAG hero-scratch shader-missing` / `mod-shader-broken` 不应出现；`res-hit-<角色> … shaders_fixed=N mod_shaders=M` 的 N + M 应等于该预制体的材质数；`shader-load … via=table`（按表从游戏 shader 包取到）；
 - `GFDIAG res-miss` 不应出现带 `owner=example_brawler` 的条目；
 - `GFDIAG hand-anim no-animator` / `inactive` 不应出现；
-- `GFDIAG hero-scratch material-no-maintex` 不应出现；`GFDIAG hero-scratch outline … role=hand width=0.004`（或 `model.json` 写的值）。
+- `GFDIAG hero-scratch material-no-maintex` 不应出现；`GFDIAG mat owner=hero:540 role=hand … missing=0 … outline=0.004x…`（或 `model.json` 写的值），各角色的 `GFDIAG mat` 行 `missing=0`。
 
 游戏启动后会停在公告页，需要用户手动点"确认"进大厅；之后的实机检查（第一人称手、变身动作、选人界面、结算、主界面）交给用户。截图诊断：在 `BepInEx/gfmod/` 下建空文件 `shot`，游戏会定时存图到 `BepInEx/gfmod/shots/`。
 

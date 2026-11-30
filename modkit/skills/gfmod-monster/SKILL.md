@@ -60,6 +60,8 @@ gfmod export monster 2101 -o mymod/assets/grunt     # 2101 = modeldata 里 Model
 
 改 PNG / glb 后 `@monster(..., model="assets/grunt")`；模型号固定 = sid + 10000，`model.json` 的 `motion` 指明骨架、动画、碰撞胶囊沿用哪个原版模型（怪物的 `model.json` 没有 `icon`）。
 格式：[assets/README.md](../../assets/README.md)；表：monster_tables.md「自带模型」。
+自带 Unity 资源包（`model.json` 的 `bundle`）的预制体：材质由加载器统一处理（`ModMaterials`），`bundle.shader` / `materials` / `outline_width` / `material_props` / `effect_textures` / `normalize`
+写法同武器（[assets/README.md「model.json 的 bundle」](../../assets/README.md)，不写 shader 时坏掉的换成模板的主 shader，怪物是 `M1/Character`）。日志 `GFDIAG mat owner=monster:<模型号> role=<预制体> …`。
 
 ## 放进关卡
 

@@ -78,6 +78,37 @@ container 路径有三种写法并存：`res/characters/weapons/1002/1002`（Res
 - `reference/` 内的文件、没被保留的文件不会被复制进产物。
 - 保留下来的网格由 `gfmod build` 转成 `.gfmesh`（路径 = glb 路径换扩展名，`.glb` 不进产物），`client.json` 的 `model.meshes` 为 `{键: "assets/.../x.gfmesh"}`。格式见 `modkit/docs/gfmesh_format.md`。
 
+### model.json 的 bundle（自带的 Unity 资源包）
+
+整个预制体或动画用自己打的资源包（Unity 2018.4.36f1，目标 Windows）时写 `bundle`：
+
+```json
+"bundle": {
+  "file": "g.bundle",
+  "prefabs": {"1002": "my_gun_fpp", "1002_TPP": "my_gun_tpp"},
+  "animations": {"1002_Fire": "my_fire"},
+  "shader": "Lightweight Render Pipeline/M1/TempCharacter",
+  "materials": {"glow": "Lightweight Render Pipeline/M1/Character"},
+  "outline_width": {"1002": 0.004},
+  "material_props": {"*": {"_Glossiness": 0.4}, "glow": {"keywords": {"_EMISSION": true}}},
+  "effect_textures": "game",
+  "normalize": {"shield_off": true}
+}
+```
+
+- `prefabs`：{模板预制体名: 资源包里的预制体名}，整个替换模板的预制体；`animations`：{模板里实际播放的片段名: 资源包里的片段名}。两者至少一个。
+- 材质（只作用于 `prefabs` 里的预制体，加载器 `ModMaterials`，规则与英雄同一份，见 `modkit/docs/hero_from_scratch.md` 第 7 节「材质声明」）：
+  - `shader` / `materials`：目标游戏 shader（包的 / 按材质名），名字必须在游戏 shader 表里（`sdk/gfmod_sdk/data/game_shaders.json`）。不写时 shader 可用的材质保留，
+    坏掉的（工程里的替身没进包、引用断开）换成**模板预制体的主 shader**（武器 1002 是 `M1/TempCharacter`、怪物 2101 是 `M1/Character`）。
+    不再按材质上的名字 `Shader.Find`：替身丢弃后名字读不到，找到的是错误 shader，会显示成粉红。
+  - `outline_width`：数或 {模板预制体名: 数}（世界米，0 = 不画描边）；不写不动材质上的值（原版武器 0.005、怪物 0.005 / 0.015）。
+    同一个包里别的预制体取值不同时，加载器给该预制体的副本克隆材质，共享材质不改。
+  - `material_props`、`effect_textures`、`normalize`：同英雄。属性名按目标 shader 的属性表核对；没写 `shader` 时按两种模板 shader（`M1/Character`、`M1/TempCharacter`）的并集。
+- 加载：`Load` 交出处理好的副本；`CreateGameObject` / `CreateObjectAsync` 直接实例化副本，`CreateObjectAsyncRight` 把副本放进 `gameObjectPool[原路径]`，
+  `LoadAsync` 同步交出副本（这些入口原先按改写后的路径实例化原版模板，资源包预制体会静默变回原版）。缺 shader 的副本标成待修，下次取用时重试。
+- 日志：`GFDIAG mat owner=weapon:<外形号> role=<模板预制体名> shaders=[…] fixed= kept= missing= moved= keywords= render= effects= shield_off= props= outline= cloned= no_maintex=`；
+  细节 `GFDIAG mat shader-missing / shader-load / shader-props / mat-note …`。
+
 ### 网格 glb
 
 - 内容：位置、法线、切线（有则）、UV0/UV1（有则）、顶点色（有则，浮点）、每个子网格一个 primitive（共用同一份顶点属性）、蒙皮（JOINTS_0/WEIGHTS_0、skin、inverseBindMatrices）。没有蒙皮的网格是普通网格节点。

@@ -129,8 +129,7 @@ class Pugilist:
 - 角色：`hand`（技能手，必需）、`teammate`（第三人称，必需）、`body`（组队大厅 / 赛季主页）、`show`（结算 Win / Lose）、`show_home`（主界面）、`selecthome`（选人）。
 - 包条目可选 `"shader": "<shader 名>"`（这个包里所有材质用它）与 `"materials": {"<材质名>": "<shader 名>"}`（个别材质单独指定）；不写就是角色 shader。
   名字只能是游戏 shader 表里的，或本模型注册的 mod 自带 shader（`"shaders": [{"name", "file"}]`，写在包条目或顶层），写错构建失败。两类 shader 见下"材质与 shader"。
-- 包条目可选 `"outline_width": <0–1>`：这个包里材质的描边宽度（世界米，0 = 不画描边）。不写时：技能手（`hand`）的材质由加载器设成原版第一人称的 0.004，
-  其余角色用材质自己的值（替身 / shader 缺省 0.015，与原版第三人称一致）。依据见 `character_shader_interface.md` 第 2 节「描边」。日志 `GFDIAG hero-scratch outline … width= source=`。
+- 包条目可选的材质声明 `outline_width` / `material_props` / `effect_textures` / `normalize`（下面「材质声明」）。
 - 包按顺序登记，后面的包覆盖前面的同名角色；`optional` 的包不存在就跳过（例如不入库、由使用者自己转换的 Y Bot 身体包）。
   `optional` 的包只影响外观，不进 mod 指纹（`ModScanner.Fingerprint`）：联机双方一个有、一个没有也能进同一局。
 - `gfmod build` 把存在的包和图标复制进产物，`client.json` 的英雄项带上整理后的 `model`；并跑离线核对（`modkit/assets/gfassets/herocheck.py`，需要 UnityPy），有错整个构建失败：
@@ -151,7 +150,7 @@ class Pugilist:
 - 其余调用者：`BindObject / OnResListLoadCompleted / SaveAssetBundle` 是找到包之后的回调（纯 mod 路径到不了），`LoadSubSprite(InAtlas) / LoadFontAsset` 是图标 / 字体（`Looks` / `ModIcons`），`EngineLogicLink.L2CLog` 报的是 "Logicdata" / "Mapdata"。
 
 资源包与预制体整局常驻（`DontUnloadUnusedAsset`，挂在 `DontDestroyOnLoad` 的未激活节点下）；`ObjectPoolManager` 按预制体实例号建池，复用正常。
-诊断：`GFDIAG hero-scratch res-roles / res-hit-<角色> / res-<入口>-<角色> / res-missing-… / shader-… / shader-props / material-no-maintex / outline / bundle-failed`、`GFDIAG res-preload tag=… seeded=… dropped=… rewritten=…`、`GFDIAG res-pool path=…`。
+诊断：`GFDIAG hero-scratch res-roles / res-hit-<角色> / res-<入口>-<角色> / res-missing-… / shader-… / shader-props / material-no-maintex / mat-note / bundle-failed`、`GFDIAG mat owner=hero:<号> role=<角色> …`、`GFDIAG res-preload tag=… seeded=… dropped=… rewritten=…`、`GFDIAG res-pool path=…`。
 
 ### 材质与 shader（两类）
 
@@ -185,8 +184,8 @@ class Pugilist:
   - 构建描述的材质可以接 `_EmissionMap` / `_MetallicGlossMap` / `_OcclusionMap` 等，只接存在的。接了会按游戏材质面板的规则打开 `_EMISSION` 等关键字，规则在 `GFModAssets/Assets/Editor/GFModMaterials.cs`。
   - `M1/Character` 没有法线贴图槽，`TempCharacter` 有。
 - 换 shader 只保留新 shader 声明过的属性名。`M1/Character` 的底色是 `_MainTex` × `_Color`（与 Standard、LWRP 4.x Lit 同名）；
-  别的 shader 的同义属性（URP / HDRP Lit 的 `_BaseMap` / `_BaseColor`、导出器常用的 `_Albedo` / `_Diffuse` / `_MainTexture` 等，表在 `CharacterMaterials.PropertyMoves`）
-  在源 shader 随包打进来、运行时还在时，加载器换之前读出、换之后写到对应属性上（`GFDIAG hero-scratch shader-props role= material= moved=_BaseMap->_MainTex,…`）；
+  别的 shader 的同义属性（URP / HDRP Lit 的 `_BaseMap` / `_BaseColor`、导出器常用的 `_Albedo` / `_Diffuse` / `_MainTexture` 等，表在 `sdk/gfmod_sdk/data/material_rules.json`）
+  在源 shader 随包打进来、运行时还在时，加载器换之前读出、换之后写到对应属性上并开对应关键字（`GFDIAG hero-scratch shader-props role= material= moved=_BaseMap->_MainTex,…`）；
   用替身打的包源 shader 已丢弃、读不到，只能在构建时接对槽（Unity 构建入口按同一张表改槽名，`gfmod build` 对 `_MainTex` 为空的材质给提示）。
   换完 `_MainTex` 仍为空的材质记 `GFDIAG hero-scratch material-no-maintex`：游戏里是纯 `_Color` 色，缺省白色。
 - 游戏对主界面 / 组队大厅 / 选人的展示模型不做剪影或高亮处理（IDA：`ShowCurHeroModel` 0x180cc6650、`CreateTeamHero3DModel` 0x1811c56f0 只实例化与设层，
@@ -195,6 +194,46 @@ class Pugilist:
 - 材质用到的贴图必须在同一个包里：落在包外（别的 mod 包、没打进来的依赖）运行时引用是断的、显示成白色，`gfmod build` 报错。
 - 原版各角色共用同一套材质（101 的 `101_Body` 同时用于队友、主界面、选人），大厅 / 主界面没有额外的关键字、渲染队列或 `_Alpha` 要求；
   `_Alpha` 结尾的 SMR 只影响第三人称队友半透明时的分组（第 3.3 节）。
+
+**材质的统一处理（`ModMaterials`，英雄 / 武器 / 怪物 / 地图 / 开火特效共用）**
+
+规则只有一份：`modkit/sdk/gfmod_sdk/data/material_rules.json`。加载器把它编进 dll（`MaterialRules`），SDK 与离线核对直接读；
+Unity 构建入口 `GFModMaterials.cs` 的同义表与贴图槽关键字由测试（`assets/tests/test_hand.py`）核对同值。每个材质依次：
+
+1. 目标 shader（上面的优先级；武器 / 怪物见 `modkit/assets/README.md`「model.json 的 bundle」）。游戏的按表取；取不到的计 missing，副本标成待修，下次取用时重试（间隔 1 秒，`MaterialFixState`）。
+2. 同义属性搬运（源 shader 还在时）并开对应关键字。
+3. 接了贴图的槽开关键字：`_EmissionMap` → `_EMISSION`、`_MetallicGlossMap` / `_SpecGlossMap` → `_METALLICSPECGLOSSMAP`、`_OcclusionMap` → `_OCCLUSIONMAP`、`_BumpMap` → `_NORMALMAP`，只开目标 shader 编进去了的。
+4. 渲染模式：源材质的关键字（`_ALPHATEST_ON`、`_ALPHABLEND_ON` / `_ALPHAPREMULTIPLY_ON` / `_SURFACE_TYPE_TRANSPARENT`）> 换上后读到的 `_Surface` / `_AlphaClip` > 渲染队列（2450–2999 裁剪、≥ 3000 半透明）。
+   半透明写原版队友材质同样的值（`_Surface` 1、`_SrcBlend` 5、`_DstBlend` 10、`_ZWrite` 0、队列 3000）。裁剪：`M1/Scene` 用 alpha test（`_ALPHATEST_ON`、队列 2450）；
+   **角色 shader 没有 alpha test 变体**（`M1/Character` / `TempCharacter` 的关键字表里没有 `_ALPHATEST_ON`，前向 pass 也不读 `_Cutoff`），裁剪退成写深度的半透明并在 `GFDIAG hero-scratch mat-note` 里警告；
+   需要硬裁剪（头发片、睫毛）请注册 mod 自带 shader。名字像头发 / 睫毛而源材质不是裁剪模式的只提示，可在 `material_props` 里写 `"render": "cutout"`。
+   游戏的 `MaterialCtrl.SetOpaque`（隐身结束等）会把角色材质写回不透明，原版半透明材质同样如此。
+5. 效果贴图（`effect_textures`，缺省 `game`）：`_FresnelAniTex` 空着时补原版材质用的 `Res/Effects/Res/materials_change/NoiseCaustic03`（101 / 110 的身体与手臂、2101 怪物都是这张）；
+   护盾 `ShowShield` 只改 `_EnableShield` / `_EdgeColor` / `_FresnelAniRatio`，不写贴图，没有它护盾边缘光是一层平涂。`keep` 不补。
+6. `normalize.shield_off`（缺省 true）：`_EnableShield` 写 0。原版材质全是 0，游戏在护盾时由 `ShowShield` 打开、`HideShield` 关回；材质上非 0 会让整个模型常亮成剪影
+   （前向 pass：颜色 + `_EnableShield` × `_EdgeColor` ×（1 + 边缘），与光照无关）。缺省开，因为没有哪种正常用法需要它在材质上常开。
+7. `material_props`（最后做，以它为准）。
+8. 按角色的取值（描边）：同一个包里别的角色取值不同时，该角色的副本换成克隆的材质（名字带 ` (GFMod <角色>)`）再改，共享材质不动。
+   例如手臂与身体打在同一个包里：技能手的 0.004 只写进技能手的克隆，队友 / 展示模型保持 0.015——远端客户端不加载技能手，两端看到的一样。
+
+日志：`GFDIAG mat owner=hero:<号> role=<角色> shaders=[Characterx3] fixed= kept= missing= moved= keywords= render= effects= shield_off= props= outline=<宽>x<个数> cloned=yes|no no_maintex=`（每个副本一行），
+英雄的细节行照旧是 `GFDIAG hero-scratch shader-load / shader-missing / shader-props / material-no-maintex / mat-note …`，`res-hit-<角色> … shaders_missing= pending=retry attempt=`。
+
+**材质声明**（包条目里写，SDK 校验后写进 `client.json`；武器 / 怪物的 `bundle` 同样支持，角色换成模板预制体名）：
+
+```json
+{"file": "pugilist_custom.bundle", "prefabs": {"hand": "…", "teammate": "…"},
+ "outline_width": {"hand": 0.004, "teammate": 0.015},
+ "material_props": {"*": {"_EnableShield": 0}, "skin": {"_Glossiness": 0.3, "_Color": [1, 1, 1, 1], "keywords": {"_EMISSION": false}, "render": "opaque"}},
+ "effect_textures": "game",
+ "normalize": {"shield_off": true}}
+```
+
+- `outline_width`：数（全部角色）或 {角色: 数}；世界米，0–1，0 = 不画描边。不写：技能手 0.004（原版第一人称，`character_shader_interface.md` 第 2 节「描边」），其余不动材质上的值。
+- `material_props`：键是 `"*"`（这个包的全部材质）或材质名（同键以材质名的为准）；值里数 → Float / Range 属性，`[r, g, b, a]` → Color / Vector 属性，
+  `keywords` 开关关键字，`render` 是 `opaque` / `cutout` / `transparent`。属性名与类型按目标 shader 的属性表（`game_shaders.json`）核对，写错构建失败并给相近的名字；贴图不在这里换。
+  素材里的取值不对（发白、太亮、要关自发光）不用回 Unity 重新打包，在这里改。
+- `effect_textures`：`game`（缺省）/ `keep`。`normalize`：`{"shield_off": true | false}`。
 
 **2. mod 自带 shader（注册类）**
 
