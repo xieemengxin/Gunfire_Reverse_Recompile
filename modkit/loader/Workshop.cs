@@ -20,7 +20,7 @@ public static class Workshop
     public static KeyCode Hotkey = KeyCode.None;
     /// <summary>市场服务器地址（配置 Workshop.ServerUrl；空 = 未配置，市场页给出配置方法）。只允许 https:// 与本机开发的 http://127.0.0.1 / localhost。</summary>
     public static string ServerUrl = "";
-    public static string LoaderVersion = "0.1.0";   // 与 Plugin 的 [BepInPlugin] 版本保持一致（用于 User-Agent 与 min_loader 比较）
+    public static string LoaderVersion = CsharpRules.LoaderVersion;   // 与 Plugin 的 [BepInPlugin] 版本保持一致（用于 User-Agent 与 min_loader 比较）
     static readonly System.Collections.Concurrent.ConcurrentQueue<Action> MainQueue = new();
 
     /// <summary>后台线程把结果交回主线程（Tick 里执行）。</summary>
@@ -31,6 +31,9 @@ public static class Workshop
     /// <summary>本次启动时生效的禁用集（扫描用的就是它）；与 NowDisabled 的差别就是"重启后生效"的变更。</summary>
     public static HashSet<string> StartupDisabled = new(StringComparer.Ordinal);
     public static HashSet<string> NowDisabled = new(StringComparer.Ordinal);
+    /// <summary>确认过的 C# 插件（mods_enabled.json 的 csharp_trusted）：本次启动时的与现在的（确认同样重启后生效）。</summary>
+    public static Dictionary<string, string> StartupTrusted = new(StringComparer.Ordinal);
+    public static Dictionary<string, string> NowTrusted = new(StringComparer.Ordinal);
     public static bool Open { get; private set; }
     public static WorkshopSnapshot Snapshot;
     public static string SelectedId;
@@ -52,6 +55,8 @@ public static class Workshop
         if (warn != null) Plugin.L?.LogWarning("GFDIAG workshop config-warning " + warn);
         StartupDisabled = new HashSet<string>(set, StringComparer.Ordinal);
         NowDisabled = new HashSet<string>(set, StringComparer.Ordinal);
+        StartupTrusted = ModsEnabledConfig.LoadTrusted(stateDir);
+        NowTrusted = new Dictionary<string, string>(StartupTrusted, StringComparer.Ordinal);
         return set;
     }
 
@@ -127,7 +132,7 @@ public static class Workshop
         var lang = Lang();
         IsZh = string.IsNullOrEmpty(lang) || lang.Contains("CN");
         var err = RuntimeError(out _);
-        return WorkshopBuilder.Build(Plugin.Scan, NowDisabled, StartupDisabled, err, lang);
+        return WorkshopBuilder.Build(Plugin.Scan, NowDisabled, StartupDisabled, err, lang, CsharpTrust.Unconfirmed(Plugin.Scan.All, NowTrusted));
     }
 
     public static void Refresh()
@@ -140,7 +145,7 @@ public static class Workshop
     /// <summary>写配置（下次启动才生效）。失败时回滚内存里的集合并返回原因。</summary>
     public static string Apply(HashSet<string> disabled, string why)
     {
-        var err = ModsEnabledConfig.Save(Plugin.StateDir, disabled);
+        var err = ModsEnabledConfig.Save(Plugin.StateDir, disabled, NowTrusted);
         if (err != null)
         {
             Diag($"save-failed reason={err}");
@@ -157,6 +162,30 @@ public static class Workshop
     {
         var next = ModsEnabledConfig.SetEnabled(NowDisabled, id, enable, Plugin.Scan.All);
         Apply(next, $"{(enable ? "enable" : "disable")} {id}");
+    }
+
+    /// <summary>
+    ///     使用者在详情里明确确认"信任并启用这个 mod 的 C# 插件"：按当前程序集哈希记进 csharp_trusted，并启用它（连带依赖）。重启后生效。
+    ///     依赖链上别的带 C# 插件、还没确认的 mod 不会被顺带确认（各自确认）。
+    /// </summary>
+    public static void ConfirmCsharp(string id)
+    {
+        var mod = Plugin.Scan.All.FirstOrDefault(m => m.Id == id);
+        if (mod?.Csharp == null) return;
+        var keep = NowTrusted;
+        NowTrusted = CsharpTrust.Confirm(NowTrusted, mod);
+        var next = ModsEnabledConfig.SetEnabled(NowDisabled, id, true, Plugin.Scan.All);
+        var err = Apply(next, $"csharp-confirm {id} hash={mod.Csharp.Hash.Substring(0, 12)}");
+        if (err != null) NowTrusted = keep;
+        else Diag($"csharp-confirmed id={id} assemblies=[{string.Join(",", mod.Csharp.Assemblies)}]");
+    }
+
+    /// <summary>撤销对 id 的 C# 插件的信任（下次启动不再加载，直到再次确认）。</summary>
+    public static void RevokeCsharp(string id)
+    {
+        var keep = NowTrusted;
+        NowTrusted = CsharpTrust.Revoke(NowTrusted, id);
+        if (Apply(new HashSet<string>(NowDisabled, StringComparer.Ordinal), $"csharp-revoke {id}") != null) NowTrusted = keep;
     }
 
     public static void SetAll(bool enable) => Apply(ModsEnabledConfig.SetAll(enable, Plugin.Scan.All), enable ? "enable-all" : "disable-all");

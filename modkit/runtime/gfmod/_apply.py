@@ -22,6 +22,7 @@ from . import _awaken
 from . import _passive
 from . import _state
 from . import _ui
+from . import _csharp
 
 # 客户端用写死的范围判断一个 ID 是不是武器（WeaponDefine.IsWeapon: 1001 <= id <= 1999），
 # 掉落物模型、武器信息面板都依赖它，所以 mod 武器只能用这个范围里游戏没占用的 ID。
@@ -382,6 +383,7 @@ def begin_round():
     _passive.begin_round()
     _state.begin_round()
     _ui.begin_round()
+    _csharp.begin_round()
     _monster._ai.begin_round()       # 撤掉上一轮登记的怪物 PFAI（本轮的在写表阶段重新登记）
     _movediag.begin_round()
     _bounds.begin_round()            # 上一局的受控位移窗口都已不存在

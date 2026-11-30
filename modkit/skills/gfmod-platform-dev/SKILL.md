@@ -12,7 +12,8 @@ description: 修改 GFMod 平台本身时使用（不是写 mod）——改加�
 | 目录 | 内容 |
 |---|---|
 | `loader/` | BepInEx 插件 `GFMod.Loader`（C#，Il2CppInterop）：扫描 mod、算指纹、补客户端表、拦资源、表现；`build.sh` 打成 `out/plugins/GFMod.Loader`（dll + `bootstrap.b64` + 运行时 pyc） |
-| `loader.tests/` | 加载器的离线测试（`dotnet run`）：纯逻辑测试 + 静态检查 `StrippedCheck`、`InitSafetyTests` |
+| `api/` | `GFMod.Api`：mod 的 C# 插件引用的公共接口（只有接口与特性），随加载器放进 `out/plugins/GFMod.Loader/`；只做向后兼容的新增（docs/csharp_plugins.md） |
+| `loader.tests/` | 加载器的离线测试（`dotnet run`）：纯逻辑测试 + 静态检查 `StrippedCheck`、`InitSafetyTests`；`plugins/` 是 C# 插件测试用的小程序集；`dotnet run -- stripped <dll>` 检查任意插件 dll |
 | `runtime/` | 游戏解释器里运行的 Python 包 `gfmod`（`bootstrap.py` 引导）；`tests/` 用假游戏（`fakegame/`）测 |
 | `sdk/` | `gfmod` 命令（`gfmod_sdk/cli.py`）：new / build / install / export / build-map / run / install-devtools / game-ids / pack / market-* / skills；`tests/` |
 | `devconsole/` | 开发控制台插件 `GFMod.DevConsole`（进程内 recompiler）；`hosttest/` 宿主验证 |
@@ -40,6 +41,9 @@ description: 修改 GFMod 平台本身时使用（不是写 mod）——改加�
 10. 逻辑层是权威：客户端只做表现与本机输入，两层同一公式的东西（技能参数修正、霰弹散布…）两边各有测试用同一组数。
 11. 修问题找统一模型或可验证机制，不做针对个例的特判；结论要有依据（反编译源码 `文件:行`、IDA 地址），写进对应的 `modkit/docs/*.md`。
 12. 游戏会把客户端报错上传官方（日志里 `upload error info success!!`）：不要让平台在正常流程里刷异常。
+13. **mod 的 C# 插件**（`loader/CSharpPlugins*.cs`）：不改 BepInEx；每个 mod 一个**不可回收**的加载上下文（可回收的上下文不能封送委托，`ClassInjector` 与 Il2CppInterop 的原生补丁都要封送）；
+    插件的 `OnLoad` 在 `Plugin.Load` 里调——同样受"初始化期不碰游戏表"约束，读表的事放 `GameReady`；插件加载失败按全有或全无回滚；`GFMod.Api` 是对外接口，只加不改。
+    加载器版本 `CsharpRules.LoaderVersion`（= `[BepInPlugin]` 版本 = `Workshop.LoaderVersion`）；保留程序集名两处同值（`CsharpRules` / SDK `csharp.RESERVED_*`，测试核对）。
 
 ## 已知的坑（实机踩过；每条的判据在日志里）
 
@@ -59,7 +63,7 @@ python3 -m pytest modkit/runtime/tests -q
 python3 -m pytest modkit/maps/tests -q ; python3 -m pytest modkit/assets/tests -q      # pytest 要分目录跑（各有 conftest）
 python3 tools/m1logic_compile_custom_pyc.py --src modkit/runtime/gfmod --out /tmp/pyc --quiet   # 末行 failed=0
 modkit/loader/build.sh                       # 含 0 Error(s)
-(cd modkit/loader.tests && dotnet run)       # 末行 ALL PASSED
+(cd modkit/loader.tests && dotnet run)       # 末行 ALL PASSED（含 C# 插件的加载 / 卸载测试，先构建 loader.tests/plugins/ 下的测试插件）
 modkit/skills/gfmod-platform-dev/scripts/verify_all.sh     # 上面这些 + skills 游戏脚本的 3.6 编译 + 全部示例 gfmod build（输出到临时目录）
 ```
 

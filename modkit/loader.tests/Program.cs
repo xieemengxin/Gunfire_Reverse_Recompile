@@ -5,6 +5,12 @@ using System.IO;
 using System.Linq;
 using GFMod.Loader;
 
+// 给 mod 的 C# 插件用的被裁剪方法检查：dotnet run -- stripped <插件 dll>...（docs/csharp_plugins.md「被裁剪的方法」；gfmod csharp-check 调它）
+if (args.Length > 0 && args[0] == "stripped")
+{
+    Environment.Exit(StrippedCheck.CheckPlugins(args.Skip(1).ToArray()));
+}
+
 var failures = 0;
 void Check(string name, bool ok, string detail = "")
 {
@@ -1345,6 +1351,7 @@ failures += MonsterSkillTests.Run(NewRoot);
 failures += CrosshairTests.Run(NewRoot);
 failures += ChargeTimelineTests.Run();
 failures += UiTests.Run();
+failures += CsharpTests.Run(NewRoot);
 
 // ---- 结算页：结束在 mod 幕时的文字（ActLayers.SettleText）----
 {

@@ -109,11 +109,17 @@ def fingerprint(mod_dir, mod_id, version, client):
     return hashlib.sha256(("\n".join(lines) + "\n").encode("utf-8")).hexdigest()
 
 
+def csharp_dll(rel):
+    """市场唯一放行的可执行文件：mod 的 C# 插件 csharp/<文件>.dll（只在这个目录，不能有子目录；与 MarketRules.CsharpDll 同一规则）。"""
+    parts = rel.split("/")
+    return len(parts) == 2 and parts[0] == "csharp" and parts[1].lower().endswith(".dll") and len(parts[1]) > 4
+
+
 def _check_files(mod_dir):
     bad = []
     for rel, _ in mod_files(mod_dir):
         ext = os.path.splitext(rel)[1].lower()
-        if ext not in ALLOWED_EXT:
+        if ext not in ALLOWED_EXT and not csharp_dll(rel):
             bad.append(rel)
     if bad:
         raise BuildError("构建产物里有市场不允许的文件类型（只允许 %s）: %s" % (" ".join(sorted(ALLOWED_EXT)), ", ".join(bad[:10])))
@@ -159,12 +165,19 @@ def pack(mod_dir, out_dir, now=None):
     with open(zpath, "wb") as f:
         f.write(data)
     declares = declares_of(client)
+    has_csharp = any(csharp_dll(rel) for rel, _ in mod_files(mod_dir))
+    min_loader = meta.get("min_loader") or DEFAULT_MIN_LOADER
+    if has_csharp:
+        cs_min = (meta.get("csharp") or {}).get("min_loader") or "0.2.0"
+        if _version_key(cs_min) > _version_key(min_loader):
+            min_loader = cs_min                    # 含 C# 插件的 mod 需要支持插件的加载器
     version = {
         "version": ver,
         "download": "files/%s/%s/%s-%s.zip" % (mid, ver, mid, ver),
         "size": len(data),
         "sha256": hashlib.sha256(data).hexdigest(),
-        "min_loader": meta.get("min_loader") or DEFAULT_MIN_LOADER,
+        "min_loader": min_loader,
+        "has_csharp": has_csharp,                  # 安装前客户端要求使用者确认（可执行代码），装好后启用前还要再确认
         "game_versions": list(meta.get("game_versions") or []),
         "requires": [{"id": r} if isinstance(r, str) else r for r in meta.get("requires") or []],
         "declares": declares,

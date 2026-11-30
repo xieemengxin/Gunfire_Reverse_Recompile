@@ -128,6 +128,7 @@ def install_game_hooks():
     _bounds.install()
     _category.install()
     _ui.install()
+    _csharp.install()
     wrap('cl_interface', 'CreateLogicGame')(_on_create)
     wrap('cl_interface', 'ReleaseLogicGame')(_on_release)
     reinstall()
@@ -145,3 +146,4 @@ from . import _movediag  # noqa: E402
 from . import _bounds  # noqa: E402
 from . import _category  # noqa: E402
 from . import _ui  # noqa: E402
+from . import _csharp  # noqa: E402

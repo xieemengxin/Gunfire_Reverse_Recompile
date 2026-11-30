@@ -1,0 +1,20 @@
+{
+  "id": "example_csharp",
+  "name": {
+    "SimpleCN": "示例：C# 插件与环绕弹",
+    "English": "Example: C# plugin & orbiting shots"
+  },
+  "version": "0.1.0",
+  "author": "GFMod",
+  "description": {
+    "SimpleCN": "演示 mod 自带的 C# 插件：插件实现一个自定义节点（环绕弹：绕身旋转后朝准星飞出，碰敌上报命中，逻辑层核对后结算），一把用它的模板武器；另有注入的 MonoBehaviour、平台托管组件、Harmony 特性补丁、配置项与逻辑层消息。",
+    "English": "Shows a mod-supplied C# plugin: a custom node (orbiting shots that circle you, then fly at the crosshair; hits are reported and checked by the logic layer), a template weapon using it, plus an injected MonoBehaviour, a platform-managed behaviour, a Harmony patch class, config entries and logic messages."
+  },
+  "homepage": "",
+  "requires": [],
+  "csharp": {
+    "assemblies": ["ExampleCsharp.dll"],
+    "nodes": ["orbit_shot"],
+    "min_loader": "0.2.0"
+  }
+}

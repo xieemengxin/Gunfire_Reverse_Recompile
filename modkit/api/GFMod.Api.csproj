@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- mod 的 C# 插件编译时引用的公共接口（docs/csharp_plugins.md）。随加载器分发（out/plugins/GFMod.Loader/GFMod.Api.dll），版本号见 ApiInfo.Version。 -->
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <AssemblyName>GFMod.Api</AssemblyName>
+    <RootNamespace>GFMod.Api</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>CS1591</NoWarn>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <Version>1.0.0</Version>
+    <Core>../dev/dist/BepInEx-Unity.IL2CPP-win-x64/BepInEx/core</Core>
+    <Interop>../dev/interop</Interop>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="$(Core)/BepInEx.Core.dll" Private="false" />
+    <Reference Include="$(Core)/0Harmony.dll" Private="false" />
+    <Reference Include="$(Core)/Il2CppInterop.Runtime.dll" Private="false" />
+    <Reference Include="$(Interop)/Il2Cppmscorlib.dll" Private="false" />
+    <Reference Include="$(Interop)/UnityEngine.CoreModule.dll" Private="false" />
+    <Reference Include="$(Interop)/UnityEngine.AssetBundleModule.dll" Private="false" />
+    <Reference Include="$(Interop)/UnityEngine.PhysicsModule.dll" Private="false" />
+  </ItemGroup>
+</Project>

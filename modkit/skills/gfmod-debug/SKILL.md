@@ -65,7 +65,8 @@ python3 modkit/skills/gfmod-debug/scripts/grep_diag.py LogOutput.log -k skill -k
 | 资源 | `GFDIAG res-miss / res-error / res-preload / res-pool`、`integrity-warning suppressed` | [workshop_ui.md](../../docs/workshop_ui.md)「"检测到资源缺失！"提示的来源」 |
 | 自定义幕（结算显示） | `GFDIAG act-settle label / schedule / label=missing`（替换了什么、来源） | [act_tables.md](../../docs/act_tables.md)「结算界面显示 mod 幕名」 |
 | mod 自定义界面 | `GFDIAG ui …`（客户端 `defs / open / close why= / send / layout-mismatch / render-error / sprite-unknown / buffered`；逻辑层 `register / open / event / event-stale / logic-error`） | [mod_ui.md](../../docs/mod_ui.md)「诊断」 |
-| 创意工坊 | `GFDIAG workshop …` | [workshop_ui.md](../../docs/workshop_ui.md)「诊断」 |
+| 创意工坊 | `GFDIAG workshop …`（含 `csharp-confirmed`） | [workshop_ui.md](../../docs/workshop_ui.md)「诊断」 |
+| C# 插件 | `GFDIAG csharp …`：`mod-loaded / mod-failed / plugin-loaded / patch / PATCHFAIL … （mod … 插件 …）/ inject / bepinplugin / error … where= / event … / send / recv / node-start / node-end why= / node-missing / unloaded / reload`；逻辑层 `GFDIAG csharp hit … dealt= / hit-stale / hit-cap / hit-reject / msg-nohandler / logic-error` | [csharp_plugins.md](../../docs/csharp_plugins.md) §10、§13 |
 | 开发控制台 | `console: <名字> ok|error`（runtime.log） | [dev_console.md](../../docs/dev_console.md)「实机判据」 |
 
 ## 标记文件（建在 `BepInEx/gfmod/` 下，空文件即可）
@@ -73,6 +74,7 @@ python3 modkit/skills/gfmod-debug/scripts/grep_diag.py LogOutput.log -k skill -k
 - `shot`：游戏定时截图到 `BepInEx/gfmod/shots/`——界面问题先自己看图（用完删掉）。
 - `survey_ids`：导出客户端全部表的 ID 占用（`client_ids.json`）。
 - `dev_console`：开启开发控制台（重启游戏后生效）。
+- `csharp_reload`：每行一个 mod id（`*` = 全部）：停用并重新加载这些 mod 的 C# 插件，结果写 `csharp_reload.result`（`gfmod csharp-reload` 用它；注入过 il2cpp 类型的会被拒绝）。
 
 ## 开发控制台脚本
 

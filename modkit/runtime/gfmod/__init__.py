@@ -19,13 +19,14 @@ from . import _mode
 from . import _wdamage          # 节点伤害按主武器输出（声明式 damage）；导入时登记形态的进入 / 退出通知（变身时定下主武器）
 from . import _resource
 from . import ui          # mod 自定义界面（from gfmod import ui）
+from . import csharp      # 与本 mod 的 C# 插件通信（from gfmod import csharp）
 from . import _fx as fx
 from ._hooks import on_game_end, on_game_start, wrap
 from ._skill import W
 from ._effect import A, every, on
 
 __all__ = ['weapon', 'patch_weapon', 'attack', 'skill', 'mode', 'hero', 'awaken', 'grade', 'awaken_level', 'mode_of', 'resource_value', 'resource_add', 'node', 'fx', 'charge', 'monster', 'level', 'act', 'game_map', 'on_game_start', 'on_game_end', 'wrap',
-           'passive', 'state', 'on', 'every', 'A', 'grant', 'revoke', 'ui']
+           'passive', 'state', 'on', 'every', 'A', 'grant', 'revoke', 'ui', 'csharp']
 __all__ += ['W']        # 武器技能的节点参数绑定到武器属性（gfmod.W，docs/weapon_fire.md）
 
 

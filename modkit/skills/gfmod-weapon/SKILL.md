@@ -48,6 +48,8 @@ class RicochetCannon:
 - 武器技能**不能**写 `key / cooldown / hold / charge_time / charges / interval / cost / aim / blocking / cancel_by / hold_move_scale / icon`；不能放进英雄的按键 / 形态 / 额外技能。
 - 原语：`RayCast`（`speed` < 500 有飞行时间，`visual` / `trail`；`pellets` / `spread` / `falloff` 霰弹）、`Projectile`（抛射 / 反弹 / 引信）、`DirectPos`（`explosion`）、`Charge`、`Beam`；
   `per_trajectory = True` 按武器弹丸数（`Trajectory`，300 = 三发）建多条节点链。英雄技能的原语与参数表在 [skill_from_scratch.md「节点原语与参数」](../../docs/skill_from_scratch.md)。
+- **自定义节点** `node.Custom("名字", **参数)`：原版特殊武器那种专用的客户端行为，由本 mod 的 C# 插件实现（载体 Timer，两层同号；客户端插件上报命中，逻辑层按 `max_hits / max_range / hit_radius / per_victim` 核对后调 `Hit`）。
+  名字登记在 `mod.json` 的 `csharp.nodes`。示例 `modkit/examples/example_csharp`（环绕弹，`kind="shoot"`）；写法见 `gfmod-csharp`。
 - `W("属性", scale=1, add=0, default=None)`：节点参数绑到武器属性，两层同一公式。`W("ShotDamage") / W("DPS") / W("Att")` 只能写在 `damage` 里。
 - 伤害：回调里 `fx.weapon_damage(skill, pct, explosion)`，或节点声明 `damage="weapon"`（武器伤害：武器向铭刻 / 秘卷生效、能打碎秘境门）/ `"skill"`，
   或声明式 `damage={"kind": "weapon", "base": "dps", "scale": 0.7}`（见 skill_from_scratch.md「按主武器的输出定量」）。

@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- mymod 的 C# 插件（docs/csharp_plugins.md）。dotnet build 的产物直接输出到 mod 的 csharp/（gfmod build 再把它复制进构建产物）。
+       引用程序集由 gfmod sdk-refs <目录> 在你自己的机器上生成（interop 是从你本机的游戏生成的，不要分发）；
+       位置用 -p:GFModRefs=<目录> 或环境变量 GFMOD_REFS 指定，缺省 ../../gfmod-refs。 -->
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <AssemblyName>MymodPlugin</AssemblyName>
+    <RootNamespace>MymodPlugin</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <OutputPath>../csharp/</OutputPath>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <DebugType>none</DebugType>
+    <GFModRefs Condition="'$(GFModRefs)' == '' and '$(GFMOD_REFS)' != ''">$(GFMOD_REFS)</GFModRefs>
+    <GFModRefs Condition="'$(GFModRefs)' == ''">$(MSBuildProjectDirectory)/../../gfmod-refs</GFModRefs>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- 平台提供的程序集：Private=false（不复制进 csharp/，加载器拒绝与平台同名的程序集） -->
+    <Reference Include="$(GFModRefs)/GFMod.Api.dll" Private="false" />
+    <Reference Include="$(GFModRefs)/core/BepInEx.Core.dll" Private="false" />
+    <Reference Include="$(GFModRefs)/core/BepInEx.Unity.IL2CPP.dll" Private="false" />
+    <Reference Include="$(GFModRefs)/core/Il2CppInterop.Runtime.dll" Private="false" />
+    <Reference Include="$(GFModRefs)/core/0Harmony.dll" Private="false" />
+    <Reference Include="$(GFModRefs)/interop/Il2Cppmscorlib.dll" Private="false" />
+    <Reference Include="$(GFModRefs)/interop/UnityEngine.CoreModule.dll" Private="false" />
+    <Reference Include="$(GFModRefs)/interop/UnityEngine.PhysicsModule.dll" Private="false" />
+    <Reference Include="$(GFModRefs)/interop/UnityEngine.AssetBundleModule.dll" Private="false" />
+    <Reference Include="$(GFModRefs)/interop/Assembly-CSharp.dll" Private="false" />
+  </ItemGroup>
+</Project>

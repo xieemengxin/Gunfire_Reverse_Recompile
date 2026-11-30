@@ -10,6 +10,7 @@ from . import mesh
 from . import game_ids
 from . import monster_anims
 from . import modmeta
+from . import csharp
 from . import effects
 from . import shaders as SH
 from . import skillspec as S
@@ -354,6 +355,13 @@ def _weapon_client(d):
     return row
 
 
+def _custom_name(decls, sid, index):
+    for d in decls:
+        if d["kind"] == "skill" and d["sid"] == sid:
+            return d["nodes"][index]["custom"]
+    raise KeyError(sid)
+
+
 def _skill_client(d):
     """client.json 的技能行（节点图、按键、冷却、图标）。武器技能多 kind / per_trajectory / bullet_use；英雄技能的行与以前相同。"""
     row = {"sid": d["sid"], "key": d["key"], "name": d["name"], "desc": d["desc"], "icon": d["icon"], "cooldown": d["cooldown"],
@@ -362,8 +370,8 @@ def _skill_client(d):
            **({"aim": d["aim"]} if d["aim"] else {}),
            "blocking": d["blocking"], "cancel_by": d["cancel_by"], "hold_move_scale": d["hold_move_scale"],
            "forbid_rule": d["forbid_rule"], "show": d["show"],
-           "nodes": [{"index": n["index"], "name": n["name"], "kind": n["kind"], "params": S.client_node_params(n["params"]), "charge": n["charge"],
-                      "show": n["show"]}
+           "nodes": [dict({"index": n["index"], "name": n["name"], "kind": n["kind"], "params": S.client_node_params(n["params"]), "charge": n["charge"],
+                           "show": n["show"]}, **({"args": n["args"]} if n["kind"] == "Custom" else {}))
                      for n in d["nodes"]]}
     if d.get("skill_kind", "active") != "active":
         row["kind"] = d["skill_kind"]
@@ -1567,8 +1575,14 @@ def build(src_dir, out_dir, compile_file=None, hero_check=_default_hero_check, s
     assets = sorted(set(assets) | set(ui_assets))
     _check_hand_states(decls)
     _check_monster_anims(decls)          # 要在 _collect_models 之后：声明了 model 的骨架怪物按 model 的 motion 取词表
+    cs_spec = csharp.check(meta, src_dir)                  # C# 插件：mod.json 的 csharp 段、csharp/*.dll（程序集名、与平台同名的拒绝）
+    csharp.check_custom_nodes(mid, cs_spec, decls)         # node.Custom 的名字都要登记在 csharp.nodes
+    if cs_spec:
+        assets = sorted(set(assets) | set("%s/%s" % (csharp.DIR, a) for a in cs_spec["assemblies"]))
     map_products = _build_maps(src_dir, decls)
     final_meta = dict(meta)
+    if cs_spec:
+        final_meta["csharp"] = {"assemblies": cs_spec["assemblies"], "nodes": cs_spec["nodes"], "min_loader": cs_spec["min_loader"]}
     final_meta["modules"] = modules
     final_meta["gfmod"] = 1
     client = {
@@ -1595,6 +1609,11 @@ def build(src_dir, out_dir, compile_file=None, hero_check=_default_hero_check, s
     heroes = [_hero_client(d) for d in sorted((d for d in decls if d["kind"] == "hero"), key=lambda d: d["sid"])]
     # 客户端那一半：节点图（种类、固定参数、蓄力区间、表现）、按键、冷却、图标。逻辑层回调（Hit 等）不进 client.json
     skills = [_skill_client(d) for d in sorted((d for d in decls if d["kind"] == "skill"), key=lambda d: d["sid"])]
+    for row in skills:
+        for n in row["nodes"]:
+            if n["kind"] == "Custom":
+                n["params"] = dict(n["params"], custom="%s:%s" % (mid, _custom_name(decls, row["sid"], n["index"])))   # 加载器按全名找插件注册的节点
+
     if skills:                             # 没有 @skill 的 mod 的 client.json 保持不变
         client["skills"] = skills
     modes = [dict({"id": d["sid"], "enter": d["enter"], "exit_key": d["exit_key"], "keys": d["keys"], "forbid": d["forbid"], "show": d["show"]},

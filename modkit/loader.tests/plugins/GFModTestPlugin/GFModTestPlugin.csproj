@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- loader.tests 用的测试插件（不是示例）：在宿主进程里跑 加载 -> OnLoad -> 卸载。行为由 mod 目录里的 behavior.txt 决定。 -->
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <Core>../../../dev/dist/BepInEx-Unity.IL2CPP-win-x64/BepInEx/core</Core>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../api/GFMod.Api.csproj" Private="false" />
+    <Reference Include="$(Core)/0Harmony.dll" Private="false" />
+    <Reference Include="$(Core)/BepInEx.Core.dll" Private="false" />
+  </ItemGroup>
+</Project>

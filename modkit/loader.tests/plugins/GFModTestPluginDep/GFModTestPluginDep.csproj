@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- loader.tests：依赖另一个 mod（csplug）的插件程序集的测试插件，mod id "csdep"。 -->
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../api/GFMod.Api.csproj" Private="false" />
+    <ProjectReference Include="../GFModTestPlugin/GFModTestPlugin.csproj" Private="false" />
+  </ItemGroup>
+</Project>

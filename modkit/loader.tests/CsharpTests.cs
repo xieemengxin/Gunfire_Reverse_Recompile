@@ -1,0 +1,341 @@
+// mod 的 C# 插件（CSharpPlugins.cs）的离线测试：mod.json 的 csharp 段、与平台同名的程序集、指纹含程序集、信任（首次启用确认）、
+// 创意工坊的状态 / 依赖传播、市场白名单，以及用测试插件程序集（plugins/）在宿主进程里跑 加载 -> OnLoad -> 卸载（补丁已撤销、清理已执行、节点已注销）、
+// 失败回滚（全有或全无）、按 mod 依赖解析程序集、注入过类型的不能重载。宿主进程里不能真的打 Harmony 补丁（arm64 / .NET 10 上 MonoMod 不可用），
+// 补丁的安装 / 撤销经假平台记录（真实现就是 harmony.CreateClassProcessor(t).Patch() / UnpatchSelf()）。
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Text.Json;
+using BepInEx.Configuration;
+using GFMod.Api;
+using GFMod.Loader;
+using HarmonyLib;
+
+static class CsharpTests
+{
+    sealed class FakePlatform : IPluginPlatform
+    {
+        public readonly List<string> Lines = new();
+        public readonly List<string> Patched = new();
+        public readonly List<string> Unpatched = new();
+        public readonly HashSet<Type> Injected = new();
+        public int ServicesTorn;
+
+        public void Log(PluginLogLevel level, string text) => Lines.Add($"{level}: {text}");
+
+        public Harmony CreateHarmony(string id) => throw new NotSupportedException("宿主进程里建不了 Harmony（MonoMod 不支持 arm64 / .NET 10）");
+
+        public string PatchClass(PluginContext ctx, Type patchClass)
+        {
+            if (patchClass.Name.Contains("Fail")) return "Ambiguous match (fake)";
+            Patched.Add($"{ctx.HarmonyId}:{patchClass.Name}");
+            return null;
+        }
+
+        public void Unpatch(PluginContext ctx) => Unpatched.Add(ctx.HarmonyId);
+        public void RegisterIl2CppType(Type type) => Injected.Add(type);
+        public bool IsInjected(Type type) => Injected.Contains(type);
+        public ConfigFile OpenConfig(string modId, string pluginId) => null;
+        public IPluginServices CreateServices(PluginContext ctx) => new FakeServices(this);
+
+        public bool Has(string s) => Lines.Any(l => l.Contains(s));
+    }
+
+    sealed class FakeEvents : IGameEvents
+    {
+        public event Action GameReady;
+        public event Action Lobby;
+        public event Action WarStarted;
+        public event Action<int> LevelStarted;
+        public event Action<string> WarEnded;
+        public event Action<float> Update;
+        public int Subscribers => (GameReady?.GetInvocationList().Length ?? 0);
+        public void Clear() { GameReady = null; Lobby = null; WarStarted = null; LevelStarted = null; WarEnded = null; Update = null; }
+    }
+
+    sealed class FakeLogic : ILogicChannel
+    {
+        public readonly Dictionary<string, Action<LogicMessage>> Handlers = new();
+        public bool Send(string channel, string json) => false;
+        public void On(string channel, Action<LogicMessage> handler) => Handlers[channel] = handler;
+    }
+
+    sealed class FakeServices : IPluginServices
+    {
+        readonly FakePlatform p;
+        public FakeServices(FakePlatform p) => this.p = p;
+        public readonly FakeEvents Ev = new();
+        public readonly FakeLogic Lg = new();
+        public IManagedObjects Objects => null;
+        public IGameEvents Events => Ev;
+        public IModAssets Assets => null;
+        public ILogicChannel Logic => Lg;
+        public void Teardown() { Ev.Clear(); Lg.Handlers.Clear(); p.ServicesTorn++; }
+    }
+
+    static string PluginDll(string name)
+    {
+        var dir = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../plugins", name, "bin"));
+        var hits = Directory.Exists(dir) ? Directory.GetFiles(dir, name + ".dll", SearchOption.AllDirectories) : Array.Empty<string>();
+        return hits.OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault();
+    }
+
+    public static int Run(Func<string> newRoot)
+    {
+        var failures = 0;
+        void Check(string name, bool ok, string detail = "")
+        {
+            Console.WriteLine($"{(ok ? "ok  " : "FAIL")} C# 插件：{name} {(ok ? "" : detail)}");
+            if (!ok) failures++;
+        }
+
+        var plug = PluginDll("GFModTestPlugin");
+        var dep = PluginDll("GFModTestPluginDep");
+        var bad = PluginDll("GFModTestPluginBad");
+        if (plug == null || dep == null || bad == null)
+        {
+            Check("测试插件程序集已构建（plugins/*/bin）", false, $"{plug} {dep} {bad}");
+            return failures;
+        }
+
+        string Mod(string root, string id, string dll, string requires = "", string nodes = "\"orbit\"", string behavior = null, string extraJson = "", string fileName = null)
+        {
+            var d = Path.Combine(root, id);
+            Directory.CreateDirectory(Path.Combine(d, "csharp"));
+            var file = fileName ?? Path.GetFileName(dll);
+            if (dll != null) File.Copy(dll, Path.Combine(d, "csharp", file), true);
+            File.WriteAllText(Path.Combine(d, "mod.json"),
+                $"{{\"id\":\"{id}\",\"version\":\"1.0\",\"requires\":[{requires}],\"modules\":[],\"csharp\":{{\"assemblies\":[\"{file}\"],\"nodes\":[{nodes}]{extraJson}}}}}");
+            File.WriteAllText(Path.Combine(d, "client.json"), "{\"weapons\":[]}");
+            if (behavior != null) File.WriteAllText(Path.Combine(d, "behavior.txt"), behavior);
+            return d;
+        }
+
+        ModInfo Read(string dir) => ModScanner.Scan(Path.GetDirectoryName(dir), null, new Dictionary<string, string>()).All.First(m => m.Dir == dir);
+
+        // ---- mod.json 的 csharp 段 ----
+        {
+            var root = newRoot();
+            var d = Mod(root, "csplug", plug);
+            var m = Read(d);
+            Check("读 csharp 段（程序集名 / 节点 / 哈希）", m.Csharp != null && m.Csharp.Assemblies.SequenceEqual(new[] { "GFModTestPlugin.dll" }) &&
+                  m.Csharp.AssemblyNames["GFModTestPlugin.dll"] == "GFModTestPlugin" && m.Csharp.Nodes.SequenceEqual(new[] { "orbit" }) && m.Csharp.Hash.Length == 64);
+        }
+        {
+            var root = newRoot();
+            Mod(root, "csplug", plug, fileName: "GFMod.Api.dll");
+            var r = ModScanner.Scan(root);
+            Check("拒绝与平台同名的程序集（文件名与程序集名不一致先报）", !r.Ok && r.Error.Contains("GFMod.Api.dll"), r.Error);
+            Check("平台保留名：GFMod.* / 0Harmony / BepInEx* / Il2Cpp* / UnityEngine* / Assembly-CSharp", CsharpRules.Reserved("GFMod.Api") != null && CsharpRules.Reserved("0Harmony") != null &&
+                  CsharpRules.Reserved("BepInEx.Core") != null && CsharpRules.Reserved("Il2Cppmscorlib") != null && CsharpRules.Reserved("UnityEngine.CoreModule") != null &&
+                  CsharpRules.Reserved("Assembly-CSharp") != null && CsharpRules.Reserved("System.Text.Json") != null && CsharpRules.Reserved("GFModTestPlugin") == null &&
+                  CsharpRules.Reserved("Orbit", new HashSet<string>(new[] { "Orbit" })) != null);
+        }
+        {
+            var root = newRoot();
+            var d = Mod(root, "csplug", plug);
+            File.WriteAllText(Path.Combine(d, "csharp", "Extra.dll"), "x");
+            var r = ModScanner.Scan(root);
+            Check("csharp/ 下没登记的文件 -> 整套不启用", !r.Ok && r.Error.Contains("Extra.dll"), r.Error);
+        }
+        {
+            var root = newRoot();
+            var d = Path.Combine(root, "plain");
+            Directory.CreateDirectory(Path.Combine(d, "csharp"));
+            File.Copy(plug, Path.Combine(d, "csharp", "GFModTestPlugin.dll"));
+            File.WriteAllText(Path.Combine(d, "mod.json"), "{\"id\":\"plain\",\"version\":\"1.0\"}");
+            var r = ModScanner.Scan(root);
+            Check("带了 csharp/*.dll 却没有 csharp 段 -> 报错", !r.Ok && r.Error.Contains("csharp 段"), r.Error);
+        }
+        {
+            var root = newRoot();
+            Mod(root, "csplug", plug, extraJson: ",\"min_loader\":\"9.0\"");
+            var hash = ModScanner.Scan(root).All[0].Csharp.Hash;
+            var r = ModScanner.Scan(root, null, new Dictionary<string, string> { ["csplug"] = hash });
+            Check("min_loader 高于加载器 -> 整套不启用", !r.Ok && r.Error.Contains("9.0"), r.Error);
+            var root2 = newRoot();
+            Mod(root2, "csplug", plug);
+            Mod(root2, "other", plug);
+            var tr = new Dictionary<string, string>();
+            foreach (var m in ModScanner.Scan(root2).All) tr[m.Id] = m.Csharp.Hash;
+            var r2 = ModScanner.Scan(root2, null, tr);
+            Check("两个 mod 带同名程序集 -> 冲突", !r2.Ok && r2.Error.Contains("GFModTestPlugin") && r2.Error.Contains("冲突"), r2.Error);
+        }
+
+        // ---- 指纹、信任、创意工坊状态 ----
+        {
+            var r1 = newRoot(); var d1 = Mod(r1, "csplug", plug);
+            var r2 = newRoot(); var d2 = Mod(r2, "csplug", plug);
+            var bytes = File.ReadAllBytes(Path.Combine(d2, "csharp", "GFModTestPlugin.dll"));
+            bytes[bytes.Length - 1] ^= 0x5a;
+            File.WriteAllBytes(Path.Combine(d2, "csharp", "GFModTestPlugin.dll"), bytes);
+            var m1 = ModScanner.Scan(r1).All[0];
+            var m2 = ModScanner.Scan(r2).All[0];
+            Check("指纹含程序集内容（联机双方的 dll 必须一致）", ModScanner.Fingerprint(new[] { m1 }) != ModScanner.Fingerprint(new[] { m2 }));
+            Check("程序集一变，信任哈希就变（要重新确认）", m1.Csharp.Hash != m2.Csharp.Hash);
+            var none = ModScanner.Scan(r1, null, new Dictionary<string, string>());
+            Check("未确认的 C# mod 不加载（状态 C# 插件待确认）", none.Ok && none.Mods.Count == 0 && none.Unconfirmed.Contains("csplug"));
+            var ok = ModScanner.Scan(r1, null, new Dictionary<string, string> { ["csplug"] = m1.Csharp.Hash });
+            Check("确认过（哈希相同）才加载", ok.Ok && ok.Mods.Count == 1);
+            var stale = ModScanner.Scan(r1, null, new Dictionary<string, string> { ["csplug"] = m2.Csharp.Hash });
+            Check("确认之后程序集变了 -> 重新待确认", stale.Mods.Count == 0 && stale.Unconfirmed.Contains("csplug"));
+            var snap = WorkshopBuilder.Build(none, new HashSet<string>(), new HashSet<string>(), null, "");
+            var e = snap.Entries.First(x => x.Id == "csplug");
+            Check("创意工坊：状态 CsharpUnconfirmed、勾选仍是启用、给出原因", e.Status == ModStatus.CsharpUnconfirmed && e.UserEnabled && e.Message.Contains("C#"), $"{e.Status} {e.Message}");
+            var trusted = CsharpTrust.Confirm(new Dictionary<string, string>(), m1);
+            var after = WorkshopBuilder.Build(none, new HashSet<string>(), new HashSet<string>(), null, "", CsharpTrust.Unconfirmed(none.All, trusted));
+            var e2 = after.Entries.First(x => x.Id == "csplug");
+            Check("确认后：重启后启用（待生效变更）", e2.Status == ModStatus.Enabled && e2.PendingChange && e2.PendingWillLoad, $"{e2.Status} {e2.PendingChange}");
+            Check("撤销信任", !CsharpTrust.Revoke(trusted, "csplug").ContainsKey("csplug"));
+        }
+        {
+            // 依赖了未确认的 C# mod：依赖被禁用
+            var root = newRoot();
+            Mod(root, "csplug", plug);
+            var d = Path.Combine(root, "user");
+            Directory.CreateDirectory(d);
+            File.WriteAllText(Path.Combine(d, "mod.json"), "{\"id\":\"user\",\"version\":\"1.0\",\"requires\":[\"csplug\"]}");
+            var r = ModScanner.Scan(root, null, new Dictionary<string, string>());
+            var res = ModResolver.Resolve(r.All, new HashSet<string>(), r.Unconfirmed);
+            Check("依赖未确认的 C# mod -> 依赖被禁用", r.Ok && r.Mods.Count == 0 && res.Status["user"] == ModStatus.DependencyDisabled && res.Message["user"].Contains("C#"), res.Message.GetValueOrDefault("user"));
+        }
+        {
+            var root = newRoot();
+            var trusted = new Dictionary<string, string> { ["a"] = "h1" };
+            ModsEnabledConfig.Save(root, new[] { "x" }, trusted);
+            Check("mods_enabled.json：csharp_trusted 读写", ModsEnabledConfig.LoadTrusted(root)["a"] == "h1" && ModsEnabledConfig.Load(root, out _).Contains("x"));
+            ModsEnabledConfig.Save(root, new[] { "y" });       // 只改禁用集：保留原有的信任表
+            Check("只改禁用集时保留 csharp_trusted", ModsEnabledConfig.LoadTrusted(root).GetValueOrDefault("a") == "h1" && ModsEnabledConfig.Load(root, out _).SetEquals(new[] { "y" }));
+            Check("没有信任项时文件格式不变", ModsEnabledConfig.Serialize(new[] { "b", "a" }) == ModsEnabledConfig.Serialize(new[] { "a", "b" }, new Dictionary<string, string>()) &&
+                  !ModsEnabledConfig.Serialize(new[] { "a" }).Contains("csharp"));
+        }
+
+        // ---- 市场白名单 ----
+        {
+            string Zip(params string[] entries)
+            {
+                var path = Path.Combine(newRoot(), "p.zip");
+                using (var z = ZipFile.Open(path, ZipArchiveMode.Create))
+                    foreach (var en in entries) { using var s = z.CreateEntry(en).Open(); s.WriteByte(1); }
+                return path;
+            }
+
+            string Chk(string zip)
+            {
+                using var z = ZipFile.OpenRead(zip);
+                return ZipSafety.Check(z, "demo", out _);
+            }
+
+            Check("市场：demo/csharp/X.dll 允许", Chk(Zip("demo/mod.json", "demo/csharp/X.dll")) == null, Chk(Zip("demo/mod.json", "demo/csharp/X.dll")));
+            Check("市场：别处的 dll 拒绝（根 / assets / csharp 子目录）", Chk(Zip("demo/mod.json", "demo/X.dll")) != null && Chk(Zip("demo/mod.json", "demo/assets/X.dll")) != null &&
+                  Chk(Zip("demo/mod.json", "demo/csharp/sub/X.dll")) != null && Chk(Zip("demo/mod.json", "demo/csharp/X.exe")) != null);
+            var v = MarketJson.Version(JsonDocument.Parse("{\"version\":\"1.0\",\"has_csharp\":true}").RootElement);
+            Check("市场：ModVersion.has_csharp", v.HasCsharp && !MarketJson.Version(JsonDocument.Parse("{\"version\":\"1.0\"}").RootElement).HasCsharp);
+        }
+
+        // ---- 加载 -> OnLoad -> 卸载（宿主进程） ----
+        ModInfo Ready(string dir) { var m = Read(dir); return m; }
+        {
+            var root = newRoot();
+            var m = Ready(Mod(root, "csplug", plug));
+            var p = new FakePlatform();
+            var host = new PluginHost(p);
+            var err = host.LoadAll(new[] { m });
+            var mp = host.Find("csplug");
+            Check("加载：OnLoad 跑了、身份来自 [GFModPlugin]", err == null && mp != null && p.Has("onload behavior= id=csplug/main@1.2.3"), err + "\n" + string.Join("\n", p.Lines));
+            Check("PatchAll：逐类安装，失败的一类记 PATCHFAIL、不影响别的", p.Patched.SequenceEqual(new[] { "gfmod.plugin.csplug.main:PatchOk" }) && p.Has("PATCHFAIL GFModTestPlugin.PatchFail") && p.Has("patch-failed=1"),
+                  string.Join(",", p.Patched) + "\n" + string.Join("\n", p.Lines));
+            Check("日志带 [mod/插件] 前缀", p.Has("[csplug/main] onload"));
+            Check("节点已注册（全名 mod:名字）", CustomNodes.TryGet("csplug:orbit", out var nctx, out _) && nctx.ModId == "csplug");
+            Check("PATCHFAIL 进创意工坊的最近错误", PluginErrors.Of("csplug").Any(x => x.Contains("PATCHFAIL")));
+            host.UnloadMod("csplug", "test");
+            var order = p.Lines.Select(l => l.Contains("onunload") ? "onunload" : l.Contains("disposed") ? "disposed" : l.Contains("cleanup-action") ? "cleanup" : null).Where(x => x != null).ToList();
+            Check("卸载：先 OnUnload，再逆序执行 Track / OnCleanup", order.SequenceEqual(new[] { "onunload", "cleanup", "disposed" }), string.Join(",", order));
+            Check("卸载：Harmony 实例 UnpatchSelf", p.Unpatched.SequenceEqual(new[] { "gfmod.plugin.csplug.main" }));
+            Check("卸载：事件 / 逻辑层处理函数 / 托管对象经服务 Teardown", p.ServicesTorn == 1);
+            Check("卸载：节点已注销", !CustomNodes.TryGet("csplug:orbit", out _, out _) && host.Find("csplug") == null);
+            Check("卸载：没注入过类型 -> 可以重载", !mp.Injected && host.Reload("csplug", x => x) != null);   // 已卸载的 mod 没法重载（返回原因）
+        }
+        {
+            var root = newRoot();
+            var m = Ready(Mod(root, "csplug", plug));
+            var p = new FakePlatform();
+            var host = new PluginHost(p);
+            host.LoadAll(new[] { m });
+            var gen1 = host.Find("csplug").Generation;
+            File.WriteAllText(Path.Combine(m.Dir, "behavior.txt"), "");
+            var err = host.Reload("csplug", x => { x.Csharp = ModScanner.ReadMod(x.Dir).Csharp; return x; });
+            Check("开发期重载：停用 -> 新的加载上下文 -> 再 OnLoad", err == null && host.Find("csplug")?.Generation == gen1 + 1 && p.Lines.Count(l => l.Contains("onload behavior")) == 2 && p.Has("onunload"), err + " gen=" + host.Find("csplug")?.Generation + "\n" + string.Join("\n", p.Lines));
+            host.UnloadAll("test");
+        }
+        {
+            var root = newRoot();
+            var m = Ready(Mod(root, "csplug", plug, behavior: "inject"));
+            var p = new FakePlatform();
+            var host = new PluginHost(p);
+            host.LoadAll(new[] { m });
+            var err = host.Reload("csplug", x => x);
+            Check("注入过 il2cpp 类型：只能停用，重载被拒绝并提示重启", host.Find("csplug").Injected && err != null && err.Contains("重启游戏"), err);
+            host.UnloadAll("test");
+            Check("注入过类型：停用照常撤销（OnUnload / 补丁 / 清理）", p.Has("onunload") && p.Unpatched.Count == 1 && p.Has("只是停用"));
+        }
+        {
+            var root = newRoot();
+            var p = new FakePlatform();
+            var host = new PluginHost(p);
+            var ok = Ready(Mod(root, "csplug", plug));
+            var depMod = Ready(Mod(root, "csdep", dep, requires: "\"csplug\"", nodes: ""));
+            var err = host.LoadAll(new[] { ok, depMod });
+            Check("按 mod 依赖解析插件程序集（csdep 引用 csplug 的程序集）", err == null && p.Has("dep-sees hello-from-csplug"), err);
+            host.UnloadMod("csplug", "test");
+            var i1 = p.Lines.FindIndex(l => l.Contains("dep-onunload"));
+            var i2 = p.Lines.FindIndex(l => l.Contains("[csplug/main] onunload"));
+            Check("卸载被依赖的 mod：先停依赖它的", i1 >= 0 && i2 > i1 && host.Loaded.Count == 0, $"{i1} {i2}");
+        }
+        {
+            var root = newRoot();
+            var p = new FakePlatform();
+            var host = new PluginHost(p);
+            var depMod = Ready(Mod(root, "csdep", dep, nodes: ""));       // 没写 requires：看不到 csplug 的程序集
+            var err = host.LoadAll(new[] { depMod });
+            Check("没有 requires 的 mod 解析不到别的 mod 的程序集 -> 加载失败", err != null && err.Contains("csdep"), err);
+        }
+        {
+            // 失败回滚：第二个 mod 的 OnLoad 抛异常 -> 第一个已加载的也撤销（全有或全无）
+            var root = newRoot();
+            var p = new FakePlatform();
+            var host = new PluginHost(p);
+            var first = Ready(Mod(root, "csplug", plug));
+            var second = Ready(Mod(newRoot(), "csdep", dep, requires: "\"nope\"", nodes: ""));
+            var err = host.LoadAll(new[] { first, second });
+            Check("失败回滚：报出 mod 与程序集、已加载的全部撤销", err != null && err.Contains("csdep") && err.Contains("GFModTestPluginDep.dll") && host.Loaded.Count == 0 && p.Has("onunload") && p.Unpatched.Count == 1,
+                  err);
+        }
+        {
+            var root = newRoot();
+            var p = new FakePlatform();
+            var host = new PluginHost(p);
+            var m = Ready(Mod(root, "csplug", plug, behavior: "throw"));
+            var err = host.LoadAll(new[] { m });
+            Check("OnLoad 抛异常：mod 不启用、报出插件与类型、不调它的 OnUnload", err != null && err.Contains("OnLoad") && err.Contains("boom") && err.Contains("GFModTestPlugin.Main") && !p.Has("onunload"), err);
+        }
+        {
+            var root = newRoot();
+            var p = new FakePlatform();
+            var err = new PluginHost(p).LoadAll(new[] { Ready(Mod(root, "csplug", plug, behavior: "skip-node")) });
+            Check("csharp.nodes 登记了但没注册 -> 加载失败", err != null && err.Contains("orbit") && err.Contains("Register"), err);
+            var err2 = new PluginHost(new FakePlatform()).LoadAll(new[] { Ready(Mod(newRoot(), "csplug", plug, behavior: "bad-node")) });
+            Check("注册没登记的节点 -> 加载失败", err2 != null && err2.Contains("unlisted"), err2);
+        }
+        {
+            var err = new PluginHost(new FakePlatform()).LoadAll(new[] { Ready(Mod(newRoot(), "other", plug, nodes: "")) });
+            Check("[GFModPlugin] 的 mod id 与所在 mod 不符 -> 拒绝", err != null && err.Contains("'csplug'") && err.Contains("'other'"), err);
+            var err2 = new PluginHost(new FakePlatform()).LoadAll(new[] { Ready(Mod(newRoot(), "badone", bad, nodes: "")) });
+            Check("没有 [GFModPlugin] 的插件类 -> 拒绝（必须向 GFMod 注册）", err2 != null && err2.Contains("GFModPlugin") && err2.Contains("NoAttribute"), err2);
+        }
+
+        return failures;
+    }
+}

@@ -39,6 +39,13 @@ if [ $QUICK = 0 ]; then
   run "全部示例 gfmod build（→ $TMP/build）"
   for d in "$MODKIT"/examples/*/; do
     [ -f "$d/mod.json" ] || continue
+    for proj in "$d"plugin/*.csproj; do          # 带 C# 插件的示例：先 dotnet build（产物进 csharp/，gfmod build 再复制）
+      [ -f "$proj" ] || continue
+      if [ $SKIP_DOTNET = 1 ] && [ ! -d "${d}csharp" ]; then echo "  skip $(basename "$d")（--skip-dotnet 且没有 csharp/）"; continue 2; fi
+      [ $SKIP_DOTNET = 1 ] && continue
+      dotnet build "$proj" -c Release -v q 2>&1 | tee "$TMP/cs_build.txt" | grep -E "rror\(s\)"
+      grep -q " 0 Error(s)" "$TMP/cs_build.txt" || fail "dotnet build $proj"
+    done
     "$MODKIT/sdk/gfmod" build "$d" -o "$TMP/build" >/dev/null 2>"$TMP/build_err.txt" || { cat "$TMP/build_err.txt"; fail "gfmod build $d"; }
     echo "  ok $(basename "$d")"
   done

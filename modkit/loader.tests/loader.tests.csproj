@@ -6,4 +6,15 @@
   <ItemGroup><Compile Include="../loader/CrosshairModel.cs" /></ItemGroup>
   <ItemGroup><Compile Include="../loader/HitEffectsModel.cs" /></ItemGroup>
   <ItemGroup><Compile Include="../loader/ModUiModel.cs" /></ItemGroup>
+  <!-- mod 的 C# 插件：纯核心 + 公共接口 + 测试插件程序集（plugins/ 下各自是独立工程，只构建不引用：测试把 dll 拷进临时 mod 目录的 csharp/） -->
+  <PropertyGroup><Core>../dev/dist/BepInEx-Unity.IL2CPP-win-x64/BepInEx/core</Core></PropertyGroup>
+  <ItemGroup><Compile Include="../loader/CSharpPlugins.cs" /><Compile Remove="plugins/**" /></ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../api/GFMod.Api.csproj" />
+    <Reference Include="$(Core)/0Harmony.dll" />
+    <Reference Include="$(Core)/BepInEx.Core.dll" />
+    <ProjectReference Include="plugins/GFModTestPlugin/GFModTestPlugin.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="plugins/GFModTestPluginDep/GFModTestPluginDep.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="plugins/GFModTestPluginBad/GFModTestPluginBad.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
 </Project>

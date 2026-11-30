@@ -175,6 +175,7 @@ static class LaunchTriggerPatch
                 else SkillDiag.Log("stun-bad", $"stun bad-message text={aniname}", 5);
             }
             else if (aniname.StartsWith(UiConst.Prefix, StringComparison.Ordinal)) ModUi.OnTrigger(__instance.ObjectID, aniname);     // mod 自定义界面（gfmod.ui）
+            else if (aniname.StartsWith(CsharpChannel.Prefix, StringComparison.Ordinal)) CsharpChannel.OnTrigger(__instance.ObjectID, aniname);   // 发给 mod 的 C# 插件（gfmod.csharp）
             else if (ModeMsg.TryParse(aniname, out var id, out var on)) ModeState.OnSync(__instance.ObjectID, id, on);
             else if (ResourceMsg.TryParse(aniname, out var rid, out var val, out var max)) ResourceState.OnSync(__instance.ObjectID, rid, val, max);
             else SkillDiag.Log("gfmod-msg-bad", $"skill bad-message text={aniname}", 5);

@@ -261,7 +261,19 @@ PRIMITIVES = {
         'mark_range': ('float', 30.0, False, (1.0, 100.0)),   # 落点圈离自己的最远水平距离
         'confirm': ('enum', 'none', False, ('none', 'Mouse0', 'Mouse1', 'E', 'Q', 'LeftShift', 'F', 'R')),   # 按这个键提前结束本节点（这一下不交给原版、也不放别的技能）
     },
+    # mod 的 C# 插件实现的节点（node.Custom("名字", **参数)，docs/csharp_plugins.md）：两层的载体都是 Timer（同号、同时长、times=1），
+    # 客户端由插件驱动表现与碰撞并上报命中（C2GSClientEvent 类型 72），逻辑层按下面的上限核对后调本节点的 Hit（cls.deal 照常用）
+    'Custom': {
+        'time': ('float', None, False, (0.04, 30.0)),         # 载体 Timer 的时长（秒）：节点最长活这么久，插件可以提前 Finish
+        'max_hits': ('int', 8, False, (0, 200)),              # 每个节点实例最多结算几次命中（客户端先拦，逻辑层再核对）
+        'max_range': ('float', 40.0, False, (1.0, 50.0)),     # 上报的命中点 / 受击者离施放者最远多少米
+        'hit_radius': ('float', 3.0, False, (0.1, 10.0)),     # 上报"在某点半径 r 内命中"时 r 的上限
+        'per_victim': ('int', 1, False, (1, 50)),             # 同一个受击者在一个节点实例里最多被结算几次
+        'damage': ('enum', 'skill', False, ('skill', 'weapon')),
+    },
 }
+CUSTOM_NAME_RE = r'^[a-z][a-z0-9_]*$'       # node.Custom 的名字（mod.json csharp.nodes 里登记的，不带 mod 前缀）
+CUSTOM_ARGS_MAX = 2000                       # node.Custom 参数的 JSON 最长多少字符（进 client.json，两层同一份）
 # 所有节点都有的参数
 NODE_COMMON = {
     'when': ('enum', 'after', False, ('after', 'after_hit')),   # after：上一个节点结束就建；after_hit：上一个节点命中过敌人才建（否则技能到此结束）
@@ -277,7 +289,8 @@ def client_node_params(params):
     """client.json 的节点 params：去掉只在逻辑层用的参数。"""
     return dict((k, v) for k, v in params.items() if k not in LOGIC_ONLY_NODE_PARAMS)
 RESERVED_PRIMITIVES = ('PowerJump', 'EventTrigger')   # 留给以后的原语
-NODE_CALLBACKS = ('Hit', 'End', 'Trigger', 'Active', 'HitStatic')    # 节点类里作者可写的逻辑层回调（classmethod，参数 (cls, skill)）；HitStatic：打到景物
+NODE_CALLBACKS = ('Hit', 'End', 'Trigger', 'Active', 'HitStatic', 'CustomEvent')    # 节点类里作者可写的逻辑层回调（classmethod，参数 (cls, skill)）；HitStatic：打到景物；
+# CustomEvent(cls, skill, data)：node.Custom 节点的 C# 插件 SendToLogic 发来的数据（只有 Custom 节点有）
 SKILL_CALLBACKS = ('Start', 'End', 'Halt')              # 技能类里作者可写的逻辑层回调（classmethod，参数 (cls, skill)）
 SHOW_EVENTS_SKILL = ('start', 'end', 'hold')
 # hold：按住蓄力 / 瞄准开始时（技能对象还没建，只能用不需要技能对象的步骤）；只对 hold=True 或有 aim= 的技能有意义。松开即 start，按住时被取消则技能手复位
@@ -346,6 +359,37 @@ FX_ALIASES = {
 
 class SpecError(ValueError):
     pass
+
+
+def _json_safe(v, depth=0):
+    if depth > 6:
+        return False
+    if v is None or isinstance(v, (bool, str)):
+        return True
+    if isinstance(v, (int, float)):
+        return v == v and v not in (float('inf'), float('-inf'))
+    if isinstance(v, (list, tuple)):
+        return all(_json_safe(x, depth + 1) for x in v)
+    if isinstance(v, dict):
+        return all(isinstance(k, str) and _json_safe(x, depth + 1) for k, x in v.items())
+    return False
+
+
+def check_custom(where, name, args):
+    """node.Custom("名字", **参数)：名字匹配 CUSTOM_NAME_RE；参数只能是 JSON 字面量（数字 / 字符串 / 布尔 / None / 列表 / 字典），
+    整体 JSON 不超过 CUSTOM_ARGS_MAX 字符。返回 (名字, 参数 dict（列表元组统一成列表）)。名字是否在 mod.json csharp.nodes 里由 SDK 查。"""
+    import json
+    import re
+    if not isinstance(name, str) or not re.match(CUSTOM_NAME_RE, name):
+        raise SpecError('%s：node.Custom 的名字必须匹配 %s（mod.json csharp.nodes 里登记的名字，不带 mod 前缀），实际为 %r' % (where, CUSTOM_NAME_RE, name))
+    args = dict(args or {})
+    for k in sorted(args):
+        if not _json_safe(args[k]):
+            raise SpecError('%s：node.Custom 的参数 %s 只能是 JSON 字面量（数字 / 字符串 / 布尔 / None / 列表 / 字典），实际为 %r' % (where, k, args[k]))
+    sJson = json.dumps(args, sort_keys=True, separators=(',', ':'), ensure_ascii=False)
+    if len(sJson) > CUSTOM_ARGS_MAX:
+        raise SpecError('%s：node.Custom 的参数太大（%d 字符，上限 %d）' % (where, len(sJson), CUSTOM_ARGS_MAX))
+    return name, json.loads(sJson)
 
 
 def _is_num(v):
@@ -1173,6 +1217,7 @@ MONSTER_ONLY_PRIMITIVES = ('MonsterDash',)
 MONSTER_PRIMITIVES = ('Timer', 'DirectPos', 'RayCast', 'Projectile', 'MonsterDash')
 MONSTER_PRIMITIVE_REASON = {       # 怪物技能不能用的原语与原因
     'JumpCrash': '它没有服务器分支（JumpCrashCartoon 只认客户端数据）',
+    'Custom': '自定义节点的命中由施放者的客户端（C# 插件）上报，怪物技能没有施放者客户端',
     'WinkPos': '它是英雄的冲刺（要客户端数据与冲刺校验），怪物冲锋用 node.MonsterDash',
     'JumpAttack': '本轮不支持（英雄的三维冲刺）',
     'Charge': '本轮不支持（武器蓄力）',

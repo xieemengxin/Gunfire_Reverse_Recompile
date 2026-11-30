@@ -36,6 +36,7 @@ static class WorkshopMarketView
     static string selectedId;
     static MarketDetail detail;
     static string message = "";
+    static string csharpAsk;        // 已点过一次"安装"、正在等使用者确认 C# 插件的 mod id（两步确认）
     static Color messageColor = WorkshopView.Dim;
     static bool loading, installing;
     static int requestSeq;
@@ -329,6 +330,16 @@ static class WorkshopMarketView
     static void StartInstall(MarketSummary s, MarketVersion v, bool keepDisabled)
     {
         if (installing || client == null) return;
+        if (v.HasCsharp && csharpAsk != s.Id)
+        {
+            // 带 C# 插件：第一次点只展开说明，按钮换成"我了解风险，继续安装"
+            csharpAsk = s.Id;
+            Diag($"install-csharp-ask id={s.Id} version={v.Version}");
+            Redraw();
+            return;
+        }
+
+        csharpAsk = null;
         installing = true;
         cts = new CancellationTokenSource();
         progress = Tr("准备中…", "Preparing...");
@@ -596,6 +607,13 @@ static class WorkshopMarketView
             sb.Append($"<color={Hex(WorkshopView.Dim)}>{Tr("默认不允许安装；可以选择“仍然安装但保持禁用”。", "Blocked by default; you may install it disabled.")}</color>\n");
         }
 
+        if (latest != null && latest.HasCsharp)
+        {
+            sb.Append($"\n<color=#ff9a3c>{Tr("含 C# 插件（可执行代码）", "Contains C# plugins (executable code)")}</color>\n");
+            sb.Append($"<color={Hex(WorkshopView.Dim)}>{Tr("C# 插件与 mod 的 Python 逻辑一样，能在你的电脑上做任何事（读写文件、联网……）。只安装你信任的作者的 mod。装好后还要在“已安装”页里确认一次才会加载。", "Like the mod's Python logic, C# plugins can do anything on your computer (files, network...). Only install mods from authors you trust. After installing, confirm once more on the Installed tab before it loads.")}</color>\n");
+            if (csharpAsk == item.Id) sb.Append($"<color={Hex(WorkshopView.Warn)}>{Tr("再点一次下面的按钮表示你了解风险、继续安装。", "Click the button below again to confirm and install.")}</color>\n");
+        }
+
         if (latest != null && latest.Declares.Count > 0)
         {
             sb.Append($"\n<color={Hex(WorkshopView.Gold)}>{Tr("内容清单", "Contents")}</color>\n");
@@ -664,7 +682,10 @@ static class WorkshopMarketView
             else if (ev.Status == MarketStatus.UpdateAvailable)
                 Btn(Tr("更新到 ", "Update to ") + v.Version, 260, () => StartInstall(item, v, false));
             else if (ev.Status != MarketStatus.Installed)
-                Btn(ev.MissingDeps.Count > 0 ? Tr("安装（含依赖）", "Install + deps") : Tr("安装", "Install"), 240, () => StartInstall(item, v, false));
+            {
+                if (v.HasCsharp && csharpAsk == item.Id) Btn(Tr("我了解风险，继续安装", "I understand, install"), 360, () => StartInstall(item, v, false));
+                else Btn(ev.MissingDeps.Count > 0 ? Tr("安装（含依赖）", "Install + deps") : Tr("安装", "Install"), 240, () => StartInstall(item, v, false));
+            }
         }
 
         if (self != null && !installing)

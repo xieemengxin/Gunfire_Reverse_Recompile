@@ -448,4 +448,38 @@ static class StrippedCheck
 
     public static bool IsEngineAssembly(string asm) =>
         asm.StartsWith("UnityEngine", StringComparison.Ordinal) || asm == "Il2Cppmscorlib" || asm.StartsWith("Il2CppSystem", StringComparison.Ordinal);
+
+    /// <summary>
+    ///     mod 的 C# 插件：引用的每个 Unity / Il2Cpp 系统库方法是否在游戏里（dump.cs）；interop 补不回来的桩（调用必抛 Method unstripping failed）报错，
+    ///     interop 补回了的提示核对。返回退出码（0 = 没有必抛的引用）。dump.cs / interop 按 modkit/dev 下的位置找（由使用者在自己机器上生成）。
+    /// </summary>
+    public static int CheckPlugins(string[] dlls)
+    {
+        var modkitDir = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../.."));
+        var dumpPath = Path.Combine(modkitDir, "dev/build/stubs/work/dump/dump.cs");
+        var interopDir = Path.Combine(modkitDir, "dev/interop");
+        if (!File.Exists(dumpPath)) { Console.WriteLine("没有 " + dumpPath + "（Il2CppDumper 的输出），无法检查"); return 2; }
+        if (dlls.Length == 0) { Console.WriteLine("用法：dotnet run -- stripped <插件 dll>..."); return 2; }
+        var dump = LoadDump(dumpPath);
+        var bad = 0;
+        foreach (var dll in dlls)
+        {
+            var refs = Refs(dll, IsEngineAssembly);
+            var stubs = new List<string>();
+            var review = new List<string>();
+            foreach (var r in refs)
+            {
+                if (Exists(dump, r, out var why) || InteropHelper(r) != null) continue;
+                if (IsUnstripStub(interopDir, r)) stubs.Add($"{r}：{why}（interop 里是补不回来的桩，调用必抛 Method unstripping failed）");
+                else review.Add($"{r}：{why}（interop 自己补回了，实机核对过再用）");
+            }
+
+            Console.WriteLine($"{Path.GetFileName(dll)}：引用引擎方法 {refs.Count} 个，必抛 {stubs.Distinct().Count()} 个，需核对 {review.Distinct().Count()} 个");
+            foreach (var x in stubs.Distinct()) Console.WriteLine("  ERROR " + x);
+            foreach (var x in review.Distinct()) Console.WriteLine("  WARN  " + x);
+            bad += stubs.Count;
+        }
+
+        return bad == 0 ? 0 : 1;
+    }
 }

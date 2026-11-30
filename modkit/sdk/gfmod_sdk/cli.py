@@ -59,7 +59,42 @@ def cmd_new(args):
     with open(os.path.join(target, "logic", "guns.py"), "w", encoding="utf-8") as f:
         f.write(_GUNS)
     print("已创建 %s" % target)
+    if getattr(args, "csharp", False):
+        from . import csharp
+        asm = csharp.new_plugin(target, args.id)
+        print("C# 插件工程：%s/plugin/%s.csproj（先 gfmod sdk-refs <引用目录>，再 dotnet build %s/plugin -p:GFModRefs=<引用目录>，产物进 csharp/）"
+              % (target, asm, target))
     return 0
+
+
+def cmd_sdk_refs(args):
+    from . import csharp
+    try:
+        n = csharp.sdk_refs(args.out, args.game)
+    except BuildError as e:
+        return _fail("错误: %s" % e)
+    print("已收集 %d 个编译用引用程序集到 %s（只给编译用：interop 是从你本机的游戏生成的，不要分发）" % (n, args.out))
+    return 0
+
+
+def cmd_csharp_reload(args):
+    from . import csharp
+    game = args.game or os.environ.get("GFMOD_GAME_DIR")
+    if not game:
+        return _fail("错误: 需要 --game <游戏目录>（或环境变量 GFMOD_GAME_DIR）")
+    try:
+        text = csharp.request_reload(game, args.mod_ids, args.timeout)
+    except BuildError as e:
+        return _fail("错误: %s" % e)
+    if text is None:
+        return _fail("等不到结果（%s 秒）：游戏没在运行、整套 mod 没启用，或没有带 C# 插件的 mod 加载着" % args.timeout)
+    print(text.rstrip())
+    return 0 if all(l.startswith("ok ") for l in text.splitlines() if l.strip()) else 1
+
+
+def cmd_csharp_check(args):
+    from . import csharp
+    return csharp.stripped_check(args.dlls)
 
 
 def cmd_build(args):
@@ -290,7 +325,20 @@ def make_parser():
     n = sub.add_parser("new", help="生成 mod 骨架")
     n.add_argument("id")
     n.add_argument("--dir")
+    n.add_argument("--csharp", action="store_true", help="同时生成 C# 插件模板工程（plugin/）与用自定义节点的技能（docs/csharp_plugins.md）")
     n.set_defaults(fn=cmd_new)
+    sr = sub.add_parser("sdk-refs", help="收集编译 C# 插件用的引用程序集（GFMod.Api、BepInEx 核心、本机 interop）到一个目录")
+    sr.add_argument("out", help="输出目录")
+    sr.add_argument("--game", help="装了 BepInEx 与 GFMod 加载器的游戏目录（缺省用仓库的 modkit/dev 与已构建的加载器）")
+    sr.set_defaults(fn=cmd_sdk_refs)
+    cr = sub.add_parser("csharp-reload", help="开发用：让运行中的游戏卸载并重新加载某些 mod 的 C# 插件（先 gfmod install 新的产物）")
+    cr.add_argument("mod_ids", nargs="+", help="mod id；* = 全部带插件的 mod")
+    cr.add_argument("--game", help="游戏目录（缺省取环境变量 GFMOD_GAME_DIR）")
+    cr.add_argument("--timeout", type=float, default=10.0)
+    cr.set_defaults(fn=cmd_csharp_reload)
+    cc = sub.add_parser("csharp-check", help="C# 插件的被裁剪方法检查（对照 Il2CppDumper 的 dump.cs；需要 modkit/dev 下的 dump 与 interop）")
+    cc.add_argument("dlls", nargs="+")
+    cc.set_defaults(fn=cmd_csharp_check)
     b = sub.add_parser("build", help="构建 mod")
     b.add_argument("src_dir", nargs="?", default=".")
     b.add_argument("-o", "--out")

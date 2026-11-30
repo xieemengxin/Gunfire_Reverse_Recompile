@@ -242,6 +242,7 @@ public sealed class SkillNodeRow
     public Dictionary<string, List<SkillStep>> Show = new(StringComparer.Ordinal);   // start / hit / end
     public Dictionary<string, WBinding> W = new(StringComparer.Ordinal);            // 绑定武器属性的参数
     public Dictionary<string, double[]> Vec = new(StringComparer.Ordinal);          // 数组参数（怪物技能节点的 offset 等）
+    public string ArgsJson;                                                          // node.Custom 的参数（JSON 对象文本，两层同一份；C# 插件 INodeContext.Arg 读）
 }
 
 public sealed class SkillStep
@@ -274,6 +275,7 @@ public sealed class ModInfo
     public List<LevelRow> Levels = new();
     public List<MapRow> Maps = new();
     public string UiJson;                         // client.json 的 "ui"（mod 自定义界面，ModUiModel.UiScreenDef.ParseAll 读）
+    public CsharpSpec Csharp;                     // mod.json 的 csharp 段（C# 插件，CSharpPlugins.cs）；null = 没有
 }
 
 public sealed class ScanResult
@@ -282,6 +284,7 @@ public sealed class ScanResult
     public List<ModInfo> All = new();    // 读到的全部 mod（含被禁用的、依赖缺失的），按 id 排
     public List<(string Folder, string Error)> Broken = new();   // mod.json / client.json 无法解析的目录
     public string Fingerprint = "";
+    public HashSet<string> Unconfirmed = new(StringComparer.Ordinal);   // 带 C# 插件但未确认的 mod id（不加载）
     public string Error;                 // 非空表示整套 mod 不启用
     public bool Ok => Error == null;
 }
@@ -293,12 +296,14 @@ public static class ModScanner
     public static readonly string[] HeroSlotNames = { "Career", "Throw", "" };
     public const int HeroSidMin = 500, HeroSidMax = 999;   // mod 英雄 SID 区间（SDK 的 HERO_SID_RANGE、运行时的 _hero.SID_MIN/MAX 同值；逻辑层英雄 SID 在网络里是 2 字节）
     public const int MapIdMin = 8000000, MapIdMax = 8999999;   // mod 地图号区间（SDK 的 MAP_ID_RANGE、运行时的 MAP_ID_MIN/MAX 同值）
+    /// <summary>本机 BepInEx/core 与 interop 里的程序集名（Plugin.Load 填；mod 的 C# 程序集不能与它们同名）。离线测试为 null。</summary>
+    public static ISet<string> ReservedAssemblies;
     public const int MonsterModelOffset = 10000;   // 自带模型的怪物：模型号 = SID + 10000（SDK 的 MONSTER_MODEL_OFFSET、运行时 MODEL_OFFSET 同值）
 
     /// <summary>
     ///     disabled：使用者在创意工坊里禁用的 mod id（BepInEx/gfmod/mods_enabled.json）。被禁用的、以及依赖它们的 mod 仍会被读入 All（列表里显示），但不进 Mods、不参与校验与指纹。
     /// </summary>
-    public static ScanResult Scan(string modsDir, ISet<string> disabled = null)
+    public static ScanResult Scan(string modsDir, ISet<string> disabled = null, IReadOnlyDictionary<string, string> csharpTrusted = null)
     {
         var result = new ScanResult();
         if (!Directory.Exists(modsDir)) return result;
@@ -319,7 +324,8 @@ public static class ModScanner
         }
 
         result.All = mods.OrderBy(m => m.Id, StringComparer.Ordinal).ToList();
-        var res = ModResolver.Resolve(mods, disabled);
+        result.Unconfirmed = CsharpTrust.Unconfirmed(mods, csharpTrusted);     // 带 C# 插件、使用者还没确认过的 mod：不加载（创意工坊里确认）
+        var res = ModResolver.Resolve(mods, disabled, result.Unconfirmed);
         result.Error ??= res.Error;
         if (result.Error != null) return result;
 
@@ -352,6 +358,7 @@ public static class ModScanner
         mod.Name = mod.Meta.DisplayName("SimpleCN");
         mod.Requires = StrList(root, "requires");
         mod.Modules = StrList(root, "modules");
+        mod.Csharp = CsharpRules.Read(root, mod.Id, dir, ReservedAssemblies);   // C# 插件：mod.json 的 csharp 段与 csharp/*.dll
 
         var clientPath = Path.Combine(dir, "client.json");
         if (File.Exists(clientPath))
@@ -651,6 +658,7 @@ public static class ModScanner
                     foreach (var p in ch.EnumerateObject())
                         node.Charge[p.Name] = (p.Value[0].GetDouble(), p.Value[1].GetDouble());
                 ReadShow(n, node.Show);
+                if (n.TryGetProperty("args", out var cargs) && cargs.ValueKind == JsonValueKind.Object) node.ArgsJson = cargs.GetRawText();
                 row.Nodes.Add(node);
             }
 
@@ -991,6 +999,9 @@ public static class ModScanner
 
         var stateBad = StateRow.Validate(mods);      // @state：号段、kind、跨 mod 重号
         if (stateBad != null) return stateBad;
+
+        var csBad = CsharpRules.Validate(mods);      // C# 插件：加载器版本、跨 mod 程序集同名
+        if (csBad != null) return csBad;
 
         return null;
     }

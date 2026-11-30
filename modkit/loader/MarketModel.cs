@@ -29,6 +29,7 @@ public sealed class MarketVersion
     public SortedDictionary<string, List<string>> Declares = new(StringComparer.Ordinal);   // 种类 -> 编号（统一成字符串）
     public string Fingerprint = "";
     public string Changelog = "";
+    public bool HasCsharp;                                         // 带 C# 插件（csharp/*.dll）：安装前要求使用者确认，装好后启用前还要再确认一次
 }
 
 public sealed class MarketSummary
@@ -97,6 +98,7 @@ public static class MarketJson
         {
             Version = S(e, "version"), Download = S(e, "download"), Size = L(e, "size"), Sha256 = S(e, "sha256").ToLowerInvariant(),
             MinLoader = S(e, "min_loader"), GameVersions = Strs(e, "game_versions"), Fingerprint = S(e, "fingerprint"), Changelog = S(e, "changelog"),
+            HasCsharp = e.ValueKind == JsonValueKind.Object && e.TryGetProperty("has_csharp", out var hc) && hc.ValueKind == JsonValueKind.True,
         };
         if (e.ValueKind == JsonValueKind.Object && e.TryGetProperty("requires", out var req) && req.ValueKind == JsonValueKind.Array)
             foreach (var r in req.EnumerateArray())
@@ -192,7 +194,14 @@ public static class MarketRules
     public const int MaxEntries = 4000;
     public const long MaxThumbBytes = 512 * 1024;
 
-    /// <summary>只允许 mod 实际用到的扩展名；可执行 / 脚本（.dll .exe .bat .ps1 .py .cmd .sh .vbs .js …）一律拒绝。</summary>
+    /// <summary>压缩包内相对 &lt;id&gt;/ 的路径段是不是 C# 插件程序集：恰好 csharp/&lt;文件&gt;.dll。</summary>
+    public static bool CsharpDll(string[] partsAfterRoot) =>
+        partsAfterRoot.Length == 2 && partsAfterRoot[0] == CsharpRules.DirName && partsAfterRoot[1].EndsWith(".dll", StringComparison.OrdinalIgnoreCase) && partsAfterRoot[1].Length > 4;
+
+    /// <summary>
+    ///     只允许 mod 实际用到的扩展名；可执行 / 脚本（.dll .exe .bat .ps1 .py .cmd .sh .vbs .js …）一律拒绝。
+    ///     唯一的例外：mod 的 C# 插件 &lt;id&gt;/csharp/*.dll（只在这个目录、不能有子目录；见 CsharpDll）。
+    /// </summary>
     public static readonly HashSet<string> AllowedExt = new(StringComparer.OrdinalIgnoreCase)
     {
         ".json", ".pyc", ".bundle", ".png", ".jpg", ".jpeg", ".txt", ".md", ".fls", ".gfmesh", ".wav", ".ogg", ".mp3", ".bank", ".ttf", ".otf",
@@ -501,7 +510,10 @@ public static class ZipSafety
             if (!isDir)
             {
                 var ext = Path.GetExtension(parts[^1]);
-                if (!MarketRules.AllowedExt.Contains(ext)) return $"拒绝的文件类型 '{(ext.Length == 0 ? "(无扩展名)" : ext)}': {raw}";
+                if (!MarketRules.AllowedExt.Contains(ext) && !MarketRules.CsharpDll(parts.Skip(1).ToArray()))
+                    return ext.Equals(".dll", StringComparison.OrdinalIgnoreCase)
+                        ? $"拒绝的文件类型 '.dll'（C# 插件只能放在 {id}/csharp/ 下，不能有子目录）: {raw}"
+                        : $"拒绝的文件类型 '{(ext.Length == 0 ? "(无扩展名)" : ext)}': {raw}";
                 total += e.Length;
                 if (total > maxUnpacked) return $"解压后总大小超过上限 {maxUnpacked / 1024 / 1024} MB";
                 if (parts.Length == 2 && parts[1].Equals("mod.json", StringComparison.OrdinalIgnoreCase)) hasModJson = true;

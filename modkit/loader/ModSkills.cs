@@ -605,6 +605,14 @@ sealed partial class SkillRun
                 c = md;
                 break;
             }
+            case "Custom":
+            {
+                // mod 的 C# 插件实现的节点（docs/csharp_plugins.md）：载体是 Timer（两层同号同时长），插件在载体存活期间驱动表现、上报命中
+                var ct = new TimerCartoon();
+                ct.m_InitSuccessAct = (Il2CppSystem.Action<int>)(Action<int>)(_ => Guard("InitSuccess", key, () => EnableCustom(key, chain, n, ct)));
+                c = ct;
+                break;
+            }
             case "Timer":
             {
                 var t = new TimerCartoon();
@@ -1043,6 +1051,7 @@ sealed partial class SkillRun
 
     void OnNodeEnd(int i, SkillNodeRow n, CCartoonBase cartoon = null)
     {
+        CustomNodeEnded(i);
         if (FireLike) FireNodeEnd(i, n, cartoon);
         if (Ctrl)
         {
@@ -1114,6 +1123,7 @@ sealed partial class SkillRun
     public void Tick(float now)
     {
         if (FireLike && !Finished) FireTick(now);
+        if (!Finished) CustomTick();
         if (hovering && Ctrl && !Finished)
         {
             // 保活：绕极小的圈（半径按 HeroMoveNet.minMoveDis 取，一周回到原处），客户端每半圈就够一次"位移超过 minMoveDis"，持续发移动包；看上去不动
@@ -1317,6 +1327,7 @@ sealed partial class SkillRun
         Finished = true;
         try
         {
+            CustomFinishAll(why);
             foreach (var k in new List<int>(moves.Keys)) EndMove(k, "finish:" + why);
             ForbidMove(false, "finish:" + why);                // 任何结束路径都把移动输入还给玩家
             if (Ctrl && weaponDown && !ModeState.Holstered) CActionBase.AllWeaponUp(Skill, 20f, false);

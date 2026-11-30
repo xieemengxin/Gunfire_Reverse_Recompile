@@ -7,7 +7,7 @@ using HarmonyLib;
 
 namespace GFMod.Loader;
 
-[BepInPlugin("gfmod.loader", "GFMod Loader", "0.1.0")]
+[BepInPlugin("gfmod.loader", "GFMod Loader", CsharpRules.LoaderVersion)]
 public class Plugin : BasePlugin
 {
     internal static ManualLogSource L;
@@ -40,7 +40,9 @@ public class Plugin : BasePlugin
         SmithMode = BagUiPolicy.ParseMode(Config.Bind("SmithUi", "Mode", "auto",
             "工匠界面：auto = 仅当初始武器位是 mod 声明了可带铭刻的基础武器时，在面板右缘多画一张初始武器的卡（升级 / 蚀刻 / 洗练）；always = 只要服务端给了第 3 位武器的选项就画；off = 不画。").Value);
 
-        Scan = ModScanner.Scan(Path.Combine(Paths.BepInExRootPath, "mods"), Workshop.LoadDisabled(StateDir));   // 创意工坊里禁用的 mod 不加载（mods_enabled.json）
+        CsharpHost.CollectReserved();          // 本机 BepInEx/core 与 interop 的程序集名：mod 的 C# 程序集不能与它们同名
+        var disabledSet = Workshop.LoadDisabled(StateDir);
+        Scan = ModScanner.Scan(Path.Combine(Paths.BepInExRootPath, "mods"), disabledSet, Workshop.StartupTrusted);   // 创意工坊里禁用的 / C# 插件未确认的 mod 不加载（mods_enabled.json）
         Workshop.Init(Config);
         AddComponent<WorkshopTicker>();
         if (!Scan.Ok)
@@ -63,6 +65,15 @@ public class Plugin : BasePlugin
             L.LogMessage($"mod {mod.Id}@{mod.Version} 新增主动技能 {mod.Skills.Count} 个，新增武器 {mod.Weapons.Count} 把，修改原版武器 {mod.Patches.Count} 处，新增怪物 {mod.Monsters.Count} 个，新增关卡 {mod.Levels.Count} 个，新增地图 {mod.Maps.Count} 张");
         L.LogMessage($"指纹 {Scan.Fingerprint}");
 
+        // mod 的 C# 插件：按依赖顺序加载、调 OnLoad（此时游戏表还没就绪）；任何一个出错 -> 已加载的全部撤销、整套 mod 不启用（全有或全无）
+        var csErr = CsharpHost.LoadAll(Scan.Mods);
+        if (csErr != null)
+        {
+            Scan.Error = csErr;
+            L.LogError($"mod 未启用: {csErr}");
+            return;
+        }
+
         Bootstrap.WriteSession();
         var harmony = new Harmony("gfmod.loader");
         // 逐个类打补丁：某一个补丁出错（方法重载有歧义、方法在这个版本里不存在）时只丢掉它自己并记日志。
@@ -79,5 +90,6 @@ public class Plugin : BasePlugin
         AddComponent<BagUiTicker>();
         AddComponent<SkillTicker>();
         AddComponent<ModUiTicker>();
+        if (CsharpHost.Host != null) AddComponent<CsharpTicker>();
     }
 }

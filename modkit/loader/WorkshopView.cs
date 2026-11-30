@@ -364,7 +364,7 @@ static class WorkshopView
             check.Enabled = entry.Info != null;
             if (!check.Enabled) check.Root.AddComponent<CanvasGroup>().alpha = 0.35f;
             L(rt, "order", entry.Index > 0 ? entry.Index.ToString() : "-", 22f, Dim, -256f, 0f, 30f, 36f);
-            L(rt, "name", entry.Meta.DisplayName(Workshop.Lang()), 28f, Text, -222f, 14f, 360f, 40f, true, 76f);
+            L(rt, "name", entry.Meta.DisplayName(Workshop.Lang()) + (entry.Info?.Csharp != null ? "  <color=#ff9a3c>[C#]</color>" : ""), 28f, Text, -222f, 14f, 360f, 40f, true, 76f);   // 带 C# 插件的醒目标记
             L(rt, "sub", $"v{entry.Meta.Version}   {entry.Meta.Author}".TrimEnd(), 22f, Dim, -222f, -32f, 360f, 28f);
             R(rt, "status", StatusText.Label(entry.Status, Workshop.IsZh) + (entry.PendingChange ? "*" : ""), 22f, StatusColor(entry.Status), 290f, 18f, 150f, 34f, true);
             if (entry.PendingChange)
@@ -444,6 +444,25 @@ static class WorkshopView
             foreach (var m in missing.Take(20)) sb.Append($"  {Esc(m)}\n");
         }
 
+        var cs = e.Info?.Csharp;
+        var needConfirm = cs != null && !CsharpTrust.Trusted(e.Info, Workshop.NowTrusted);
+        if (cs != null)
+        {
+            // 带 C# 插件：醒目说明它是可执行代码；没确认过的要使用者明确确认才会加载
+            sb.Append($"\n<color=#ff9a3c>{Tr("C# 插件（可执行代码）", "C# plugins (executable code)")}</color>\n");
+            sb.Append($"  {Tr("程序集", "assemblies")}  {Esc(string.Join(", ", cs.Assemblies))}\n");
+            if (cs.Nodes.Count > 0) sb.Append($"  {Tr("自定义节点", "custom nodes")}  {Esc(string.Join(", ", cs.Nodes))}\n");
+            sb.Append($"  <color={Hex(Dim)}>{Tr("C# 插件和 mod 的 Python 逻辑一样能在你的电脑上做任何事（读写文件、联网……）。只启用你信任的作者的 mod。", "C# plugins, like the mod's Python logic, can do anything on your computer (files, network...). Only enable mods from authors you trust.")}</color>\n");
+            if (needConfirm) sb.Append($"  <color={Hex(Warn)}>{Tr("尚未确认：确认之前不会加载（程序集更新后要重新确认）。", "Not confirmed yet: it will not load until you confirm (re-confirm after the assemblies change).")}</color>\n");
+            else sb.Append($"  <color={Hex(Good)}>{Tr("已确认信任（重启后生效）", "Trusted (applies after restart)")}</color>\n");
+            var plugErr = PluginErrors.Of(e.Id);
+            if (plugErr.Count > 0)
+            {
+                sb.Append($"  <color={Hex(Bad)}>{Tr("插件最近的错误", "Recent plugin errors")} ×{plugErr.Count}</color>\n");
+                foreach (var pe in plugErr.Skip(Math.Max(0, plugErr.Count - 6))) sb.Append($"    {Esc(pe.Length > 200 ? pe.Substring(0, 200) + "…" : pe)}\n");
+            }
+        }
+
         if (e.Status == ModStatus.LoadError || e.Status == ModStatus.Conflict || e.Status == ModStatus.DependencyMissing || e.Status == ModStatus.DependencyDisabled)
         {
             sb.Append($"\n<color={Hex(Bad)}>{Tr("原因", "Reason")}</color>\n");
@@ -470,6 +489,19 @@ static class WorkshopView
             UiWidgets.Checkbox(detailContent, "toggle", 20f, y + 10f, 640f, 48f, Tr("启用此 mod（重启游戏后生效）", "Enable this mod (applies after restart)"), e.UserEnabled, 30f, Text,
                                v => { Workshop.SetEnabled(id, v); Redraw(); });
             y += 64 + 24;
+            if (cs != null)
+            {
+                // 首次启用含 C# 插件的 mod：明确确认（写进 mods_enabled.json 的 csharp_trusted，按程序集哈希）
+                var label = needConfirm ? Tr("我了解这是可执行代码，信任并启用它的 C# 插件", "I understand this is executable code: trust and enable its C# plugins")
+                                        : Tr("撤销对它的 C# 插件的信任", "Revoke trust in its C# plugins");
+                var go = MakeButton(detailContent, "csharp_trust", label, new Vector2(needConfirm ? 760 : 460, 58), Vector2.zero,
+                                    () => { if (needConfirm) Workshop.ConfirmCsharp(id); else Workshop.RevokeCsharp(id); Redraw(); }, 24f);
+                var brt = go.GetComponent<RectTransform>();
+                brt.anchorMin = brt.anchorMax = new Vector2(0f, 1f);
+                brt.pivot = new Vector2(0f, 0.5f);
+                brt.anchoredPosition = new Vector2(20, -(y + 29));
+                y += 58 + 24;
+            }
         }
 
         detailContent.sizeDelta = new Vector2(0, y);
@@ -586,6 +618,7 @@ static class WorkshopView
         ModStatus.Enabled => Good,
         ModStatus.Disabled => Dim,
         ModStatus.DependencyDisabled => Warn,
+        ModStatus.CsharpUnconfirmed => Warn,
         _ => Bad,
     };
 

@@ -20,7 +20,8 @@ SKILL_PKG = 'gfmods_gen.skill'
 OURS = '_gfmod'
 LOGIC_BASE = {'WinkPos': 'WinkPosCartoon', 'DirectPos': 'DirectPosCartoon', 'Timer': 'TimerCartoon', 'RayCast': 'RayCastCartoon',
               'JumpCrash': 'JumpCrashCartoon', 'JumpAttack': 'JumpAttackCartoon', 'Projectile': 'ThrowByPowerCartoon',
-              'Charge': 'ChargeCartoon', 'Beam': 'CastingRayCartoon', 'MonsterDash': 'MonsterDashCartoon'}
+              'Charge': 'ChargeCartoon', 'Beam': 'CastingRayCartoon', 'MonsterDash': 'MonsterDashCartoon',
+              'Custom': 'TimerCartoon'}        # node.Custom：载体是 Timer（两层同号同时长），C# 插件驱动客户端（_csharp.py）
 # 不许在技能类里覆盖的 CPerform 属性：类型、动作表由生成器决定
 FIXED_ATTRS = ('m_SID', 'm_PFType', 'm_ActionInfo', 'm_HaltActionInfo', 'm_EndActionInfo', 'm_ExtPerform', 'm_Name')
 SKIP_ATTRS = ('__dict__', '__weakref__', '__qualname__', '__module__', '__doc__')
@@ -101,6 +102,18 @@ class MonsterDash(Primitive):    # 怪物冲锋（只用于 @skill(host="monster
     _gf_kind = 'MonsterDash'
 
 
+class Custom(Primitive):         # mod 的 C# 插件实现的节点：node.Custom("名字", **参数) 返回它的子类（docs/csharp_plugins.md）
+    _gf_kind = 'Custom'
+    _gf_custom = None
+    _gf_args = None
+
+
+def custom_node(name, **args):
+    """node.Custom("名字", **参数)：节点类继承它的返回值，class Orbit(node.Custom("orbit_shot", turns=2)): time = 2.5 …
+    名字是 mod.json csharp.nodes 里登记、C# 插件 ctx.Nodes.Register 注册的；参数（JSON 字面量）两层同一份：客户端 INodeContext.Arg，逻辑层 cls.args(skill)。"""
+    return type('Custom_%s' % (name,), (Custom,), {'_gf_custom': name, '_gf_args': dict(args)})
+
+
 class NodeApi(object):
     """gfmod.node：@skill 的节点原语 node.WinkPos 等。"""
     WinkPos = WinkPos
@@ -115,6 +128,7 @@ class NodeApi(object):
     PowerJump = PowerJump
     EventTrigger = EventTrigger
     MonsterDash = MonsterDash
+    Custom = staticmethod(custom_node)
 
 
 class W(object):
@@ -170,10 +184,13 @@ def _collect_node(sid, sName, oInner, sHost='hero'):
     try:
         dFixed, dCharge = S.check_node(sWhere, sKind, dParams, oCharge, sHost)
         dShow = S.check_show(sWhere, oShow, S.SHOW_EVENTS_NODE, sHost, sKind)
+        sCustom, dArgs = S.check_custom(sWhere, oInner._gf_custom, oInner._gf_args) if sKind == 'Custom' else (None, None)
     except S.SpecError as e:
         raise ValueError(str(e))
+    if sKind != 'Custom' and 'CustomEvent' in dCallbacks:
+        raise ValueError('%s: CustomEvent is only for node.Custom(...) nodes' % sWhere)
     return {'name': sName, 'kind': sKind, 'fixed': dFixed, 'charge': dCharge, 'show': dShow,
-            'callbacks': dCallbacks, 'helpers': dHelpers}
+            'callbacks': dCallbacks, 'helpers': dHelpers, 'custom': sCustom, 'args': dArgs}
 
 
 def collect(decl):
@@ -808,6 +825,8 @@ def _logic_args(sKind, dVals):
     if sKind == 'JumpCrash':
         # 逻辑层只记下速度、登记冲刺检查（UpSpeed 非零 -> 不限冲刺时长）；落点由客户端物理决定，Over 时结束
         return (dVals['h_speed'], dVals['up_speed'], dVals['down_speed']), {}
+    if sKind == 'Custom':
+        return (int(round(dVals['time'] * 100)), 1), {}        # 载体 Timer：一次，时长 time；客户端（插件 Finish）报 Over 时提前结束
     return (int(round(dVals['time'] * 100)), dVals['times']), {}
 
 
@@ -1111,6 +1130,9 @@ def _make_node_class(iSID, iIndex, dNode, sModName):
                     return
                 _remember_geo(oSkill, cls, dCartoon)
                 cls.EnableShow(oSkill, *tArgs, **dKw)
+                if cls._gf_kind == 'Custom':
+                    from . import _csharp
+                    _csharp.node_started(cls, oSkill)      # 之后客户端（C# 插件）上报的命中按这个实例核对
             elif cls._gf_kind == 'Timer':
                 cls.EnableCtrl(oSkill, *tArgs, **dKw)
             else:
@@ -1167,6 +1189,9 @@ def _make_node_class(iSID, iIndex, dNode, sModName):
         _call_author(iSID, sNode, 'Active', dCb.get('Active'), cls, oSkill)
 
     def End(cls, oSkill):
+        if cls._gf_kind == 'Custom':
+            from . import _csharp
+            _csharp.node_ended(cls, oSkill)
         dNow = _cache(oSkill)['nodes'].get(cls.m_SID) or cls._gf_fixed
         if cls._gf_kind == 'RayCast' and dNow.get('pellets', 1) > 1:
             _fire_pellets(cls, oSkill, iSID)
@@ -1270,6 +1295,11 @@ def _make_node_class(iSID, iIndex, dNode, sModName):
         '_gf_host': 'hero',
         '_gf_prev': None,
         '_gf_chain_end': None,          # 怪物技能：节点链走完（最后一个节点结束 / after_hit 没命中而停）时调：repeat_from、后摇
+        '_gf_custom': dNode.get('custom'),                                        # node.Custom 的名字（不带 mod 前缀）
+        '_gf_args': dict(dNode.get('args') or {}),
+        '_gf_mod': None,
+        '_gf_custom_event': dCb.get('CustomEvent'),
+        'args': classmethod(lambda cls, oSkill=None: dict(cls._gf_args)),       # node.Custom 的参数（客户端 INodeContext.Arg 同一份）
     })
     if dNode['kind'] == 'Charge':
         dBody['OnArrive'] = classmethod(OnArrive)
@@ -1352,6 +1382,7 @@ def build(decl):
         oNode._gf_spawn = spawn
         oNode._gf_host = sHost
         oNode._gf_chain_end = chain_end if bMonster else None
+        oNode._gf_mod = decl.get('mod_id')
 
     bCareer = decl['meta'].get('category', 'skill') == 'career'
     bWOut = damage_from_weapon(dSpec)

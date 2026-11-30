@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- example_csharp 的 C# 插件。dotnet build 的产物直接输出到 mod 的 csharp/（gfmod build 再复制进构建产物）。
+       引用：缺省用仓库里的 modkit/dev（BepInEx 构建产物与本机生成的 interop，与 loader/build.sh 同一套）与 modkit/api；
+       仓库外的 mod 用 gfmod sdk-refs <目录> 收集引用，再 dotnet build -p:GFModRefs=<目录>（模板见 gfmod new 的 csharp 选项）。 -->
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <AssemblyName>ExampleCsharp</AssemblyName>
+    <RootNamespace>ExampleCsharp</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <OutputPath>../csharp/</OutputPath>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <DebugType>none</DebugType>
+    <Core>../../../dev/dist/BepInEx-Unity.IL2CPP-win-x64/BepInEx/core</Core>
+    <Interop>../../../dev/interop</Interop>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(GFModRefs)' == ''">
+    <ProjectReference Include="../../../api/GFMod.Api.csproj" Private="false" />
+    <Reference Include="$(Core)/BepInEx.Core.dll" Private="false" />
+    <Reference Include="$(Core)/Il2CppInterop.Runtime.dll" Private="false" />
+    <Reference Include="$(Core)/0Harmony.dll" Private="false" />
+    <Reference Include="$(Interop)/Il2Cppmscorlib.dll" Private="false" />
+    <Reference Include="$(Interop)/UnityEngine.CoreModule.dll" Private="false" />
+    <Reference Include="$(Interop)/UnityEngine.PhysicsModule.dll" Private="false" />
+    <Reference Include="$(Interop)/Assembly-CSharp.dll" Private="false" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(GFModRefs)' != ''">
+    <Reference Include="$(GFModRefs)/GFMod.Api.dll" Private="false" />
+    <Reference Include="$(GFModRefs)/core/BepInEx.Core.dll" Private="false" />
+    <Reference Include="$(GFModRefs)/core/Il2CppInterop.Runtime.dll" Private="false" />
+    <Reference Include="$(GFModRefs)/core/0Harmony.dll" Private="false" />
+    <Reference Include="$(GFModRefs)/interop/Il2Cppmscorlib.dll" Private="false" />
+    <Reference Include="$(GFModRefs)/interop/UnityEngine.CoreModule.dll" Private="false" />
+    <Reference Include="$(GFModRefs)/interop/UnityEngine.PhysicsModule.dll" Private="false" />
+    <Reference Include="$(GFModRefs)/interop/Assembly-CSharp.dll" Private="false" />
+  </ItemGroup>
+</Project>

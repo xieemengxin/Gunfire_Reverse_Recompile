@@ -69,6 +69,7 @@ SDK：`gfmod pack` / `gfmod market-index` / `gfmod market-serve`（`sdk/gfmod_sd
 | `declares` | `{种类: [编号]}` | 它注册的**全部编号**，**下载前**判断注册冲突用；见下 |
 | `fingerprint` | string | 装好后应得到的 mod 指纹（该 mod 单独的指纹，算法同 `ModScanner.Fingerprint`）；缺省则不校验 |
 | `changelog` | string | 更新说明 |
+| `has_csharp` | bool | 带 C# 插件（`<id>/csharp/*.dll`，可执行代码）；客户端在详情里醒目说明、安装要点两次，装好后启用前还要在已安装页确认一次（docs/csharp_plugins.md §6）。缺省 false |
 
 **`declares`**：与 `client.json` 同源——`client.json` 每个顶层数组（`weapons patches skills modes resources heroes awakens monsters levels maps acts passives states …`，不限于已知种类），
 条目有 `sid` 就记 `sid`，否则记 `id`，统一写成字符串（数字也接受）。`gfmod pack` 自动生成。
@@ -83,6 +84,7 @@ demo/mod.json  demo/client.json  demo/logic/*.pyc  demo/assets/...  demo/preview
 
 * 不允许根目录直接放文件、不允许第二个根目录；必须有 `<id>/mod.json`，且其 `id` / `version` 必须与市场信息一致。
 * 只允许这些扩展名：`.json .pyc .bundle .png .jpg .jpeg .txt .md .fls .gfmesh .wav .ogg .mp3 .bank .ttf .otf`。**`.dll .exe .bat .cmd .ps1 .py .js .sh` 以及无扩展名文件一律拒绝。**
+  唯一的例外：mod 的 C# 插件 `<id>/csharp/<文件>.dll`（只在这一层，`csharp/` 下不能有子目录；别处的 `.dll` 仍拒绝；`MarketRules.CsharpDll` / SDK `market.csharp_dll`）。
 * 限制：条目数 ≤ 4000，解压后总大小 ≤ 512 MB，zip 本身 ≤ 256 MB。
 * `gfmod pack <build/id>` 产出符合约定的包：条目时间戳固定（同样内容得到同样的包）、`external_attr` 为普通文件，并同时写 `ModVersion` JSON。
 
@@ -113,7 +115,7 @@ demo/mod.json  demo/client.json  demo/logic/*.pyc  demo/assets/...  demo/preview
 * `sha256` 与 `size` 必须与实际文件一致；换文件就要换版本号（客户端会缓存缩略图，不缓存 zip）。
 * 缩略图与 zip 可以放 CDN；必须 https。不要在重定向里跳到 http。
 * 不要依赖任何客户端标识；限流请按 IP。
-* 上传 / 审核时建议复用 `ZipSafety` 同样的规则（拒绝可执行文件、路径穿越…）再收录；mod 含可执行的游戏逻辑脚本（`.pyc`），**只应收录可信来源**。客户端界面也会提示用户这一点。
+* 上传 / 审核时建议复用 `ZipSafety` 同样的规则（拒绝可执行文件、路径穿越…）再收录；mod 含可执行的游戏逻辑脚本（`.pyc`）与可能的 C# 插件（`csharp/*.dll`），**只应收录可信来源**。客户端界面也会提示用户这一点。
 * 评分、评论、上传、账号、自动更新不在 v1 范围内；加这些时请只**新增**接口与字段。
 
 ## 本地联调（模拟服务端）

@@ -531,11 +531,35 @@ def _mode(call, cls, path, lineno):
 _PRIMITIVE_BASES = tuple(sorted(set(S.PRIMITIVES) | set(S.RESERVED_PRIMITIVES)))
 
 
+def _is_node_attr(func, name):
+    return (isinstance(func, ast.Attribute) and func.attr == name
+            and ((isinstance(func.value, ast.Name) and func.value.id == "node")
+                 or (isinstance(func.value, ast.Attribute) and func.value.attr == "node")))
+
+
+def _custom_base(item, path):
+    """节点类继承 node.Custom("名字", **参数)（C# 插件实现的节点）：返回 (名字, 参数)；不是这种写法返回 None。"""
+    if len(item.bases) != 1 or not isinstance(item.bases[0], ast.Call) or not _is_node_attr(item.bases[0].func, "Custom"):
+        return None
+    call = item.bases[0]
+    if len(call.args) != 1 or any(k.arg is None for k in call.keywords) or any(isinstance(a, ast.Starred) for a in call.args):
+        raise DeclarationError(path, item.lineno, "节点类 %s 的 node.Custom 写法是 node.Custom(\"名字\", 参数=字面量, ...)" % item.name)
+    name = _literal(call.args[0], path, item.lineno, "node.Custom 的名字")
+    args = {}
+    for kw in call.keywords:
+        args[kw.arg] = _literal(kw.value, path, item.lineno, "node.Custom 的参数 %s" % kw.arg)
+    return name, args
+
+
 def _node_kind(item, path):
-    # 节点类的基类必须是 node.<原语>（也接受 gfmod.node.<原语>）
+    # 节点类的基类必须是 node.<原语>（也接受 gfmod.node.<原语>），或 node.Custom("名字", ...)
     if len(item.bases) != 1 or item.keywords:
         raise DeclarationError(path, item.lineno, "节点类 %s 必须只继承一个 node.WinkPos / node.DirectPos / node.Timer" % item.name)
     base = item.bases[0]
+    if isinstance(base, ast.Attribute) and base.attr == "Custom" and _is_node_attr(base, "Custom"):
+        raise DeclarationError(path, item.lineno, "节点类 %s：自定义节点要写成 node.Custom(\"名字\", 参数=…)（名字是 mod.json csharp.nodes 里登记的）" % item.name)
+    if _custom_base(item, path) is not None:
+        return "Custom"
     if (isinstance(base, ast.Attribute) and base.attr in _PRIMITIVE_BASES
             and ((isinstance(base.value, ast.Name) and base.value.id == "node")
                  or (isinstance(base.value, ast.Attribute) and base.value.attr == "node"))):
@@ -601,8 +625,14 @@ def _skill_node(item, index, sid, path, host="hero"):
             raise DeclarationError(path, stmt.lineno, "%s 里不能再嵌套类" % where)
     fixed, charge = _spec_call(path, item.lineno, S.check_node, where, kind, params, charge, host)
     show = _spec_call(path, item.lineno, S.check_show, where, show, S.SHOW_EVENTS_NODE, host, kind)
-    return {"index": index, "name": item.name, "kind": kind, "params": fixed, "charge": charge, "show": show,
-            "callbacks": sorted(callbacks), "lineno": item.lineno}
+    out = {"index": index, "name": item.name, "kind": kind, "params": fixed, "charge": charge, "show": show,
+           "callbacks": sorted(callbacks), "lineno": item.lineno}
+    if kind == "Custom":
+        name, args = _custom_base(item, path)
+        out["custom"], out["args"] = _spec_call(path, item.lineno, S.check_custom, where, name, args)
+    elif "CustomEvent" in callbacks:
+        raise DeclarationError(path, item.lineno, "%s：CustomEvent 只用于 node.Custom(...) 节点" % where)
+    return out
 
 
 def _skill(call, cls, path, lineno):
