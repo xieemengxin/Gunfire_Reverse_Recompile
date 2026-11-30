@@ -1,0 +1,15 @@
+{
+  "id": "example_boons",
+  "name": {
+    "SimpleCN": "示例：秘纹抉择（自定义界面）",
+    "English": "Example: sigil choices (custom UI)"
+  },
+  "version": "0.1.0",
+  "author": "GFMod",
+  "description": {
+    "SimpleCN": "演示 gfmod.ui：每清两个房间弹出三选一的秘纹卡片（铜 / 银 / 金三档稀有度，可重抽一次），选中的秘纹是被动强化，左侧 HUD 常驻图标、悬停看说明。联机时每个玩家各自选择。",
+    "English": "Shows gfmod.ui: every two cleared rooms, pick one of three sigil cards (bronze / silver / gold rarity, one reroll); chosen sigils are passive boons shown as HUD icons with hover tips. In co-op each player chooses on their own."
+  },
+  "homepage": "",
+  "requires": []
+}
