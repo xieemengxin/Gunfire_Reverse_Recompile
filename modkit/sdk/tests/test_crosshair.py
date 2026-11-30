@@ -1,7 +1,7 @@
 # 形态准星：@mode(crosshair={...}) 的校验、缺省值补齐与 client.json 输出（加载器按同一份缺省值与范围解析，见 loader/CrosshairModel.cs）。
 import pytest
 
-from gfmod_sdk.extract import read_declarations
+from gfmod_sdk.extract import DeclarationError, read_declarations
 from test_skill import MODE_SRC, build_mod, err, w
 
 SRC = MODE_SRC.replace('show={"enter": [{"do": "weapon_down"}]})',
@@ -49,3 +49,101 @@ def test_fixed_segments_and_colors(tmp_path):
 def test_crosshair_bad(tmp_path, old, new, msg):
     assert old in SRC
     assert msg in err(tmp_path, SRC.replace(old, new))
+
+
+# ---- 按技能状态切换：{"default": 常驻圆环, "while": {"<SID>:aim" | "<SID>:charge": 数值 / 进度}} ----
+STATES_SRC = '''from gfmod import mode, node, skill
+
+@skill(9090, "X", "变身", 0.5)
+class Shift:
+    class Wait(node.Timer):
+        time = 0.2
+
+@skill(9081, "Z", "崩拳", 6, hold=True)
+class Fist:
+    class Dash(node.WinkPos):
+        distance = 5
+
+@skill(9082, "V", "砸地", 7, aim={"max_range": 25, "shape": "cone"}, gauges={"slam_mult": {"from": "height", "curve": [[0, 1], [5, 1.5]]}})
+class Slam:
+    class Dive(node.JumpAttack):
+        toward = "mark"
+
+@skill(9091, "C", "手炮", 1.6, charges=4)
+class Cannon:
+    class Shot(node.RayCast):
+        distance = 40
+
+@mode(id="fist", enter=9090, exit_key="F", keys={"Mouse0": 9091, "Mouse1": 9081, "E": 9082},
+      crosshair={"default": {"style": "ring", "skill": 9091}, "while": {"9082:aim": {"style": "value", "value": "slam_mult", "scale": 100, "color": "#FF8A2A"},
+                                                                        "9081:charge": {"style": "progress"}}})
+class FistMode:
+    pass
+'''
+STATE_DEFAULTS = {"format": "{:.0f}", "base": "dim", "color": "auto", "full_color": "#FFF2C8", "empty_color": "#FFFFFF38", "outline_color": "#000000A0", "outline": 1.0}
+
+
+def test_crosshair_states_defaults_and_client_json(tmp_path):
+    m = [d for d in read_declarations(w(tmp_path, STATES_SRC)) if d["kind"] == "mode"][0]
+    xh = m["crosshair"]
+    assert set(xh) == {"default", "while"}
+    assert xh["default"]["style"] == "ring" and xh["default"]["skill"] == 9091 and xh["default"]["segments"] == "charges" and xh["default"]["size"] == 22.0
+    assert xh["while"]["9082:aim"] == dict(STATE_DEFAULTS, style="value", value="slam_mult", scale=100.0, font_size=34.0, ticks=5, color="#FF8A2A")
+    assert xh["while"]["9081:charge"] == dict(STATE_DEFAULTS, style="progress", size=30.0, thickness=3.0, scale=1.0, font_size=26.0)
+    c = build_mod(tmp_path / "b", {"logic/m.py": STATES_SRC})
+    assert c["modes"][0]["crosshair"] == xh
+
+
+def test_crosshair_single_ring_output_unchanged(tmp_path):
+    # 旧写法（单个圆环）照旧：输出就是圆环本身，没有 default / while 外壳；与分状态写法的 default 同一份
+    a = STATES_SRC.index("crosshair=")
+    b = STATES_SRC.index("})\nclass FistMode")
+    src = STATES_SRC[:a] + 'crosshair={"style": "ring", "skill": 9091' + STATES_SRC[b:]
+    m = [d for d in read_declarations(w(tmp_path, src)) if d["kind"] == "mode"][0]
+    full = [d for d in read_declarations(w(tmp_path, STATES_SRC)) if d["kind"] == "mode"][0]
+    assert m["crosshair"] == full["crosshair"]["default"] and "while" not in m["crosshair"]
+
+
+def build_err(tmp_path, src):
+    # 跨声明的检查（技能有没有那个阶段、仪表量在不在）在构建时做
+    with pytest.raises(DeclarationError) as e:
+        build_mod(tmp_path / "b", {"logic/m.py": src})
+    return str(e.value)
+
+
+@pytest.mark.parametrize("old,new,msg", [
+    ('"9081:charge": {"style": "progress"}', '"9081:aim": {"style": "progress"}', "没有 aim="),
+    ('"9081:charge": {"style": "progress"}', '"9082:charge": {"style": "progress"}', "按住蓄力技能"),
+    ('"value": "slam_mult", "scale"', '"value": "nope", "scale"', "没有仪表量"),
+])
+def test_crosshair_states_cross_checked_at_build(tmp_path, old, new, msg):
+    assert old in STATES_SRC
+    assert msg in build_err(tmp_path, STATES_SRC.replace(old, new))
+
+
+@pytest.mark.parametrize("old,new,msg", [
+    ('"while": {"9082:aim"', '"while": {"9082:hold"', "键必须是"),
+    ('"while": {"9082:aim"', '"while": {"9083:aim"', "不在这个形态的 keys 里"),
+    ('"style": "value", "value": "slam_mult", ', '"style": "value", ', "必须写 value"),
+    ('"style": "progress"}', '"style": "ring"}', "style 必须是"),
+    ('"scale": 100', '"scale": 0', "scale"),
+    ('"scale": 100', '"ticks": 9', "ticks"),
+    ('"scale": 100', '"ticks": 2, "size": 30', "没有参数"),
+    ('"scale": 100', '"format": "{:.0f}%{}"', "format"),
+    ('"scale": 100', '"format": "{:x}"', "format"),
+    ('"scale": 100', '"base": "fade"', "base"),
+    ('"color": "#FF8A2A"', '"color": "orange"', "color"),
+    ('crosshair={"default": {"style": "ring", "skill": 9091}, ', 'crosshair={', "必须有 default"),
+    ('"default": {"style": "ring", "skill": 9091}', '"default": {"style": "ring", "skill": 9091}, "extra": 1', "只有 default / while"),
+    ('"default": {"style": "ring", "skill": 9091}', '"default": {"style": "ring", "skill": 9090}', "keys 里绑定的技能"),
+])
+def test_crosshair_states_bad(tmp_path, old, new, msg):
+    assert old in STATES_SRC
+    assert msg in err(tmp_path, STATES_SRC.replace(old, new))
+
+
+def test_crosshair_state_formats_accepted(tmp_path):
+    for fmt in ("{}", "{:d}", "x{:.2f}%", "{:.0f}"):
+        src = STATES_SRC.replace('"scale": 100', '"scale": 100, "format": "%s"' % fmt)
+        m = [d for d in read_declarations(w(tmp_path, src)) if d["kind"] == "mode"][0]
+        assert m["crosshair"]["while"]["9082:aim"]["format"] == fmt

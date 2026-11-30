@@ -927,23 +927,55 @@
         ]
       },
       "crosshair": {
-        "style": "ring",
-        "skill": 9091,
-        "segments": "charges",
-        "dot": 3.0,
-        "gap": 10.0,
-        "outline": 1.0,
-        "recover": 0.16,
-        "size": 22.0,
-        "spread": 6.0,
-        "thickness": 2.0,
-        "hit": true,
-        "empty": "both",
-        "color": "auto",
-        "empty_color": "#FFFFFF38",
-        "hit_color": "auto",
-        "outline_color": "#000000A0",
-        "warn_color": "#FF5040"
+        "default": {
+          "style": "ring",
+          "skill": 9091,
+          "segments": "charges",
+          "dot": 3.0,
+          "gap": 10.0,
+          "outline": 1.0,
+          "recover": 0.16,
+          "size": 22.0,
+          "spread": 6.0,
+          "thickness": 2.0,
+          "hit": true,
+          "empty": "both",
+          "color": "auto",
+          "empty_color": "#FFFFFF38",
+          "hit_color": "auto",
+          "outline_color": "#000000A0",
+          "warn_color": "#FF5040"
+        },
+        "while": {
+          "9081:charge": {
+            "style": "progress",
+            "format": "{:.0f}",
+            "font_size": 26.0,
+            "outline": 1.0,
+            "scale": 1.0,
+            "size": 30.0,
+            "thickness": 3.0,
+            "base": "dim",
+            "color": "#FF8A2A",
+            "empty_color": "#FFFFFF38",
+            "full_color": "#FFE2A0",
+            "outline_color": "#000000A0"
+          },
+          "9082:aim": {
+            "style": "value",
+            "value": "slam_mult",
+            "format": "{:.0f}",
+            "font_size": 34.0,
+            "outline": 1.0,
+            "scale": 100.0,
+            "ticks": 5,
+            "base": "dim",
+            "color": "#FF8A2A",
+            "empty_color": "#FFFFFF38",
+            "full_color": "#FFE2A0",
+            "outline_color": "#000000A0"
+          }
+        }
       }
     }
   ],

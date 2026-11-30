@@ -158,3 +158,15 @@ def test_mode_crosshair_is_client_only(game):
     apply(game)
     M = importlib.import_module('gfmod._mode')
     assert M.g_Rules['fist'] == 19000 and 'crosshair' not in decl['spec']
+
+
+def test_mode_crosshair_states_are_client_only(game):
+    # 分状态的写法（default + while）同样只是收下：按住哪个技能换哪个准星全在客户端
+    cls = type('FistY', (object,), {'__module__': 'gfmods.alpha.x'})
+    xh = {'default': {'style': 'ring', 'skill': 9081}, 'while': {'9081:charge': {'style': 'progress'}}}
+    game.gfmod.mode(id='fist', enter=9090, keys={'Mouse1': 9081}, crosshair=xh)(cls)
+    declare_skill(game, sid=9090, key='X', cooldown=0.5, nodes=[('Wait', 'Timer', {'time': 0.2})])
+    declare_skill(game, sid=9081, key='Z', hold=True)
+    apply(game)
+    decl = [d for d in game.gfmod._registry.g_Decls if d['kind'] == 'mode'][-1]
+    assert decl['meta']['crosshair'] == xh and 'crosshair' not in decl['spec']

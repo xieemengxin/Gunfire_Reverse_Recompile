@@ -199,6 +199,7 @@ def _validate(decls):
     _check_weapon_skills(decls)
     _check_scratch_heroes(decls)
     _check_modes(decls)
+    _check_crosshair_states(decls)
     _check_resources(decls)
     _check_awakens(decls)
     effects.validate(decls, seen["skill"])       # 被动与技能 / 觉醒共用 perform 号命名空间
@@ -820,6 +821,28 @@ def _check_resources(decls):
             for r in d["cost"]:
                 if r not in res:
                     raise DeclarationError(d["path"], d["lineno"], "skill %d 的 cost 用到的资源 %r 没有在本 mod 里用 @resource 声明" % (d["sid"], r))
+
+
+def _check_crosshair_states(decls):
+    """形态准星按技能状态换上的（while）：本 mod 的 @skill 要有那个阶段（aim = 有 aim=；charge = hold=True 且没有 aim），
+    value 引用的仪表量要在那个技能的 gauges 里。别的 mod 的技能由加载器在载入时核对（CrosshairModel.Check）。"""
+    skills = {d["sid"]: d for d in decls if d["kind"] == "skill"}
+    for d in decls:
+        if d["kind"] != "mode" or not isinstance(d.get("crosshair"), dict) or "while" not in d["crosshair"]:
+            continue
+        for key, st in d["crosshair"]["while"].items():
+            sid, phase = key.split(":")
+            sk = skills.get(int(sid))
+            if sk is None:
+                continue
+            w = "mode %s 的 crosshair 的 while[%r]" % (d["sid"], key)
+            if phase == "aim" and not sk["aim"]:
+                raise DeclarationError(d["path"], d["lineno"], "%s：技能 %s 没有 aim=（没有按住瞄准的阶段）" % (w, sid))
+            if phase == "charge" and (not sk["hold"] or sk["aim"]):
+                raise DeclarationError(d["path"], d["lineno"], "%s：技能 %s 不是 hold=True 的按住蓄力技能（有 aim 的技能按住是瞄准，用 :aim）" % (w, sid))
+            if st.get("value") is not None and st["value"] not in (sk.get("gauges") or {}):
+                raise DeclarationError(d["path"], d["lineno"], "%s：技能 %s 没有仪表量 %r（@skill(gauges=)，已有：%s）"
+                                       % (w, sid, st["value"], "、".join(sorted(sk.get("gauges") or {})) or "无"))
 
 
 def _check_modes(decls):

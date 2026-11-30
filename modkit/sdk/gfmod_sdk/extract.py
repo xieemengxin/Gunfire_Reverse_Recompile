@@ -448,13 +448,100 @@ _CROSSHAIR_RANGES = {"size": (8, 80, 22.0), "thickness": (1, 8, 2.0), "gap": (0,
 _CROSSHAIR_COLORS = {"color": ("auto", True), "hit_color": ("auto", True), "empty_color": ("#FFFFFF38", False),
                      "outline_color": ("#000000A0", False), "warn_color": ("#FF5040", False)}     # 参数 -> (缺省, 能不能写 auto)
 _COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$")
+# 按技能状态换上的准星（crosshair={"default": 圆环, "while": {"<SID>:aim" | "<SID>:charge": {...}}}），与加载器 CrosshairModel 同值
+_CROSSHAIR_STATE_STYLES = ("value", "progress")
+_CROSSHAIR_PHASES = ("aim", "charge")
+_CROSSHAIR_BASES = ("dim", "keep", "hide")
+_CROSSHAIR_MAX_TICKS = 8
+_CROSSHAIR_MAX_STATES = 8
+_CROSSHAIR_STATE_RANGES = {     # 样式 -> {参数: (下限, 上限, 缺省)}
+    "value": {"scale": (0.001, 10000, 1.0), "font_size": (12, 96, 34.0), "outline": (0, 3, 1.0)},
+    "progress": {"size": (8, 80, 30.0), "thickness": (1, 8, 3.0), "scale": (0.001, 10000, 1.0), "font_size": (12, 96, 26.0), "outline": (0, 3, 1.0)},
+}
+_CROSSHAIR_STATE_COLORS = {"color": ("auto", True), "full_color": ("#FFF2C8", False), "empty_color": ("#FFFFFF38", False), "outline_color": ("#000000A0", False)}
+_CROSSHAIR_FORMAT_RE = re.compile(r"^[^{}]*\{(:\.[0-3]f|:d)?\}[^{}]*$")
 
 
 def _crosshair(value, mid, keys, path, lineno):
-    """@mode(crosshair={"style": "ring", "skill": SID, "segments": "charges", ...}) -> 补齐缺省值的字典（client.json 原样带上）。"""
+    """@mode(crosshair=...) -> 补齐缺省值的字典（client.json 原样带上）。两种写法：
+    单个圆环 {"style": "ring", "skill": SID, ...}（输出不变）；分状态 {"default": 圆环, "while": {"<SID>:aim" | "<SID>:charge": 数值 / 进度}}。"""
     if value is None:
         return None
     where = "mode %s 的 crosshair" % mid
+    if isinstance(value, dict) and ("default" in value or "while" in value):
+        extra = sorted(set(value) - {"default", "while"})
+        if extra:
+            raise DeclarationError(path, lineno, "%s 分状态的写法只有 default / while，多了 %s" % (where, "、".join(extra)))
+        if "default" not in value:
+            raise DeclarationError(path, lineno, "%s 分状态的写法必须有 default（常驻的圆环）" % where)
+        out = {"default": _crosshair_ring(value["default"], where + " 的 default", keys, path, lineno)}
+        states = value.get("while") or {}
+        if not isinstance(states, dict):
+            raise DeclarationError(path, lineno, "%s 的 while 必须是 {\"<SID>:aim\" | \"<SID>:charge\": {...}}" % where)
+        if len(states) > _CROSSHAIR_MAX_STATES:
+            raise DeclarationError(path, lineno, "%s 的 while 最多 %d 个" % (where, _CROSSHAIR_MAX_STATES))
+        out["while"] = {k: _crosshair_state(k, states[k], where, keys, path, lineno) for k in sorted(states, key=str)}
+        return out
+    return _crosshair_ring(value, where, keys, path, lineno)
+
+
+def _crosshair_state(key, value, where, keys, path, lineno):
+    """while 里的一项：键 "<SID>:aim"（按住瞄准）/ "<SID>:charge"（按住蓄力），SID 必须绑在形态的 keys 里；值是 value / progress 样式。
+    技能有没有那个阶段、仪表量在不在，由构建时的跨声明检查（build._check_crosshair_states）核对。"""
+    w = "%s 的 while[%r]" % (where, key)
+    m = re.match(r"^(\d+):(aim|charge)$", key) if isinstance(key, str) else None
+    if not m:
+        raise DeclarationError(path, lineno, "%s：键必须是 \"<SID>:aim\"（按住瞄准）或 \"<SID>:charge\"（按住蓄力）" % w)
+    sid = int(m.group(1))
+    bound = sorted({b["skill"] for b in keys.values() if b.get("skill") is not None})
+    if sid not in bound:
+        raise DeclarationError(path, lineno, "%s：技能 %d 不在这个形态的 keys 里（%s）" % (w, sid, "、".join(str(x) for x in bound) or "keys 为空"))
+    if not isinstance(value, dict):
+        raise DeclarationError(path, lineno, "%s 必须是字典：{\"style\": \"value\" | \"progress\", ...}" % w)
+    style = value.get("style")
+    if style not in _CROSSHAIR_STATE_STYLES:
+        raise DeclarationError(path, lineno, "%s 的 style 必须是 %s 之一" % (w, " / ".join(_CROSSHAIR_STATE_STYLES)))
+    ranges = _CROSSHAIR_STATE_RANGES[style]
+    known = {"style", "value", "format", "base"} | set(ranges) | set(_CROSSHAIR_STATE_COLORS) | ({"ticks"} if style == "value" else set())
+    for k in value:
+        if k not in known:
+            raise DeclarationError(path, lineno, "%s 没有参数 %r（%s 样式可用：%s）" % (w, k, style, "、".join(sorted(known))))
+    out = {"style": style}
+    gauge = value.get("value")
+    if style == "value" and gauge is None:
+        raise DeclarationError(path, lineno, "%s：value 样式必须写 value（技能的仪表量名字，@skill(gauges=)）" % w)
+    if gauge is not None:
+        if not isinstance(gauge, str):
+            raise DeclarationError(path, lineno, "%s 的 value 必须是技能的仪表量名字" % w)
+        out["value"] = gauge
+    fmt = value.get("format", "{:.0f}")
+    if not isinstance(fmt, str) or len(fmt) > 24 or not _CROSSHAIR_FORMAT_RE.match(fmt):
+        raise DeclarationError(path, lineno, "%s 的 format 只能有一个 {} / {:.Nf}（N = 0–3）/ {:d}，前后可带文字（最多 24 个字符）" % w)
+    out["format"] = fmt
+    for k, (lo, hi, dv) in sorted(ranges.items()):
+        v = value.get(k, dv)
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not lo <= v <= hi:
+            raise DeclarationError(path, lineno, "%s 的 %s 必须是 [%s, %s] 内的数" % (w, k, lo, hi))
+        out[k] = float(v)
+    if style == "value":
+        ticks = value.get("ticks", 5)
+        if not _is_int(ticks) or not 0 <= ticks <= _CROSSHAIR_MAX_TICKS:
+            raise DeclarationError(path, lineno, "%s 的 ticks 必须是 0–%d 的整数（每边几个箭头）" % (w, _CROSSHAIR_MAX_TICKS))
+        out["ticks"] = ticks
+    base = value.get("base", "dim")
+    if base not in _CROSSHAIR_BASES:
+        raise DeclarationError(path, lineno, "%s 的 base 必须是 %s 之一（这期间常驻圆环：变淡 / 照常 / 隐藏）" % (w, " / ".join(_CROSSHAIR_BASES)))
+    out["base"] = base
+    for k, (dv, auto) in sorted(_CROSSHAIR_STATE_COLORS.items()):
+        v = value.get(k, dv)
+        if not (auto and v == "auto") and not (isinstance(v, str) and _COLOR_RE.match(v)):
+            raise DeclarationError(path, lineno, "%s 的 %s 必须是 \"#RRGGBB\" / \"#RRGGBBAA\"%s" % (w, k, " 或 \"auto\"（原版准星设置里的颜色）" if auto else ""))
+        out[k] = v
+    return out
+
+
+def _crosshair_ring(value, where, keys, path, lineno):
+    """常驻的圆环（旧写法的整个 crosshair，或分状态写法的 default）。"""
     if not isinstance(value, dict):
         raise DeclarationError(path, lineno, "%s 必须是字典：{\"style\": \"ring\", \"skill\": SID, ...}" % where)
     known = {"style", "skill", "segments", "hit", "empty"} | set(_CROSSHAIR_RANGES) | set(_CROSSHAIR_COLORS)

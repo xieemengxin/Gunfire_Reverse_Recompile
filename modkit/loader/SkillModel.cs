@@ -919,7 +919,7 @@ public static class ModeLogic
 
         foreach (var f in row.Forbid)
             if (!ClientForbid.ContainsKey(f)) return $"forbid 里的 '{f}' 不认识";
-        return row.Crosshair != null ? CrosshairModel.Check(row.Crosshair, row) : null;
+        return row.Crosshair != null ? CrosshairModel.Check(row.Crosshair, row, skills) : null;
     }
 
     /// <summary>原版动作在没有 mod 绑定时是否放行：不在形态里放行；在形态里按 forbid；E / Q 在形态内总是不放行。</summary>

@@ -1,4 +1,5 @@
-// 形态准星（@mode(crosshair=...)）的纯逻辑：client.json 里 crosshair 的解析与校验、分段数、每段的填充、开火扩散 / 空仓反馈 / 命中闪光的状态机。
+// 形态准星（@mode(crosshair=...)）的纯逻辑：client.json 里 crosshair 的解析与校验、分段数、每段的填充、开火扩散 / 空仓反馈 / 命中闪光的状态机；
+// 按技能状态切换（{"default": 圆环, "while": {"<SID>:aim" | "<SID>:charge": 数值 / 进度}}）的选择、刻度点亮、数字格式、满值提示。
 // 不碰 Unity（loader.tests 离线测试）；画法与原版准星的隐藏见 ModCrosshair.cs。
 using System;
 using System.Collections.Generic;
@@ -7,7 +8,10 @@ using System.Text.Json;
 
 namespace GFMod.Loader;
 
-/// <summary>形态准星的声明（client.json 的 modes[].crosshair；缺省值与 SDK 的 gfmod_sdk.extract 相同）。</summary>
+/// <summary>
+///     形态准星的声明（client.json 的 modes[].crosshair；缺省值与 SDK 的 gfmod_sdk.extract 相同）。顶层是常驻的那一个（"default"，样式 ring）；
+///     While 是按技能状态临时换上的（样式 value / progress），同一个类，按样式用到不同的字段。
+/// </summary>
 public sealed class CrosshairSpec
 {
     public string Style = "ring";
@@ -28,13 +32,49 @@ public sealed class CrosshairSpec
     public string HitColor = "auto";    // auto = 原版命中准星颜色
     public string WarnColor = "#FF5040";
     public string ParseError;           // 类型不对（由 CrosshairModel.Check 报出）
+
+    // ---- 按技能状态换上的（style = value / progress）----
+    public List<CrosshairState> While = new();      // 只在顶层（常驻的那一个）上有
+    public string Value;                // 显示的数：状态所属技能的仪表量（@skill(gauges=) 的名字）；value 样式必填，progress 可选（进度环上方的数）
+    public string Format = "{:.0f}";    // 数的格式（Python 写法：{} / {:.Nf} / {:d}，前后可带文字）
+    public double Scale = 1;            // 显示前乘的倍数（1.5 倍 -> 150：scale = 100）
+    public double FontSize = 34;        // 数的字号（1080p 像素；游戏字体）
+    public int Ticks = 5;               // value：数下方左右对称的箭头，每边几个，按数在仪表量范围里的位置由内向外点亮（0 = 不画）
+    public string Base = "dim";         // 这期间常驻的圆环：dim 变淡 / keep 照常 / hide 隐藏
+    public string FullColor = "#FFF2C8";    // 到顶（value 到仪表量的最大值 / progress 蓄满）时的颜色
+}
+
+/// <summary>按技能状态换上的准星：键 "<SID>:aim"（按住瞄准）/ "<SID>:charge"（按住蓄力）。</summary>
+public sealed class CrosshairState
+{
+    public string Key;
+    public int Sid;
+    public string Phase;
+    public CrosshairSpec Look;
 }
 
 public static class CrosshairModel
 {
-    public const int MaxSegments = 12;
-    public static readonly string[] Styles = { "ring" };
+    public const int MaxSegments = 12, MaxTicks = 8, MaxStates = 8;
+    public static readonly string[] Styles = { "ring" };                    // 常驻的（default）
+    public static readonly string[] StateStyles = { "value", "progress" };  // 按技能状态换上的（while）
+    public static readonly string[] Phases = { "aim", "charge" };
+    public static readonly string[] Bases = { "dim", "keep", "hide" };
     public static readonly string[] EmptyModes = { "shake", "flash", "both", "none" };
+    public const double DimAlpha = 0.35;
+
+    static readonly HashSet<string> RingKeys = new(StringComparer.Ordinal)
+        { "style", "skill", "segments", "size", "thickness", "gap", "dot", "outline", "spread", "recover", "hit", "empty", "color", "empty_color", "outline_color", "hit_color", "warn_color" };
+    static readonly HashSet<string> ValueKeys = new(StringComparer.Ordinal)
+        { "style", "value", "format", "scale", "font_size", "ticks", "base", "color", "full_color", "empty_color", "outline", "outline_color" };
+    static readonly HashSet<string> ProgressKeys = new(StringComparer.Ordinal)
+        { "style", "size", "thickness", "value", "format", "scale", "font_size", "base", "color", "full_color", "empty_color", "outline", "outline_color" };
+
+    // 按技能状态换上的准星的数值范围（与 SDK 的 _CROSSHAIR_STATE_RANGES 相同；size / thickness / outline 同 Ranges）
+    public static readonly Dictionary<string, (double Lo, double Hi)> StateRanges = new(StringComparer.Ordinal)
+    {
+        ["scale"] = (0.001, 10000), ["font_size"] = (12, 96)
+    };
 
     // 数值参数的范围（与 SDK 的 _CROSSHAIR_RANGES 相同）
     public static readonly Dictionary<string, (double Lo, double Hi)> Ranges = new(StringComparer.Ordinal)
@@ -43,13 +83,71 @@ public static class CrosshairModel
         ["spread"] = (0, 30), ["recover"] = (0.02, 1.0)
     };
 
+    /// <summary>
+    ///     crosshair 的两种写法：旧的单个声明（就是常驻的那一个），或 {"default": 常驻的, "while": {"<SID>:aim|charge": 换上的}}。
+    ///     返回常驻的那一个，按状态换上的在它的 While 里。
+    /// </summary>
     public static CrosshairSpec Parse(JsonElement e)
+    {
+        if (e.ValueKind == JsonValueKind.Object && (e.TryGetProperty("default", out _) || e.TryGetProperty("while", out _)))
+        {
+            CrosshairSpec root = null;
+            string err = null;
+            foreach (var p in e.EnumerateObject())
+                if (p.Name != "default" && p.Name != "while") err ??= $"不认识的参数 '{p.Name}'（分状态的写法只有 default / while）";
+            if (e.TryGetProperty("default", out var d)) root = ParseLook(d, false);
+            root ??= new CrosshairSpec { ParseError = "分状态的写法必须有 default（常驻的圆环）" };
+            if (e.TryGetProperty("while", out var w))
+            {
+                if (w.ValueKind != JsonValueKind.Object) err ??= "while 必须是 {\"<SID>:aim|charge\": {...}}";
+                else
+                    foreach (var p in w.EnumerateObject())
+                    {
+                        var st = new CrosshairState { Key = p.Name, Look = ParseLook(p.Value, true) };
+                        var parts = p.Name.Split(':');
+                        if (parts.Length == 2 && int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var sid))
+                        {
+                            st.Sid = sid;
+                            st.Phase = parts[1];
+                        }
+
+                        root.While.Add(st);
+                    }
+            }
+
+            if (err != null) root.ParseError ??= err;
+            return root;
+        }
+
+        return ParseLook(e, false);
+    }
+
+    static CrosshairSpec ParseLook(JsonElement e, bool state)
     {
         var c = new CrosshairSpec();
         if (e.ValueKind != JsonValueKind.Object) { c.ParseError = "crosshair 必须是对象"; return c; }
+        if (state)
+        {
+            c.Style = e.TryGetProperty("style", out var sv) && sv.ValueKind == JsonValueKind.String ? sv.GetString() : null;
+            c.Color = "auto";
+            if (c.Style == "progress")
+            {
+                c.Size = 30;
+                c.Thickness = 3;
+                c.FontSize = 26;
+            }
+        }
+
+        var allowed = !state ? RingKeys : c.Style == "progress" ? ProgressKeys : ValueKeys;
         foreach (var p in e.EnumerateObject())
         {
             var v = p.Value;
+            if (!allowed.Contains(p.Name))
+            {
+                c.ParseError ??= $"不认识的参数 '{p.Name}'";
+                continue;
+            }
+
             switch (p.Name)
             {
                 case "style": c.Style = v.ValueKind == JsonValueKind.String ? v.GetString() : Bad(c, p.Name); break;
@@ -76,7 +174,13 @@ public static class CrosshairModel
                 case "outline_color": c.OutlineColor = v.ValueKind == JsonValueKind.String ? v.GetString() : Bad(c, p.Name); break;
                 case "hit_color": c.HitColor = v.ValueKind == JsonValueKind.String ? v.GetString() : Bad(c, p.Name); break;
                 case "warn_color": c.WarnColor = v.ValueKind == JsonValueKind.String ? v.GetString() : Bad(c, p.Name); break;
-                default: c.ParseError ??= $"不认识的参数 '{p.Name}'"; break;
+                case "value": c.Value = v.ValueKind == JsonValueKind.String ? v.GetString() : Bad(c, p.Name); break;
+                case "format": c.Format = v.ValueKind == JsonValueKind.String ? v.GetString() : Bad(c, p.Name); break;
+                case "scale": c.Scale = Num(c, p.Name, v); break;
+                case "font_size": c.FontSize = Num(c, p.Name, v); break;
+                case "ticks": if (v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var tk)) c.Ticks = tk; else Bad(c, p.Name); break;
+                case "base": c.Base = v.ValueKind == JsonValueKind.String ? v.GetString() : Bad(c, p.Name); break;
+                case "full_color": c.FullColor = v.ValueKind == JsonValueKind.String ? v.GetString() : Bad(c, p.Name); break;
             }
         }
 
@@ -96,8 +200,55 @@ public static class CrosshairModel
         return double.NaN;
     }
 
-    /// <summary>形态准星的校验：样式、绑定的技能必须在形态的按键表里、数值范围、颜色。合法返回 null。</summary>
-    public static string Check(CrosshairSpec c, ModeRow row)
+    /// <summary>
+    ///     形态准星的校验：常驻的那一个（样式、绑定的技能必须在形态的按键表里、数值范围、颜色）与按状态换上的（键、技能有没有那个阶段、仪表量、范围、格式）。
+    ///     skills：全部 mod 的 @skill（核对 aim / hold / gauges；null 时只查形状）。合法返回 null。
+    /// </summary>
+    public static string Check(CrosshairSpec c, ModeRow row, IReadOnlyDictionary<int, SkillRow> skills = null)
+    {
+        var bad = CheckRing(c, row);
+        if (bad != null) return bad;
+        if (c.While.Count > MaxStates) return $"crosshair 的 while 最多 {MaxStates} 个";
+        foreach (var st in c.While)
+            if (CheckState(st, row, skills) is string sb) return $"crosshair 的 while[{st.Key}]: {sb}";
+        return null;
+    }
+
+    static string CheckState(CrosshairState st, ModeRow row, IReadOnlyDictionary<int, SkillRow> skills)
+    {
+        var c = st.Look;
+        if (st.Phase == null || Array.IndexOf(Phases, st.Phase) < 0) return "键必须是 \"<SID>:aim\"（按住瞄准）或 \"<SID>:charge\"（按住蓄力）";
+        var bound = false;
+        foreach (var kv in row.Keys)
+            if (kv.Value.Skill == st.Sid) bound = true;
+        if (!bound) return $"技能 {st.Sid} 不在形态的按键表里";
+        if (c.ParseError != null) return c.ParseError;
+        if (c.Style == null || Array.IndexOf(StateStyles, c.Style) < 0) return $"style '{c.Style}' 不认识（value / progress）";
+        if (c.Style == "value" && string.IsNullOrEmpty(c.Value)) return "value 样式必须写 value（技能的仪表量名字）";
+        if (skills != null)
+        {
+            if (!skills.TryGetValue(st.Sid, out var sk)) return $"技能 {st.Sid} 不是 @skill 技能";
+            if (st.Phase == "aim" && sk.Aim == null) return $"技能 {st.Sid} 没有 aim（没有按住瞄准的阶段）";
+            if (st.Phase == "charge" && (!sk.Hold || sk.Aim != null)) return $"技能 {st.Sid} 不是 hold=True 的按住蓄力技能（有 aim 的技能按住是瞄准，用 :aim）";
+            if (c.Value != null && !sk.Gauges.ContainsKey(c.Value)) return $"技能 {st.Sid} 没有仪表量 '{c.Value}'（@skill(gauges=)）";
+        }
+
+        foreach (var (name, v, lo, hi) in new[]
+                 {
+                     ("scale", c.Scale, StateRanges["scale"].Lo, StateRanges["scale"].Hi), ("font_size", c.FontSize, StateRanges["font_size"].Lo, StateRanges["font_size"].Hi),
+                     ("outline", c.Outline, Ranges["outline"].Lo, Ranges["outline"].Hi), ("size", c.Size, Ranges["size"].Lo, Ranges["size"].Hi),
+                     ("thickness", c.Thickness, Ranges["thickness"].Lo, Ranges["thickness"].Hi)
+                 })
+            if (double.IsNaN(v) || v < lo || v > hi) return $"{name} 必须在 [{lo}, {hi}] 内";
+        if (c.Ticks < 0 || c.Ticks > MaxTicks) return $"ticks 必须是 0–{MaxTicks} 的整数";
+        if (Array.IndexOf(Bases, c.Base) < 0) return $"base '{c.Base}' 不认识（dim / keep / hide）";
+        if (!FormatOk(c.Format)) return $"format '{c.Format}' 不对：只能有一个 {{}} / {{:.Nf}}（N = 0–3）/ {{:d}}，前后可带文字（最多 24 个字符）";
+        foreach (var (name, v, auto) in new[] { ("color", c.Color, true), ("full_color", c.FullColor, false), ("empty_color", c.EmptyColor, false), ("outline_color", c.OutlineColor, false) })
+            if (!(auto && v == "auto") && !TryColor(v, out _)) return $"{name} '{v}' 不是 #RRGGBB / #RRGGBBAA{(auto ? " / auto" : "")}";
+        return null;
+    }
+
+    static string CheckRing(CrosshairSpec c, ModeRow row)
     {
         if (c.ParseError != null) return "crosshair: " + c.ParseError;
         if (Array.IndexOf(Styles, c.Style) < 0) return $"crosshair 的 style '{c.Style}' 不认识（只有 ring）";
@@ -188,6 +339,60 @@ public static class CrosshairModel
         return (i * step + g / 2, step - g);
     }
 
+    // ---- 按技能状态切换 ----
+
+    /// <summary>技能按住时处在哪个阶段：有 aim 的是 aim（按住瞄准，不论 hold），hold=True 的是 charge，其余 null（按下就放，没有按住阶段）。</summary>
+    public static string PhaseOf(SkillRow row) => row == null ? null : row.Aim != null ? "aim" : row.Hold ? "charge" : null;
+
+    /// <summary>此刻该换上哪个：正在按住的技能（holdSid，没有为 null）在这个阶段有声明就是它，否则 null（常驻的那一个）。</summary>
+    public static CrosshairState Select(CrosshairSpec root, int? holdSid, string phase)
+    {
+        if (root == null || holdSid == null || phase == null) return null;
+        foreach (var st in root.While)
+            if (st.Sid == holdSid && st.Phase == phase) return st;
+        return null;
+    }
+
+    /// <summary>换上状态期间常驻圆环的不透明度：keep 1、dim DimAlpha、hide 0；没换上（state = null）为 1。</summary>
+    public static double BaseAlpha(CrosshairSpec state) => state == null ? 1 : state.Base == "hide" ? 0 : state.Base == "dim" ? DimAlpha : 1;
+
+    /// <summary>
+    ///     每边 n 个箭头的点亮程度（0..1）：t = 数在仪表量范围里的位置（0..1），由内向外依次点亮，第 i 个 = clamp(t × n - i)。
+    ///     t = 0 全暗，t = 1 全亮；中间那个按比例半亮（连续变化，不跳）。
+    /// </summary>
+    public static double[] TickFills(int n, double t)
+    {
+        var f = new double[Math.Max(0, n)];
+        t = Clamp01(t);
+        for (var i = 0; i < f.Length; i++) f[i] = Clamp01(t * n - i);
+        return f;
+    }
+
+    static readonly System.Text.RegularExpressions.Regex FormatRe = new(@"^[^{}]*\{(:\.[0-3]f|:d)?\}[^{}]*$");
+
+    public static bool FormatOk(string fmt) => fmt != null && fmt.Length <= 24 && FormatRe.IsMatch(fmt);
+
+    /// <summary>
+    ///     按 Python 写法格式化一个数（只认 {} / {:.Nf} / {:d}；{} 是最多 3 位小数、去掉末尾的 0）。不合法时原样输出数。
+    ///     先自己按"四舍六入五成双"取到位（Python 的 format / round 同一规则：112.5 -> "112"），再定点输出，不依赖运行时的 "F" 格式怎么舍入。
+    /// </summary>
+    public static string Format(string fmt, double v)
+    {
+        if (!FormatOk(fmt)) return v.ToString("0.###", CultureInfo.InvariantCulture);
+        var a = fmt.IndexOf('{');
+        var b = fmt.IndexOf('}');
+        var spec = fmt.Substring(a + 1, b - a - 1);
+        string s;
+        if (spec == ":d") s = Math.Round(v, MidpointRounding.ToEven).ToString("0", CultureInfo.InvariantCulture);
+        else if (spec.StartsWith(":."))
+        {
+            var n = spec[2] - '0';
+            s = Math.Round(v, n, MidpointRounding.ToEven).ToString("F" + n, CultureInfo.InvariantCulture);
+        }
+        else s = v.ToString("0.###", CultureInfo.InvariantCulture);
+        return fmt.Substring(0, a) + s + fmt.Substring(b + 1);
+    }
+
     public static bool HasShake(string empty) => empty == "shake" || empty == "both";
     public static bool HasFlash(string empty) => empty == "flash" || empty == "both";
 
@@ -260,5 +465,36 @@ public sealed class CrosshairFx
         var dh = now - hitAt;
         if (dh >= 0 && dh < HitTime) f.Hit = 1 - dh / HitTime;
         return f;
+    }
+}
+
+/// <summary>
+///     到顶的提示（value 到仪表量最大值 / progress 蓄满）：刚到顶时一次闪光（Flash 1 -> 0，FlashTime 秒），保持在顶时缓慢脉动（Pulse 0..1，PulseHz）；
+///     掉下来再到顶会再闪一次。时间由调用方给（秒）。
+/// </summary>
+public sealed class CrosshairCue
+{
+    public const double FlashTime = 0.3, PulseHz = 2.5, FullAt = 1 - 1e-6;
+    bool full;
+    double fullAt = double.NegativeInfinity;
+
+    public void Reset()
+    {
+        full = false;
+        fullAt = double.NegativeInfinity;
+    }
+
+    /// <summary>t：0..1 的进度 / 位置。返回是否到顶、闪光（0..1）、脉动（0..1）、这一帧是不是刚到顶。</summary>
+    public (bool Full, double Flash, double Pulse, bool Rose) Sample(double t, double now)
+    {
+        var nowFull = t >= FullAt;
+        var rose = nowFull && !full;
+        if (rose) fullAt = now;
+        full = nowFull;
+        if (!full) return (false, 0, 0, false);
+        var dt = Math.Max(0, now - fullAt);
+        var flash = dt >= FlashTime ? 0 : 1 - dt / FlashTime;
+        var pulse = 0.5 - 0.5 * Math.Cos(2 * Math.PI * PulseHz * dt);
+        return (true, flash, pulse, rose);
     }
 }

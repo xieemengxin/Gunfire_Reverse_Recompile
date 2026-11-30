@@ -16,9 +16,14 @@
 // 数据：技能栏同一个来源——CoolDownManager 的冷却节点实时读数（SkillInput.Clock：GetCD / GetCacheRemainTime / GetSumTime；不用只在收包时赋值的 GetTotalRemainTime）、每格冷却 row.Cooldown（觉醒修正），
 //   格数上限 SkillInput.MaxCharges（客户端技能属性同步的 MaxCover，觉醒 / 秘卷改过的值；没有时用技能行）。
 // 画法：UGUI Image（Filled / Radial360）+ 运行时生成的圆环 / 圆点贴图；每段三层：描边、底槽、亮段。日志关键字 GFDIAG crosshair。
+// 按技能状态切换（crosshair={"default": 圆环, "while": {"<SID>:aim" | "<SID>:charge": ...}}）：进形态时把每个状态的图层都建好（不激活），
+//   每帧看 SkillInput.Holding()（正在按住的技能与蓄力比例）选一个（CrosshairModel.Select），只切换激活与常驻圆环的 alpha（CanvasGroup），不重建、不闪；
+//   value：中心上方一个数（游戏字体 Art_font SDF，取不到用正文字体）+ 下方左右对称的箭头按数在仪表量范围里的位置由内向外点亮；
+//   progress：圆环按蓄力比例填充，蓄满时闪一下（向外扩散的光圈）并换成 full_color、缓慢脉动。数来自技能的仪表量（ClientGauges，本机预测，不走网络）。
 using System;
 using System.Collections.Generic;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
+using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -31,8 +36,29 @@ static class ModCrosshair
         public Image Outline, Track, Fill;
     }
 
+    /// <summary>一个按技能状态换上的准星（建好后只切换激活）。</summary>
+    sealed class StateView
+    {
+        public CrosshairState St;
+        public CrosshairSpec Look;
+        public RectTransform Root;
+        public SkillRow Skill;
+        public GaugeSpec Gauge;
+        public TextMeshProUGUI Text, Shadow;
+        public Image Glow;
+        public readonly List<Image[]> Chevrons = new();      // 每个箭头：[发光 ×2, 描边 ×2, 本体 ×2]；左右交替（0 左内、1 右内、2 左次内……）
+        public Image Outline, Track, Fill, Shock;
+        public readonly CrosshairCue Cue = new();
+        public Color Lit, Full, Empty, Edge;
+        public double LastValue = double.NaN, LastInput = double.NaN, LastT;
+    }
+
     static Canvas canvas;
-    static RectTransform root, ring;
+    static RectTransform root, ring, basis;              // basis：常驻圆环（含中心点 / 命中角标）的容器，换上状态时调它的 alpha
+    static CanvasGroup baseGroup;
+    static readonly List<StateView> views = new();
+    static StateView current;
+    static Sprite barSprite, barGlowSprite, blobSprite;
     static Image dotOutline, dot;
     static readonly List<Image> ticks = new();
     static readonly List<Seg> segs = new();
@@ -80,6 +106,7 @@ static class ModCrosshair
         lastSynced = -2;
         shown = false;
         hiddenWhy = null;
+        current = null;
         if (builtFor != spec || canvas == null || root == null) Build();
         else ReadColors();
         if (builtFor == spec) VanillaSight.Hide("enter-" + row.Id);      // 没建成（异常已记）就不藏原版准星：宁可两个都没换，也不能一个都没有
@@ -93,6 +120,7 @@ static class ModCrosshair
     {
         var id = specMode?.Id;
         VanillaSight.Restore("exit-" + why);
+        if (current != null) SwitchState(null, "off");
         if (canvas != null) canvas.gameObject.SetActive(false);
         spec = null;
         specMode = null;
@@ -116,7 +144,12 @@ static class ModCrosshair
             UiKit.Clear(root);
             segs.Clear();
             ticks.Clear();
+            views.Clear();
+            current = null;
             builtN = -1;
+            basis = UiKit.NewRect(root, "base", new Vector2(10, 10), Vector2.zero);
+            baseGroup = basis.gameObject.AddComponent<CanvasGroup>();
+            baseGroup.alpha = 1f;
             var r = (float)spec.Size;
             var t = (float)spec.Thickness;
             var o = (float)spec.Outline;
@@ -127,7 +160,7 @@ static class ModCrosshair
             var rr = r - t / 2 - o - rt / 2 - 1.5f;
             rechargeSprite = rr - rt / 2 > 1f ? RingSprite(rr - rt / 2, rr + rt / 2, half) : null;
             rechargeArc = null;
-            ring = UiKit.NewRect(root, "ring", new Vector2(half * 2, half * 2), Vector2.zero);
+            ring = UiKit.NewRect(basis, "ring", new Vector2(half * 2, half * 2), Vector2.zero);
             ReadColors();
 
             // 命中角标：四个斜 45° 的短线（原版命中准星的样子），平时透明
@@ -137,8 +170,8 @@ static class ModCrosshair
                 var rad = ang * Math.PI / 180;
                 var dist = Math.Max(5f, r * 0.42f);
                 var pos = new Vector2((float)(Math.Sin(rad) * dist), (float)(Math.Cos(rad) * dist));
-                var back = UiKit.NewImage(root, "hit_back" + k, null, new Color(0, 0, 0, 0), new Vector2(2.6f + o * 2, 7f + o * 2), pos, -ang);
-                var fore = UiKit.NewImage(root, "hit" + k, null, new Color(1, 1, 1, 0), new Vector2(2.2f, 6.5f), pos, -ang);
+                var back = UiKit.NewImage(basis, "hit_back" + k, null, new Color(0, 0, 0, 0), new Vector2(2.6f + o * 2, 7f + o * 2), pos, -ang);
+                var fore = UiKit.NewImage(basis, "hit" + k, null, new Color(1, 1, 1, 0), new Vector2(2.2f, 6.5f), pos, -ang);
                 ticks.Add(back);
                 ticks.Add(fore);
             }
@@ -149,10 +182,16 @@ static class ModCrosshair
                 var h = d / 2 + o + 1.5f;
                 discSprite = RingSprite(-1, d / 2, h);
                 discOutlineSprite = o > 0 ? RingSprite(-1, d / 2 + o, h) : null;
-                if (discOutlineSprite != null) dotOutline = UiKit.NewImage(root, "dot_outline", discOutlineSprite, colOutline, new Vector2(h * 2, h * 2), Vector2.zero);
-                dot = UiKit.NewImage(root, "dot", discSprite, colLit, new Vector2(h * 2, h * 2), Vector2.zero);
+                if (discOutlineSprite != null) dotOutline = UiKit.NewImage(basis, "dot_outline", discOutlineSprite, colOutline, new Vector2(h * 2, h * 2), Vector2.zero);
+                dot = UiKit.NewImage(basis, "dot", discSprite, colLit, new Vector2(h * 2, h * 2), Vector2.zero);
             }
             else dot = dotOutline = null;
+
+            foreach (var st in spec.While)
+            {
+                try { views.Add(BuildState(st)); }
+                catch (Exception e) { SkillDiag.Error("crosshair build-state " + st.Key, e); }
+            }
 
             builtFor = spec;
             canvas.gameObject.SetActive(false);
@@ -188,6 +227,38 @@ static class ModCrosshair
         tex.SetPixels32(px);
         tex.Apply();
         return Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect);
+    }
+
+    /// <summary>圆角矩形（w × h，圆角 r）的白色贴图，feather：边缘向外柔化的宽度（发光用；0 = 1 像素抗锯齿）。1080p 像素，3 倍采样。</summary>
+    static Sprite SoftRect(float w, float h, float r, float feather)
+    {
+        var pad = feather + 2;
+        var fw = w + pad * 2;
+        var fh = h + pad * 2;
+        var sx = 16;
+        while (sx < fw * 3 && sx < 256) sx *= 2;
+        var scale = sx / fw;
+        var sy = Math.Max(4, (int)Math.Ceiling(fh * scale));
+        var px = new Il2CppStructArray<Color32>(sx * sy);
+        for (var y = 0; y < sy; y++)
+        for (var x = 0; x < sx; x++)
+        {
+            var dx = Math.Abs((x + 0.5f) / scale - fw / 2) - (w / 2 - r);
+            var dy = Math.Abs((y + 0.5f) / scale - fh / 2) - (h / 2 - r);
+            var ox = Math.Max(dx, 0f);
+            var oy = Math.Max(dy, 0f);
+            var d = (float)Math.Sqrt(ox * ox + oy * oy) + Math.Min(Math.Max(dx, dy), 0f) - r;     // 到圆角矩形边的有符号距离
+            var a = feather > 0 ? Clamp01(1 - (d + 0.5f) / feather) : Clamp01(0.5f - d * scale);
+            if (feather > 0) a *= a;                                                             // 发光：边缘衰减得更柔
+            px[y * sx + x] = new Color32(255, 255, 255, (byte)Math.Round(a * 255));
+        }
+
+        var tex = new Texture2D(sx, sy, TextureFormat.RGBA32, false);
+        tex.wrapMode = TextureWrapMode.Clamp;
+        tex.filterMode = FilterMode.Bilinear;
+        tex.SetPixels32(px);
+        tex.Apply();
+        return Sprite.Create(tex, new Rect(0, 0, sx, sy), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect);
     }
 
     static float Clamp01(float v) => v < 0 ? 0 : v > 1 ? 1 : v;
@@ -263,9 +334,222 @@ static class ModCrosshair
         return img;
     }
 
+    // ---- 按技能状态换上的准星 ----
+
+    const float TickX0 = 20f, TickStep = 12f, ArmLen = 10f, ArmThick = 2.6f, ArmAngle = 40f;      // 箭头：最内一个离中心多远、间距、短杠长 / 粗、张角（1080p 像素 / 度）
+
+    static Color ColorOf(string s, Color auto) => s == "auto" ? auto : ParseOr(s, auto);
+
+    static TMP_FontAsset digitFont;
+
+    /// <summary>数字用游戏的美术字体（Art_font SDF：标题 / 按钮用的那套），取不到用正文字体。</summary>
+    static TMP_FontAsset DigitFont()
+    {
+        if (digitFont != null) return digitFont;
+        digitFont = Workshop.FindFont("Art_font SDF");
+        var used = digitFont != null ? "Art_font SDF" : "fallback";
+        digitFont ??= UiKit.FindTmpFont();
+        SkillDiag.Log("crosshair-font", $"crosshair digits font={used} ({(digitFont != null ? digitFont.name : "none")})", 3);
+        return digitFont;
+    }
+
+    static TextMeshProUGUI DigitText(Transform parent, string name, float size, Color color, Vector2 pos)
+    {
+        var t = UiKit.NewTmp(parent, name, "", size, color, new Vector2(220, size * 1.4f), pos);
+        var f = DigitFont();
+        if (f != null) t.font = f;
+        return t;
+    }
+
+    static StateView BuildState(CrosshairState st)
+    {
+        var look = st.Look;
+        var v = new StateView { St = st, Look = look, Skill = ModSkills.Find(st.Sid) };
+        if (look.Value != null && v.Skill != null) v.Skill.Gauges.TryGetValue(look.Value, out v.Gauge);
+        v.Root = UiKit.NewRect(root, "state_" + st.Key.Replace(':', '_'), new Vector2(10, 10), Vector2.zero);
+        ReadStateColors(v);
+        var o = (float)look.Outline;
+        if (look.Style == "value")
+        {
+            barSprite ??= SoftRect(ArmLen, ArmThick, ArmThick / 2, 0);
+            barGlowSprite ??= SoftRect(ArmLen + 8, ArmThick + 8, (ArmThick + 8) / 2, 4);
+            blobSprite ??= SoftRect(84, 34, 17, 16);
+            var fs = (float)look.FontSize;
+            var ringR = (float)(spec.Size + spec.Thickness / 2 + spec.Outline);   // 常驻圆环的外沿：数在它上方、箭头在它下方，互不压住
+            var textY = ringR + 4f + fs * 0.5f;
+            var tickY = -(ringR + 9f);
+            v.Glow = UiKit.NewImage(v.Root, "glow", blobSprite, Transparent(v.Lit), new Vector2(84 + fs, 34 + fs * 0.6f), new Vector2(0, textY));
+            v.Shadow = DigitText(v.Root, "shadow", fs, new Color(0, 0, 0, 0.6f), new Vector2(1.5f, textY - 1.5f));
+            v.Text = DigitText(v.Root, "value", fs, v.Lit, new Vector2(0, textY));
+            var rad = ArmAngle * Math.PI / 180;
+            for (var i = 0; i < look.Ticks; i++)
+            for (var side = -1; side <= 1; side += 2)
+            {
+                // 箭头 "<"（左边）/ ">"（右边）：两条短杠在尖端相接，尖端朝外
+                var tipX = side * (TickX0 + i * TickStep + ArmLen * (float)Math.Cos(rad) * 0.5f);
+                var imgs = new Image[6];
+                for (var arm = 0; arm < 2; arm++)
+                {
+                    var up = arm == 0 ? 1 : -1;
+                    var half = (ArmLen - ArmThick) / 2f;
+                    var cx = tipX - side * half * (float)Math.Cos(rad);
+                    var cy = tickY + up * half * (float)Math.Sin(rad);
+                    var rot = -side * up * ArmAngle;
+                    imgs[arm] = UiKit.NewImage(v.Root, $"tick{i}_{side}_glow{arm}", barGlowSprite, new Color(0, 0, 0, 0), new Vector2(ArmLen + 8, ArmThick + 8), new Vector2(cx, cy), rot);
+                    imgs[2 + arm] = o > 0 ? UiKit.NewImage(v.Root, $"tick{i}_{side}_edge{arm}", barSprite, v.Edge, new Vector2(ArmLen + o * 2, ArmThick + o * 2), new Vector2(cx, cy), rot) : null;
+                    imgs[4 + arm] = UiKit.NewImage(v.Root, $"tick{i}_{side}_arm{arm}", barSprite, v.Empty, new Vector2(ArmLen, ArmThick), new Vector2(cx, cy), rot);
+                }
+
+                v.Chevrons.Add(imgs);
+            }
+        }
+        else
+        {
+            var r = (float)look.Size;
+            var t = (float)look.Thickness;
+            var h = r + t / 2 + o + 10;
+            var size = new Vector2(h * 2, h * 2);
+            if (o > 0) v.Outline = UiKit.NewImage(v.Root, "outline", RingSprite(r - t / 2 - o, r + t / 2 + o, h), v.Edge, size, Vector2.zero);
+            var rs = RingSprite(r - t / 2, r + t / 2, h);
+            v.Track = UiKit.NewImage(v.Root, "track", rs, v.Empty, size, Vector2.zero);
+            v.Fill = Filled(UiKit.NewImage(v.Root, "fill", rs, v.Lit, size, Vector2.zero), 0);
+            v.Shock = UiKit.NewImage(v.Root, "shock", RingSprite(r - t / 2 - 1, r + t / 2 + 1, h), Transparent(v.Full), size, Vector2.zero);
+            if (look.Value != null)
+            {
+                var fs = (float)look.FontSize;
+                var y = r + t + fs * 0.5f + 6f;
+                v.Shadow = DigitText(v.Root, "shadow", fs, new Color(0, 0, 0, 0.6f), new Vector2(1.5f, y - 1.5f));
+                v.Text = DigitText(v.Root, "value", fs, v.Lit, new Vector2(0, y));
+            }
+        }
+
+        v.Root.gameObject.SetActive(false);
+        SkillDiag.Log($"crosshair-state-built-{st.Key}", $"crosshair state built key={st.Key} style={look.Style} value={look.Value ?? "-"}{(look.Value != null && v.Gauge == null ? "(missing)" : "")} " +
+                                                          $"ticks={look.Ticks} base={look.Base} color={look.Color} full={look.FullColor}", 20);
+        return v;
+    }
+
+    static Color Transparent(Color c) => new(c.r, c.g, c.b, 0f);
+
+    static void ReadStateColors(StateView v)
+    {
+        var pale = new Color(1f, 0.96f, 0.84f, 1f);
+        var auto = Vanilla(() => SightPanelManager.GetDefaultColor(), pale);
+        v.Lit = ColorOf(v.Look.Color, auto);
+        v.Full = ParseOr(v.Look.FullColor, new Color(1f, 0.95f, 0.78f, 1f));
+        v.Empty = ParseOr(v.Look.EmptyColor, new Color(1, 1, 1, 0.22f));
+        v.Edge = ParseOr(v.Look.OutlineColor, new Color(0, 0, 0, 0.63f));
+    }
+
+    /// <summary>选中的状态变了：只切换激活（都已建好），常驻圆环的 alpha 在每帧里按 base 设。</summary>
+    static void SwitchState(StateView next, string why)
+    {
+        var prev = current;
+        if (prev != null)
+        {
+            prev.Root.gameObject.SetActive(false);
+            SkillDiag.Log($"crosshair-state-leave-{prev.St.Key}-{why}", $"crosshair state leave key={prev.St.Key} why={why} last={(double.IsNaN(prev.LastValue) ? "-" : prev.LastValue.ToString("0.000"))}" +
+                                                                        $" input={(double.IsNaN(prev.LastInput) ? "-" : prev.LastInput.ToString("0.00"))} t={prev.LastT:0.00}", 200);
+        }
+
+        current = next;
+        if (next != null)
+        {
+            next.Cue.Reset();
+            next.LastValue = next.LastInput = double.NaN;
+            ReadStateColors(next);
+            next.Root.gameObject.SetActive(true);
+            SkillDiag.Log($"crosshair-state-enter-{next.St.Key}", $"crosshair state enter key={next.St.Key} style={next.Look.Style} base={next.Look.Base} mode={specMode?.Id}", 200);
+        }
+
+        if (baseGroup != null) baseGroup.alpha = (float)CrosshairModel.BaseAlpha(next?.Look);
+    }
+
+    static void TickState(double now)
+    {
+        var hold = SkillInput.Holding();
+        var phase = hold != null ? CrosshairModel.PhaseOf(hold.Value.Row) : null;
+        var st = CrosshairModel.Select(spec, hold?.Row.Sid, phase);
+        StateView view = null;
+        if (st != null)
+            foreach (var v in views)
+                if (v.St == st) view = v;
+        if (view != current) SwitchState(view, view != null ? "hold" : hold != null ? "other-hold" : "release");
+        if (view == null) return;
+        var ratio = hold.Value.Ratio;
+        double value = double.NaN, input = double.NaN, t;
+        if (view.Gauge != null) value = ClientGauges.Value(view.Gauge, ratio, out input);
+        t = view.Look.Style == "progress" ? ratio : view.Gauge != null ? GaugeMath.Normalized(view.Gauge, value) : 0;
+        view.LastValue = value;
+        view.LastInput = input;
+        view.LastT = t;
+        var (full, flash, pulse, rose) = view.Cue.Sample(t, now);
+        if (rose)
+            SkillDiag.Log($"crosshair-state-full-{view.St.Key}", $"crosshair state full key={view.St.Key} style={view.Look.Style} t={t:0.00}" +
+                                                               (double.IsNaN(value) ? "" : $" value={value:0.000} input={input:0.00}"), 100);
+        var f = (float)flash;
+        var p = (float)pulse;
+        var top = Lerp(view.Full, Color.white, p * 0.3f);
+        if (view.Text != null)
+        {
+            var txt = double.IsNaN(value) ? "" : CrosshairModel.Format(view.Look.Format, value * view.Look.Scale);
+            if (view.Text.text != txt)
+            {
+                view.Text.text = txt;
+                view.Shadow.text = txt;
+            }
+
+            view.Text.color = full ? Lerp(top, Color.white, f * 0.7f) : view.Lit;
+            var s = 1f + 0.22f * f;
+            view.Text.rectTransform.localScale = new Vector3(s, s, 1f);
+            view.Shadow.rectTransform.localScale = view.Text.rectTransform.localScale;
+        }
+
+        if (view.Look.Style == "value")
+        {
+            if (view.Glow != null)
+            {
+                var g = full ? top : view.Lit;
+                g.a = (float)(0.16 + 0.22 * t + (full ? 0.18 * p + 0.35 * f : 0));
+                view.Glow.color = g;
+            }
+
+            var fills = CrosshairModel.TickFills(view.Look.Ticks, t);
+            for (var k = 0; k < view.Chevrons.Count; k++)
+            {
+                var fill = (float)fills[k / 2];
+                var imgs = view.Chevrons[k];
+                var lit = full ? top : view.Lit;
+                var body = Lerp(view.Empty, lit, fill);
+                var glow = lit;
+                glow.a = fill * (full ? 0.55f + 0.3f * p + 0.15f * f : 0.4f);
+                for (var arm = 0; arm < 2; arm++)
+                {
+                    imgs[arm].color = glow;
+                    if (imgs[2 + arm] != null) imgs[2 + arm].color = new Color(view.Edge.r, view.Edge.g, view.Edge.b, view.Edge.a * (0.5f + 0.5f * fill));
+                    imgs[4 + arm].color = body;
+                }
+            }
+        }
+        else
+        {
+            view.Fill.fillAmount = (float)SkillMath.Clamp01(t);
+            view.Fill.color = full ? top : view.Lit;
+            var sc = 1f + 0.06f * p * (full ? 1 : 0);
+            view.Fill.rectTransform.localScale = new Vector3(sc, sc, 1f);
+            view.Track.rectTransform.localScale = view.Fill.rectTransform.localScale;
+            if (view.Outline != null) view.Outline.rectTransform.localScale = view.Fill.rectTransform.localScale;
+            var shock = Lerp(view.Full, Color.white, 0.5f);
+            shock.a = f * 0.9f;
+            view.Shock.color = shock;
+            var ss = 1f + 0.55f * (1f - f);
+            view.Shock.rectTransform.localScale = new Vector3(ss, ss, 1f);
+        }
+    }
+
     // ---- 每帧 ----
 
-    static int tickErrors;
+    static int tickErrors, stateErrors;
 
     /// <summary>每帧（SkillTicker.LateUpdate，技能栏之后）：跟随形态开关、保持原版隐藏、显隐、充能与反馈。异常只记前几次，不影响后面的 HUD 处理。</summary>
     public static void Tick()
@@ -293,6 +577,12 @@ static class ModCrosshair
         }
 
         if (canvas.gameObject.activeSelf != show) canvas.gameObject.SetActive(show);
+        try { TickState(Time.time); }
+        catch (Exception e)
+        {
+            if (stateErrors++ < 3) SkillDiag.Error("crosshair state", e);
+        }
+
         if (skill == null) return;
 
         // 充能：与技能栏同一套数据（格数上限 = SkillInput.MaxCharges 的同一个算法，这里拆开是为了日志里带上同步值）

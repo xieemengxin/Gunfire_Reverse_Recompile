@@ -426,6 +426,18 @@ static class SkillInput
         }
     }
 
+    /// <summary>此刻按住中（蓄力 / 瞄准）的技能与蓄力比例（按住时长 / 蓄满时长，与松开时 Fire 的同一个算法）；没有按住的返回 null。形态准星按它切换。</summary>
+    public static (SkillRow Row, double Ratio)? Holding()
+    {
+        for (var k = 0; k < Bindings.Count; k++)
+        {
+            var b = Bindings[k];
+            if (b.Row != null && b.State.Charging) return (b.Row, SkillMath.ChargeRatio(Time.time - b.State.ChargeStart, b.Row.ChargeTime));
+        }
+
+        return null;
+    }
+
     public static bool StillHolding(int sid)
     {
         for (var k = 0; k < Bindings.Count; k++)

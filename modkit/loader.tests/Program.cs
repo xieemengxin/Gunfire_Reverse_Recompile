@@ -979,6 +979,11 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
               GaugeMath.Curve(sm.Curve, 0) == 1.0 && GaugeMath.Curve(sm.Curve, 2.5) == 1.25 && GaugeMath.Curve(sm.Curve, 20) == 1.5, ex.Error);
         var xh = ex.Ok ? ex.Mods[0].ModeRows[0].Crosshair : null;
         Check("示例 example_brawler：拳法形态的准星是圆环、绑手炮 9091、按充能格数分段", xh != null && xh.Style == "ring" && xh.Skill == 9091 && xh.Segments == 0, ex.Error);
+        var xs = xh?.While.Find(s => s.Key == "9082:aim");
+        var xp = xh?.While.Find(s => s.Key == "9081:charge");
+        Check("示例 example_brawler：按住砸地显示浮空加成倍率（150 = 1.5 倍、每边 5 个箭头），按住崩拳显示蓄力进度，常驻圆环变淡",
+              xs != null && xs.Look.Style == "value" && xs.Look.Value == "slam_mult" && Math.Abs(xs.Look.Scale - 100) < 1e-9 && xs.Look.Ticks == 5 &&
+              CrosshairModel.Format(xs.Look.Format, 1.5 * xs.Look.Scale) == "150" && xp != null && xp.Look.Style == "progress" && xs.Look.Base == "dim" && xp.Look.Base == "dim", ex.Error);
     }
     else Console.WriteLine("skip 示例 example_brawler：没有 examples/build/example_brawler（先 gfmod build）");
 }

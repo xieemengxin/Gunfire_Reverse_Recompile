@@ -63,12 +63,23 @@ CANNON = {                          # 手炮（形态内左键，霰弹）：4 �
     "fallback_att": 6.0,                              # 没有可用的主武器（没拿 / 基础武器位 / 那把已不在）：一发 = 技能 Att x 这个倍数（24 万；随恢复时间一起翻倍，持续输出不变）
     "recoil": 2.5,                                    # 开火的镜头后坐（震屏幅度）
 }
-CROSSHAIR = {                       # 拳法形态的准星（替换原版武器准星）：圆环按手炮的充能格数分段（觉醒"弹仓"加格数时跟着变），
-    "style": "ring", "skill": 9091, "segments": "charges",   # 亮段 = 可用的发数，正在恢复的那段沿弧填充，打空时全暗
-    "size": 22, "thickness": 2.0, "gap": 10, "dot": 3,       # 半径 / 线宽（1080p 像素，随分辨率缩放）、段间空隙（度）、中心点直径
-    "spread": 6, "recover": 0.16,                            # 开火时圆环外扩的像素与收回时间（秒）
-    "hit": True, "empty": "both",                            # 命中时中心闪光；没子弹时按左键：抖动 + 变红
-    "color": "auto",                                         # auto = 玩家在设置里选的原版准星颜色（缺省浅黄白）
+FIST_GLOW = "#FF8A2A"               # 拳套的橙色辉光（形态准星的倍率 / 蓄力进度）
+FIST_PEAK = "#FFE2A0"               # 到顶（蓄满 / 浮空加成满额）时的亮金色
+CROSSHAIR = {                       # 拳法形态的准星（替换原版武器准星）
+    # 常驻：圆环按手炮的充能格数分段（觉醒"弹仓"加格数时跟着变）
+    "default": {"style": "ring", "skill": 9091, "segments": "charges",   # 亮段 = 可用的发数，正在恢复的那段沿弧填充，打空时全暗
+                "size": 22, "thickness": 2.0, "gap": 10, "dot": 3,       # 半径 / 线宽（1080p 像素，随分辨率缩放）、段间空隙（度）、中心点直径
+                "spread": 6, "recover": 0.16,                            # 开火时圆环外扩的像素与收回时间（秒）
+                "hit": True, "empty": "both",                            # 命中时中心闪光；没子弹时按左键：抖动 + 变红
+                "color": "auto"},                                        # auto = 玩家在设置里选的原版准星颜色（缺省浅黄白）
+    # 按住技能时换上（松开 / 取消即回到常驻的；常驻圆环这期间变淡，手炮的发数仍看得见）
+    "while": {
+        # 砸地按住瞄准：中心上方显示浮空加成的倍率（150 = 1.5 倍，随离地高度实时变），下方左右各 5 个箭头由内向外点亮（每个 0.1 倍），满额时变亮金色并脉动
+        "9082:aim": {"style": "value", "value": "slam_mult", "format": "{:.0f}", "scale": 100, "ticks": 5,
+                     "color": FIST_GLOW, "full_color": FIST_PEAK, "base": "dim"},
+        # 崩拳按住蓄力：外圈进度环按蓄力比例填充，蓄满时向外闪一圈并变亮金色
+        "9081:charge": {"style": "progress", "size": 30, "thickness": 3.0, "color": FIST_GLOW, "full_color": FIST_PEAK, "base": "dim"},
+    },
 }
 SLAM = {                            # 砸地（形态内 E）：按住瞄准（落点处向前铺开的宽扇形指示器），松开后弧线突进扑向落点，落地冲击
     "cooldown": 7.0,
@@ -565,7 +576,7 @@ class FistStanceToggle:                               # 形态的 enter 切换�
       show={"enter": [{"do": "weapon_down", "time": 0.15}, {"do": "fov", "delta": -4.0, "time": 0.15, "back": 0.2},
                       {"do": "hand_anim", "state": "Enter", "fade": 0.05}],            # 举起拳套（接 FormIdle）
             "exit": [{"do": "weapon_up", "time": 0.25}, {"do": "hand_anim", "state": "Exit", "fade": 0.05}]},   # 收走（接 Hidden）
-      crosshair=CROSSHAIR)                             # 形态内隐藏原版武器准星，显示手炮的充能圆环；退出（含死亡 / 换关）还原
+      crosshair=CROSSHAIR)                             # 形态内隐藏原版武器准星：常驻手炮的充能圆环，按住砸地 / 崩拳时换上倍率 / 蓄力进度；退出（含死亡 / 换关）还原
 class FistStance:
     pass
 
