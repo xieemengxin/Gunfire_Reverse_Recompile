@@ -273,6 +273,7 @@ public sealed class ModInfo
     public List<MonsterRow> Monsters = new();
     public List<LevelRow> Levels = new();
     public List<MapRow> Maps = new();
+    public string UiJson;                         // client.json 的 "ui"（mod 自定义界面，ModUiModel.UiScreenDef.ParseAll 读）
 }
 
 public sealed class ScanResult
@@ -371,6 +372,8 @@ public static class ModScanner
                 var a0 = attacks[0];
                 throw new InvalidDataException(AttackRemoved(mod.Id, a0.TryGetProperty("sid", out var asid) && asid.ValueKind == JsonValueKind.Number ? asid.GetInt32() : 0));
             }
+
+            if (client.TryGetProperty("ui", out var uiEl) && uiEl.ValueKind == JsonValueKind.Object) mod.UiJson = uiEl.GetRawText();
 
             if (client.TryGetProperty("skills", out var skills) && skills.ValueKind == JsonValueKind.Array)
                 foreach (var k in skills.EnumerateArray())

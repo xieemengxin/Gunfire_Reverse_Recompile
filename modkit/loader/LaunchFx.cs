@@ -174,6 +174,7 @@ static class LaunchTriggerPatch
                 if (StunMsg.TryParse(aniname, out var st)) DizzyFx.Start(__instance, st);
                 else SkillDiag.Log("stun-bad", $"stun bad-message text={aniname}", 5);
             }
+            else if (aniname.StartsWith(UiConst.Prefix, StringComparison.Ordinal)) ModUi.OnTrigger(__instance.ObjectID, aniname);     // mod 自定义界面（gfmod.ui）
             else if (ModeMsg.TryParse(aniname, out var id, out var on)) ModeState.OnSync(__instance.ObjectID, id, on);
             else if (ResourceMsg.TryParse(aniname, out var rid, out var val, out var max)) ResourceState.OnSync(__instance.ObjectID, rid, val, max);
             else SkillDiag.Log("gfmod-msg-bad", $"skill bad-message text={aniname}", 5);

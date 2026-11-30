@@ -1344,6 +1344,7 @@ failures += FireTests.Run(NewRoot);
 failures += MonsterSkillTests.Run(NewRoot);
 failures += CrosshairTests.Run(NewRoot);
 failures += ChargeTimelineTests.Run();
+failures += UiTests.Run();
 
 // ---- 结算页：结束在 mod 幕时的文字（ActLayers.SettleText）----
 {

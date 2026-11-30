@@ -26,6 +26,7 @@ STATE = (
     ('_ai', ('g_PFAI', 'g_Passives')),
     ('_passive', ('g_Specs',)),
     ('_state', ('g_Specs',)),
+    ('_ui', ('g_Screens',)),
     ('_perform', ('g_Claims',)),
     ('_category', ('g_CareerSet', 'g_ModCareer')),
 )

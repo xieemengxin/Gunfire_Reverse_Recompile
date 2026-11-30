@@ -125,6 +125,7 @@ def install_game_hooks():
     _awaken.install()
     _movediag.install()
     _category.install()
+    _ui.install()
     wrap('cl_interface', 'CreateLogicGame')(_on_create)
     wrap('cl_interface', 'ReleaseLogicGame')(_on_release)
     reinstall()
@@ -140,3 +141,4 @@ from . import _resource  # noqa: E402
 from . import _awaken  # noqa: E402
 from . import _movediag  # noqa: E402
 from . import _category  # noqa: E402
+from . import _ui  # noqa: E402

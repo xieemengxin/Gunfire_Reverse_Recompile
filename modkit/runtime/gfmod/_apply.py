@@ -20,6 +20,7 @@ from . import _movediag
 from . import _awaken
 from . import _passive
 from . import _state
+from . import _ui
 
 # 客户端用写死的范围判断一个 ID 是不是武器（WeaponDefine.IsWeapon: 1001 <= id <= 1999），
 # 掉落物模型、武器信息面板都依赖它，所以 mod 武器只能用这个范围里游戏没占用的 ID。
@@ -379,6 +380,7 @@ def begin_round():
     _awaken.begin_round()
     _passive.begin_round()
     _state.begin_round()
+    _ui.begin_round()
     _monster._ai.begin_round()       # 撤掉上一轮登记的怪物 PFAI（本轮的在写表阶段重新登记）
     _movediag.begin_round()
     _skill.g_Active.clear()          # 新的一局：上一局正在放的技能都已不存在
@@ -444,7 +446,7 @@ def inspect_patch(sid):
 # 先应用的在前：武器引用技能，所以 skill 最前。
 # patch_weapon 在 weapon 之前：以被修改的原版武器为 base 的新武器，继承的是修改后的结果
 # （_build_weapon 在建类时就把 base 的 dict 合并进去，必须晚于补丁）。
-KIND_ORDER = ['skill', 'state', 'passive', 'mode', 'patch_weapon', 'weapon', 'resource', 'grade', 'hero', 'awaken', 'monster', 'game_map', 'level']
+KIND_ORDER = ['skill', 'state', 'passive', 'mode', 'patch_weapon', 'weapon', 'resource', 'grade', 'hero', 'awaken', 'monster', 'game_map', 'level', 'ui_screen']
 # 允许同一 (kind, sid) 多次声明的 kind（多个 mod / 同一 mod 多次），按声明顺序依次应用
 REPEATABLE_KINDS = frozenset(['patch_weapon'])
 
@@ -463,6 +465,7 @@ HANDLERS = {
     'game_map': _map.apply_map,
     'level': _level.apply_level,
     'act': _act.apply_act,
+    'ui_screen': _ui.apply_screen,
 }
 
 

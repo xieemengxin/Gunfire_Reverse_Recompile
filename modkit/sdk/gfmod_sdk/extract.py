@@ -3,6 +3,7 @@ import ast
 import re
 
 from . import effects
+from . import ui
 from . import skillspec as S
 
 
@@ -1153,5 +1154,7 @@ def read_declarations(py_path):
                 result.append(effects.read(_deco_name(deco.func), deco, node, py_path, deco.lineno))
             elif isinstance(deco, ast.Call) and _deco_name(deco.func) == "monster":
                 result.append(_monster(deco, node, py_path, deco.lineno))
+            elif isinstance(deco, ast.Call) and _deco_name(deco.func) == "screen":      # @ui.screen（gfmod_sdk.ui）
+                result.append(ui.read(deco, node, py_path, deco.lineno, tree))
     result.sort(key=lambda d: d["lineno"])
     return result

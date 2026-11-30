@@ -1,0 +1,106 @@
+// mod 自定义界面的客户端纯逻辑（ModUiModel.cs）：分片收齐与解压、事件 15 位打包（与运行时同一算法）、数据绑定 / repeat / visible、布局。
+using System;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Text;
+using System.Text.Json.Nodes;
+using GFMod.Loader;
+
+static class UiTests
+{
+    static int failures;
+
+    static void Check(string name, bool ok, string detail = "")
+    {
+        Console.WriteLine($"{(ok ? "ok  " : "FAIL")} 界面：{name} {(ok ? "" : detail)}");
+        if (!ok) failures++;
+    }
+
+    static string Z(string json)
+    {
+        using var ms = new MemoryStream();
+        using (var z = new ZLibStream(ms, CompressionLevel.Optimal, true)) z.Write(Encoding.UTF8.GetBytes(json));
+        return Convert.ToBase64String(ms.ToArray());
+    }
+
+    public static int Run()
+    {
+        // 分片
+        var payload = "{\"o\":\"open\",\"s\":\"m.pick\",\"t\":3,\"d\":{\"name\":\"" + new string('甲', 300) + "\"}}";
+        var b64 = Z(payload);
+        var parts = Enumerable.Range(0, (b64.Length + 179) / 180).Select(i => b64.Substring(i * 180, Math.Min(180, b64.Length - i * 180))).ToList();
+        var asm = new UiAssembler();
+        string got = null;
+        for (var i = parts.Count - 1; i >= 0; i--)          // 乱序也能收齐
+        {
+            Check("分片解析", UiMsg.TryParse($"gfmod:ui:7:{i}:{parts.Count}:{parts[i]}", out var seq, out var idx, out var cnt, out var data) && seq == 7 && idx == i);
+            got = asm.Add(7, i, parts.Count, parts[i], 0);
+        }
+
+        Check("收齐解压", got == payload);
+        asm.Add(8, 0, 2, "x", 0);
+        asm.Expire(10);
+        Check("超时丢弃残片", asm.PendingCount == 0 && asm.Dropped == 1);
+        Check("坏消息", !UiMsg.TryParse("gfmod:ui:1:2:2:x", out _, out _, out _, out _) && !UiMsg.TryParse("gfmod:res:a", out _, out _, out _, out _));
+
+        // 事件打包：与 _uispec.pack_event_bytes 同一结果（运行时测试 test_event_packing_roundtrip 用同样的字节）
+        foreach (var n in new[] { 0, 1, 2, 7, 15, 100, 470 })
+        {
+            var data = Enumerable.Range(0, n).Select(i => (byte)((i * 37 + 11) % 256)).ToArray();
+            var w = UiEventCodec.Pack(data);
+            Check($"事件打包 {n} 字节", w.Count <= 255 && w.All(x => x >= 0 && x < 32768) && UiEventCodec.Unpack(w).SequenceEqual(data));
+        }
+
+        var known = UiEventCodec.Pack(new byte[] { 0x7b, 0x7d });
+        Check("事件打包与 Python 逐值相同", string.Join(",", known) == "18261,2,15806,16384", string.Join(",", known));
+        var ev = Encoding.UTF8.GetString(UiEventCodec.EventJson(5, "m.pick", "choose", "card", 2, "cards", JsonValue.Create(true)));
+        Check("事件 JSON", ev == "{\"t\":5,\"s\":\"m.pick\",\"e\":\"choose\",\"w\":\"card\",\"i\":2,\"l\":\"cards\",\"v\":true}", ev);
+
+        // 绑定
+        var layout = JsonNode.Parse("{\"type\":\"window\",\"title\":\"{title}\",\"size\":[1000,600],\"children\":[" +
+            "{\"type\":\"row\",\"layout\":\"h\",\"spacing\":20,\"justify\":\"center\",\"size\":[0,400],\"children\":[{\"type\":\"repeat\",\"items\":\"cards\",\"template\":" +
+            "{\"type\":\"card\",\"title\":\"{name} #{n}\",\"color\":\"{color}\",\"size\":[200,300],\"on_click\":\"choose\",\"visible\":\"{show}\"}}]}," +
+            "{\"type\":\"text\",\"text\":{\"SimpleCN\":\"剩 {left} 次\",\"English\":\"{left} left\"},\"anchor\":\"bottom\",\"pos\":[0,20]}," +
+            "{\"type\":\"button\",\"text\":\"a{{b}}\",\"enabled\":\"{can}\"}]}").AsObject();
+        var data2 = JsonNode.Parse("{\"title\":{\"SimpleCN\":\"选\"},\"left\":2,\"can\":false,\"cards\":[{\"name\":\"甲\",\"color\":\"#ff0000\",\"show\":true},{\"name\":\"乙\",\"show\":true},{\"name\":\"丙\",\"show\":false}]}").AsObject();
+        var root = UiBind.Resolve(layout, data2, "SimpleCN");
+        var row = root.Children[0];
+        Check("repeat 展开 + visible", row.Children.Count == 2 && row.Children[1].Index == 1 && row.Children[1].ListKey == "cards");
+        Check("插值与 {n}", UiJson.Text(row.Children[0]["title"], "SimpleCN") == "甲 #1" && row.Children[1].S("title") == "乙 #2");
+        Check("整串绑定保留类型", root.Children[2].B("enabled", true) == false && UiJson.Text(root["title"], "SimpleCN") == "选");
+        Check("多语言文字里插值", UiJson.Text(root.Children[1]["text"], "SimpleCN") == "剩 2 次" && UiJson.Text(root.Children[1]["text"], "English") == "2 left");
+        Check("转义", root.Children[2].S("text") == "a{b}");
+        Check("缺的键 -> 空", row.Children[1].S("color") == null);
+
+        // 布局
+        UiLayout.Arrange(root);
+        Check("窗口居中", Math.Abs(root.X - 460) < 0.01 && Math.Abs(root.Y - 240) < 0.01, $"{root.X},{root.Y}");
+        var inner = UiLayout.Inner(root);
+        Check("窗口内边距与标题", inner.L == UiConst.WindowPadding && inner.T == UiConst.WindowPadding + UiConst.WindowTitle);
+        Check("size 0 = 撑满内宽", Math.Abs(row.W - inner.W) < 0.01 && row.H == 400);
+        var c0 = row.Children[0];
+        var c1 = row.Children[1];
+        Check("横排居中 + 间距", Math.Abs(c0.X - (inner.W - 420) / 2) < 0.01 && Math.Abs(c1.X - c0.X - 220) < 0.01 && Math.Abs(c0.Y - 50) < 0.01, $"{c0.X} {c1.X} {c0.Y}");
+        var txt = root.Children[1];
+        Check("锚点 bottom + 偏移（y 向上）", Math.Abs(txt.Y - (inner.T + inner.H - 20 - 40)) < 0.01 && Math.Abs(txt.X - (inner.L + (inner.W - 300) / 2)) < 0.01, $"{txt.X},{txt.Y}");
+
+        var grid = UiBind.Resolve(JsonNode.Parse("{\"type\":\"grid\",\"layout\":\"grid\",\"size\":[300,300],\"spacing\":10,\"children\":[" +
+            string.Join(",", Enumerable.Range(0, 5).Select(_ => "{\"type\":\"icon\",\"size\":[90,90]}")) + "]}").AsObject(), null, "");
+        UiLayout.Arrange(grid);
+        Check("网格自动列数与换行", grid.Children[2].X == 200 && grid.Children[3].X == 0 && grid.Children[3].Y == 100 && Math.Abs(grid.ContentH - 190) < 0.01,
+              $"{grid.Children[2].X} {grid.Children[3].X} {grid.Children[3].Y} {grid.ContentH}");
+        var tr = UiBind.Resolve(JsonNode.Parse("{\"type\":\"image\",\"anchor\":\"top_right\",\"pos\":[-20,-10],\"size\":[64,32]}").AsObject(), null, "");
+        UiLayout.Arrange(tr);
+        Check("右上角", tr.X == 1920 - 20 - 64 && tr.Y == 10);
+
+        Check("颜色", UiColor.Parse("#ff000080") is { } c && c.R == 1 && Math.Abs(c.A - 128 / 255f) < 1e-6 && UiColor.Parse("gold") != null && UiColor.Parse("x") == null);
+        Check("倒计时", UiCountdown.Format("$mm:$ss", 65.2) == "01:06" && UiCountdown.Format(null, 0.4) == "1" && UiCountdown.Format("$t", 1.25) == "1.3");
+
+        // client.json -> 界面定义
+        var defs = UiScreenDef.ParseAll("m", "/x", "{\"screens\":[{\"id\":\"pick\",\"modal\":true,\"dim\":0.6,\"esc_close\":false,\"close_on_death\":true,\"layer\":0,\"layout\":{\"type\":\"text\"},\"defaults\":{\"a\":1},\"hash\":\"abcd0123\"}]," +
+                                            "\"sprites\":{\"game:UIbase\":{\"atlas\":\"Res/Atlas/Common/Common\",\"name\":\"UIbase\",\"w\":32,\"h\":32,\"border\":[5,5,5,5]}},\"images\":{}}");
+        Check("界面定义", defs.Count == 1 && defs[0].Full == "m.pick" && !defs[0].EscClose && defs[0].Sprites.ContainsKey("game:UIbase") && defs[0].Defaults["a"] != null);
+        return failures;
+    }
+}

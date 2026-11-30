@@ -5,4 +5,5 @@
   <ItemGroup><Compile Include="../loader/StateModel.cs" /></ItemGroup>
   <ItemGroup><Compile Include="../loader/CrosshairModel.cs" /></ItemGroup>
   <ItemGroup><Compile Include="../loader/HitEffectsModel.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../loader/ModUiModel.cs" /></ItemGroup>
 </Project>

@@ -13,6 +13,7 @@ from . import modmeta
 from . import effects
 from . import shaders as SH
 from . import skillspec as S
+from . import ui as uimod
 from .errors import BuildError
 from .extract import DeclarationError, read_declarations
 
@@ -133,6 +134,8 @@ def _validate(decls):
             continue
         if d["kind"] in effects.KINDS_HERE:
             continue                 # @passive / @state：effects.validate 查
+        if d["kind"] == "ui_screen":
+            continue                 # @ui.screen：ui.collect 查
         label, (lo, hi) = ranges[d["kind"]]
         if d["kind"] == "skill" and d.get("host") == "monster":
             label, (lo, hi) = "怪物技能", MONSTER_SKILL_SID_RANGE
@@ -1559,6 +1562,8 @@ def build(src_dir, out_dir, compile_file=None, hero_check=_default_hero_check, s
     assets = sorted(set(assets) | set(_collect_levels(src_dir, decls)) | set(_collect_skill_icons(src_dir, decls)) | set(effects.collect_icons(src_dir, decls)) | set(_collect_skill_bundles(src_dir, decls))
                     | _collect_hero_models(src_dir, decls, hero_check, mid, shader_check))
     assets = sorted(set(assets) | set(modmeta.validate(meta, src_dir)))   # 预览图随构建带上
+    ui_client, ui_assets = uimod.collect(src_dir, sources, decls, mid)     # @ui.screen 与 game: / mod: 资源引用
+    assets = sorted(set(assets) | set(ui_assets))
     _check_hand_states(decls)
     _check_monster_anims(decls)          # 要在 _collect_models 之后：声明了 model 的骨架怪物按 model 的 motion 取词表
     map_products = _build_maps(src_dir, decls)
@@ -1608,6 +1613,8 @@ def build(src_dir, out_dir, compile_file=None, hero_check=_default_hero_check, s
         client["states"] = states
     if heroes:                             # 没有英雄的 mod 的 client.json 保持不变
         client["heroes"] = heroes
+    if ui_client:                          # 没有界面的 mod 的 client.json 保持不变
+        client["ui"] = ui_client
     if map_products:                       # 没有地图的 mod 的 client.json 保持不变
         client["maps"] = [map_products[k]["client"] for k in sorted(map_products)]
 
