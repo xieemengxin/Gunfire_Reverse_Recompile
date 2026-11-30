@@ -1,16 +1,21 @@
 # 自定义幕：新增一整幕（一个新的层号），原版各幕顺延。依据与各表的取舍见 modkit/docs/act_tables.md。
 # 做法：对 m_LevelCtrlConf 的层号重排（新幕占一个层号、之后的原版幕顺延），层号为键的配置表一并平移；
 # 新幕的所有"按层配置"沿用 like 幕（游戏自带的 GetBaseLayer 钩子把实际层号换成配置层号，ChooseItem 等按它回退）。
+# 每局的路线（route）：层号表是全局的，"能打到第几层"却是每局的（CWarManager.m_MaxLayer：缺省 3、有进度 4，CL mobject.py:838-852）。
+# 原版层 o 在 o <= 最大层数时可玩；mod 幕在前一幕解锁时可玩（after=0 / "end" 总可玩；require_unlocked=False 也总可玩）。
+# GetMaxLayer 返回路线的最后一层（实际层号），GetTransferInfo 从 Boss 关去下一层时跳过路线外的层——锁着的原版层（最大层数 3 时的第 4 幕、第 5 层）永远不进。
 import copy
 
 from . import _hooks
 from . import _insert
+from . import _log
 from . import _registry
 from . import _tables
 
 WAR_CTRL = 'cl_wardata.wm3001'
+ENDLESS_MAX = 999999  # CL mobject.py:37 ENDLESS_MAX_LAYER：无尽模式的最大层数
 g_Acts = []         # 本轮登记的幕声明（声明顺序）
-g_Layout = {}       # {'orig_to_new': {…}, 'new_to_orig': {…}, 'acts': {新层号: {'id','like','after'}}, 'orig_conf_sizes': {原层号: CtrlSize}}
+g_Layout = {}       # {'orig_to_new': {…}, 'new_to_orig': {…}, 'acts': {新层号: {'id','like','after','require_unlocked'}}, 'orig_sizes': {原层号: CtrlSize}}
 g_Saved = {}        # 'conf' -> (新的 m_LevelCtrlConf, 旧的)；(类名, 属性) -> [类, 属性, 原值, 最新值]
 
 
@@ -36,8 +41,41 @@ def to_new_layer(iLayer):
     return g_Layout['orig_to_new'].get(iLayer, iLayer) if g_Layout else iLayer
 
 
-def act_count():
-    return len(g_Layout['acts']) if g_Layout else 0
+def _playable(n, iMax):
+    t = g_Layout
+    if n in t['acts']:
+        a = t['acts'][n]
+        return a['after'] in ('end', 0) or not a.get('require_unlocked', True) or a['after'] <= iMax
+    return t['new_to_orig'].get(n, n) <= iMax
+
+
+def route(iMax):
+    """最大层数为 iMax（原版编号：3 / 4）的一局能走的实际层号（升序）。没有幕声明时是 None（不管）。"""
+    t = g_Layout
+    if not t:
+        return None
+    return [n for n in sorted(set(t['new_to_orig']) | set(t['acts'])) if _playable(n, iMax)]
+
+
+def _final_layer(oWarMgr):
+    try:
+        return bool(oWarMgr.IsFinalLayer())
+    except Exception:
+        return False
+
+
+def _route_of(oWarMgr, iMax):
+    """这一局的路线；无尽（最大层数 999999）或最终层模式（IsFinalLayer：m_MaxLayer 已由游戏按实际层号设好，npcaction.py:508-525）不管，返回 None。"""
+    if not g_Layout or not isinstance(iMax, int) or iMax >= ENDLESS_MAX or _final_layer(oWarMgr):
+        return None
+    lRoute = route(iMax)
+    if lRoute and getattr(oWarMgr, '_gfmod_act_route', None) != (iMax, lRoute):
+        try:
+            oWarMgr._gfmod_act_route = (iMax, lRoute)
+            _log.write('GFDIAG act route max=%d layers=%s acts=%s' % (iMax, lRoute, [g_Layout['acts'][n]['id'] for n in lRoute if n in g_Layout['acts']]))
+        except Exception:
+            pass
+    return lRoute or None
 
 
 def is_mod_layer(iLayer):
@@ -64,6 +102,8 @@ def prepare(decls):
             raise ValueError('act id must be a non-empty string, got %r' % (d['sid'],))
         if m['after'] != 'end' and (isinstance(m['after'], bool) or not isinstance(m['after'], int) or m['after'] < 0):
             raise ValueError('act %s: after must be 0 (before the first act), an original act number (>= 1) or "end"' % d['sid'])
+        if not isinstance(m.get('require_unlocked', True), bool):
+            raise ValueError('act %s: require_unlocked must be True / False' % d['sid'])
         if not m['slots']:
             raise ValueError('act %s: slots must have at least one fight slot' % d['sid'])
     oCtrl = _ctrl_class()
@@ -80,6 +120,7 @@ def prepare(decls):
     _level.install_insert_hooks()        # 读档时把存档里的原版层号 / 关序换成这一局的
     _hooks.wrap('cl_warmgr.mobject', 'CWarManager.GetBaseLayer')(_w_base_layer)
     _hooks.wrap('cl_warmgr.mobject', 'CWarManager.GetMaxLayer')(_w_max_layer)
+    _hooks.wrap('cl_warmgr.levelctrl', 'CLevelCtrlElement.GetTransferInfo')(_w_transfer)
     _hooks.wrap('cl_warmgr.levelctrl', 'CLayerRandomChoose.OnLayerStart')(_w_layer_start)
 
 
@@ -101,8 +142,36 @@ def _w_layer_start(orig, self, *a, **k):
 
 
 def _w_max_layer(orig, self, *a, **k):
+    # 最大层数（原版编号）-> 这一局路线的最后一层（实际层号）。CLevelCtrlElement.GetMaxLayer = min(它, 层数)（levelctrl.py:776-783），
+    # 通关判定 CheckFinishWar（:739-748）= 到了这一层的 Boss 关。只把落在这名玩家可玩范围里的 mod 幕算进来，锁着的原版层不会因为 mod 幕而解锁。
     iMax = orig(self, *a, **k)
-    return iMax if iMax >= 999999 or not g_Layout else iMax + act_count()    # 多出的幕不占原版的"最大层数"名额
+    lRoute = _route_of(self, iMax)
+    return lRoute[-1] if lRoute else iMax
+
+
+def _w_transfer(orig, self, *a, **k):
+    # Boss 关之后去下一层的准备关：游戏取"层号 + 1"（levelctrl.py:444-453）。下一层不在这一局的路线上（锁着的原版层）时改去路线上的下一层；
+    # 已经是路线的最后一层就照原样（之后由 CheckFinishWar 结束，与原版在最后一层时一样）。
+    dTransfers = orig(self, *a, **k)
+    if not g_Layout or not isinstance(dTransfers, dict) or not dTransfers:
+        return dTransfers
+    try:
+        oWarMgr = self.m_Game.m_WarMgr
+        iLayer = self.m_LayerNum
+        lRoute = _route_of(oWarMgr, getattr(oWarMgr, 'm_MaxLayer', None))      # 原版编号的最大层数（mobject.py:854-855 GetMaxLayer 就是它）
+        if not lRoute or not all(isinstance(v, dict) and v.get('LayerNum') == iLayer + 1 and v.get('LevelNum') == 0 for v in dTransfers.values()):
+            return dTransfers
+        lNext = [n for n in lRoute if n > iLayer]
+        if not lNext or lNext[0] == iLayer + 1:
+            return dTransfers
+        iNext = lNext[0]
+        iHall = self.m_LevelCtrlConf[iNext]['HallInfo']
+        _log.write('GFDIAG act skip from=%d to=%d skipped=%s (locked original layers %s, max layer %s)'
+                   % (iLayer, iNext, list(range(iLayer + 1, iNext)), [to_orig_layer(n) for n in range(iLayer + 1, iNext)], oWarMgr.m_MaxLayer))
+        return {iHall: {'LevelID': iHall, 'LayerNum': iNext, 'LevelNum': 0}}
+    except Exception as e:
+        _log.write('GFDIAG act skip-error %s' % e)
+        return dTransfers
 
 
 def apply_act(decl):
@@ -228,7 +297,7 @@ def finalize_acts():
         lSeq.append(('orig', iL))
         for d in dAfter.get(iL, []):
             lSeq.append(('act', d))
-    for d in dAfter.get('end', []):
+    for d in dAfter.get('end', []):     # 层号表里排在原版全部层（含第 5 层）之后；每局的路线跳过锁着的原版层，所以玩起来是"玩家可达的最后一幕之后"
         lSeq.append(('act', d))
     dNewConf, dO2N, dActs = {}, {}, {}
     for n, (kind, v) in enumerate(lSeq, 1):
@@ -237,7 +306,8 @@ def finalize_acts():
             dNewConf[n] = dConf[v]
         else:
             dNewConf[n] = build_layer(v, dConf[v['meta']['like']], oLoad)
-            dActs[n] = {'id': v['sid'], 'like': v['meta']['like'], 'after': v['meta']['after']}
+            dActs[n] = {'id': v['sid'], 'like': v['meta']['like'], 'after': v['meta']['after'],
+                        'require_unlocked': v['meta'].get('require_unlocked', True)}
     g_Layout.update({'orig_to_new': dO2N, 'new_to_orig': {n: o for o, n in dO2N.items()}, 'acts': dActs,
                      'orig_sizes': {l: dConf[l]['CtrlSize'] for l in lOrig}})
     g_Saved['conf'] = (dNewConf, dConf)
@@ -319,9 +389,9 @@ def inspect_act(sId):
     for n, a in sorted(g_Layout.get('acts', {}).items()):
         if a['id'] == sId:
             c = _ctrl_class().m_LevelCtrlConf[n]
-            return {'found': True, 'layer': n, 'like': a['like'], 'after': a['after'], 'ctrl_size': c['CtrlSize'], 'hall': c['HallInfo'],
-                    'boss': sorted(c['BossInfo']['BossStore']), 'max_layer_bonus': act_count(),
-                    'layers': sorted(_ctrl_class().m_LevelCtrlConf)}
+            return {'found': True, 'layer': n, 'like': a['like'], 'after': a['after'], 'require_unlocked': a['require_unlocked'],
+                    'ctrl_size': c['CtrlSize'], 'hall': c['HallInfo'], 'boss': sorted(c['BossInfo']['BossStore']),
+                    'layers': sorted(_ctrl_class().m_LevelCtrlConf), 'routes': {str(m): route(m) for m in (3, 4)}}
     return {'found': False}
 
 

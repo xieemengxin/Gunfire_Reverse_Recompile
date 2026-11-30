@@ -1,6 +1,6 @@
 # 自定义幕（新增一整幕）
 
-`act(id, after, like, hall, slots, boss, name=None, grade_offset=0)`。依据来自 `decompiled_data1_full/clientlogic`（CL）与 `decompiled_data3_full/scriptclient`（SC），2026-11-28。
+`act(id, after, like, hall, slots, boss, name=None, grade_offset=0, require_unlocked=True)`。依据来自 `decompiled_data1_full/clientlogic`（CL）与 `decompiled_data3_full/scriptclient`（SC），2026-11-28；每局路线 2026-11-30。
 **状态：逻辑层做完并在假游戏里测过；客户端按层号取资源的别名、文字横幅、自绘进度条已实现（未进游戏验证），见"客户端"。**
 
 ## 幕的数量与顺序
@@ -8,7 +8,7 @@
 - 层号就是 `wm3001.CLevelCtrlElement.m_LevelCtrlConf` 的键（现有 1–5，`wm3001.py:661-`；第 5 层是特殊玩法）。顺序是数值顺序：`NextLevel` 进下一幕时取 `m_LevelCtrlConf.get(层号 + 1)['HallInfo']`（`levelctrl.py:445-453`）。
 - **一局打几幕由"最大层数"决定，不是 `len(m_LevelCtrlConf)`**：`CWarManager.InitMaxLayer`（`cl_warmgr/mobject.py:838-852`）默认 3，玩家通过较高周目 / 进度才变 4；
   `CLevelCtrlElement.GetMaxLayer`（`levelctrl.py:776`）= `min(最大层数, len(m_LevelCtrlConf))`；通关判定 `CheckFinishWar`（`:740`）= 到达最大层数的最后一关。
-  所以多一幕必须把最大层数 +1，否则原版最后一幕会被挤出这一局。**处理**：包装 `CWarManager.GetMaxLayer`，非无尽时 + 幕数（`_act._w_max_layer`）。
+  所以多一幕要改最大层数，否则原版最后一幕会被挤出这一局。**处理**：包装 `CWarManager.GetMaxLayer`，返回这一局路线的最后一层（`_act._w_max_layer`，见下面"每局的路线"）。
 - `MAX_LAYER = 4`（`cl_cscommondef/cs_playmode.py:29`）：怪物属性调整 `min(MAX_LAYER, 层)`（`monsterattradjust.py:116`）、背包 / 赛季若干 `min(层, MAX_LAYER)`。层号超过 4 的幕被当第 4 幕处理（按层取值的这些地方）。
 - **层号与"基础层"**：`CWarManager.GetBaseLayer`（`mobject.py:2345`）正常模式原样返回层号，无尽模式把层号映射回基础层（`endlesselement.GetBaseLayer`）。`ChooseItem` 查不到 `(层, 关序)` 时用它回退（`mainlevelnode.py:358-361`），
   `cl_newformula` 等也用。**这是现成的"实际层 → 配置层"映射**：包装它，mod 幕返回 `like`，被顺延的原版幕返回原层号（`_act._w_base_layer`）。
@@ -23,12 +23,44 @@ act(id="trial", after=1, like=1, hall=1100001,
     slots=[[8100102], [1101177, (1101178, 5)]],          # 每个关序一项：关 id 或 (关 id, 权重)，缺省权重 10；mod 关与原版关都行
     boss=1101009, name={...}, grade_offset=0)
 ```
-- `after`：`0` = 排在原版第 1 幕之前（原版各幕全部顺延，新开一局就在这一幕）；`k` = 原版第 k 幕之后；`"end"` = 追加为最后一幕。多个幕按 `(after, 声明顺序)` 排；`"end"` 的排在最后。其后的原版幕顺延。`after` 与 `like` 都用**原版层号**。
+- `after`：`0` = 排在原版第 1 幕之前（原版各幕全部顺延，新开一局就在这一幕）；`k` = 原版第 k 幕之后；`"end"` = 这名玩家能打到的最后一幕之后。多个幕按 `(after, 声明顺序)` 排；
+  层号表里 `"end"` 的排在原版全部层（含第 5 层）之后，每局的路线跳过锁着的原版层。其后的原版幕顺延。`after` 与 `like` 都用**原版层号**。
+- `require_unlocked`（缺省 True）：前一幕（原版第 `after` 幕）这名玩家已解锁才进这一幕；False = 在最大层数之外也能进，路上锁着的原版层跳过、不解锁。`after=0` / `"end"` 不受它影响（总能进）。
 - `like`：新幕的所有按层配置沿用这一幕。新幕的第 j 个关序取 like 幕第 `min(j, like 的关序数)` 个关序的池结构 / `BaseGrade` / `MonsterAttAdjust` / `EliteAttAdjust` / `LayerChoose` 权重。
 - `hall`：准备关 id（`HallInfo`），可直接用原版大厅关（如 1100001）。
 - `boss`：Boss 关 id，可用原版 Boss 关；`BossInfo` 其余字段沿用 like 幕，`BossExtra` 取 `(None, None)`（没有进入条件 / 强制进入函数）。Boss 就是怪物：`@monster` 派生的怪放进 Boss 关线路即可（`FightType` 的 Boss 位继承自 base）。
 - `grade_offset`：`BaseGrade` 里所有"期望等级"加这个偏移（怪物等级整体偏移，含准备室与 Boss）。
 - `insert_before=` 只作用于原版幕（按原版层号，先于 act 登记）；与 mod 幕并存时互不影响，`level(layer=, insert_before=)` 不能指向 mod 幕。
+
+## 每局的路线（2026-11-30）
+
+层号表（`m_LevelCtrlConf` 的重排）是全局的，一轮 mod 生效期间所有对局共用；"能打到第几层"却是每局的。所以平台按每局的最大层数算一条**路线**（`_act.route`）：
+
+- 原版层 o：`o <= 最大层数` 才在路线上（最大层数是原版编号：3 / 4；第 5 层是无尽的最终层，只经 `NpcSetEndlessFinalLayer` 进，`npcaction.py:508-525`）。
+- mod 幕：`after == 0` 或 `"end"`、或 `require_unlocked=False`、或 `after <= 最大层数`（前一幕已解锁）才在路线上。
+- `CWarManager.GetMaxLayer` 返回路线的最后一层（实际层号）；`CLevelCtrlElement.GetTransferInfo`（Boss 关之后去"层号 + 1"的准备关，`levelctrl.py:444-453`）在下一层不在路线上时改去路线上的下一层
+  （`_act._w_transfer`，日志 `GFDIAG act skip from= to= skipped=`）；已经是路线最后一层就照原样（之后由 `CheckFinishWar` 结束，与原版在最后一层时相同）。每局第一次算路线记 `GFDIAG act route max= layers= acts=`。
+- 无尽（最大层数 999999）与最终层模式（`IsFinalLayer`：`m_MaxLayer` 已由游戏按实际层号设成"当前层 + 1"，`mobject.py:896-905`）不改，走游戏自己的。
+- 结算 / 存档沿用原规则（下一节）：存档层一律丢掉 mod 内容、按 mod 幕名显示，不顶替原版层号；`InitMaxLayer` 读的 `MaxRoundInfo` 因此始终是原版编号，路线按它算。
+
+**核实（P0-7）**：以前的包装无条件把最大层数加上 mod 幕总数。按 `InitMaxLayer` / `CLevelCtrlElement.GetMaxLayer` / `CheckFinishWar` / `GetTransferInfo` 抄成的假战场（`runtime/tests/fakegame/cl_warmgr/levelctrl.py`，5 层）
+走一局（`test_act.py` 的 `play`）：`after="end"`（排在原版第 5 层之后）时，最大层数 3 的局走了原版 1–4 幕（**锁着的第 4 幕被打开**）、mod 幕到不了；最大层数 4 的局走了原版 1–5（**第 5 层这个特殊玩法被当成普通的一层**）、mod 幕到不了；
+`after=4` 时最大层数 3 的局同样打开第 4 幕。`after` 落在玩家已解锁范围内（0 / 1 / 3）时没问题。现在的对照（O = 原版幕，A = mod 幕；`test_act_route_by_max_layer`）：
+
+| `after` | `require_unlocked` | 最大层数 3 | 最大层数 4 |
+|---|---|---|---|
+| 0 | True | A O1 O2 O3 | A O1 O2 O3 O4 |
+| 1 | True | O1 A O2 O3 | O1 A O2 O3 O4 |
+| 3 | True | O1 O2 O3 A | O1 O2 O3 A O4 |
+| 4 | True | O1 O2 O3 | O1 O2 O3 O4 A |
+| `"end"` | （不看） | O1 O2 O3 A（跳过 O4、O5） | O1 O2 O3 O4 A（跳过 O5） |
+| 4 | False | O1 O2 O3 A（跳过 O4） | O1 O2 O3 O4 A |
+
+**没核实的（要实机看）**：Boss 房的传送门 NPC 按原版层配置——第 3 幕 Boss 房的 1031（`NpcSetTransferDir(PASS, {3: 1}, 4)`，最大层数 ≥ 4 时设成"通关"）与 1046（"继续"，可见条件 `NpcCheckUnlock4Layer`
+= `GetMaxLayer() >= 4` 且 `NPCCheckLayerBoss` 按**实际层号** == 3，`cl_resmgr/npcconfig.py:48-50,86-89`、`npcaction.py:1253-1265,1464-1469,1501-1514`），第 4 幕 Boss 房的 1047（设成"通关"，`npcconfig.py:91-92`）。
+处理传送交互的 `MSG_WARMGR_INTERACTTRANSFER` 不在反编译源码里，"通关"方向在 `CheckFinishWar` 为假时是不是直接结算没法离线确认。因此：路线在原版第 3 幕之后继续（`"end"`、`after=3/4` 的 mod 幕）时 Boss 房会有"通关 / 继续"两个口（同原版最大层数 4 的第 3 幕），
+走"继续"进的是改过的 `m_CurTransfer`（路线上的下一层）；原版第 4 幕之后接 mod 幕时，1047 的"通关"是不是唯一出口、能不能进 mod 幕要实机确认；mod 幕排在原版第 3 幕之前时 1046 的"实际层号 == 3"不再成立（以前就如此）。
+实机判据：`runtime.log` 有 `GFDIAG act route max=3 layers=[…]`，从第 3 幕 Boss 关走"继续"后有 `GFDIAG act skip from=3 to=…`、随后进的是 mod 幕的准备关（客户端 `幕别名：实际第 N 层（mod 幕 …）`）；最大层数 3 的玩家不应出现原版第 4 幕的场景。
 
 ## 按层号判断的位置与处理
 
@@ -40,7 +72,7 @@ act(id="trial", after=1, like=1, hall=1100001,
 | `CMonsterRelicElement.m_Config['LevelDropLimit']`、`CConquerElement` 的 `PlusLevel / EndlessLevel / LevelMonster`、`CRegroupRelicElement['ExtLotteryNpc']`、`CBackpackElement['ExtraS7ShopNpc']`、`CDiceElement['ExtraDiceShop']` | 键里的层号平移；mod 幕没有条目（不触发这些赛季特例） |
 | 层配置自己的 `BaseGrade` / `MonsterAttAdjust` / `EliteAttAdjust` / `LayerChoose` / `NpcInfo` / `ItemChoose` | 随层配置一起搬；新幕按 like 构造 |
 | `g_RoundMonsterConfig[周目][幕]`、`g_EliteMonsterInLayer`（刷怪池、精英池） | **不动**：按关 id 第 2 位 / `GetBaseLayer` 取，不按实际层号 |
-| `GetMaxLayer`（最大层数）、`GetBaseLayer` | 包装，见上 |
+| `GetMaxLayer`（最大层数）、`GetBaseLayer`、`CLevelCtrlElement.GetTransferInfo`（Boss 关之后去哪一层） | 包装，见上与"每局的路线" |
 | `cl_formula.py:805-977`、`cl_newformula` 里用 `m_LayerNum` 线性系数的公式（金币 / 掉落数量等） | **不处理**：顺延幕与 mod 幕的层号比原版大，数值略高（与 `insert_before` 对关序的限制同类） |
 | `warreport` / `bigdataanalyse` 的层统计、`s8element.py:407`、`s9element.py:186`（`min(层, MAX_LAYER + 1)`） | 只是统计 / 封顶，不处理 |
 | 赛季 / 轮回的其它按层表（`wm3001` 里 `m_Config` 内以层号为键的 `DiceRewardConfig`、`DropDiceConfig`、`TempPointRange`、`MonsterUseRelicCnt`、`PlayerChooseCnt`、`DropCrystalTotalPointWeight`、`KillLayerBossUnlockConEquipAreaSize` 等） | **不处理**：这些表的键在 1–4（`min(层, MAX_LAYER)` 封顶），顺延幕 / mod 幕超出时按第 4 层取，轮回玩法里幕的遗物数量 / 骰子奖励会与原版对应幕有差异 |
@@ -104,7 +136,7 @@ act(id="trial", after=1, like=1, hall=1100001,
 
 ## 运行时
 
-与关序插入相同：两阶段（先校验再写表）、写表有事务、出错整轮还原；`begin_round` 先撤销幕的重排再撤销其它；表被游戏重建后每局创建前重新 `apply`。回报新增键 `acts`、`inspect_acts`（层号、like、关序数、最大层数增量）。
+与关序插入相同：两阶段（先校验再写表）、写表有事务、出错整轮还原；`begin_round` 先撤销幕的重排再撤销其它；表被游戏重建后每局创建前重新 `apply`。回报新增键 `acts`、`inspect_acts`（层号、like、after、require_unlocked、关序数、最大层数 3 / 4 时的路线 `routes`）。
 
 ## after=0（排在最前）
 

@@ -40,7 +40,7 @@ def test_act_after_first(game, moddir):
     assert a['MonsterAttAdjust'][0][3] == {1: ['f1'], 2: ['f2']} and a['LayerChoose'][1][10][4] == {1: 10, 2: 20}
     assert 8100103 in game.load.g_LevelConfig and game.load.g_LevelConfig[8100103]['map'] == 1110103
     info = game.gfmod._act.inspect_act('trial')
-    assert info['found'] and info['layer'] == 2 and info['like'] == 1 and info['layers'] == [1, 2, 3] and info['max_layer_bonus'] == 1
+    assert info['found'] and info['layer'] == 2 and info['like'] == 1 and info['layers'] == [1, 2, 3] and info['routes'] == {'3': [1, 2, 3], '4': [1, 2, 3]}
 
 
 def test_act_at_end_keeps_original_layers(game, moddir):
@@ -74,7 +74,7 @@ def test_base_layer_and_max_layer_hooks(game, moddir):
     apply(game)
     hooks(game)
     mgr = importlib.import_module('cl_warmgr.mobject').CWarManager()
-    assert [mgr.GetBaseLayer(x) for x in (1, 2, 3)] == [1, 1, 2] and mgr.GetMaxLayer() == 4
+    assert [mgr.GetBaseLayer(x) for x in (1, 2, 3)] == [1, 1, 2] and mgr.GetMaxLayer() == 3      # 最大层数 3：路线 [1, 2, 3]（原版 1、mod 幕、原版 2）的最后一层
     mgr.m_MaxLayer = 999999
     assert mgr.GetMaxLayer() == 999999
 
@@ -173,7 +173,7 @@ def test_two_acts_and_order(game, moddir):
     assert sorted(c) == [1, 2, 3, 4, 5] and c[2]['CtrlSize'] == 2 and c[3]['CtrlSize'] == 1 and c[5]['CtrlSize'] == 2
     assert game.gfmod._act.to_orig_layer(4) == 2 and game.gfmod._act.to_new_layer(2) == 4
     hooks(game)
-    assert importlib.import_module('cl_warmgr.mobject').CWarManager().GetMaxLayer() == 6
+    assert importlib.import_module('cl_warmgr.mobject').CWarManager().GetMaxLayer() == 5        # 假战场只有 2 层：全部 5 层都在最大层数 3 的路线上
 
 
 def test_act_and_insert_before_coexist(game, moddir):
@@ -292,7 +292,7 @@ def test_act_before_first_act(game, moddir):
     assert rep['layers']['2'] == {'mod': False, 'orig': 1} and rep['layers']['3'] == {'mod': False, 'orig': 2}
     hooks(game)
     mgr = importlib.import_module('cl_warmgr.mobject').CWarManager()
-    assert [mgr.GetBaseLayer(x) for x in (1, 2, 3)] == [1, 1, 2] and mgr.GetMaxLayer() == 4
+    assert [mgr.GetBaseLayer(x) for x in (1, 2, 3)] == [1, 1, 2] and mgr.GetMaxLayer() == 3
     W = game.wm
     assert W.CLevelCtrlElement.m_ChooseItem[1001] == {(2, 1): {'W': 'a'}, (2, 2): {'W': 'b'}}
 
@@ -324,6 +324,103 @@ def test_act_first_with_insert_before_and_end(game, moddir):
     assert sorted(c) == [1, 2, 3, 4] and c[2]['CtrlSize'] == 3 and c[2]['CtrlInfo'][1]['NormalStore'] == (8100104,)
     assert c[1]['CtrlSize'] == 2 and c[4]['CtrlSize'] == 1
     assert game.gfmod._act.g_Layout['acts'][1]['after'] == 0 and game.gfmod._act.g_Layout['acts'][4]['after'] == 'end'
+
+
+def five_layers(game):
+    # 与原版一样 5 层（wm3001.py:661-：1–4 是正常的四幕，5 是无尽的最终层），每层都有 Boss；假战场缺省只有 2 层
+    W = game.wm
+    c = W.CLevelCtrlElement.m_LevelCtrlConf
+    W.CLevelCtrlElement.m_LevelCtrlConf = {
+        1: c[1],
+        2: W._layer(1, 1200001, {1202001: 10}, {1: W._pool([1201001])}),
+        3: W._layer(1, 1300001, {1302001: 10}, {1: W._pool([1301001])}),
+        4: W._layer(1, 1400001, {1403001: 10}, {1: W._pool([1401001])}),
+        5: W._layer(1, 1500001, {1504001: 10}, {1: W._pool([1501001])}),
+    }
+
+
+def play(game, max_layer, final=False):
+    """按 CL levelctrl.py 的推进走一局：每层打到 Boss 关，CheckFinishWar 为真就结束，否则走 GetTransferInfo 给的下一层准备关。返回 (到过的实际层号, 最大层数)。"""
+    mgr = importlib.import_module('cl_warmgr.mobject').CWarManager()
+    mgr.m_MaxLayer = max_layer
+    mgr.m_IsFinalLayer = final
+    ctrl = importlib.import_module('cl_warmgr.levelctrl').CLevelCtrlElement(mgr)
+    seen = []
+    for _ in range(20):
+        seen.append(ctrl.m_LayerNum)
+        ctrl.m_LevelNum = ctrl.m_LevelCtrlConf[ctrl.m_LayerNum]['CtrlSize'] + 1          # Boss 关
+        if ctrl.CheckFinishWar():
+            return seen, ctrl.GetMaxLayer()
+        [t] = ctrl.GetTransferInfo().values()
+        assert t['LevelNum'] == 0 and t['LevelID'] == ctrl.m_LevelCtrlConf[t['LayerNum']]['HallInfo']
+        ctrl.m_LayerNum, ctrl.m_LevelNum = t['LayerNum'], 0
+    raise AssertionError('war never finished: %r' % seen)
+
+
+def route(game, seen):
+    A = game.gfmod._act
+    return ['A' if A.is_mod_layer(n) else 'O%d' % A.to_orig_layer(n) for n in seen]
+
+
+@pytest.mark.parametrize('after, require_unlocked, max3, max4', [
+    # 缺省 require_unlocked=True：前一幕解锁了才进；原版锁着的层（最大层数 3 时的第 4 幕、第 5 层）永远不进
+    (0, True, ['A', 'O1', 'O2', 'O3'], ['A', 'O1', 'O2', 'O3', 'O4']),
+    (1, True, ['O1', 'A', 'O2', 'O3'], ['O1', 'A', 'O2', 'O3', 'O4']),
+    (3, True, ['O1', 'O2', 'O3', 'A'], ['O1', 'O2', 'O3', 'A', 'O4']),
+    (4, True, ['O1', 'O2', 'O3'], ['O1', 'O2', 'O3', 'O4', 'A']),
+    ('end', True, ['O1', 'O2', 'O3', 'A'], ['O1', 'O2', 'O3', 'O4', 'A']),        # "end" = 玩家可达的最后一幕之后
+    # require_unlocked=False：在最大层数之外也能进，但跳过原版锁着的层，不连带解锁
+    (4, False, ['O1', 'O2', 'O3', 'A'], ['O1', 'O2', 'O3', 'O4', 'A']),
+    ('end', False, ['O1', 'O2', 'O3', 'A'], ['O1', 'O2', 'O3', 'O4', 'A']),
+])
+def test_act_route_by_max_layer(game, moddir, after, require_unlocked, max3, max4):
+    five_layers(game)
+    free_levels(game, moddir)
+    act(game, after=after, **({} if require_unlocked else {'require_unlocked': False}))      # True 用缺省值
+    apply(game)
+    hooks(game)
+    for iMax, want in ((3, max3), (4, max4)):
+        seen, last = play(game, iMax)
+        assert route(game, seen) == want, (iMax, seen)
+        assert last == seen[-1]                                       # 最大层数 = 这名玩家能走到的最后一层（实际层号）
+        assert all(int(r[1:]) <= iMax for r in route(game, seen) if r != 'A')     # 原版锁着的层不进
+
+
+def test_act_route_without_acts_is_vanilla(game, moddir):
+    five_layers(game)
+    hooks(game)
+    assert route(game, play(game, 3)[0]) == ['O1', 'O2', 'O3'] and route(game, play(game, 4)[0]) == ['O1', 'O2', 'O3', 'O4']
+
+
+def test_act_route_two_acts_and_final_layer(game, moddir):
+    five_layers(game)
+    free_levels(game, moddir)
+    act(game, id='early', after=1)
+    act(game, mod='beta', id='late', after=4, slots=[[8100103]])
+    act(game, mod='beta', id='tail', after='end', slots=[[8100103]])
+    apply(game)
+    hooks(game)
+    A = game.gfmod._act
+    names = {n: a['id'] for n, a in A.g_Layout['acts'].items()}
+    assert sorted(names.values()) == ['early', 'late', 'tail'] and sorted(game.wm.CLevelCtrlElement.m_LevelCtrlConf) == list(range(1, 9))
+    # 全局层号表不随玩家变："end" 仍排在原版全部层（含第 5 层）之后；每局按最大层数走自己的那条路线，跳过锁着的原版层
+    assert [names.get(n, 'O%d' % A.to_orig_layer(n)) for n in range(1, 9)] == ['O1', 'early', 'O2', 'O3', 'O4', 'late', 'O5', 'tail']
+    assert [names.get(n, 'O%d' % A.to_orig_layer(n)) for n in play(game, 3)[0]] == ['O1', 'early', 'O2', 'O3', 'tail']
+    assert [names.get(n, 'O%d' % A.to_orig_layer(n)) for n in play(game, 4)[0]] == ['O1', 'early', 'O2', 'O3', 'O4', 'late', 'tail']
+    # 无尽的最终层（IsFinalLayer）：m_MaxLayer 由游戏按实际层号设（NpcSetEndlessFinalLayer = 当前层 + 1），平台不改
+    mgr = importlib.import_module('cl_warmgr.mobject').CWarManager()
+    mgr.m_MaxLayer, mgr.m_IsFinalLayer = 6, True
+    assert mgr.GetMaxLayer() == 6
+    mgr.m_MaxLayer, mgr.m_IsFinalLayer = 999999, False
+    assert mgr.GetMaxLayer() == 999999
+    info = A.inspect_act('tail')
+    assert info['routes'] == {'3': [1, 2, 3, 4, 8], '4': [1, 2, 3, 4, 5, 6, 8]} and info['require_unlocked'] is True
+
+
+def test_act_require_unlocked_must_be_bool(game, moddir):
+    free_levels(game, moddir)
+    with pytest.raises(ValueError, match='require_unlocked'):
+        act(game, require_unlocked=1)
 
 
 def test_layer_choose_without_candidates_is_empty_not_none(game, moddir):

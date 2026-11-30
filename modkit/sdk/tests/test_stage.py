@@ -325,7 +325,7 @@ def test_extract_act_and_free_level(tmp_path):
     assert lv["layer"] is None and lv["slot"] is None and lv["insert_before"] is None
     assert a["kind"] == "act" and a["sid"] == "trial" and a["after"] == 1 and a["like"] == 1 and a["hall"] == 1100001 and a["boss"] == 1101009
     assert a["slots"] == [[(8100103, 10)], [(8100103, 5), (1101177, 10)], [(1101178, 3)]] and a["grade_offset"] == 2
-    assert a["name"] == {"SimpleCN": "试炼之幕"}
+    assert a["name"] == {"SimpleCN": "试炼之幕"} and a["require_unlocked"] is True
 
 
 @pytest.mark.parametrize("old, new, msg", [
@@ -338,6 +338,7 @@ def test_extract_act_and_free_level(tmp_path):
     ("[(1101178, 3)]", "[(1101178, 0)]", "权重"),
     ("grade_offset=2", "grade_offset=1.5", "grade_offset"),
     ("boss=1101009,", "", "缺少参数 boss"),
+    ("grade_offset=2", "grade_offset=2, require_unlocked=1", "require_unlocked"),
 ])
 def test_extract_act_errors(tmp_path, old, new, msg):
     assert msg in err(tmp_path, ACT.replace(old, new)).message
@@ -357,3 +358,8 @@ def test_build_act_client_json_and_validation(tmp_path):
 def test_extract_act_after_zero(tmp_path):
     _, a = read_declarations(w(tmp_path, ACT.replace("after=1", "after=0")))
     assert a["after"] == 0
+
+
+def test_extract_act_require_unlocked(tmp_path):
+    _, a = read_declarations(w(tmp_path, ACT.replace("grade_offset=2", "grade_offset=2, require_unlocked=False")))
+    assert a["require_unlocked"] is False

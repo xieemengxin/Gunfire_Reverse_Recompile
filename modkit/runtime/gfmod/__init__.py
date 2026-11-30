@@ -355,16 +355,19 @@ def game_map(id, dir):
     _registry.declare('game_map', sMod, id, None, None, {'dir': dir})
 
 
-def act(id, after, like, hall, slots, boss, name=None, grade_offset=0):
-    # 新增一整幕：after=原版第几幕之后（或 "end" 追加为最后一幕），like=各项按层配置沿用哪一幕，slots=每个关序的候选关
+def act(id, after, like, hall, slots, boss, name=None, grade_offset=0, require_unlocked=True):
+    # 新增一整幕：after=原版第几幕之后（0 = 第 1 幕之前；"end" = 这名玩家能打到的最后一幕之后），like=各项按层配置沿用哪一幕，slots=每个关序的候选关。
+    # require_unlocked=True（缺省）：前一幕（原版第 after 幕）这名玩家已解锁才进这一幕；False：在最大层数之外也能进，路上锁着的原版层跳过、不解锁
     sMod = _mod_id_of_module(sys._getframe(1).f_globals.get('__name__', ''))
     for sKey, oVal in (('like', like), ('hall', hall), ('boss', boss), ('grade_offset', grade_offset)):
         if isinstance(oVal, bool) or not isinstance(oVal, int):
             raise ValueError('gfmod.act: %s must be an integer, got %r' % (sKey, oVal))
     if not isinstance(slots, (list, tuple)):
         raise ValueError('gfmod.act: slots must be a list (one entry per fight slot)')
+    if not isinstance(require_unlocked, bool):
+        raise ValueError('gfmod.act: require_unlocked must be True / False, got %r' % (require_unlocked,))
     _registry.declare('act', sMod, id, None, None, {'after': after, 'like': like, 'hall': hall, 'slots': list(slots), 'boss': boss,
-                                                    'name': name, 'grade_offset': grade_offset})
+                                                    'name': name, 'grade_offset': grade_offset, 'require_unlocked': require_unlocked})
 
 
 def _mod_id_of_module(sModule):

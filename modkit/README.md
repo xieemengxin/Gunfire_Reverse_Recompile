@@ -88,7 +88,7 @@ level(id=8100101, map=1110103,
 - 从原版关改起：`modkit/sdk/gfmod export level 1101177 -o mylevel`（读仓库里的 `extracted/`，`--extracted <目录>` 指定别处）导出这个关的记录、
   levelinfo 与它引用的全部线路 JSON，外加可直接改的 `level_example.py`。
 - `insert_before=k`（与 `slot=` 二选一）：在该幕原第 k 关之前**插入一个新关序**，原版流程完整保留、前面多出这一关；其后各关序与按关序的配置整体后移，存档里仍写原版关序。限制见 `modkit/docs/level_insert.md`。
-- 自定义幕：`act(id, after, like, hall, slots, boss, ...)` 新增一整幕（原版各幕顺延，最大层数 +1），关用 `level(...)`（不写 layer / slot）声明后在 `slots` 里引用；示例 `modkit/examples/example_act`。限制（客户端按层取资源、轮回里按层的表）见 `modkit/docs/act_tables.md`。
+- 自定义幕：`act(id, after, like, hall, slots, boss, ...)` 新增一整幕（原版各幕顺延；每局按玩家的解锁进度走自己的路线，锁着的原版幕不会被打开，`require_unlocked=False` 时跳过锁着的原版幕直达 mod 幕），关用 `level(...)`（不写 layer / slot）声明后在 `slots` 里引用；示例 `modkit/examples/example_act`。限制（客户端按层取资源、轮回里按层的表）见 `modkit/docs/act_tables.md`。
 - `exclusive=True` 用来测试 / 剧情：让关卡池里只剩这一个 mod 关，装着时该幕该关序**每一局都必进它**（原版关全被挤掉）；同一个池里不能混用 exclusive 与非 exclusive 的 mod 关。
   日常玩法用 `exclusive=False` 加较大的 `weight`（池里原版关的权重是 10）。
 - 存档：mod 关 id 写进存档（存档点、战绩）之前会换成 `like` 关的 id，mod 移除后读档不会出错；mod 怪物的 SID 不进 Boss 击杀明细。

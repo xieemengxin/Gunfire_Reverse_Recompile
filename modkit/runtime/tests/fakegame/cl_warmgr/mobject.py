@@ -1,11 +1,15 @@
 class CWarManager(object):
-    m_MaxLayer = 3
+    m_MaxLayer = 3            # CL mobject.py:838-852 InitMaxLayer：缺省 3，有进度（周目 / 轮回 > 1 或到过第 3 层）是 4
+    m_IsFinalLayer = False    # CL mobject.py:896-905：无尽的最终层（NpcSetEndlessFinalLayer 把 m_MaxLayer 设成"当前层 + 1"）
 
     def GetBaseLayer(self, iLayerNum):
         return iLayerNum
 
     def GetMaxLayer(self):
         return self.m_MaxLayer
+
+    def IsFinalLayer(self):
+        return self.m_IsFinalLayer
 
     m_Heroes = {}      # pid -> 英雄对象（测试里填）
     g_Records = []

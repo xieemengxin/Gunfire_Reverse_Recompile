@@ -63,10 +63,14 @@ from gfmod import act
 
 act(id="trial", after=0, like=1, hall=1100001,
     slots=[[8100102], [1101177, (1101178, 5)]],    # 每个关序一项：关 id 或 (关 id, 权重)
-    boss=1101009, name={"SimpleCN": "试炼之幕"}, grade_offset=0)
+    boss=1101009, name={"SimpleCN": "试炼之幕"}, grade_offset=0)   # require_unlocked=True（缺省）
 ```
 
-`after`：0 = 排在原版第 1 幕之前、`k` = 原版第 k 幕之后、`"end"` = 最后；原版各幕顺延，最大层数 +1。`like`：按层的配置（怪物强度、精英、NPC、奖励）沿用这一幕。
+`after`：0 = 排在原版第 1 幕之前、`k` = 原版第 k 幕之后、`"end"` = **这名玩家能打到的最后一幕之后**；原版各幕顺延。`like`：按层的配置（怪物强度、精英、NPC、奖励）沿用这一幕。
+**每局能打到哪一幕看玩家的解锁进度**（最大层数：新玩家 3、有进度 4；原版第 5 层是无尽的特殊玩法，不在正常推进里）：
+- `require_unlocked=True`（缺省）：前一幕（原版第 `after` 幕）这名玩家已解锁才进这一幕——`after=4` 对最大层数 3 的玩家不出现，原版第 4 幕照样锁着；`after=0` 与 `"end"` 总会进。
+- `require_unlocked=False`：在最大层数之外也能进；路上锁着的原版层直接跳过（从前一层的 Boss 关直接去这一幕），**不连带解锁**。
+- 平台按这条路线给出最大层数（路线最后一层）与 Boss 关之后去哪一层；日志 `GFDIAG act route max= layers=`、`GFDIAG act skip from= to=`。路线对照表与依据见 act_tables.md「每局的路线」。
 客户端按层取资源与轮回里按层的表的限制见 act_tables.md。
 `name` 就是玩家看到的幕名：进关文字横幅、加载界面进度条上方的小字、**结算页**（结束在 mod 幕时页一标签改成"幕名 · 第 k 关"、进度条改画本幕自己的）都取它，缺当前语言时回退 English → SimpleCN → 幕标识；所以建议至少写 `English` 与 `SimpleCN`。写进存档的层不受影响（一律不写 mod 层）。
 

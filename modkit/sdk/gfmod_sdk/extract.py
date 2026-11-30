@@ -1193,8 +1193,10 @@ def _call_name(node):
 
 
 def _act(call, path, lineno):
-    args = _parse_args("act", ("id", "after", "like", "hall", "slots", "boss", "name", "grade_offset"),
+    args = _parse_args("act", ("id", "after", "like", "hall", "slots", "boss", "name", "grade_offset", "require_unlocked"),
                        ("id", "after", "like", "hall", "slots", "boss"), call, path, lineno)
+    if not isinstance(args.get("require_unlocked", True), bool):
+        raise DeclarationError(path, lineno, "act 的 require_unlocked 必须是 True / False（True：前一幕解锁了才进；False：最大层数之外也能进，跳过锁着的原版层）")
     if not isinstance(args["id"], str) or not args["id"]:
         raise DeclarationError(path, lineno, "act 的 id 必须是非空字符串")
     after = args["after"]
@@ -1224,7 +1226,7 @@ def _act(call, path, lineno):
         out.append(norm)
     name = args.get("name")
     return {"kind": "act", "sid": args["id"], "after": after, "like": args["like"], "hall": args["hall"], "boss": args["boss"],
-            "slots": out, "grade_offset": args.get("grade_offset", 0),
+            "slots": out, "grade_offset": args.get("grade_offset", 0), "require_unlocked": args.get("require_unlocked", True),
             "name": {} if name is None else _text_map(name, path, lineno, "name"), "lineno": lineno}
 
 
