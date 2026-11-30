@@ -69,6 +69,21 @@ clip  = mul(unity_MatrixVP, pos_w);  clip.xy += mul((float3x3)unity_MatrixVP, n_
 所以加载器给技能手的材质缺省设 0.004（`HeroModelSpec.FirstPersonOutlineWidth`，`model.json` 包条目 `outline_width` 可改）。
 网格法线不连续（硬边、拆开的 UV 缝）时外扩的面会裂开，描边出现缺口，这与宽度无关。
 
+**前向 pass 的颜色**（`LightweightForward` 无关键字变体的片元程序，同样从 `data468` 反汇编；用到的材质属性只有 `_Color`、`_OverlayColor`、`_Glossiness`、`_Metallic`、
+`_ReflectionRatio`、`_MainLightIntensity`、`_MainTex`、`_FresnelAniTex` 与 Globals 里的 `_EnableShield`、`_EdgeColor`、`_EdgeRatio`、`_FresnelAniRatio`）：
+
+```
+base  = tex(_MainTex) * _Color                                     // 底色
+lit   = 主光（× _MainLightIntensity × _GlobalMainLightRatioOnCharacter）+ 球谐环境光 + 反射探针（× _ReflectionRatio）+ 附加光 / 子弹光
+rim   = 1 + saturate(dot(边缘向量, 视线) * _EdgeRatio)
+edge  = lerp(1, tex(_FresnelAniTex, uv2), _FresnelAniRatio) * _EdgeColor * rim
+color = lit + edge * _EnableShield                                  // 开 _EMISSION 的变体另加 _EmissionMap * _EmissionColor
+```
+
+`_EnableShield` 不为 0 时整个模型叠加 `_EdgeColor`（缺省 (0, 1.2, 6) 的 HDR 蓝白），与光照无关，看起来是一层发亮的剪影；原版材质全是 0，护盾时由 `ShowShield` 打开。
+游戏代码里没有写 `_OverlayColor` 的地方（IDA 字符串表里没有这个名字），原版材质全是 0。`gfmod build` 对 `_EnableShield ≠ 0`、HDR `_Color`、无贴图的自发光、
+线性导入的底色贴图、底色贴图在网格 UV 处几乎全白给提示（`gfassets.herocheck.material_value_notes`）。
+
 溶解关键字（`ENABLE_DISSOLVE / ENABLE_DIR_DISSOLVE / ENABLE_DIR_CHANGE`）在 `LightweightForward`、`OutLine`、`SHADOWCASTER`、`DepthOnly` 四个 pass 里都编了：溶掉的部分，描边、影子、深度一起没。
 
 匹配检查对管线的要求：

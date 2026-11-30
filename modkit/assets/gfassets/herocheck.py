@@ -375,6 +375,99 @@ def shader_for(entry: Optional[dict], material: str) -> str:
     return (entry.get("materials") or {}).get(material) or entry.get("shader") or DEFAULT_SHADER
 
 
+WHITE_MEAN = 0.85              # 底色贴图在网格用到的区域里平均亮度超过它：游戏里看着就是白的
+
+
+def _renderer_uvs(b: "_Bundle", sf, renderer, node: dict) -> List[Tuple[float, float]]:
+    """渲染器的网格的 UV0（SkinnedMeshRenderer 的 m_Mesh，MeshRenderer 取同节点的 MeshFilter）。读不了返回空表。"""
+    try:
+        t = renderer.read_typetree()
+        ptr = t.get("m_Mesh")
+        if ptr is None:
+            for ty, csf, co in node["components"]:
+                if ty == "MeshFilter":
+                    ptr = co.read_typetree().get("m_Mesh")
+                    sf = csf
+        r = b.resolve(sf, ptr) if ptr else None
+        if r is None:
+            return []
+        from UnityPy.helpers.MeshHelper import MeshHandler
+        h = MeshHandler(r[1].read())
+        h.process()
+        return [tuple(uv[:2]) for uv in (h.m_UV0 or [])]
+    except Exception:
+        return []
+
+
+def _texture_mean(b: "_Bundle", sf, te: dict, uvs: List[Tuple[float, float]]) -> Optional[Tuple[List[float], dict]]:
+    """贴图在这些 UV 处的平均颜色（0–1，sRGB 存储值）与贴图信息；没有 UV 时取整张图的平均。解不了返回 None。"""
+    r = b.resolve(sf, te.get("m_Texture") or {})
+    if r is None or r[1].type.name != "Texture2D":
+        return None
+    try:
+        tex = r[1].read()
+        im = tex.image.convert("RGB")
+    except Exception:
+        return None
+    info = {"name": getattr(tex, "m_Name", "?"), "w": im.width, "h": im.height,
+            "srgb": getattr(tex, "m_ColorSpace", 1) != 0}
+    sc = te.get("m_Scale") or {"x": 1, "y": 1}
+    of = te.get("m_Offset") or {"x": 0, "y": 0}
+    pts = uvs[:: max(1, len(uvs) // 4000)] if uvs else []
+    if not pts:
+        small = im.resize((32, 32))
+        px = [small.getpixel((x, y)) for y in range(32) for x in range(32)]
+    else:
+        px = []
+        for u, v in pts:
+            u = (u * sc["x"] + of["x"]) % 1.0
+            v = (v * sc["y"] + of["y"]) % 1.0
+            px.append(im.getpixel((min(im.width - 1, int(u * im.width)), min(im.height - 1, int((1 - v) * im.height)))))
+    if not px:
+        return None
+    return [sum(p[i] for p in px) / len(px) / 255.0 for i in range(3)], info
+
+
+def material_value_notes(b: "_Bundle", sf, mt: dict, uvs: List[Tuple[float, float]]) -> List[str]:
+    """换成游戏角色 shader 后会让模型"整体发白"的材质取值（M1/Character 前向 pass 的片元程序，data468 D3D11 反汇编）：
+    底色 = _MainTex × _Color；_EnableShield 不为 0 时整个模型叠加 _EdgeColor ×（1 + 边缘）——这一项不看光照，原版只在护盾时开；
+    开了 _EMISSION 的加 _EmissionMap × _EmissionColor（没接贴图时是白贴图）。另查底色贴图是不是按线性导入（sRGB 关 -> 颜色发白发灰）、
+    在网格用到的区域里是不是几乎全白。返回提示（中文）。"""
+    out: List[str] = []
+    name = mt.get("m_Name", "?")
+    sp = mt.get("m_SavedProperties") or {}
+    fl = dict(sp.get("m_Floats") or [])
+    co = {k: [v.get(c, 0.0) for c in "rgba"] for k, v in (sp.get("m_Colors") or [])}
+    tex = {k: v for k, v in (sp.get("m_TexEnvs") or []) if (v.get("m_Texture") or {}).get("m_PathID")}
+    kws = str(mt.get("m_ShaderKeywords") or "").split()
+    if abs(fl.get("_EnableShield", 0.0)) > 1e-4:
+        e = co.get("_EdgeColor", [0, 1.2, 6, 0])
+        out.append("材质 %s 的 _EnableShield=%g（护盾边缘光常开）：整个模型叠加 _EdgeColor %s，不受光照影响，看起来是一层发亮的剪影。"
+                   "原版只在护盾时由游戏打开，材质上要是 0" % (name, fl["_EnableShield"], "/".join("%.2f" % x for x in e[:3])))
+    c = co.get("_Color")
+    if c and max(c[:3]) > 1.0 + 1e-3:
+        out.append("材质 %s 的 _Color=%s 超过 1（HDR）：底色被整体放大，模型发白。底色用贴图表达，_Color 保持 (1,1,1)" % (
+            name, "/".join("%.2f" % x for x in c[:3])))
+    em = co.get("_EmissionColor")
+    if "_EMISSION" in kws and em and max(em[:3]) > 0.5 and "_EmissionMap" not in tex:
+        out.append("材质 %s 开了 _EMISSION、_EmissionColor=%s 却没有自发光贴图：缺省白贴图 × 这个颜色，整个模型自发光。"
+                   "不要自发光就关掉 _EMISSION 或把 _EmissionColor 设成黑色，要局部发光就接 _EmissionMap" % (
+                       name, "/".join("%.2f" % x for x in em[:3])))
+    if "_MainTex" in tex:
+        got = _texture_mean(b, sf, tex["_MainTex"], uvs)
+        if got:
+            mean, info = got
+            if not info["srgb"]:
+                out.append("材质 %s 的底色贴图 %s 是按线性导入的（sRGB 关）：游戏按线性空间渲染，颜色会整体发白发灰。"
+                           "底色 / 自发光贴图导入时勾 sRGB（Color Texture），只有法线 / 金属度 / 遮蔽这类数据贴图才关" % (name, info["name"]))
+            lum = 0.2126 * mean[0] + 0.7152 * mean[1] + 0.0722 * mean[2]
+            if lum > WHITE_MEAN:
+                out.append("材质 %s 的底色贴图 %s 在网格用到的区域平均颜色是 %s（几乎白色）：游戏里模型就是白的。"
+                           "检查 UV 是不是对到了贴图的空白处、贴图是不是导出成了白底 / 只有遮蔽图" % (
+                               name, info["name"], "/".join("%.2f" % x for x in mean)))
+    return out
+
+
 def _cab_names(path: str) -> set:
     try:
         return {sf.name.lower() for sf in _Bundle(path).files}
@@ -435,6 +528,7 @@ def check_materials(bundle_path: str, prefab_name: str, entry: Optional[dict] = 
                     texs[slot] = False
                 if shader_for(entry, mname).startswith(MOD_SHADER_PREFIX):
                     continue
+                notes.extend(material_value_notes(b, msf, mt, _renderer_uvs(b, csf, o, n)))
                 if texs.get("_MainTex"):
                     continue
                 alias = [f for f, to, tex in PROPERTY_MOVES if tex and to == "_MainTex" and texs.get(f)]

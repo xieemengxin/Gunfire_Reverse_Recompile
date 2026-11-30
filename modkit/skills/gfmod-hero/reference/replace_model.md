@@ -120,6 +120,27 @@ modkit/examples/example_brawler/tools/build_body.sh --ybot <模型.fbx>
   游戏日志没有 `GFDIAG hero-scratch material-no-maintex`，若有 `shader-props … moved=_BaseMap->_MainTex` 说明是加载器搬过来的（能用，但最好在素材里接对）。
   `res-hit-<角色> … shaders_fixed=N` 只说明 shader 换上了，不说明贴图在。
 
+#### 1b. 底色贴图在，模型仍是一层发亮的白色剪影（脚下渐暗、自发光的小点还看得见）
+
+- **游戏没有给展示模型加剪影效果**（IDA 只读核对）：主界面 `PC3DModeTransManager.ShowCurHeroModel`（0x180cc6650）只实例化 `<HandModelFile>_Show_Home` 再 `SetActive`；
+  组队大厅 `UIModelCtrl.CreateTeamHero3DModel`（0x1811c56f0）实例化 `ModelFile`（`_Body`）、整树设第 9 层；唯一的材质操作是"预备队友"
+  `PCTeamerInfo_Logic.ShowPreTeamerInfo`（0x180c30d30）的 `MaterialCtrl.AddAlphaReason(0.5)`，正式入队 `ShowTeamerInfo`（0x180c310c0）撤掉，`SetAlpha`（0x1807de200）只改 `_Color` 的 alpha。
+  `MaterialCtrl` 的边缘光 / 护盾 / 菲涅尔 / 状态效果的调用方全在战斗里（`OCMat`、`Weapon`、Bolt 行为），游戏里也没有任何代码写 `_OverlayColor`。所以白色来自**材质自己的取值**。
+- **原因**：`M1/Character` 前向 pass 的片元程序（`data468` 的 D3D11 字节码反汇编，见 `modkit/docs/character_shader_interface.md` 第 2 节「前向 pass 的颜色」）：
+  颜色 = 光照(`_MainTex` × `_Color`) + `_EnableShield` × `_EdgeColor` ×（1 + 边缘）× `_FresnelAniTex`，开 `_EMISSION` 时再加 `_EmissionMap` × `_EmissionColor`。会让模型整体发白的取值：
+  - `_EnableShield` 不为 0：护盾边缘光常开，整个模型叠一层 `_EdgeColor`（缺省是很亮的 HDR 蓝白），不受光照影响——最像"剪影"。原版材质全是 0，护盾时才由游戏打开；
+  - `_Color` 超过 1（HDR）；
+  - 开了 `_EMISSION`、`_EmissionColor` 很亮却没接 `_EmissionMap`（缺省白贴图 × 颜色 = 整体自发光）；
+  - 底色贴图按线性导入（sRGB 关）：游戏按线性空间渲染，颜色整体发白发灰；
+  - 网格的 UV 对到了贴图的空白处，或贴图本身是白底 / 只有遮蔽图。
+- **平台已加的检查**：`gfmod build` 读包里的材质与贴图（在网格实际用到的 UV 处取底色贴图的平均色），上面五种情况各给一条提示（`材质 … 的 _EnableShield=…`、`… 超过 1（HDR）`、
+  `… 开了 _EMISSION … 却没有自发光贴图`、`… 是按线性导入的（sRGB 关）`、`… 平均颜色是 …（几乎白色）`）。游戏日志记下模型显示出来那一刻的实例材质：
+  `GFDIAG hero-scratch show-home hero=… renderer=… material=… shader=… main=<贴图>:<宽>x<高>:<格式> color=… shield=… edge=… emission=… emission_map=… surface=… kw=… rq=…`
+  （主界面），`team-body …`（组队大厅），`mat-<角色> …`（换完 shader 的预制体材质）。
+- **改法**：按提示改材质——`_EnableShield` 设 0；`_Color` 设 (1,1,1)；不要自发光就关 `_EMISSION` 或把 `_EmissionColor` 设黑，要局部发光就接 `_EmissionMap`；
+  底色 / 自发光贴图导入时勾 sRGB（Color Texture）；核对 UV 与贴图。用游戏 shader 的替身（`gfassets.shaderinfo placeholder`）新建材质最省事：缺省值与原版一致。
+- **判据**：`gfmod build` 没有上面五类提示；日志的 `show-home` 行里 `shield=0`、`color=1/1/1/1`、`main=` 是你的贴图、`kw=` 里没有不需要的 `_EMISSION`。
+
 ### 2. 第一人称（变身形态）模型边缘有很厚的黑边
 
 - **原因**：`M1/Character` 的 `OutLine` pass 把顶点沿世界法线外扩 `_OutlineWidth` **米**（与模型 / 骨骼缩放无关，依据见 `modkit/docs/character_shader_interface.md` 第 2 节「描边」）。

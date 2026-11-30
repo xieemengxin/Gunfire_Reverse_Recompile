@@ -301,3 +301,41 @@ def test_property_moves_same_everywhere():
     cs = {(f, t, tex == "true") for f, t, tex in re.findall(r'\("(_\w+)", "(_\w+)", (true|false)\)', loader)}
     un = set(re.findall(r'\{ "(_\w+)", "(_\w+)" \}', unity.split("SlotAliases", 1)[1].split("};", 1)[0]))
     assert py == cs and {(f, t) for f, t, _ in py} == un
+
+
+@need_bundle
+def test_material_white_notes(tmp_path):
+    """材质取值让模型整体发白的几种情况（M1/Character 前向 pass：_EnableShield × _EdgeColor、HDR _Color、无贴图的自发光、线性导入的底色贴图）。"""
+    entry = {"materials": {"pugilist_gauntlet": "GFMod/example_brawler/GauntletPulse"}}
+
+    def check(fn, extra=None):
+        path = _scratch_bundle(tmp_path, extra or _material_edit(fn))
+        return herocheck.check_materials(path, "pugilist_hand", entry)[1]
+
+    def floats(t, k, v):
+        t["m_SavedProperties"]["m_Floats"] = [(a, v if a == k else b) for a, b in t["m_SavedProperties"]["m_Floats"]]
+
+    def color(t, k, v):
+        for a, b in t["m_SavedProperties"]["m_Colors"]:
+            if a == k:
+                b.update(dict(zip("rgba", v)))
+
+    notes = check(lambda t: floats(t, "_EnableShield", 1.0))
+    assert len(notes) == 1 and "_EnableShield=1" in notes[0]
+    notes = check(lambda t: color(t, "_Color", (2, 2, 2, 1)))
+    assert len(notes) == 1 and "HDR" in notes[0]
+
+    def emission(t):
+        color(t, "_EmissionColor", (1, 1, 1, 1))
+        t["m_SavedProperties"]["m_TexEnvs"] = [(k, v) for k, v in t["m_SavedProperties"]["m_TexEnvs"] if k != "_EmissionMap"]
+    notes = check(emission)
+    assert len(notes) == 1 and "自发光" in notes[0]
+
+    def linear(o):
+        if o.type.name == "Texture2D":
+            t = o.read_typetree()
+            if t["m_Name"] == "pugilist_arms_c":
+                t["m_ColorSpace"] = 0
+                o.save_typetree(t)
+    notes = check(None, linear)
+    assert notes and all("sRGB" in n for n in notes)

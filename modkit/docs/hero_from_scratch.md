@@ -189,6 +189,9 @@ class Pugilist:
   在源 shader 随包打进来、运行时还在时，加载器换之前读出、换之后写到对应属性上（`GFDIAG hero-scratch shader-props role= material= moved=_BaseMap->_MainTex,…`）；
   用替身打的包源 shader 已丢弃、读不到，只能在构建时接对槽（Unity 构建入口按同一张表改槽名，`gfmod build` 对 `_MainTex` 为空的材质给提示）。
   换完 `_MainTex` 仍为空的材质记 `GFDIAG hero-scratch material-no-maintex`：游戏里是纯 `_Color` 色，缺省白色。
+- 游戏对主界面 / 组队大厅 / 选人的展示模型不做剪影或高亮处理（IDA：`ShowCurHeroModel` 0x180cc6650、`CreateTeamHero3DModel` 0x1811c56f0 只实例化与设层，
+  预备队友只 `AddAlphaReason(0.5)`）；模型发白一定是材质取值（`_EnableShield`、HDR `_Color`、无贴图的自发光、线性导入的底色贴图），`gfmod build` 给提示，
+  日志 `GFDIAG hero-scratch show-home / team-body / mat-<角色>` 记实例材质的这些值（`ShowHomeDiag.cs`）。
 - 材质用到的贴图必须在同一个包里：落在包外（别的 mod 包、没打进来的依赖）运行时引用是断的、显示成白色，`gfmod build` 报错。
 - 原版各角色共用同一套材质（101 的 `101_Body` 同时用于队友、主界面、选人），大厅 / 主界面没有额外的关键字、渲染队列或 `_Alpha` 要求；
   `_Alpha` 结尾的 SMR 只影响第三人称队友半透明时的分组（第 3.3 节）。

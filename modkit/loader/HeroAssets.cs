@@ -104,6 +104,10 @@ static class HeroAssets
         prefabs[key] = copy;
         HeroScratch.Diag("res-hit-" + role, $"hero={h.Sid} role={role} path={requested} <- {src.File}:{src.Prefab} shaders_fixed={fixedCount} shaders_missing={missing} mod_shaders={kept}");
         ApplyOutline(copy, HeroModelSpec.OutlineWidthFor(bdesc, role), bdesc?.OutlineWidth != null, h.Sid, role);
+        if (role != "hand")                                   // 展示 / 第三人称模型的材质取值（整体发白时对照，见 ShowHomeDiag）
+            foreach (var r in copy.GetComponentsInChildren<Renderer>(true))
+            foreach (var m in r.sharedMaterials)
+                HeroScratch.Diag("mat-" + role, $"hero={h.Sid} role={role} renderer={r.name} {ShowHomeDiag.Describe(m)}", 12);
         return copy;
     }
 
