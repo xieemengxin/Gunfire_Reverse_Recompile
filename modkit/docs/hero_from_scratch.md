@@ -133,8 +133,8 @@ class Pugilist:
 - 包按顺序登记，后面的包覆盖前面的同名角色；`optional` 的包不存在就跳过（例如不入库、由使用者自己转换的 Y Bot 身体包）。
   `optional` 的包只影响外观，不进 mod 指纹（`ModScanner.Fingerprint`）：联机双方一个有、一个没有也能进同一局。
 - `gfmod build` 把存在的包和图标复制进产物，`client.json` 的英雄项带上整理后的 `model`；并跑离线核对（`modkit/assets/gfassets/herocheck.py`，需要 UnityPy），有错整个构建失败：
-  技能手的骨名都在武器骨架内、bindpose 自洽、`hero_fpp_<Career>_A_L/R` 是根的直接子节点、clip 路径是骨架路径的子集、状态齐全、层；第三人称的 Biped 挂点、`CapsuleCollider`、`GetChild(0)` 的 Animator、层 / tag 等（`herocheck_body.py`）。
-- 技能 / 形态里 `hand_anim` 用到的状态必须在 `hand.states` 里（`gfmod build` 核对）。
+  技能手的骨名都在武器骨架内、bindpose 自洽、`hero_fpp_<Career>_A_L/R` 是根的直接子节点、clip 路径是骨架路径的子集、状态齐全（只查生效的技能手包：最后一个文件存在、登记了 `hand` 的；被它覆盖的包不查缺状态）、层；第三人称的 Biped 挂点、`CapsuleCollider`、`GetChild(0)` 的 Animator、层 / tag 等（`herocheck_body.py`）。
+- 技能 / 形态里 `hand_anim` 用到的状态必须在 `hand.states` 里（`gfmod build` 核对）；写了 `"optional": True` 的不查（客户端没有就跳过）。
 
 ### 纯 mod 路径资源（`HeroAssets.cs`，入口拦截在 `ModResources.cs`）
 
@@ -292,10 +292,14 @@ light_probes_off=<渲染器数> profile=[skinx1,…] normalized=[<材质>.<属�
   所以 `hero_fpp_<C>_A_L/R` 的渲染器节点与所蒙的骨在静止姿态的世界缩放必须是 1，技能手的动作里手臂骨（肩以下）只转不移不缩放；
   `gfmod build` 的离线核对两条都查（`herocheck._check_weapon_hand_scale` / `_check_clip_lengths`），违反时构建失败。
 - Animator：状态机不靠参数，加载器 CrossFade 到状态名（`hand_anim` 步骤）；一次性状态在 controller 里按 exit time 回 `FormIdle`。
-- 按住蓄力 / 瞄准的阶段：`@skill` 的 `show` 可写 `hold` 时间线（按下开始蓄力 / 瞄准时执行，技能对象还没建，只能用 `hand_anim` / `fov`）；按住时被取消，技能手复位。
+- 按住蓄力 / 瞄准的阶段：`@skill` 的 `show` 可写 `hold` 时间线（按下开始蓄力 / 瞄准时执行，技能对象还没建，只能用 `hand_anim` / `fov`）；按住时被取消执行 `cancel` 时间线，没写则技能手缺省复位。
 - 再播同一个状态（手炮连发）从头播（`Animator.Play(状态, 0, 0)`），否则 `CrossFade(状态, 归一化时长, 0, 0)`。
-- 复位：技能正常结束时以作者的时间线为准；被打断 / 超时 / 离开战斗时回到形态待机（形态里）或缺省状态（形态外）；形态进出没写 `hand_anim` 时自动切到 `form_idle` / `default`；死亡 / 复活 / 换关回到缺省状态（不淡入）。
-- 诊断：`GFDIAG hand …`（每次换手 / 换武器，`leftSmr / rightSmr` 是否找到）、`GFDIAG hand-anim …`（bind / play / skip / inactive）。
+- 收尾归 mod（`skill_from_scratch.md`「技能手的归属与收尾」）：技能正常结束时以作者的时间线为准；被打断 / 超时 / 离开战斗时执行 `show["halt"]`、按住取消时执行 `show["cancel"]`
+  （写了哪怕是空列表，平台就不复位）；没写才缺省复位——只在这次施放 / 按住在技能手持有栈的栈顶时，回到下一个拥有者的状态，栈空回到形态待机（形态里）或缺省状态（形态外）
+  （之后的施放接手了就跳过，`settle-skip`）。
+  形态进出没写 `hand_anim` 时自动切到 `form_idle` / `default`；死亡 / 复活 / 换关回到缺省状态（不淡入）——这是平台唯一无条件的复位。
+- 可选状态：`hand_anim` 写 `"optional": True` 的状态可以不在 `hand.states` 里（构建不查），客户端没有时跳过（`skip-missing`）；示例拳师砸地 `Dive` 节点的 `SlamDive`（`hero_animation.md` 1.5 节）。
+- 诊断：`GFDIAG hand …`（每次换手 / 换武器，`leftSmr / rightSmr` 是否找到）、`GFDIAG hand-anim …`（bind / play … owner= / skip / skip-missing / inactive / adopt / settle-skip / close-by-mod）。
 
 示例拳师的技能手（`examples/example_brawler/tools/README_arms.md`）：`hero_fpp_540_A_L/R` 是战术手套 + 细护臂（包围盒在原版 101 手臂以内），
 `pugilist_gauntlet_R` 是右手大机械拳套（前臂护甲筒、手背装甲板、指节块、拳面炮口）；16 个状态全部打满 68 根骨，拳套与普通右手用渲染器开关切换；预制体里拳套默认关（与 `Hidden` 一致）。

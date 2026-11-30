@@ -141,6 +141,22 @@ def test_check_hero_model(tmp_path, monkeypatch):
     assert herocheck.check_hero_model(str(tmp_path), doc, 540) == ["model.json 的 hand.default='Idle' 不在 hand.states 里"]
 
 
+@need_bundle
+def test_overridden_hand_bundle_not_checked_for_states(tmp_path, monkeypatch):
+    # 技能手按登记顺序后面的覆盖前面的：被覆盖的包不会被用到，不按 hand.states 查缺状态（作者自己的手臂提供可选状态 SlamDive，示例手臂没有）
+    shutil.copy(EXAMPLE_BUNDLE, tmp_path / "pugilist_arms.bundle")
+    (tmp_path / "arms").mkdir()
+    shutil.copy(EXAMPLE_BUNDLE, tmp_path / "arms" / "own.bundle")
+    monkeypatch.setattr(herocheck, "_body_checker", lambda: None)
+    doc = {"format": 1, "kind": "hero",
+           "bundles": [{"file": "pugilist_arms.bundle", "prefabs": {"hand": "pugilist_hand"}},
+                       {"file": "arms/own.bundle", "optional": True, "prefabs": {"hand": "pugilist_hand"}}],
+           "hand": {"states": STATES + ["SlamDive"], "default": "Hidden", "form_idle": "FormIdle"}}
+    assert herocheck.check_hero_model(str(tmp_path), doc, 540) == ["arms/own.bundle[pugilist_hand]: controller 缺少状态: SlamDive"]
+    os.remove(tmp_path / "arms" / "own.bundle")          # 自己的手臂不在：示例手臂生效，就要有全部状态
+    assert herocheck.check_hero_model(str(tmp_path), doc, 540) == ["pugilist_arms.bundle[pugilist_hand]: controller 缺少状态: SlamDive"]
+
+
 def test_body_checker_optional(monkeypatch):
     import builtins
     real = builtins.__import__

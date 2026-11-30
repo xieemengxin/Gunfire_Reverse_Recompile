@@ -21,7 +21,7 @@ from gfmod import fx, hero, node, skill
        name={"SimpleCN": "崩拳"}, desc={"SimpleCN": "…"}, icon=None)        # icon：mod 目录里的 PNG（可选）
 class CollapsingFist:
     m_BaseAttrData = {"Att": 60000}           # 逻辑层 CPerform 属性，与缺省值合并（ColdTime 由 cooldown 换算，这里写了就覆盖）
-    show = {"start": [{"do": "weapon_down"}, {"do": "fov", "delta": 10}],   # 技能级表现：start / end
+    show = {"start": [{"do": "weapon_down"}, {"do": "fov", "delta": 10}],   # 技能级表现：start / end（另有 hold / halt / cancel，见「表现步骤」）
             "end": [{"do": "weapon_up", "time": 0.2}]}
 
     class Dash(node.WinkPos):                 # 节点：种类来自原语，类属性是两层共用的参数
@@ -285,7 +285,7 @@ class GroundSlam:
 | `tracer` | `time`（0.08）、`width`（0.08）、`color`（[1, 0.8, 0.35]） | 从手的位置（主相机视口右下）到本节点终点的一道快速光线（头部 time 秒到达，尾部随后淡出）；纯表现 |
 | `hitstop` | `time`（0.06 秒）、`scale`（0.05） | 顿帧：`CActionBase.SetAnimatorSpeedRecover(skill, scale, time × 100, 1, AttackHand)` 与 `Vit`（受击方）各一次，把施放者手部与受击者的动画放慢到 `scale`，到点还原。不动全局时间（不再写 `Time.timeScale`，那会拖慢整个客户端的计时与特效）；形态进出的时间线没有技能对象，跳过 |
 | `jump` | `height`（2 米） | `HMMJS.SetJumperHeight(h)` + `CharacterMotionManager.OnStartJump(true, 0, …)`，按普通跳跃上报（JUMP 状态），逻辑层不校验速度。1.2 秒后 `ReSetJumperHeight` |
-| `hand_anim` | `state`（必填，Animator 状态名）、`fade`（0.08 秒） | 从零英雄自带的技能手（`HeroHandSkinCtrl.HeroHandTrans`）上的 Animator `CrossFade(state, fade / 当前状态长度, 0)`（游戏没保留 `CrossFadeInFixedTime`）。状态名必须在英雄模型 `model.json` 的 `hand.states` 里（`gfmod build` 核对）；没有自带技能手的英雄上记一条 `GFDIAG hand-anim skip` 后跳过。形态进出的时间线也能用。复位规则见 `hero_from_scratch.md`「技能手」 |
+| `hand_anim` | `state`（必填，Animator 状态名）、`fade`（0.08 秒）、`optional`（False） | 从零英雄自带的技能手（`HeroHandSkinCtrl.HeroHandTrans`）上的 Animator `CrossFade(state, fade / 当前状态长度, 0)`（游戏没保留 `CrossFadeInFixedTime`）。状态名必须在英雄模型 `model.json` 的 `hand.states` 里（`gfmod build` 核对）；没有自带技能手的英雄上记一条 `GFDIAG hand-anim skip` 后跳过。`"optional": True`：状态可以不在 `hand.states` 里（作者自己的手臂提供的可选状态），构建不报错，客户端没有这个状态时跳过（`GFDIAG hand-anim skip-missing state=…`）；不写不进产物。形态进出的时间线也能用。归属与收尾见下文「技能手的归属与收尾」 |
 
 音效别名（事件所在的音效包按 `StreamingAssets/wwise/*.pck` 解析核对过）：`sound_hit` = `commoneffect/WeaponHit_Common_Body_1p`、`sound_hit_rock` = `…RockBody_1p`、`sound_headshot` = `commoneffect/HitHeadSound1`、`sound_shotgun` = `ShotgunCasterSound1`（war 包）、`sound_explosion` = `HeroSkill_1302_Explode_1p`（太子 205 的职业技，hero 包）、`sound_slam` = `HeroSkill_1410_Explode`（205 的投掷）、`sound_shot` = `Weapon_1202_1p_Shot`（205 的初始枪；它的 AkEvent 只有 `Restart` 触发，不会自己响，靠上面的保底 Post）。
 原来的 `ExploseSound1` 是手雷表 `grenadeeffectsdata` 1–4 号（旧手雷）的 `BoomSound`，事件在 war 包里也存在；实机无声的原因静态没能完全定下来，最可能的两条：① `CreateObjectAsync` 第一次加载某个资源走异步，先返回一个没有 `AkEvent` 的空占位物体；② 从对象池克隆出来的物体 `Start()` 早已跑过，"Start" 触发不会再来（`AkTriggerHandler.Start` → `SoundEffectManager.AddTrigger` → LateUpdate 里 `ExecTrigger`）。保底 Post 两种都覆盖，`sound result` 那行会说明是哪一种。节点的 `hit` 时间线每个节点只执行一次（第一次命中时），一拳打中五只怪也只震一次屏。
@@ -295,7 +295,50 @@ class GroundSlam:
 - 执行 `end` 时间线；
 - 还没到点的延时步骤也执行掉；
 - 武器若还放着就抬起；
-- FOV 缓回原值。
+- FOV 缓回原值；
+- 技能手按下面「技能手的归属与收尾」收尾（被打断 / 超时 / 离开战斗时执行 `halt` 时间线，没写才由平台缺省复位）。
+
+#### 时间线（`show` 的阶段）
+
+| 阶段 | 级别 | 什么时候执行 | 能用的步骤 |
+|---|---|---|---|
+| `start` / `end` | 技能 | 放出时 / 结束时（任何结束原因都执行 `end`） | 全部 |
+| `hold` | 技能 | 按住蓄力 / 瞄准开始时（技能对象还没建）；只对 `hold=True` 或有 `aim=` 的技能 | `hand_anim` / `fov` |
+| `halt` | 技能 | 技能**非正常结束**（被打断 `halt` / `interrupted`、超时 `timeout`、离开战斗 `out-war`），在 `end` 时间线之后 | `hand_anim` / `fov` |
+| `cancel` | 技能 | 按住蓄力 / 瞄准时被取消（含松开了却没放出去）；只对 `hold=True` 或有 `aim=` 的技能 | `hand_anim` / `fov` |
+| `start` / `hit` / `end` | 节点 | 节点开始 / 第一次命中 / 节点结束 | 全部 |
+
+`halt` / `cancel` 是收尾时间线：**写了（哪怕是空列表 `"halt": []`）就由 mod 负责收尾**——加载器只执行这些步骤（带 `delay` 的按时延后），不再自动复位技能手；
+空列表表示什么都不做（技能手停在当时的状态）。没写时平台缺省复位（见下）。只用于英雄技能（`host="monster"` 的技能写了构建报错：怪物技能结束 / 被打断时每个客户端执行 `end`）。
+SDK、运行时（`_skillspec.check_hold_show`）与加载器（`SkillMath.Check`）同一套校验：`cancel` 要有按住的阶段，三个阶段只能用 `HOLD_STEPS`（`hand_anim` / `fov`）。
+
+```python
+@skill(sid=9082, aim={...}, ...)
+class GroundSlam:
+    show = {"hold": [{"do": "hand_anim", "state": "SlamRaise", "fade": 0.06}],
+            "cancel": [{"do": "hand_anim", "state": "FormIdle", "fade": 0.2}],     # 瞄准取消：慢一点放下（不写 = 平台按 0.12 秒复位）
+            "halt": []}                                                             # 被打断：什么都不做，交给打断它的技能
+```
+
+#### 技能手的归属与收尾
+
+实机：冲天拳 9083 空中接砸地 9082——砸地按住瞄准时 `hold` 时间线已切到 `SlamRaise`，9083 随即被打断，旧的平台复位（`handUsed && why != "end"` → `Settle`）不看是谁的状态，
+把技能手切回 `FormIdle`，盖掉了新技能的姿势（日志 `hand-anim play state=FormIdle … at=skill9083-halt from=SlamRaise`）。
+现在技能手的状态有持有者（`loader/HandAnimModel.cs`，建在通用的持有栈 `loader/Owned.cs` 的 `Owned<T>` 上；纯逻辑，`loader.tests` 覆盖）：
+
+- **持有栈**：栈里每项是（拥有者, 它最后切到的状态），栈顶说了算；栈空 = 平台缺省（形态里 `hand.form_idle`、形态外 `hand.default`）。
+  拥有者：一次施放 `skill<SID>#序号`、一次按住 `hold<SID>#序号`——切状态时压栈（已在栈里就挪到栈顶）；序号全局递增，越晚开始的越大。
+  形态进出 `mode-enter|exit#序号`、死亡 / 复活 / 换关的复位 `reset-<原因>#序号` 是**换底**：比它早开始的拥有者全部拿掉，之后它们的收尾一律让路。
+  按住松开放出去时，按住那一项（位置与状态）转给这次施放（`GFDIAG hand-anim adopt state=SlamRaise to=skill9082#… stack=[…]`），施放被打断时由它收尾。
+- **缺省复位**（被打断 / 按住取消且没写 `halt` / `cancel`）：把这次施放 / 按住从栈里拿掉；它**在栈顶**才切到下一个拥有者最后切的状态（栈空 = 缺省，0.12 秒淡入）——
+  例如瞄准砸地时放了不阻塞的手炮、手炮被打断，手回到砸地的 `SlamRaise`；被别人压在下面（或被换底清掉）就只拿掉、不动手，记
+  `GFDIAG hand-anim settle-skip at=skill9083-halt owner=skill9083#… current-owner=skill9082#…`；这次施放 / 按住没切过手则什么都不做。
+- **收尾步骤**（结束时执行的 `end` 时间线与补放的延时步骤、`halt` / `cancel` 时间线里的 `hand_anim`）：这次施放 / 按住在栈顶，或不在栈里且栈顶与最近一次换底都不比它新，才执行；
+  否则跳过（`settle-skip at=… state=… owner=… current-owner=…`）。施放进行中的步骤（`start`、节点的 `start / hit / end`）照常执行并压到栈顶。收尾之后从栈里拿掉，结束后补放的步骤不再压栈。
+- **正常结束**（`end`）不复位：只从栈里拿掉，以作者的 `end` 时间线与 controller 里一次性状态的 exit time 为准。
+- **平台自动做的只有两件事**：死亡 / 复活 / 换关（形态被清掉）时换底并直接回到 `hand.default`（不淡入，`reset-<原因>`，之前的施放的收尾一律让路）；以及技能没写 `halt` / `cancel` 时的上述缺省复位。
+  形态进出没写 `hand_anim` 时切到 `form_idle` / `default` 属于形态的时间线（`mode-enter|exit-auto`）。
+- 日志：`GFDIAG hand-anim play … owner=…`（每次切状态的拥有者）、`adopt`、`settle-skip`、`close-by-mod at=skill9083-halt owner=… steps=N`（mod 接管收尾，`steps=0` 即空列表）、`skip-missing`。
 
 ## 链路
 

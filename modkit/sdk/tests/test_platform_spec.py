@@ -222,6 +222,7 @@ COPIES = [
     ("skill.max_nodes", ("cs", SKILL, "MaxNodes")),
     ("skill.charge_key", ("cs", SKILL, "ChargeKey")),
     ("skill.air_key", ("cs", SKILL, "AirKey")),
+    ("skill.close_events", ("cs", SKILL, "CloseEvents")),
     ("skill.charge_scale", ("cs", SKILL, "ChargeScale")),
     ("skill.max_trajectory", ("cs", SKILL, "MaxTrajectory")),
     ("skill.ray_hitscan", ("cs", SKILL, "RayHitscan")),

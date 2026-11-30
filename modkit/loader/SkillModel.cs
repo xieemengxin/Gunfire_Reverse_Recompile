@@ -17,6 +17,9 @@ public static class SkillMath
     public static readonly string[] Kinds = Spec.Skill.NodeKinds;
     public static readonly string[] Steps = Spec.Skill.Steps;             // 表现步骤（含只用于怪物技能的 monster_anim / telegraph）
     public static readonly string[] HoldSteps = Spec.Skill.HoldSteps;     // 技能的 hold 时间线（按住蓄力 / 瞄准开始时，没有技能对象）能用的步骤
+    // 收尾时间线（_skillspec.CLOSE_EVENTS，只用于英雄技能，步骤同 HoldSteps）：halt = 非正常结束（打断 / 超时 / 离开战斗），cancel = 按住时被取消。
+    // 写了（哪怕是空列表）由 mod 负责收尾、平台不自动复位技能手（HandClose）
+    public static readonly string[] CloseEvents = Spec.Skill.CloseEvents;
 
     /// <summary>节点要求上一个节点命中过才建（when = after_hit）。</summary>
     public static bool NeedsHit(SkillNodeRow node) => node.Str.TryGetValue("when", out var w) && w == "after_hit";
@@ -211,6 +214,15 @@ public static class SkillMath
             if (!row.Hold && row.Aim == null) return "show 写了 hold，但技能既不是按住蓄力也没有落点指示器";
             foreach (var st in holdSteps)
                 if (Array.IndexOf(HoldSteps, st.Do) < 0) return $"show[hold] 只能用 {string.Join(" / ", HoldSteps)}，实际有 '{st.Do}'";
+        }
+
+        foreach (var ev in CloseEvents)
+        {
+            if (!row.Show.TryGetValue(ev, out var closeSteps)) continue;
+            if (row.IsMonster) return $"host=\"monster\" 的技能没有 halt / cancel 时间线（怪物技能结束 / 被打断时每个客户端执行 end），实际写了 {ev}";
+            if (ev == "cancel" && !row.Hold && row.Aim == null) return "show 写了 cancel，但技能既不是按住蓄力也没有落点指示器";
+            foreach (var st in closeSteps)
+                if (Array.IndexOf(HoldSteps, st.Do) < 0) return $"show[{ev}] 只能用 {string.Join(" / ", HoldSteps)}，实际有 '{st.Do}'";
         }
         if (row.ChargeTime <= 0) return "charge_time 必须大于 0";
         if (row.Charges < 1 || row.Charges > 20) return $"charges {row.Charges} 不在 1-20 内";

@@ -561,3 +561,49 @@ def test_category_and_damage_declared(tmp_path):
 def test_category_and_damage_rejected(tmp_path, cat, dmg, msg):
     with pytest.raises(DeclarationError, match=msg):
         read_declarations(w(tmp_path, CAT_SRC % (cat, dmg)))
+
+
+# ---- 技能手的收尾归 mod：halt / cancel 时间线、可选的 hand_anim 状态 ----
+
+def _skill_decl(tmp_path, src, name="a.py"):
+    return [d for d in read_declarations(w(tmp_path, src, name)) if d["kind"] == "skill"][0]
+
+
+def test_halt_cancel_phases_extracted(tmp_path):
+    # halt：技能被打断 / 超时等非正常结束时执行；cancel：按住蓄力 / 瞄准时被取消时执行。写了（哪怕是空列表）就由 mod 负责，平台不再自动复位
+    src = PUNCH.replace('"end": [{"do": "weapon_up", "time": 0.3}]',
+                        '"end": [{"do": "weapon_up", "time": 0.3}], "halt": [], '
+                        '"cancel": [{"do": "hand_anim", "state": "FormIdle", "fade": 0.2}, {"do": "fov", "delta": 2, "delay": 0.1}]')
+    sk = _skill_decl(tmp_path, src)
+    assert sk["show"]["halt"] == []
+    assert sk["show"]["cancel"] == [{"do": "hand_anim", "state": "FormIdle", "fade": 0.2, "delay": 0.0},
+                                    {"do": "fov", "delta": 2.0, "time": 0.1, "back": 0.0, "delay": 0.1}]
+    assert "halt" not in _skill_decl(tmp_path, PUNCH, "b.py")["show"] and S.CLOSE_EVENTS == ("halt", "cancel")
+
+
+@pytest.mark.parametrize("phases,msg", [
+    ('"halt": [{"do": "weapon_up"}]', "show[halt] 只能用"),
+    ('"halt": [{"do": "camera_shake"}]', "show[halt] 只能用"),
+    ('"cancel": [{"do": "effect", "path": "explosion"}]', "show[cancel] 只能用"),
+])
+def test_halt_cancel_steps_limited(tmp_path, phases, msg):
+    src = PUNCH.replace('"end": [{"do": "weapon_up", "time": 0.3}]', '"end": [{"do": "weapon_up", "time": 0.3}], ' + phases)
+    assert msg in err(tmp_path, src)
+
+
+def test_cancel_needs_hold_or_aim(tmp_path):
+    src = PUNCH.replace("hold=True, ", "").replace('charge = {"distance": [4.0, 12.0], "speed": [22, 32]}', "distance = 4.0")
+    assert "show 写了 cancel" in err(tmp_path, src.replace('"end": [{"do": "weapon_up", "time": 0.3}]', '"cancel": []'))
+    ok = src.replace('"end": [{"do": "weapon_up", "time": 0.3}]', '"halt": [{"do": "hand_anim", "state": "FormIdle"}]')
+    assert _skill_decl(tmp_path, ok, "b.py")["show"]["halt"][0]["state"] == "FormIdle"      # halt 不要求按住
+    aimed = src.replace('desc="d")', 'desc="d", aim={"max_range": 10})').replace('"end": [{"do": "weapon_up", "time": 0.3}]', '"cancel": []')
+    assert _skill_decl(tmp_path, aimed, "c.py")["show"]["cancel"] == []
+
+
+def test_hand_anim_optional_flag(tmp_path):
+    src = PUNCH.replace('{"do": "weapon_down"}', '{"do": "hand_anim", "state": "SlamDive", "fade": 0.05, "optional": True}')
+    assert _skill_decl(tmp_path, src)["show"]["start"] == [{"do": "hand_anim", "state": "SlamDive", "fade": 0.05, "optional": True, "delay": 0.0}]
+    plain = PUNCH.replace('{"do": "weapon_down"}', '{"do": "hand_anim", "state": "Punch"}')
+    assert _skill_decl(tmp_path, plain, "b.py")["show"]["start"] == [{"do": "hand_anim", "state": "Punch", "fade": 0.08, "delay": 0.0}]   # 没写 optional 不进产物
+    assert "True / False" in err(tmp_path, PUNCH.replace('{"do": "weapon_down"}', '{"do": "hand_anim", "state": "A", "optional": 1}'))
+    assert "没有参数" in err(tmp_path, PUNCH.replace('{"do": "weapon_down"}', '{"do": "fov", "optional": True}'))

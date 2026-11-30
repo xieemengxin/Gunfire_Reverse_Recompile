@@ -254,7 +254,11 @@ public sealed class SkillStep
     public double Delay;
     public Dictionary<string, double> Num = new(StringComparer.Ordinal);
     public Dictionary<string, string> Str = new(StringComparer.Ordinal);   // path / at 等字符串参数
+    public Dictionary<string, bool> Flag = new(StringComparer.Ordinal);    // 布尔参数（hand_anim 的 optional）
     public double[] Vec;                          // amp / color 等三元组
+
+    /// <summary>hand_anim 的 optional：状态可以不在模型的 hand.states 里（作者自己的手臂提供），没有时跳过（hand-anim skip-missing）。</summary>
+    public bool Optional => Flag.TryGetValue("optional", out var o) && o;
 }
 
 public sealed class ModInfo
@@ -780,6 +784,7 @@ public static class ModScanner
                     if (p.Name == "delay" && p.Value.ValueKind == JsonValueKind.Number) step.Delay = p.Value.GetDouble();
                     else if (p.Value.ValueKind == JsonValueKind.Number) step.Num[p.Name] = p.Value.GetDouble();
                     else if (p.Value.ValueKind == JsonValueKind.String) step.Str[p.Name] = p.Value.GetString();
+                    else if (p.Value.ValueKind is JsonValueKind.True or JsonValueKind.False) step.Flag[p.Name] = p.Value.GetBoolean();
                     else if (p.Value.ValueKind == JsonValueKind.Array)
                         step.Vec = p.Value.EnumerateArray().Select(x => x.ValueKind == JsonValueKind.Number ? x.GetDouble() : throw new InvalidDataException($"client.json {spath}.{p.Name} 必须是数字列表")).ToArray();
                 }

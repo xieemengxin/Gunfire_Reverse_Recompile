@@ -154,6 +154,10 @@ def _bad_node_class(game):
     ({'nodes': [('W', 'Timer', {'time': 1.0, 'show': {'hit': [{'do': 'hand_anim', 'state': '1x'}]}})]}, 'Animator 状态名'),
     ({'attrs': {'show': {'hold': [{'do': 'hand_anim', 'state': 'ChargeLoop'}]}}}, '既没有 hold=True'),
     ({'hold': True, 'attrs': {'show': {'hold': [{'do': 'camera_shake'}]}}}, 'show\\[hold\\] 只能用'),
+    ({'attrs': {'show': {'cancel': []}}}, 'show 写了 cancel'),
+    ({'attrs': {'show': {'halt': [{'do': 'camera_shake'}]}}}, 'show\\[halt\\] 只能用'),
+    ({'hold': True, 'attrs': {'show': {'cancel': [{'do': 'weapon_up'}]}}}, 'show\\[cancel\\] 只能用'),
+    ({'attrs': {'show': {'start': [{'do': 'hand_anim', 'state': 'A', 'optional': 'yes'}]}}}, 'True / False'),
     ({'nodes': [('W', 'Timer', {'time': 1.0, 'show': {'hit': [{'do': 'effect', 'path': 'nope'}]}})]}, 'FX_ALIASES'),
     ({'nodes': [('W', 'Timer', {'time': 1.0, 'show': {'boom': []}})]}, '未知事件'),
     ({'attrs': {'m_SID': 1}}, 'cannot be set'),
@@ -166,6 +170,17 @@ def test_invalid_declarations(game, kw, msg):
     with pytest.raises(ValueError, match=msg):
         apply(game)
     assert 9081 not in game.cl_perform.g_PerformModule
+
+
+def test_close_phases_and_optional_hand_anim_accepted(game):
+    # halt / cancel 时间线（收尾归 mod，空列表 = 什么都不做）与可选的 hand_anim 状态：逻辑层与 SDK 同一份校验，能登记
+    declare_skill(game, hold=True, attrs={'show': {
+        'hold': [{'do': 'hand_anim', 'state': 'SlamRaise'}],
+        'halt': [],
+        'cancel': [{'do': 'hand_anim', 'state': 'FormIdle', 'fade': 0.2}],
+        'start': [{'do': 'hand_anim', 'state': 'SlamDive', 'fade': 0.05, 'optional': True}]}})
+    apply(game)
+    assert 9081 in game.cl_perform.g_PerformModule
 
 
 def test_inner_class_must_be_primitive(game):

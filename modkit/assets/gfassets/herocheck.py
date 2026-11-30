@@ -611,6 +611,10 @@ def check_hero_model(model_dir: str, doc: dict, career, notes: Optional[List[str
             errs.append("model.json 的 hand.%s=%r 不在 hand.states 里" % (key, hand[key]))
     body = None
     body_loaded = False
+    # 同一角色按登记顺序后面的覆盖前面的（加载器同一规则）：生效的技能手是最后一个文件存在、登记了 hand 的包；
+    # 被覆盖的不会被用到，不按 hand.states 查缺状态（作者自己的手臂可以多提供技能里标了 optional 的状态，示例手臂不必有）
+    hand_at = [i for i, bd in enumerate(doc.get("bundles") or [])
+               if HAND_ROLE in (bd.get("prefabs") or {}) and bd.get("file") and bd["file"] in present]
     for i, bd in enumerate(doc.get("bundles") or []):
         f = bd.get("file")
         if not f:
@@ -629,7 +633,8 @@ def check_hero_model(model_dir: str, doc: dict, career, notes: Optional[List[str
             if role == HAND_ROLE:
                 if not states:
                     errs.append("%s: model.json 没有 hand.states，没法核对技能手的 controller" % f)
-                errs.extend("%s[%s]: %s" % (f, prefab, e) for e in check_hand_bundle(path, prefab, career, states))
+                effective = not hand_at or i == hand_at[-1]
+                errs.extend("%s[%s]: %s" % (f, prefab, e) for e in check_hand_bundle(path, prefab, career, states if effective else []))
                 continue
             if not body_loaded:
                 body, body_loaded = _body_checker(), True

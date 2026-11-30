@@ -367,8 +367,12 @@ RESERVED_PRIMITIVES = ('PowerJump', 'EventTrigger')   # 留给以后的原语
 NODE_CALLBACKS = ('Hit', 'End', 'Trigger', 'Active', 'HitStatic', 'CustomEvent')    # 节点类里作者可写的逻辑层回调（classmethod，参数 (cls, skill)）；HitStatic：打到景物；
 # CustomEvent(cls, skill, data)：node.Custom 节点的 C# 插件 SendToLogic 发来的数据（只有 Custom 节点有）
 SKILL_CALLBACKS = ('Start', 'End', 'Halt')              # 技能类里作者可写的逻辑层回调（classmethod，参数 (cls, skill)）
-SHOW_EVENTS_SKILL = ('start', 'end', 'hold')
-# hold：按住蓄力 / 瞄准开始时（技能对象还没建，只能用不需要技能对象的步骤）；只对 hold=True 或有 aim= 的技能有意义。松开即 start，按住时被取消则技能手复位
+SHOW_EVENTS_SKILL = ('start', 'end', 'hold', 'halt', 'cancel')
+# hold：按住蓄力 / 瞄准开始时（技能对象还没建，只能用不需要技能对象的步骤）；只对 hold=True 或有 aim= 的技能有意义。松开即 start
+# 收尾时间线（CLOSE_EVENTS，只用于英雄技能）：halt = 技能非正常结束（被打断 / 超时 / 离开战斗）时、end 之后执行；cancel = 按住蓄力 / 瞄准时被取消
+# （含松开了却没放出去）时执行，只对 hold=True 或有 aim= 的技能有意义。写了（哪怕是空列表）就由 mod 负责收尾，平台不再自动复位技能手；
+# 没写时平台缺省复位（回 hand.form_idle / hand.default）。步骤同 hold（技能对象已结束 / 还没建）。收尾里的 hand_anim 只在技能手仍归这次施放时生效
+CLOSE_EVENTS = ('halt', 'cancel')
 HOLD_STEPS = ('hand_anim', 'fov')
 SHOW_EVENTS_NODE = ('start', 'hit', 'end')     # 节点的 hit 时间线每个节点只执行一次（第一次命中时），不随命中数叠加
 
@@ -376,7 +380,7 @@ SHOW_EVENTS_NODE = ('start', 'hit', 'end')     # 节点的 hit 时间线每个�
 # self = 只有自己、all = 每个客户端（队友也看得到 / 听得到）、others = 只有别人。不写 for 时武器技能（kind != active）按 all，英雄技能按 self
 STEP_FOR = ('self', 'all', 'others')
 STEP_FOR_STEPS = ('effect', 'sound', 'weapon_anim')
-OPTIONAL_STEP_KEYS = ('for',)       # 不写就不补缺省（客户端按技能种类决定）
+OPTIONAL_STEP_KEYS = ('for', 'optional')       # 不写就不补缺省（for：客户端按技能种类决定；optional：缺省 False，不写不进产物）
 STEPS = {
     'weapon_down': {'time': ('float', 0.1, (0.0, 2.0))},
     'weapon_up': {'time': ('float', 0.2, (0.0, 2.0))},
@@ -395,8 +399,9 @@ STEPS = {
     'weapon_anim': {'trigger': ('name', 'Fire', None), 'clip': ('name', 'attack', None), 'for': ('enum', None, STEP_FOR)},
     # 曳光：从屏幕右下（手的位置）到本节点终点的一道快速光线（纯表现，命中仍是瞬时的）
     'tracer': {'time': ('float', 0.08, (0.02, 1.0)), 'width': ('float', 0.08, (0.01, 1.0)), 'color': ('vec3', [1.0, 0.8, 0.35], (0.0, 1.0))},
-    # 技能手动画：从零英雄的技能手 Animator 切到 state（模型目录 model.json 的 hand.states 之一），fade 秒交叉淡入。只对自带技能手的英雄有效
-    'hand_anim': {'state': ('state', None, None), 'fade': ('float', 0.08, (0.0, 1.0))},
+    # 技能手动画：从零英雄的技能手 Animator 切到 state（模型目录 model.json 的 hand.states 之一），fade 秒交叉淡入。只对自带技能手的英雄有效。
+    # optional=True：state 可以不在 hand.states 里（作者自己的手臂提供的可选状态）——构建不报错，客户端没有这个状态时跳过（hand-anim skip-missing）
+    'hand_anim': {'state': ('state', None, None), 'fade': ('float', 0.08, (0.0, 1.0)), 'optional': ('bool', None, None)},
 }
 STEP_DELAY = ('float', 0.0, (0.0, 10.0))
 
@@ -559,16 +564,26 @@ def check_node(where, kind, params, charge, host='hero'):
     return dFixed, dCharge
 
 
-def check_hold_show(where, show, holdable):
-    # show 已经过 check_show 规范化
-    lSteps = (show or {}).get('hold')
-    if not lSteps:
-        return
-    if not holdable:
-        raise SpecError('%s 的 show 写了 hold，但技能既没有 hold=True 也没有 aim=（不会有按住的阶段）' % where)
-    for dStep in lSteps:
-        if dStep['do'] not in HOLD_STEPS:
-            raise SpecError('%s 的 show[hold] 只能用 %s（按住时技能对象还没建），实际有 %r' % (where, ' / '.join(HOLD_STEPS), dStep['do']))
+def check_hold_show(where, show, holdable, host='hero'):
+    """技能级的 hold 与收尾时间线（halt / cancel）的规则（show 已经过 check_show 规范化）：
+    hold / cancel 要有按住的阶段（hold=True 或 aim=）；三者都只能用 HOLD_STEPS；halt / cancel 只用于英雄技能。
+    halt / cancel 写成空列表也算"写了"（mod 接管收尾、什么都不做）。"""
+    show = show or {}
+    if host == 'monster':
+        lClose = [e for e in CLOSE_EVENTS if e in show]
+        if lClose:
+            raise SpecError('%s：host="monster" 的技能没有 halt / cancel 时间线（怪物技能结束 / 被打断时每个客户端执行 end），实际写了 %s'
+                            % (where, ' / '.join(lClose)))
+    for sEvent in ('hold',) + CLOSE_EVENTS:
+        if sEvent not in show or (sEvent == 'hold' and not show[sEvent]):
+            continue
+        if sEvent != 'halt' and not holdable:
+            raise SpecError('%s 的 show 写了 %s，但技能既没有 hold=True 也没有 aim=（不会有按住的阶段）' % (where, sEvent))
+        for dStep in show[sEvent]:
+            if dStep['do'] not in HOLD_STEPS:
+                raise SpecError('%s 的 show[%s] 只能用 %s（%s），实际有 %r'
+                                % (where, sEvent, ' / '.join(HOLD_STEPS), '按住时技能对象还没建' if sEvent == 'hold' else '收尾时技能对象已结束 / 还没建',
+                                   dStep['do']))
 
 
 def check_show(where, show, events, host='hero', node_kind=None):

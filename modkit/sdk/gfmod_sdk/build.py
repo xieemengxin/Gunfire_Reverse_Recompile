@@ -1577,14 +1577,15 @@ def _collect_hero_models(src_dir, decls, hero_check, mod_id=None, shader_check=_
 
 
 def _hand_steps(show):
+    """时间线里必须存在的 hand_anim 状态（"optional": True 的步骤不算：作者自己的手臂提供，没有时客户端跳过）。"""
     for steps in (show or {}).values():
         for st in steps:
-            if st.get("do") == "hand_anim":
+            if st.get("do") == "hand_anim" and not st.get("optional"):
                 yield st["state"]
 
 
 def _check_hand_states(decls):
-    """英雄用到的技能 / 形态里的 hand_anim 状态，必须在它的模型 hand.states 里（加载器只认这些状态名）。"""
+    """英雄用到的技能 / 形态里的 hand_anim 状态，必须在它的模型 hand.states 里（加载器只认这些状态名）；可选的（optional）不查。"""
     skills = {d["sid"]: d for d in decls if d["kind"] == "skill"}
     modes = {d["sid"]: d for d in decls if d["kind"] == "mode"}
     for h in decls:

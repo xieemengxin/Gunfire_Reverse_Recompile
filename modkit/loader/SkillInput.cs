@@ -78,6 +78,7 @@ sealed class SkillBinding
     public KeyCode Key;
     public string KeyName;
     public readonly SkillKeyState State = new();
+    public HandOwner HandHold;      // 这次按住（蓄力 / 瞄准）切的技能手状态归它；松开放出去时转给施放，取消时按它收尾
 }
 
 static class SkillInput
@@ -370,13 +371,14 @@ static class SkillInput
                     SkillDiag.Log("skill-charge-" + b.Row.Sid, $"skill charge-start sid={b.Row.Sid} key={b.KeyName}", 10);
                     if (aimed) AimIndicator.BeginPreview(b.Row);
                     HoldSlow.On(b.Row);
-                    HoldShow(b.Row);
+                    b.HandHold = HandAnim.NewHold(b.Row.Sid);
+                    HoldShow(b.Row, b.HandHold);
                     break;
                 case SkillDecision.Cancel:
                     SkillDiag.Log("skill-cancel-" + b.Row.Sid, $"skill charge-cancel sid={b.Row.Sid} reason={why}", 10);
                     if (aimed) AimIndicator.EndPreview(false, why ?? "cancel");
                     HoldSlow.Off("cancel");
-                    if (b.Row.Show.ContainsKey("hold")) HandAnim.Settle($"hold{b.Row.Sid}-cancel");
+                    CloseHold(b, "cancel");
                     break;
                 case SkillDecision.Fire:
                     HoldSlow.Off("release");
@@ -391,21 +393,39 @@ static class SkillInput
                     var fired = Fire(b, ratio);
                     ModCrosshair.OnFired(b.Row.Sid, fired);
                     pendingAim.Remove(b.Row.Sid);
+                    if (!fired) CloseHold(b, "refused");     // 松开了却没放出去：同按住取消
+                    HandAnim.Release(b.HandHold);             // 放出去了：按住那一项已转给施放（InitSkill 同步建施放，SkillRun.Start → HandAnim.AdoptHold），这里只清掉没转出去的
+                    b.HandHold = null;
                     break;
             }
         }
     }
 
     /// <summary>技能的 hold 时间线：按住蓄力 / 瞄准开始时执行（技能对象还没建，只有不需要它的步骤：hand_anim、fov）。</summary>
-    static void HoldShow(SkillRow row)
+    static void HoldShow(SkillRow row, HandOwner hand)
     {
         if (!row.Show.TryGetValue("hold", out var list)) return;
         foreach (var st in list)
         {
             var delay = (float)st.Delay;
-            if (delay > 0) SkillTicker.Later(delay, () => { if (StillHolding(row.Sid)) StepRunner.DoStatic(st, "hold" + row.Sid); });
-            else StepRunner.DoStatic(st, "hold" + row.Sid);
+            if (delay > 0) SkillTicker.Later(delay, () => { if (StillHolding(row.Sid)) StepRunner.DoStatic(st, "hold" + row.Sid, hand); });
+            else StepRunner.DoStatic(st, "hold" + row.Sid, hand);
         }
+    }
+
+    /// <summary>
+    ///     按住结束却没放出技能（取消 / 松开了没放出去）：技能手收尾（HandClose）——写了 show["cancel"] 只执行 mod 的步骤（空列表 = 什么都不做），
+    ///     没写平台缺省复位；都只在技能手没被之后开始的施放 / 按住 / 形态进出接手时动手。
+    /// </summary>
+    static void CloseHold(SkillBinding b, string why)
+    {
+        var hold = b.HandHold;
+        b.HandHold = null;
+        if (hold == null || b.Row == null) return;
+        var where = $"hold{b.Row.Sid}-{why}";
+        if (HandClose.OnCancel(b.Row.Show.TryGetValue("cancel", out var steps)) == HandCloseMode.ModSteps) StepRunner.Close(steps, where, hold);
+        else HandAnim.Settle(hold, where);
+        HandAnim.Release(hold);
     }
 
     /// <summary>

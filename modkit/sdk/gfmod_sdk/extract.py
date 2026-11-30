@@ -827,7 +827,7 @@ def _skill(call, cls, path, lineno):
             if n["charge"]:
                 raise DeclarationError(path, n["lineno"], "skill %d 的节点 %s 写了 charge，但 @skill 没有 hold=True" % (sid, n["name"]))
     show = _spec_call(path, lineno, S.check_show, "skill %d" % sid, show, S.SHOW_EVENTS_SKILL, host)
-    _spec_call(path, lineno, S.check_hold_show, "skill %d" % sid, show, bool(hold) or aim is not None)
+    _spec_call(path, lineno, S.check_hold_show, "skill %d" % sid, show, bool(hold) or aim is not None, host)
     if host == "monster":
         _spec_call(path, lineno, S.check_monster_nodes, "skill %d" % sid, [(n["name"], n["kind"], n["params"]) for n in nodes],
                    host_meta["repeat_from"])

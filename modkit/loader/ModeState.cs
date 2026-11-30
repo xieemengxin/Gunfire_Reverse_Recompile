@@ -136,7 +136,9 @@ static class ModeState
     /// <summary>形态的进出表现：没有技能对象，只做不需要技能对象的步骤（收枪 / 抬枪直接调 HeroMotionCtrl，FOV、顿帧、起跳）。skipWeaponUp：退出时补做切枪（它本身拔枪）。</summary>
     static void Steps(string ev, bool skipWeaponUp = false)
     {
-        var hand = false;
+        var handStep = false;
+        var owner = HandAnim.NewMode(ev);           // 形态进出换底：之前开始的施放 / 按住让路（它们之后的收尾不再盖掉形态的动作）
+        HandAnim.Rebase(owner);
         if (currentRow != null && currentRow.Show.TryGetValue(ev, out var list))
             foreach (var st in list)
             {
@@ -147,18 +149,18 @@ static class ModeState
                 }
 
                 var delay = (float)st.Delay;
-                if (delay > 0) SkillTicker.Later(delay, () => StepRunner.DoStatic(st, "mode-" + ev));
-                else StepRunner.DoStatic(st, "mode-" + ev);
+                if (delay > 0) SkillTicker.Later(delay, () => StepRunner.DoStatic(st, "mode-" + ev, owner));
+                else StepRunner.DoStatic(st, "mode-" + ev, owner);
                 if (ev == "enter" && st.Do == "weapon_down") Holstered = true;
-                if (st.Do == "hand_anim") hand = true;
+                if (st.Do == "hand_anim") handStep = true;
             }
 
         // 形态的进出没写 hand_anim：技能手直接切到形态待机 / 缺省状态（自带技能手的英雄才有效果）
-        if (!hand && currentRow != null)
+        if (!handStep && currentRow != null)
         {
             var m = HeroWar.Active?.Model;
             var target = ev == "enter" ? m?.HandFormIdle : m?.HandDefault;
-            if (target != null) HandAnim.Play(target, 0.15f, "mode-" + ev + "-auto");
+            if (target != null) HandAnim.Play(target, 0.15f, "mode-" + ev + "-auto", owner);
         }
     }
 
@@ -175,12 +177,28 @@ static class ModeState
     }
 }
 
-/// <summary>不依赖技能对象的表现步骤（形态进出用）。</summary>
+/// <summary>不依赖技能对象的表现步骤（形态进出、技能的 hold 时间线、收尾的 halt / cancel 时间线用）。</summary>
 static class StepRunner
 {
     static double N(SkillStep st, string name, double fallback) => st.Num.TryGetValue(name, out var v) ? v : fallback;
 
-    public static void DoStatic(SkillStep st, string where)
+    /// <summary>
+    ///     收尾时间线（mod 写的 halt / cancel）：mod 接管收尾，平台不复位技能手；空列表什么都不做。步骤按 delay 延后，
+    ///     里面的 hand_anim 是收尾步骤（owner 开始以来有更新的拥有者接手了就跳过，HandAnim.Play closing）。
+    /// </summary>
+    public static void Close(List<SkillStep> steps, string where, HandOwner owner)
+    {
+        HandAnim.CloseByMod(where, owner, steps.Count);
+        foreach (var st in steps)
+        {
+            var delay = (float)st.Delay;
+            if (delay > 0) SkillTicker.Later(delay, () => DoStatic(st, where, owner, true));
+            else DoStatic(st, where, owner, true);
+        }
+    }
+
+    /// <summary>hand：这一步切的技能手状态归谁；closing：收尾步骤（见 HandAnim.Play）。</summary>
+    public static void DoStatic(SkillStep st, string where, HandOwner hand, bool closing = false)
     {
         try
         {
@@ -199,7 +217,7 @@ static class StepRunner
                     SkillTicker.Later((float)N(st, "time", 0.1) + (back > 0 ? back : 0.3f), () => FovTween.Release(0.15f));
                     break;
                 case "hand_anim":
-                    HandAnim.Play(st.Str.TryGetValue("state", out var hs) ? hs : "", (float)N(st, "fade", 0.08), where);
+                    HandAnim.Play(st.Str.TryGetValue("state", out var hs) ? hs : "", (float)N(st, "fade", 0.08), where, hand, closing, st.Optional);
                     break;
                 case "hitstop":
                     SkillDiag.Log("mode-step-skip-hitstop", $"mode step-skip do=hitstop at={where} (needs a skill object)", 3);

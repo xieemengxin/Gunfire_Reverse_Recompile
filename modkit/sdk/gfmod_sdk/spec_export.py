@@ -57,6 +57,7 @@ def _skill():
         ("displacement_kinds", list(S.DISPLACEMENT_KINDS)),
         ("steps", list(S.STEPS) + [s for s in S.MONSTER_ONLY_STEPS if s not in S.STEPS]),   # 加载器认得的全部表现步骤（含怪物技能专用的）
         ("hold_steps", list(S.HOLD_STEPS)),
+        ("close_events", list(S.CLOSE_EVENTS)),
         ("step_for", list(S.STEP_FOR)),
         ("fx_aliases", OrderedDict(sorted(S.FX_ALIASES.items()))),
         ("aim_shapes", list(S.AIM["shape"][2])),

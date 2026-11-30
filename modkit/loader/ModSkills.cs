@@ -441,7 +441,9 @@ sealed partial class SkillRun
 
     readonly List<(float At, SkillStep Step, string Where)> later = new();
     readonly Dictionary<int, int> hits = new();
-    bool weaponDown, fovUsed, jumpUsed, handUsed;
+    bool weaponDown, fovUsed, jumpUsed;
+    public readonly HandOwner Hand;    // 本机施放：技能手持有栈里的拥有者（HandAnim；被打断时只在它在栈顶时复位，收尾步骤没被之后的拥有者接手才执行）
+    bool closing;                  // 正在收尾（Finish）：此时执行的 hand_anim（end 时间线、补放的延时步骤）是收尾步骤
     float? savedGravity;           // 悬停节点（Timer hover）改过本机重力：节点结束 / 技能结束时还原
     bool hovering;
     public Vector3? LastDashDir;   // 最近一次 JumpAttack 的方向（DirectPos facing="dash" 用）
@@ -515,6 +517,7 @@ sealed partial class SkillRun
         Ctrl = ctrl;
         Charge = charge;
         Born = Time.time;
+        if (ctrl && !row.IsMonster) Hand = HandAnim.NewCast(row.Sid);
     }
 
     public void Start()
@@ -523,6 +526,7 @@ sealed partial class SkillRun
         {
             var t = CharacterMotionManager.HeroTran;
             if (t != null) startY = maxY = t.position.y;
+            if (Hand != null) HandAnim.AdoptHold(Row.Sid, Hand);      // 按住阶段（hold 时间线）切的姿势转给这次施放：被打断时由它收尾
         }
 
         Steps(Row.Show, "start", "skill");
@@ -1264,7 +1268,7 @@ sealed partial class SkillRun
                     catch (Exception e) { SkillDiag.Log($"skill-hitstop-vit-{Row.Sid}", $"skill hitstop vit-skip sid={Row.Sid}: {e.Message}", 3); }
                     break;
                 case "hand_anim":
-                    if (Ctrl && HandAnim.Play(st.Str.TryGetValue("state", out var hs) ? hs : "", (float)N(st, "fade", 0.08), $"skill{Row.Sid}-{where}")) handUsed = true;
+                    if (Ctrl) HandAnim.Play(st.Str.TryGetValue("state", out var hs) ? hs : "", (float)N(st, "fade", 0.08), $"skill{Row.Sid}-{where}", Hand, closing, st.Optional);
                     break;
                 case "jump":
                     var motor = CharacterMotionManager.HMMJS;
@@ -1312,6 +1316,7 @@ sealed partial class SkillRun
     public void Finish(string why)
     {
         if (Finished) return;
+        closing = true;
         if (Ctrl)
         {
             Steps(Row.Show, "end", "skill");
@@ -1332,8 +1337,7 @@ sealed partial class SkillRun
             ForbidMove(false, "finish:" + why);                // 任何结束路径都把移动输入还给玩家
             if (Ctrl && weaponDown && !ModeState.Holstered) CActionBase.AllWeaponUp(Skill, 20f, false);
             if (fovUsed) FovTween.Release(0.15f);
-            // 技能手：正常结束时以作者的时间线为准（一次性状态在 controller 里按 exit time 回形态待机）；被打断 / 超时 / 离开战斗时复位
-            if (handUsed && why != "end") HandAnim.Settle($"skill{Row.Sid}-{why}");
+            if (Ctrl) CloseHand(why);
             if (jumpUsed) SkillTicker.Later(0.6f, ResetJump);
             if (savedGravity != null) Hover(false, -1);
             if (AimIndicator.MarkOwner == this) AimIndicator.EndMark(this, "skill-" + why);
@@ -1355,6 +1359,28 @@ sealed partial class SkillRun
         var rise = float.IsNaN(startY) ? "-" : (maxY - startY).ToString("0.00");
         SkillDiag.Log($"skill-finish-{Row.Sid}-{why}", $"skill finish sid={Row.Sid} why={why} ctrl={Ctrl} weaponRestored={weaponDown} rise={rise}", 40);
         if (Ctrl) ModCrosshair.OnCastEnd(this, why);         // 形态准星松手后保持：技能结束 / 打断 / 超时即离开
+    }
+
+    /// <summary>
+    ///     技能手收尾（HandClose）：正常结束以作者的时间线为准（一次性状态在 controller 里按 exit time 回形态待机）；
+    ///     被打断 / 超时 / 离开战斗时，写了 show["halt"] 只执行 mod 的步骤（空列表 = 什么都不做），没写平台缺省复位。
+    ///     缺省复位只在这次施放仍在技能手持有栈的栈顶时动手（实机：冲天拳被砸地打断，复位盖掉了砸地的 SlamRaise）；最后从栈里拿掉。
+    /// </summary>
+    void CloseHand(string why)
+    {
+        if (Hand == null) return;
+        var where = $"skill{Row.Sid}-{why}";
+        switch (HandClose.OnFinish(why, Row.Show.ContainsKey("halt")))
+        {
+            case HandCloseMode.ModSteps:
+                StepRunner.Close(Row.Show["halt"], where, Hand);
+                break;
+            case HandCloseMode.Default:
+                HandAnim.Settle(Hand, where);
+                break;
+        }
+
+        HandAnim.Release(Hand);
     }
 }
 

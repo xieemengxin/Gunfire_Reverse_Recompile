@@ -305,7 +305,7 @@ def collect(decl):
                 raise ValueError('skill %d node %s: charge needs hold=True on @skill' % (iSID, dNode['name']))
     try:
         dShow = S.check_show('skill %d' % iSID, oShow, S.SHOW_EVENTS_SKILL, sHost)
-        S.check_hold_show('skill %d' % iSID, dShow, bool(bHold) or dAim is not None)
+        S.check_hold_show('skill %d' % iSID, dShow, bool(bHold) or dAim is not None, sHost)
         iRepeat = S.check_monster_nodes('skill %d' % iSID, [(d['name'], d['kind'], d['fixed']) for d in lNodes],
                                         dHostMeta['repeat_from']) if bMonster else None
     except S.SpecError as e:

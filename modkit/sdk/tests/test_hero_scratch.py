@@ -265,3 +265,11 @@ def test_hand_anim_step_normalized_and_checked_against_model(tmp_path):
     with pytest.raises(DeclarationError, match="技能手没有这些状态") as e:
         build(bad, tmp_path / "out2", fake_compile, hero_check=lambda *a: [])
     assert "skill 9090 用了 'Nope'" in e.value.message
+    # "optional": True 的状态可以不在 hand.states 里（作者自己的手臂提供；没有时客户端跳过，日志 hand-anim skip-missing）
+    opt = (src % "").replace('{"do": "hand_anim", "state": "Punch"}', '{"do": "hand_anim", "state": "SlamDive", "fade": 0.05, "optional": True}')
+    ok = make_mod(tmp_path / "src3", "m", files=dict(files, **{"logic/h.py": opt}))
+    build(ok, tmp_path / "out3", fake_compile, hero_check=lambda *a: [])
+    c = json.loads((tmp_path / "out3" / "m" / "client.json").read_text(encoding="utf-8"))
+    sk = [s for s in c["skills"] if s["sid"] == 9090][0]
+    assert sk["show"]["start"] == [{"do": "hand_anim", "state": "SlamDive", "fade": 0.05, "optional": True, "delay": 0.0}]
+    assert "SlamDive" not in c["heroes"][0]["model"]["hand"]["states"]

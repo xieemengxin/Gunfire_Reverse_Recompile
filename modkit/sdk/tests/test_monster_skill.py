@@ -129,6 +129,8 @@ def test_extract_projectile_dash_and_defaults(tmp_path):
     ("class WindUp(node.Timer)", "class WindUp(node.JumpAttack)", "本轮不支持"),
     ("class Slash(node.DirectPos)", "class Slash(node.Beam)", "本轮不支持"),
     ('[{"do": "monster_anim", "trigger": "Attack"}]', '[{"do": "hand_anim", "state": "Punch"}]', "不能用表现步骤 hand_anim"),
+    ('"end": [{"do": "sound", "path": "sound_slam"}]', '"halt": [{"do": "sound", "path": "sound_slam"}]', "没有 halt / cancel"),
+    ('"end": [{"do": "sound", "path": "sound_slam"}]', '"halt": []', "没有 halt / cancel"),
     ('[{"do": "monster_anim", "trigger": "Attack"}]', '[{"do": "fov", "delta": 5}]', "不能用表现步骤 fov"),
     ('[{"do": "monster_anim", "trigger": "Attack"}]', '[{"do": "weapon_down"}]', "不能用表现步骤 weapon_down"),
     ('[{"do": "monster_anim", "trigger": "Attack"}]', '[{"do": "hitstop"}]', "不能用表现步骤 hitstop"),

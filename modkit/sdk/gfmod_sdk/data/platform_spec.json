@@ -47,6 +47,10 @@
       "hand_anim",
       "fov"
     ],
+    "close_events": [
+      "halt",
+      "cancel"
+    ],
     "step_for": [
       "self",
       "all",

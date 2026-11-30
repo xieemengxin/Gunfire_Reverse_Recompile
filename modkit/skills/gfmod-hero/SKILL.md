@@ -73,7 +73,10 @@ class Sturdy:
 | `body` / `show` / `show_home` / `selecthome` | 展示模型 | 组队大厅 / 结算 Win·Lose / 主界面 / 选人 |
 
 - 包按顺序登记，后面覆盖前面的同名角色；`"optional": true` 的包不存在就跳过、不进 mod 指纹（用户自己的模型做成可选包，不入库）。
-- 技能手状态机：状态名列在 `hand.states`，`hand_anim` 步骤 CrossFade 到状态名（构建期核对）；层 8。
+- 技能手状态机：状态名列在 `hand.states`，`hand_anim` 步骤 CrossFade 到状态名（构建期核对；`"optional": True` 的步骤可以引用不在表里的状态，
+  客户端没有就跳过——示例砸地 `Dive` 的 `SlamDive`，约定见 [reference/replace_model.md](reference/replace_model.md) 第 3 节）；层 8。
+- 技能手的收尾归 mod：技能被打断时执行 `show["halt"]`、按住取消时执行 `show["cancel"]`（写了哪怕是空列表，平台就不复位）；没写才缺省复位，且只在手仍归这次施放时
+  （持有栈栈顶；被之后的技能接手了跳过，`hand-anim settle-skip`）。平台无条件做的只有死亡 / 复活 / 换关回 `hand.default`。细节：skill_from_scratch.md「技能手的归属与收尾」。
 - 材质的 shader 两类（hero_from_scratch.md 第 7 节「材质与 shader」）：
   - 游戏的（缺省类）：包条目 `shader` / `materials` 写游戏 shader 表（`modkit/sdk/gfmod_sdk/data/game_shaders.json`）里的名字，不写就是 `Lightweight Render Pipeline/M1/Character`；
     工程里用同名替身（属性表照抄游戏的，可接 `_EmissionMap` 等），打包丢弃，加载器按表从游戏的 shader 包取。写错名字构建失败。
@@ -107,5 +110,5 @@ gfmod run modkit/skills/gfmod-hero/scripts/grant_awaken.py -- 18515 level=3   # 
 ```
 
 日志：`GFDIAG hero-scratch …`（`register / init / guard`（逻辑层）、`herodata / modeldata / res-hit-<角色> / res-missing-… / shader-missing / bundle-failed / select-slot …`（客户端））、
-`GFDIAG hand … leftSmr= rightSmr=`、`GFDIAG hand-anim bind|play|skip|inactive`、`GFDIAG awaken …`、`GFDIAG awaken-panel …`。全表：hero_from_scratch.md 第 13 节。
+`GFDIAG hand … leftSmr= rightSmr=`、`GFDIAG hand-anim bind|play … owner=|skip|skip-missing|inactive|adopt|settle-skip|close-by-mod`、`GFDIAG awaken …`、`GFDIAG awaken-panel …`。全表：hero_from_scratch.md 第 13 节。
 示例：`modkit/examples/example_brawler`（拳师：技能、形态、资源、18 个觉醒、5 条等级被动、自带被动、模型管线）。

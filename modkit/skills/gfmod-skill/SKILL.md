@@ -53,7 +53,7 @@ class CollapsingFist:
 
 ## 按键形态：hold / aim / charges / blocking
 
-- `hold=True, charge_time=秒`：按住蓄力、松开释放；`hold_move_scale` 按住期间移速倍率。`show` 可写 `hold` 时间线（只能用 `hand_anim` / `fov`）。
+- `hold=True, charge_time=秒`：按住蓄力、松开释放；`hold_move_scale` 按住期间移速倍率。`show` 可写 `hold` 时间线与按住被取消时的 `cancel` 时间线（都只能用 `hand_anim` / `fov`）。
 - `aim={"max_range": 15, "shape": "sector" | "circle", "radius": 5, "angle": 140, "tap": 0.5, "tap_time": 0.2, "move_scale": …}`：按住瞄准、松开释放，落点交给 `JumpAttack(toward="mark")`；
   Timer 的 `mark > 0` 是悬停选点。`aim={"line": False}` / Timer 的 `mark_line = False`：只画落点区域，不画从自己指向落点的线（缺省画）。
 - `gauges={"名字": {"from": "height" | "charge", "curve": [[x, y], …]}}`：仪表量——输入按折线插值、两端封顶。逻辑层结算用 `cls.gauge(skill, "名字")` / `gfmod.gauge(skill, …)`
@@ -65,10 +65,19 @@ class CollapsingFist:
 
 ## 表现步骤（`show`）
 
-技能级 `start / end`（`hold`），节点级 `start / hit / end`；每步可带 `delay`；结束 / 打断 / 超时（20 秒）时加载器恢复现场。全表（参数与实现）在 skill_from_scratch.md「表现步骤」：
+技能级 `start / end`（`hold / halt / cancel`），节点级 `start / hit / end`；每步可带 `delay`；结束 / 打断 / 超时（20 秒）时加载器恢复现场。全表（参数与实现）在 skill_from_scratch.md「表现步骤」：
 `weapon_down` / `weapon_up`、`camera_shake`、`fov`、`effect`（`at = self / end / hits / muzzle`）、`sound`（别名 `sound_hit` …）、`tracer`、`hitstop`、`jump`、
-`hand_anim`（从零英雄的技能手 Animator 状态，状态名必须在英雄 `model.json` 的 `hand.states` 里，构建期核对）、`weapon_anim`（武器技能）、`telegraph` / `monster_anim`（怪物技能）。
+`hand_anim`（从零英雄的技能手 Animator 状态，状态名必须在英雄 `model.json` 的 `hand.states` 里，构建期核对；`"optional": True` 的可以不在，客户端没有就跳过、日志 `hand-anim skip-missing`）、
+`weapon_anim`（武器技能）、`telegraph` / `monster_anim`（怪物技能）。
 表现缺省只在施放者自己的客户端执行；`for="all"` 让队友也看到（武器技能缺省 all）。
+
+**技能手的收尾归 mod**（skill_from_scratch.md「技能手的归属与收尾」）：
+- `halt`（技能被打断 / 超时 / 离开战斗时，`end` 之后）、`cancel`（按住蓄力 / 瞄准被取消时，要有 `hold=True` 或 `aim=`）：只能用 `hand_anim` / `fov`，英雄技能才有。
+  **写了（哪怕是空列表）就只执行 mod 的步骤，平台不自动复位**；没写才缺省复位。正常结束不复位（以 `end` 与 controller 的 exit time 为准）。
+- 归属（持有栈 `Owned<T>`）：施放 `skill<SID>#序号` / 按住 `hold<SID>#序号` 切状态时压栈，栈顶说了算；形态进出 / 死亡复位换底（之前的全部让路）；按住放出去时那一项转给施放。
+  缺省复位只在这次施放 / 按住在栈顶时做——回到下一个拥有者的状态，栈空回缺省（形态里 `hand.form_idle`、形态外 `hand.default`）；
+  收尾步骤（`end` / `halt` / `cancel` 里的 `hand_anim`）只在没被之后开始的施放接手时做，否则跳过（`GFDIAG hand-anim settle-skip at=… owner=… current-owner=…`）。
+- 平台无条件做的只有死亡 / 复活 / 换关回 `hand.default`。
 
 ## 伤害与归类
 
