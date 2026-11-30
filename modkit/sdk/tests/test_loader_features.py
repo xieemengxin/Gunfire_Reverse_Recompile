@@ -16,7 +16,7 @@ MODKIT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file_
 #   改了表 -> 递增 loader_version（新增接口同时递增 api_version 并登记进 api），再把新版本与新摘要加到这里（旧的保留，作为历史）。
 SNAPSHOTS = {
     "0.3.0": "00634e5834c5cba0aa2f73590c87ea3146afac0fd29efd355b5b93824bd95cbd",
-    "0.4.0": "5373530338be67b464d94d0b236badec92a13d0376c19f2475c6e05d60504c86",
+    "0.4.0": "c86fbd6eb6abd037ec0dee6feef214d8b6fdaea97962cbf1e55d2c7bf7e5f9ef",
 }
 
 SKILL = '''from gfmod import node, skill

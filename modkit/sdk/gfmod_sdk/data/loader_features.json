@@ -308,6 +308,60 @@
       "what": "fov 步骤按持有者撤销 until（形态 enter / exit）"
     },
     {
+      "where": "client",
+      "path": "heroes[].model.bundles[].normalize.light_probes",
+      "since": "0.4.0",
+      "what": "英雄模型包的材质归一 normalize 的渲染器光照探针 light_probes"
+    },
+    {
+      "where": "client",
+      "path": "heroes[].model.bundles[].normalize.lighting",
+      "since": "0.4.0",
+      "what": "英雄模型包的材质归一 normalize 的光照档位 lighting"
+    },
+    {
+      "where": "client",
+      "path": "heroes[].model.bundles[].normalize.pbr_defaults",
+      "since": "0.4.0",
+      "what": "英雄模型包的材质归一 normalize 的无打包贴图时按材质预设写金属度 / 光滑度 pbr_defaults"
+    },
+    {
+      "where": "client",
+      "path": "weapons[].model.bundle.normalize.light_probes",
+      "since": "0.4.0",
+      "what": "武器模型包的材质归一 normalize 的渲染器光照探针 light_probes"
+    },
+    {
+      "where": "client",
+      "path": "weapons[].model.bundle.normalize.lighting",
+      "since": "0.4.0",
+      "what": "武器模型包的材质归一 normalize 的光照档位 lighting"
+    },
+    {
+      "where": "client",
+      "path": "weapons[].model.bundle.normalize.pbr_defaults",
+      "since": "0.4.0",
+      "what": "武器模型包的材质归一 normalize 的无打包贴图时按材质预设写金属度 / 光滑度 pbr_defaults"
+    },
+    {
+      "where": "client",
+      "path": "monsters[].model.bundle.normalize.light_probes",
+      "since": "0.4.0",
+      "what": "怪物模型包的材质归一 normalize 的渲染器光照探针 light_probes"
+    },
+    {
+      "where": "client",
+      "path": "monsters[].model.bundle.normalize.lighting",
+      "since": "0.4.0",
+      "what": "怪物模型包的材质归一 normalize 的光照档位 lighting"
+    },
+    {
+      "where": "client",
+      "path": "monsters[].model.bundle.normalize.pbr_defaults",
+      "since": "0.4.0",
+      "what": "怪物模型包的材质归一 normalize 的无打包贴图时按材质预设写金属度 / 光滑度 pbr_defaults"
+    },
+    {
       "where": "api",
       "path": "GFMod.Api.IGFModContext::get_Camera",
       "since": "0.4.0",
@@ -928,7 +982,16 @@
       "weapons[].name",
       "weapons[].name.*",
       "weapons[].sid",
-      "weapons[].template"
+      "weapons[].template",
+      "heroes[].model.bundles[].normalize.light_probes",
+      "heroes[].model.bundles[].normalize.lighting",
+      "heroes[].model.bundles[].normalize.pbr_defaults",
+      "weapons[].model.bundle.normalize.light_probes",
+      "weapons[].model.bundle.normalize.lighting",
+      "weapons[].model.bundle.normalize.pbr_defaults",
+      "monsters[].model.bundle.normalize.light_probes",
+      "monsters[].model.bundle.normalize.lighting",
+      "monsters[].model.bundle.normalize.pbr_defaults"
     ],
     "values": [
       {

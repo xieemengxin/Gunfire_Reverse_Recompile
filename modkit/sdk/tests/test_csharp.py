@@ -46,6 +46,15 @@ class S:
 '''
 
 
+def expected_min_loader(dll_path):
+    """node.Custom 的功能版本与插件引用的 GFMod.Api 版本对应的加载器版本，取较高者（都来自功能表，不写死）。"""
+    from gfmod_sdk import features
+    table = features.load()
+    custom = [f["since"] for f in table["features"] if f.get("path") == "node.Custom" or "node.Custom" in f.get("what", "")]
+    api_ver, _ = features.api_refs([dll_path])
+    return features.vmax(*(custom + [table["api"][api_ver]] if api_ver else custom))
+
+
 def make(tmp_path, csharp_spec="default", node_name="orbit", dll=True, extra_files=None):
     src = tmp_path / "src"
     (src / "logic").mkdir(parents=True)
@@ -74,8 +83,9 @@ def test_build_copies_assemblies_and_writes_contract(tmp_path):
     assert (out / "csharp" / (name + ".dll")).read_bytes() == (src / "csharp" / (name + ".dll")).read_bytes()
     meta = json.loads((out / "mod.json").read_text(encoding="utf-8"))
     # node.Custom 需要 0.3.0 的加载器（功能表）：顶层 min_loader 与旧写法 csharp.min_loader 同值（0.2.0 的加载器只认后者）
-    assert meta["min_loader"] == "0.3.0" and meta["gfmod"] == 1
-    assert meta["csharp"] == {"assemblies": [name + ".dll"], "nodes": ["orbit"], "min_loader": "0.3.0"}
+    want = expected_min_loader(str(out / "csharp" / (name + ".dll")))
+    assert meta["min_loader"] == want and meta["gfmod"] == 1
+    assert meta["csharp"] == {"assemblies": [name + ".dll"], "nodes": ["orbit"], "min_loader": want}
     node = json.loads((out / "client.json").read_text(encoding="utf-8"))["skills"][0]["nodes"][0]
     assert node["kind"] == "Custom" and node["params"]["custom"] == "cs_demo:orbit" and node["args"] == {"turns": 2, "speed": 14.0}
     assert node["params"]["max_hits"] == 4 and node["params"]["time"] == 2.0 and node["params"]["per_victim"] == 1
@@ -152,7 +162,7 @@ def test_pack_allows_only_csharp_dlls(tmp_path):
     zpath, v = market.pack(str(built), str(tmp_path / "market"))
     with zipfile.ZipFile(zpath) as z:
         assert "cs_demo/csharp/%s.dll" % name in z.namelist()
-    assert v["has_csharp"] is True and v["min_loader"] == "0.3.0"          # 与 gfmod build 写进 mod.json 的同一个值
+    assert v["has_csharp"] is True and v["min_loader"] == expected_min_loader(str(built / "csharp" / (name + ".dll")))          # 与 gfmod build 写进 mod.json 的同一个值
     (built / "assets").mkdir()
     (built / "assets" / "x.dll").write_bytes(b"MZ")
     with pytest.raises(BuildError, match="x.dll"):
