@@ -81,6 +81,15 @@ description: 修改 GFMod 平台本身时使用（不是写 mod）——改加�
 - **共享的表现状态要有持有者**：技能手、FOV、按住减速、收枪、原版准星显隐、落点预览都是全局单例，几个施放 / 按住 / 形态同时改时，旧的收尾会撤掉新的
   （实机：冲天拳被砸地打断，复位盖掉了砸地的 `SlamRaise`）。用 `loader/Owned.cs` 的 `Owned<T>`（`Push(owner, value)` / `Pop(owner)`：栈顶生效、栈空回缺省、
   拿掉不在栈顶的只拿掉不改生效值；`Transfer` 转交、`RemoveAll` 换底）。技能手已经用上（`HandAnimModel.cs`）；新加的共享状态照此写，`loader.tests` 覆盖。
+- **新建 Canvas 首帧尺寸为 0**（统一规则）：`CanvasScaler` 跑之前新 Canvas 的 rect 是 0×0、`scaleFactor` 是缺省值；同一帧里按它排版会整体错位 / 缩成一点（实机：mod 界面第一次打开时窗口左上角落在屏幕中心）。
+  平台的运行时界面一律：子节点锚在中心（或屏幕边）、尺寸显式给出，不在建画布的那一帧读画布 rect / scaleFactor 算位置；必须读的（`ModUi` 的排版、准星的版面核对）先判 rect ≥ 2 且缩放是有限正数，
+  不满足就这一帧不画（`ui layout-wait` / `crosshair layout-wait`），下一帧再画；期望尺寸按 `UiScale.CanvasSize(屏幕宽, 屏幕高, 匹配)` 算，只用来核对（HUD 画布匹配 `UiScale.HudMatch` = 0.5，mod 界面 `UiScale.Match` = 1）。
+  分辨率变化时重新核对。HUD 的尺寸 / 位置换算写成纯函数在 `loader.tests` 里按多种分辨率断言（`CrosshairLayout`、`UiScale`）。
+- **旧版 UGUI `Text` 只能用动态字体**（实机：试玩玩家变身后屏幕上几大块青 / 黄 / 白色的模糊色块，就是技能栏的充能数 / 按键名 / 冷却数 / 资源条标签）：
+  `UiKit.FindFont` 以前取 `Resources.FindObjectsOfTypeAll<Font>()` 的第一个，顺序随加载顺序变；取到游戏的位图（非动态）数字字体时，`Text` 按 字号 / `font.fontSize` 缩放字形
+  （`Text.get_pixelsPerUnit` 0x183b59e70），被放大十几倍、边缘是放大的像素台阶。现在只选动态字体、固定优先级（含中文 > 其余，同级按名字；`UiFontPick`），没有就用内置 Arial，日志 `ui legacy-font`；
+  平台写的旧版 Text 改内容一律走 `UiKit.SetText`（超过屏幕高度 25% 或不是动态字体就隐藏，`ui text-oversize`）。新界面的文字用 TMP（`UiKit.NewTmp`），旧版 Text 只留给 `InputField` 这类必须用它的组件。
+  平台 HUD 图层也有同样的兜底：准星任一图层超过屏幕高度 25% 就隐藏（`crosshair layer-oversize`），算出非有限数整个准星这一帧不画（`crosshair layout-error`）。
 - **bash 里 `$VAR` 后紧跟中文全角字符**（如 `$DIR：`、`$NAME，`）会被当成变量名的一部分，变量展开为空；一律写 `${VAR}`。
 
 ## 测试与验收

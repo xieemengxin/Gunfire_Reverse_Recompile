@@ -147,7 +147,7 @@ static class TimerBar
 
         var r = (float)SkillMath.Remaining01(t0, dur, Time.time);
         fill.sizeDelta = new Vector2(Width * r, Height);
-        label.text = $"{Math.Max(0, dur - (Time.time - t0)):0.0}";
+        UiKit.SetText(label, $"{Math.Max(0, dur - (Time.time - t0)):0.0}", "timerbar");
     }
 }
 

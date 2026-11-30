@@ -23,6 +23,10 @@
 //   progress：圆环按蓄力比例填充，蓄满时闪一下（向外扩散的光圈）并换成 full_color、缓慢脉动。数来自技能的仪表量（ClientGauges，本机预测，不走网络）。
 // 松手后保持（while 项的 until = land / end）：选哪一项由状态机 CrosshairPicker 决定——松开释放时（SkillInput，InitSkill 之前）数定格为松开那一刻的预测
 //   （与 skill gauge-predict at=release 同一份），图层不切换、到顶的颜色 / 脉动照旧；之后由本次施放的节点结束（落地）/ 技能结束 / 打断 / 死亡离开，都是本机事件。
+// 版面（CrosshairLayout，纯计算、loader.tests 按多种分辨率核对）：所有图层锚在中心、尺寸显式给出，不读画布 rect；根节点上一个"闸门" CanvasGroup：
+//   画布还没被 CanvasScaler 定好尺寸（新建的 Canvas 首帧 rect 是 0）、分辨率刚变、或这一帧算出了非有限数时整个准星不画（alpha 0），
+//   定好后核对一遍（日志 crosshair layout：屏幕 / 画布 / 缩放 / 每层的屏幕尺寸、激活、不透明度），非当前状态的图层强制不激活，
+//   任一图层的屏幕尺寸超过屏幕高度的 25% 就隐藏那一层（crosshair layer-oversize）。进形态、分辨率变化、分段重建时各核对一次。
 using System;
 using System.Collections.Generic;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
@@ -58,6 +62,11 @@ static class ModCrosshair
 
     static Canvas canvas;
     static RectTransform root, ring, basis;              // basis：常驻圆环（含中心点 / 命中角标）的容器，换上状态时调它的 alpha
+    static CanvasGroup gate;                             // 根节点的闸门：版面没核对过 / 这一帧算出异常时整个准星 alpha 0
+    static int layoutW = -1, layoutH = -1, builtFrame = -1, waitFrames;   // 版面核对过的屏幕尺寸；最近一次建 / 重建图层的帧（销毁的旧图层这一帧还在，下一帧再核对）
+    static string layoutWhy;                             // 待核对的原因（enter-<形态> / segments / resize）
+    static string anomaly;                               // 这一帧算出的非有限数（整个准星不画）
+    static readonly HashSet<string> oversized = new(StringComparer.Ordinal);    // 因超尺寸隐藏的图层（路径）
     static CanvasGroup baseGroup;
     static readonly List<StateView> views = new();
     static StateView current;
@@ -118,6 +127,7 @@ static class ModCrosshair
         hiddenWhy = null;
         current = null;
         picker.Reset();
+        layoutWhy = "enter-" + row.Id;
         if (builtFor != spec || canvas == null || root == null) Build();
         else ReadColors();
         if (builtFor == spec)
@@ -159,9 +169,19 @@ static class ModCrosshair
             {
                 canvas = UiKit.NewOverlayCanvas("gfmod_crosshair", 2);
                 root = UiKit.NewRect(canvas.transform, "root", new Vector2(10, 10), Vector2.zero);
+                layoutW = layoutH = -1;
+            }
+
+            if (gate == null)
+            {
+                gate = root.gameObject.AddComponent<CanvasGroup>();
+                gate.alpha = 0f;                                  // 版面核对过才打开（首帧画布 0×0 时不画）
+                gate.blocksRaycasts = false;
             }
 
             UiKit.Clear(root);
+            builtFrame = Time.frameCount;
+            oversized.Clear();
             segs.Clear();
             ticks.Clear();
             views.Clear();
@@ -173,12 +193,11 @@ static class ModCrosshair
             var r = (float)spec.Size;
             var t = (float)spec.Thickness;
             var o = (float)spec.Outline;
-            half = r + t / 2 + o + 2;
+            half = (float)CrosshairLayout.RingHalf(spec);
             ringSprite = RingSprite(r - t / 2, r + t / 2, half);
             outlineSprite = o > 0 ? RingSprite(r - t / 2 - o, r + t / 2 + o, half) : null;
-            var rt = Math.Max(1f, t * 0.45f);                 // 进度弧：外段宽度的一半不到，紧贴在外段内侧
-            var rr = r - t / 2 - o - rt / 2 - 1.5f;
-            rechargeSprite = rr - rt / 2 > 1f ? RingSprite(rr - rt / 2, rr + rt / 2, half) : null;
+            var band = CrosshairLayout.RechargeBand(spec);         // 进度弧：外段宽度的一半不到，紧贴在外段内侧
+            rechargeSprite = band != null ? RingSprite((float)band.Value.Inner, (float)band.Value.Outer, half) : null;
             rechargeArc = null;
             ring = UiKit.NewRect(basis, "ring", new Vector2(half * 2, half * 2), Vector2.zero);
             ReadColors();
@@ -186,12 +205,11 @@ static class ModCrosshair
             // 命中角标：四个斜 45° 的短线（原版命中准星的样子），平时透明
             for (var k = 0; k < 4; k++)
             {
-                var ang = 45f + 90f * k;
-                var rad = ang * Math.PI / 180;
-                var dist = Math.Max(5f, r * 0.42f);
-                var pos = new Vector2((float)(Math.Sin(rad) * dist), (float)(Math.Cos(rad) * dist));
-                var back = UiKit.NewImage(basis, "hit_back" + k, null, new Color(0, 0, 0, 0), new Vector2(2.6f + o * 2, 7f + o * 2), pos, -ang);
-                var fore = UiKit.NewImage(basis, "hit" + k, null, new Color(1, 1, 1, 0), new Vector2(2.2f, 6.5f), pos, -ang);
+                var (hx, hy, hr) = CrosshairLayout.Hit(spec, k);
+                var pos = new Vector2((float)hx, (float)hy);
+                var back = UiKit.NewImage(basis, "hit_back" + k, null, new Color(0, 0, 0, 0),
+                                          new Vector2((float)(CrosshairLayout.HitShortBack + o * 2), (float)(CrosshairLayout.HitLongBack + o * 2)), pos, (float)hr);
+                var fore = UiKit.NewImage(basis, "hit" + k, null, new Color(1, 1, 1, 0), new Vector2((float)CrosshairLayout.HitShort, (float)CrosshairLayout.HitLong), pos, (float)hr);
                 ticks.Add(back);
                 ticks.Add(fore);
             }
@@ -199,7 +217,7 @@ static class ModCrosshair
             if (spec.Dot > 0)
             {
                 var d = (float)spec.Dot;
-                var h = d / 2 + o + 1.5f;
+                var h = (float)CrosshairLayout.DotHalf(spec);
                 discSprite = RingSprite(-1, d / 2, h);
                 discOutlineSprite = o > 0 ? RingSprite(-1, d / 2 + o, h) : null;
                 if (discOutlineSprite != null) dotOutline = UiKit.NewImage(basis, "dot_outline", discOutlineSprite, colOutline, new Vector2(h * 2, h * 2), Vector2.zero);
@@ -283,7 +301,7 @@ static class ModCrosshair
         return Sprite.Create(tex, new Rect(0, 0, sx, sy), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect);
     }
 
-    static float Clamp01(float v) => v < 0 ? 0 : v > 1 ? 1 : v;
+    static float Clamp01(float v) => float.IsNaN(v) || v < 0 ? 0 : v > 1 ? 1 : v;      // NaN 当 0：算出异常的数不能变成 NaN 颜色
 
     /// <summary>颜色插值（自己算，不调 Color.Lerp）。</summary>
     static Color Lerp(Color a, Color b, float t)
@@ -344,6 +362,8 @@ static class ModCrosshair
         if (rechargeArc != null) UnityEngine.Object.Destroy(rechargeArc.gameObject);
         rechargeArc = rechargeSprite != null ? Filled(UiKit.NewImage(ring, "recharge", rechargeSprite, colLit, size, Vector2.zero, 0f), 0) : null;
         builtN = n;
+        builtFrame = Time.frameCount;
+        layoutWhy ??= "segments";         // 新的分段图层下一帧核对（尺寸核对过的照常显示，不闪）
     }
 
     static Image Filled(Image img, double spanDeg)
@@ -363,13 +383,13 @@ static class ModCrosshair
         toast = null;
         try
         {
-            var y = -(float)(spec.Size + spec.Thickness / 2 + spec.Outline) - 44f;      // 在倍率箭头的下方
-            toast = UiKit.NewRect(root, "weapon_toast", new Vector2(160, 70), new Vector2(0, y));
+            var y = (float)CrosshairLayout.ToastY(spec);      // 在倍率箭头的下方
+            toast = UiKit.NewRect(root, "weapon_toast", new Vector2((float)CrosshairLayout.ToastW, (float)CrosshairLayout.ToastH), new Vector2(0, y));
             toastGroup = toast.gameObject.AddComponent<CanvasGroup>();
             toastGroup.alpha = 0f;
-            toastIcon = UiKit.NewImage(toast, "icon", null, Color.white, new Vector2(120, 40), new Vector2(0, 8));
+            toastIcon = UiKit.NewImage(toast, "icon", null, Color.white, new Vector2((float)CrosshairLayout.ToastIconW, (float)CrosshairLayout.ToastIconH), new Vector2(0, 8));
             toastIcon.preserveAspect = true;
-            toastName = UiKit.NewTmp(toast, "name", "", 18, new Color(1f, 0.96f, 0.86f, 1f), new Vector2(240, 24), new Vector2(0, -22));
+            toastName = UiKit.NewTmp(toast, "name", "", 18, new Color(1f, 0.96f, 0.86f, 1f), new Vector2((float)CrosshairLayout.ToastNameW, (float)CrosshairLayout.ToastNameH), new Vector2(0, -22));
             toastAt = float.NaN;
         }
         catch (Exception e)
@@ -409,7 +429,7 @@ static class ModCrosshair
 
     // ---- 按技能状态换上的准星 ----
 
-    const float TickX0 = 20f, TickStep = 12f, ArmLen = 10f, ArmThick = 2.6f, ArmAngle = 40f;      // 箭头：最内一个离中心多远、间距、短杠长 / 粗、张角（1080p 像素 / 度）
+    const float ArmLen = (float)CrosshairLayout.ArmLen, ArmThick = (float)CrosshairLayout.ArmThick;      // 箭头的短杠长 / 粗（其余几何在 CrosshairLayout）
 
     static Color ColorOf(string s, Color auto) => s == "auto" ? auto : ParseOr(s, auto);
 
@@ -428,7 +448,8 @@ static class ModCrosshair
 
     static TextMeshProUGUI DigitText(Transform parent, string name, float size, Color color, Vector2 pos)
     {
-        var t = UiKit.NewTmp(parent, name, "", size, color, new Vector2(220, size * 1.4f), pos);
+        var (tw, th) = CrosshairLayout.TextSize(size);
+        var t = UiKit.NewTmp(parent, name, "", size, color, new Vector2((float)tw, (float)th), pos);
         var f = DigitFont();
         if (f != null) t.font = f;
         return t;
@@ -439,7 +460,8 @@ static class ModCrosshair
         var look = st.Look;
         var v = new StateView { St = st, Look = look, Skill = ModSkills.Find(st.Sid) };
         if (look.Value != null && v.Skill != null) v.Skill.Gauges.TryGetValue(look.Value, out v.Gauge);
-        v.Root = UiKit.NewRect(root, "state_" + st.Key.Replace(':', '_'), new Vector2(10, 10), Vector2.zero);
+        v.Root = UiKit.NewRect(root, CrosshairLayout.StateRootName(st.Key), new Vector2(10, 10), Vector2.zero);
+        v.Root.gameObject.SetActive(false);                // 建好时不激活：进入对应状态才激活（SwitchState），版面核对时再强制一遍
         ReadStateColors(v);
         var o = (float)look.Outline;
         if (look.Style == "value")
@@ -448,26 +470,23 @@ static class ModCrosshair
             barGlowSprite ??= SoftRect(ArmLen + 8, ArmThick + 8, (ArmThick + 8) / 2, 4);
             blobSprite ??= SoftRect(84, 34, 17, 16);
             var fs = (float)look.FontSize;
-            var ringR = (float)(spec.Size + spec.Thickness / 2 + spec.Outline);   // 常驻圆环的外沿：数在它上方、箭头在它下方，互不压住
-            var textY = ringR + 4f + fs * 0.5f;
-            var tickY = -(ringR + 9f);
-            v.Glow = UiKit.NewImage(v.Root, "glow", blobSprite, Transparent(v.Lit), new Vector2(84 + fs, 34 + fs * 0.6f), new Vector2(0, textY));
+            var textY = (float)CrosshairLayout.ValueTextY(spec, look);   // 常驻圆环的外沿之上是数、之下是箭头，互不压住
+            var tickY = CrosshairLayout.TickY(spec);
+            var (gw, gh) = CrosshairLayout.GlowSize(fs);
+            v.Glow = UiKit.NewImage(v.Root, "glow", blobSprite, Transparent(v.Lit), new Vector2((float)gw, (float)gh), new Vector2(0, textY));
             v.Shadow = DigitText(v.Root, "shadow", fs, new Color(0, 0, 0, 0.6f), new Vector2(1.5f, textY - 1.5f));
             v.Text = DigitText(v.Root, "value", fs, v.Lit, new Vector2(0, textY));
-            var rad = ArmAngle * Math.PI / 180;
             for (var i = 0; i < look.Ticks; i++)
             for (var side = -1; side <= 1; side += 2)
             {
                 // 箭头 "<"（左边）/ ">"（右边）：两条短杠在尖端相接，尖端朝外
-                var tipX = side * (TickX0 + i * TickStep + ArmLen * (float)Math.Cos(rad) * 0.5f);
                 var imgs = new Image[6];
                 for (var arm = 0; arm < 2; arm++)
                 {
-                    var up = arm == 0 ? 1 : -1;
-                    var half = (ArmLen - ArmThick) / 2f;
-                    var cx = tipX - side * half * (float)Math.Cos(rad);
-                    var cy = tickY + up * half * (float)Math.Sin(rad);
-                    var rot = -side * up * ArmAngle;
+                    var (ax, ay, ar) = CrosshairLayout.Arm(i, side, arm, tickY);
+                    var cx = (float)ax;
+                    var cy = (float)ay;
+                    var rot = (float)ar;
                     imgs[arm] = UiKit.NewImage(v.Root, $"tick{i}_{side}_glow{arm}", barGlowSprite, new Color(0, 0, 0, 0), new Vector2(ArmLen + 8, ArmThick + 8), new Vector2(cx, cy), rot);
                     imgs[2 + arm] = o > 0 ? UiKit.NewImage(v.Root, $"tick{i}_{side}_edge{arm}", barSprite, v.Edge, new Vector2(ArmLen + o * 2, ArmThick + o * 2), new Vector2(cx, cy), rot) : null;
                     imgs[4 + arm] = UiKit.NewImage(v.Root, $"tick{i}_{side}_arm{arm}", barSprite, v.Empty, new Vector2(ArmLen, ArmThick), new Vector2(cx, cy), rot);
@@ -480,7 +499,7 @@ static class ModCrosshair
         {
             var r = (float)look.Size;
             var t = (float)look.Thickness;
-            var h = r + t / 2 + o + 10;
+            var h = (float)CrosshairLayout.ProgressHalf(look);
             var size = new Vector2(h * 2, h * 2);
             if (o > 0) v.Outline = UiKit.NewImage(v.Root, "outline", RingSprite(r - t / 2 - o, r + t / 2 + o, h), v.Edge, size, Vector2.zero);
             var rs = RingSprite(r - t / 2, r + t / 2, h);
@@ -490,13 +509,12 @@ static class ModCrosshair
             if (look.Value != null)
             {
                 var fs = (float)look.FontSize;
-                var y = r + t + fs * 0.5f + 6f;
+                var y = (float)CrosshairLayout.ProgressTextY(look);
                 v.Shadow = DigitText(v.Root, "shadow", fs, new Color(0, 0, 0, 0.6f), new Vector2(1.5f, y - 1.5f));
                 v.Text = DigitText(v.Root, "value", fs, v.Lit, new Vector2(0, y));
             }
         }
 
-        v.Root.gameObject.SetActive(false);
         SkillDiag.Log($"crosshair-state-built-{st.Key}", $"crosshair state built key={st.Key} style={look.Style} value={look.Value ?? "-"}{(look.Value != null && v.Gauge == null ? "(missing)" : "")} " +
                                                           $"ticks={look.Ticks} base={look.Base} color={look.Color} full={look.FullColor}", 20);
         return v;
@@ -601,6 +619,12 @@ static class ModCrosshair
             t = CrosshairModel.Position(view.Look, view.Gauge, ratio, value);
         }
 
+        if (!CrosshairLayout.Finite(t))
+        {
+            anomaly ??= $"state-t(key={view.St.Key})";
+            t = 0;
+        }
+
         view.LastValue = value;
         view.LastInput = input;
         view.LastT = t;
@@ -697,6 +721,7 @@ static class ModCrosshair
         }
 
         if (canvas.gameObject.activeSelf != show) canvas.gameObject.SetActive(show);
+        anomaly = null;
         try
         {
             TickState(Time.time);
@@ -707,6 +732,13 @@ static class ModCrosshair
             if (stateErrors++ < 3) SkillDiag.Error("crosshair state", e);
         }
 
+        try { TickRing(show); }
+        finally { Gate(show); }
+    }
+
+    /// <summary>常驻圆环：充能分段、每段填充、恢复弧、扩散 / 抖动 / 命中 / 空仓反馈（与技能栏同一套数据）。</summary>
+    static void TickRing(bool show)
+    {
         if (skill == null) return;
 
         // 充能：与技能栏同一套数据（格数上限 = SkillInput.MaxCharges 的同一个算法，这里拆开是为了日志里带上同步值）
@@ -785,8 +817,17 @@ static class ModCrosshair
         }
 
         var scale = 1f + (float)(spec.Spread * f.Spread / Math.Max(1.0, spec.Size));
+        var shakeX = (float)f.ShakeX;
+        if (!CrosshairLayout.Finite(scale) || !CrosshairLayout.Finite(shakeX) || !CrosshairLayout.Finite(f.Hit) || !CrosshairLayout.Finite(warn))
+        {
+            anomaly ??= $"ring-fx(scale={scale},shake={shakeX},hit={f.Hit},warn={warn})";
+            scale = 1f;
+            shakeX = 0f;
+            f.Hit = 0;
+        }
+
         ring.localScale = new Vector3(scale, scale, 1f);
-        root.anchoredPosition = new Vector2((float)f.ShakeX, 0f);
+        root.anchoredPosition = new Vector2(shakeX, 0f);
         var hit = spec.Hit ? (float)f.Hit : 0f;
         if (dot != null)
         {
@@ -802,6 +843,129 @@ static class ModCrosshair
             var c = k % 2 == 0 ? colOutline : colHit;
             c.a *= hit;
             ticks[k].color = c;
+        }
+    }
+
+    // ---- 版面：画布就绪、核对、超尺寸兜底 ----
+
+    /// <summary>
+    ///     每帧末尾：该显示、版面核对过（画布已定好尺寸）且这一帧没算出非有限数时打开闸门（根节点 alpha 1），否则整个准星这一帧不画。
+    ///     算出异常时记 crosshair layout-error（哪一项、什么值）。
+    /// </summary>
+    static void Gate(bool show)
+    {
+        if (gate == null) return;
+        var ok = show && LayoutReady();
+        if (anomaly != null)
+        {
+            SkillDiag.Log("crosshair-layout-error-" + anomaly.Split('(')[0], $"crosshair layout-error what={anomaly} mode={specMode?.Id} (whole crosshair hidden this frame)", 10);
+            ok = false;
+        }
+
+        var a = ok ? 1f : 0f;
+        if (gate.alpha != a) gate.alpha = a;
+    }
+
+    /// <summary>
+    ///     版面可以画了吗：核对过当前分辨率、没有待核对的就是；否则等画布被 CanvasScaler 定好尺寸再核对（首帧 0×0 时不画；分辨率刚变时画布还是旧尺寸，与按分辨率算的不一致最多等 3 帧；
+    ///     rect 一直是 0 的等 60 帧后按分辨率算的缩放核对、照常显示——版面不依赖画布 rect，原版准星已经藏了，不能一个准星都没有）。
+    ///     刚建 / 重建了图层的那一帧不核对（Destroy 的旧图层这一帧还在），核对过这个分辨率的照常显示。
+    /// </summary>
+    static bool LayoutReady()
+    {
+        int w = Screen.width, h = Screen.height;
+        var sized = w == layoutW && h == layoutH;
+        if (layoutWhy == null && sized) return true;
+        if (Time.frameCount <= builtFrame) return sized;
+        var crt = canvas.GetComponent<RectTransform>();
+        var r = crt.rect;
+        var sf = canvas.scaleFactor;
+        var (ew, eh) = UiScale.CanvasSize(w, h, UiScale.HudMatch);
+        var ready = CrosshairLayout.Ready(r.width, r.height, sf);
+        var settled = Math.Abs(r.width - ew) <= 2 && Math.Abs(r.height - eh) <= 2;
+        if ((!ready && waitFrames < 60) || (ready && !settled && waitFrames < 3))
+        {
+            waitFrames++;
+            SkillDiag.Log($"crosshair-layout-wait-{w}x{h}", $"crosshair layout-wait screen={w}x{h} canvas={r.width:0}x{r.height:0} expected={ew:0}x{eh:0} scale={sf:0.###} " +
+                                                            "(canvas not sized by CanvasScaler yet, draw next frame)", 5);
+            return ready && sized;       // 画布没定好：不画；这个分辨率核对过、只是有待核对的（分段重建）：照常显示
+        }
+
+        if (!ready)
+        {
+            // 等了 60 帧画布还没定好：版面本来就不依赖画布 rect（锚在中心、尺寸显式），按分辨率算的缩放核对后照常显示——原版准星已经藏了，不能一个准星都没有
+            SkillDiag.Log($"crosshair-layout-wait-timeout-{w}x{h}", $"crosshair layout-wait timeout screen={w}x{h} canvas={r.width:0}x{r.height:0} scale={sf:0.###} (using expected scale)", 3);
+            sf = UiScale.Factor(w, h, UiScale.HudMatch);
+        }
+
+        var why = layoutWhy ?? (layoutW > 0 ? "resize" : "first");
+        Verify(why, r.width, r.height, sf, ew, eh);
+        layoutW = w;
+        layoutH = h;
+        layoutWhy = null;
+        waitFrames = 0;
+        return true;
+    }
+
+    /// <summary>
+    ///     核对一遍版面：非当前状态的图层强制不激活；遍历每个图层，屏幕尺寸（rect × 画布缩放，不含动画缩放）超过屏幕高度的 25% 的隐藏（crosshair layer-oversize），
+    ///     之前因此隐藏、现在放得下的恢复；记一行 crosshair layout（屏幕 / 画布 / 缩放 / 每层尺寸、激活、实际不透明度）。
+    /// </summary>
+    static void Verify(string why, float cw, float ch, float sf, float ew, float eh)
+    {
+        var fixedStates = new List<string>();
+        foreach (var v in views)
+        {
+            var want = CrosshairLayout.StateActive(v.St.Key, current?.St.Key);
+            if (v.Root.gameObject.activeSelf == want) continue;
+            v.Root.gameObject.SetActive(want);
+            fixedStates.Add(v.St.Key);
+        }
+
+        var infos = new List<CrosshairLayerInfo>();
+        var hidden = new List<string>();
+        var budget = 400;
+        Walk(root, "", 1f, true, sf, infos, hidden, 0, ref budget);
+        SkillDiag.Log($"crosshair-layout-{why}-{Screen.width}x{Screen.height}-{hidden.Count}",
+                      $"crosshair layout why={why} mode={specMode?.Id} screen={Screen.width}x{Screen.height} canvas={cw:0}x{ch:0} expected={ew:0}x{eh:0} scale={sf:0.###} " +
+                      $"state={current?.St.Key ?? "base"} oversize={hidden.Count}{(fixedStates.Count > 0 ? " fixed-inactive=[" + string.Join(",", fixedStates) + "]" : "")} " +
+                      $"layers={CrosshairLayout.Summarize(infos)}", 20);
+    }
+
+    static void Walk(Transform t, string path, float alpha, bool active, float sf, List<CrosshairLayerInfo> infos, List<string> hidden, int depth, ref int budget)
+    {
+        for (var i = 0; i < t.childCount && budget > 0; i++, budget--)
+        {
+            var c = t.GetChild(i);
+            var p = path.Length == 0 ? c.name : path + "/" + c.name;
+            var a = alpha;
+            var g = c.GetComponent<CanvasGroup>();
+            if (g != null) a *= g.alpha;
+            var gr = c.GetComponent<Graphic>();
+            if (gr != null)
+            {
+                var rect = gr.rectTransform.rect;
+                double w = rect.width * sf, h = rect.height * sf;
+                var kind = c.GetComponent<TextMeshProUGUI>() != null ? "text" : "image";
+                var extent = CrosshairLayout.Extent(kind, w, h);
+                if (UiOversize.Exceeds(extent, Screen.height))
+                {
+                    if (c.gameObject.activeSelf) c.gameObject.SetActive(false);
+                    oversized.Add(p);
+                    SkillDiag.Log("crosshair-layer-oversize-" + p, $"crosshair layer-oversize path={p} size={w:0}x{h:0}px extent={extent:0}px limit={UiOversize.Limit(Screen.height):0}px " +
+                                                                        $"screen={Screen.width}x{Screen.height} scale={sf:0.###} mode={specMode?.Id} (layer hidden)", 10);
+                    hidden.Add(p);
+                }
+                else if (oversized.Remove(p) && !c.gameObject.activeSelf)
+                {
+                    c.gameObject.SetActive(true);
+                    SkillDiag.Log("crosshair-layer-fits-" + p, $"crosshair layer-oversize cleared path={p} size={w:0}x{h:0}px (layer shown again)", 10);
+                }
+
+                infos.Add(new CrosshairLayerInfo(p, w, h, active && c.gameObject.activeSelf, a * gr.color.a));
+            }
+
+            if (depth < 4) Walk(c, p, a, active && c.gameObject.activeSelf, sf, infos, hidden, depth + 1, ref budget);
         }
     }
 

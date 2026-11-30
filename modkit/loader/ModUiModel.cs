@@ -601,6 +601,7 @@ public static class UiLayout
 public static class UiScale
 {
     public const float Match = 1f;
+    public const float HudMatch = 0.5f;           // 平台 HUD 画布（UiKit.NewOverlayCanvas：技能栏、准星、计时条、横幅…）：宽高各占一半
     public const float Margin = 16f;
 
     public static float Factor(float screenW, float screenH, float match = Match)
@@ -622,6 +623,76 @@ public static class UiScale
     {
         var f = Factor(screenW, screenH, match);
         return (root.X * f, root.Y * f, root.W * root.Scale * f, root.H * root.Scale * f);
+    }
+}
+
+/// <summary>
+///     平台运行时界面的超尺寸兜底（准星图层 crosshair layer-oversize、旧版 Text 的 ui text-oversize）：屏幕上的大小超过屏幕高度的 Fraction 就不画。
+///     平台 HUD 上没有正常该这么大的东西（准星最大的一层在声明允许的上限下，16:9 约为屏幕高度的 18%，21:9 约 21%；loader.tests 按六种分辨率核对）；
+///     超过了就是算错了（画布缩放、字体度量、贴图尺寸），
+///     宁可那一层不显示，也不能盖住半个屏幕。非有限数 / 负数也算超（算出异常）。
+/// </summary>
+public static class UiOversize
+{
+    public const double Fraction = 0.25;
+
+    public static double Limit(double screenH) => screenH * Fraction;
+
+    public static bool Exceeds(double extentPx, double screenH) =>
+        double.IsNaN(extentPx) || double.IsInfinity(extentPx) || extentPx < 0 || (screenH > 0 && extentPx > Limit(screenH));
+}
+
+/// <summary>
+///     旧版 UGUI Text（输入框、平台 HUD 上的少量文字）用哪个字体：只用动态字体（TTF，按字号与画布缩放现场栅格化）；
+///     非动态字体（位图字体：字形是固定像素的贴图）的大小由字体自己的 fontSize 与字形尺寸决定，UGUI Text 按 字号 / font.fontSize 缩放它
+///     （Text.get_pixelsPerUnit 0x183b59e70），游戏里的位图数字字体会被放大成满屏的色块（实机：试玩玩家变身后技能栏的数字 / 按键名 / 资源条标签盖住大半个屏幕）。
+///     以前取 Resources.FindObjectsOfTypeAll&lt;Font&gt;() 的第一个，顺序随加载顺序变、每台机器不一样；现在按固定优先级：动态且含中文 > 动态，同级按名字排序；
+///     一个动态字体都没有时用内置 Arial（UiKit 里取）。
+/// </summary>
+public static class UiFontPick
+{
+    public const char CjkProbe = '中';
+
+    public readonly struct Candidate
+    {
+        public readonly string Name;
+        public readonly bool Dynamic, Cjk;
+        public readonly int FontSize;
+
+        public Candidate(string name, bool dynamic, bool cjk, int fontSize)
+        {
+            Name = name ?? "";
+            Dynamic = dynamic;
+            Cjk = cjk;
+            FontSize = fontSize;
+        }
+    }
+
+    /// <summary>选中的下标；没有动态字体时 -1（调用方用内置 Arial）。与列表的顺序无关（同名同级时取靠前的那个）。</summary>
+    public static int Choose(IReadOnlyList<Candidate> fonts)
+    {
+        var best = -1;
+        for (var i = 0; i < fonts.Count; i++)
+        {
+            var c = fonts[i];
+            if (!c.Dynamic) continue;
+            if (best < 0) { best = i; continue; }
+            var b = fonts[best];
+            if (c.Cjk != b.Cjk) { if (c.Cjk) best = i; continue; }
+            if (string.CompareOrdinal(c.Name, b.Name) < 0) best = i;
+        }
+
+        return best;
+    }
+
+    /// <summary>日志用：被排除的非动态字体（名字(fontSize)）。</summary>
+    public static string Static(IReadOnlyList<Candidate> fonts)
+    {
+        var names = new List<string>();
+        foreach (var c in fonts)
+            if (!c.Dynamic) names.Add($"{c.Name}({c.FontSize})");
+        names.Sort(StringComparer.Ordinal);
+        return "[" + string.Join(",", names) + "]";
     }
 }
 

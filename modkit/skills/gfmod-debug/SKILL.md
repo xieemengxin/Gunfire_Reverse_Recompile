@@ -59,7 +59,8 @@ python3 modkit/skills/gfmod-debug/scripts/grep_diag.py LogOutput.log -k skill -k
 | 主动技能 | `GFDIAG skill …`（`register / table / bind / press / InitSkill / node init / node hit / finish why= / logic … / logic-error`） | [skill_from_scratch.md](../../docs/skill_from_scratch.md)「怎么从日志判断每一步」 |
 | 控制效果 | `GFDIAG launch / knock / stun / move …` | 同上「平台效果」各节 |
 | 移动校验 / 场景边界 | `GFDIAG move reject / stop`（逻辑层拒包、拉回）、`move bounds-skip / bounds-restore / bounds-end / bounds-restore-fail`（受控位移窗口） | 同上「位移被拉回」 |
-| 形态 / 准星 | `GFDIAG mode …`、`GFDIAG crosshair …`（按技能状态切换：`crosshair state enter / full / keep / leave`；松手后保持离开的原因 `why=land|end|halt|dead`） | 同上「形态与按键覆盖」「形态准星」 |
+| 形态 / 准星 | `GFDIAG mode …`、`GFDIAG crosshair …`（按技能状态切换：`crosshair state enter / full / keep / leave`；松手后保持离开的原因 `why=land|end|halt|dead`）；版面：`crosshair layout why=enter-<形态>\|resize\|segments screen= canvas= expected= scale= state= oversize= layers=[名字:宽x高:on\|off:不透明度…]`（进形态、分辨率变化、分段重建各一行）、`crosshair layout-wait`（画布还没定好尺寸，这一帧不画）、`crosshair layer-oversize path= size= limit=`（图层超过屏幕高度 25%，已隐藏）、`crosshair layout-error what=`（算出非有限数，整个准星这一帧不画） | 同上「形态与按键覆盖」「形态准星」 |
+| 平台 HUD 的文字（技能栏 / 资源条 / 计时条 / 轮次提示 / 输入框） | `GFDIAG ui legacy-font picked= from=loaded\|builtin cjk= static=[…]`（旧版 Text 选中的字体；`static=` 是被排除的位图字体）、`GFDIAG ui text-oversize owner= node= reason=oversize\|static-font height= limit=`（字形超过屏幕高度 25% / 不是动态字体，已隐藏）；屏幕上出现大块模糊色块时先看这两条 | [mod_ui.md](../../docs/mod_ui.md)「实现」「诊断」 |
 | 仪表量（两层对照） | 客户端 `GFDIAG skill gauge-predict sid=… at=release 名字=值(输入=…)`；逻辑层 `GFDIAG skill logic gauge-input … height=…`、`skill logic gauge … value=…` | skill_from_scratch.md「仪表量」 |
 | 武器开火 | `GFDIAG fire …`、`GFDIAG wdamage …` | [weapon_fire.md](../../docs/weapon_fire.md)「诊断」 |
 | 武器界面 | `GFDIAG bag-data / bag-page …` | [weapon_ui.md](../../docs/weapon_ui.md) |

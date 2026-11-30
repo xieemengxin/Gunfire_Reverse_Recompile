@@ -133,7 +133,34 @@ static class UiTests
         SpriteKeys();
         ForceClose();
         LogicWatch();
+        LegacyFont();
         return failures;
+    }
+
+    // 旧版 UGUI Text 的字体（UiFontPick）：只用动态字体、固定优先级，与加载顺序无关。
+    // 实机（试玩玩家）：以前取 FindObjectsOfTypeAll<Font>() 的第一个，取到了游戏的位图数字字体，技能栏的冷却数 / 按键名 / 充能数 / 资源条标签被放大成满屏色块。
+    static void LegacyFont()
+    {
+        UiFontPick.Candidate F(string n, bool dyn, bool cjk = false, int size = 0) => new(n, dyn, cjk, size);
+        var loaded = new[] { F("DamageNumber", false, size: 1), F("Arial", true), F("NotoSerifSC-Medium", true, true, 16), F("CritNumber", false, size: 1) };
+        var i = UiFontPick.Choose(loaded);
+        Check("旧版字体：位图（非动态）字体排在第一个也不选；有含中文的动态字体就选它", i == 2, $"i={i}");
+        var names = new System.Collections.Generic.HashSet<string>();
+        foreach (var perm in new[] { new[] { 0, 1, 2, 3 }, new[] { 3, 2, 1, 0 }, new[] { 1, 3, 0, 2 }, new[] { 2, 0, 3, 1 } })
+        {
+            var list = perm.Select(k => loaded[k]).ToArray();
+            names.Add(list[UiFontPick.Choose(list)].Name);
+        }
+
+        Check("旧版字体：与加载顺序无关（每台机器选同一个）", names.Count == 1 && names.Contains("NotoSerifSC-Medium"), string.Join(",", names));
+        var noCjk = new[] { F("Zeta", true), F("Bitmap", false), F("Alpha", true) };
+        Check("旧版字体：都不含中文时按名字取（确定）", noCjk[UiFontPick.Choose(noCjk)].Name == "Alpha");
+        Check("旧版字体：一个动态字体都没有 -> -1（用内置 Arial），绝不退到位图字体", UiFontPick.Choose(new[] { F("DamageNumber", false), F("CritNumber", false) }) == -1 &&
+              UiFontPick.Choose(Array.Empty<UiFontPick.Candidate>()) == -1);
+        Check("旧版字体：日志列出被排除的位图字体", UiFontPick.Static(loaded) == "[CritNumber(1),DamageNumber(1)]", UiFontPick.Static(loaded));
+        Check("旧版字体：探测中文用的字", UiFontPick.CjkProbe == '中');
+        // 字形高度兜底（UiKit.GuardText 用同一个判断）：1440p 上 16 号字正常约 25px；30px 高的位图字形按 字号 / font.fontSize（= 16 / 1）放大后约 640px，远超 25%
+        Check("旧版 Text 兜底：正常字号放得下，按位图字体放大的字形会被隐藏", !UiOversize.Exceeds(16 * 1.15 * 1.333, 1440) && UiOversize.Exceeds(30 * 16 / 1.0 * 1.333, 1440));
     }
 
     // 错图：同名精灵在多个图集里（1001 在 pet / monster / weaponicon），取用与缓存都按"图集路径/名字"（= LoadSubSpriteInAtlas 的参数）

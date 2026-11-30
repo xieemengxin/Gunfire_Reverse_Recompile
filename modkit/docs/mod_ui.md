@@ -174,6 +174,14 @@ ui.close(hero, Pick)
 - 加载器收消息：`LaunchTriggerPatch`（`OCAni.SetTrigger` 前缀）里 `gfmod:ui:` 开头的转给 `ModUi.OnTrigger`；不新增补丁目标。
 - 渲染：全部界面在一个覆盖层 Canvas（`gfmod_ui`，sortingOrder 200，在创意工坊 250 之下），参考分辨率 1920×1080、按高度匹配；每个界面一个与画布一样大、锚在中心且尺寸显式给出的根，其下节点一律锚在父节点左上角，坐标由 `UiLayout.Arrange`（含 `Fit`）算好（y 向下），根控件放不下时 `localScale` 等比缩小（轴心在左上角）。
 - **画布尺寸取 Canvas 自己的 rect，而且等它定好再画**：新建的 Canvas 在 `CanvasScaler` 跑之前 rect 是 0。第一版在同一帧里建 Canvas 并渲染，界面根（拉伸到 0 大小的画布）缩成屏幕中心的一个点，锚在它左上角的窗口于是左上角落在屏幕中心、大半截出屏（实机 2576×1440 截图；HUD 因为晚开、画布已定好而正常）。现在画布没定好时记 `layout-wait` 并下一帧再画；分辨率变化时全部重新排版。按屏幕分辨率算的期望画布尺寸（`UiScale.CanvasSize`）只用来核对（不一致记 `layout-canvas-mismatch`）。
+- **旧版 UGUI `Text` 的字体只用动态字体**（输入框 `InputField` 必须用旧版 Text；平台 HUD 的技能栏 / 资源条 / 计时条 / 轮次提示也是旧版 Text，都经 `UiKit.NewText` → `UiKit.FindFont`）：
+  非动态（位图）字体的字形是固定像素的贴图，`Text.get_pixelsPerUnit`（0x183b59e70）对它返回 `font.fontSize / 字号`（动态字体返回画布的 `scaleFactor`），
+  `Text.GetGenerationSettings`（0x183b58af0）也只给动态字体设字号——字形大小由字体自己的度量决定，不随我们的字号与分辨率走。
+  `FindFont` 以前取 `Resources.FindObjectsOfTypeAll<Font>()` 的第一个（顺序随加载顺序变、每台机器不一样）：试玩玩家的机器上取到了游戏的位图数字字体，
+  变身后技能栏的充能数（青 0.6/0.95/1）、按键名 "Mouse0 / Mouse1" 里的数字（黄 1/0.85/0.4）、冷却数与"拳意 0/100"（白）被放大成盖住大半个屏幕的色块，边缘是放大的像素台阶；
+  形态外只有按键名 "E"（位图数字字体里没有字母）所以看不到。测试机取到的是动态字体，一直没出现。
+  现在按固定优先级选：动态且含中文（`Font.HasCharacter('中')`）> 动态，同级按名字（`UiFontPick`，与加载顺序无关）；一个动态字体都没有用内置 Arial；选到含中文的才缓存。日志 `legacy-font`。
+  兜底：平台改旧版 Text 的内容一律经 `UiKit.SetText` → `GuardText`——不是动态字体、或字形高度（`preferredHeight` × 画布缩放）超过屏幕高度 25%（`UiOversize`）就隐藏这个 Text，记 `text-oversize`。
 - 游戏精灵只经 `DYResourceManager.LoadSubSpriteInAtlas("<图集路径>/<名字>")` 取、按同一个串缓存（`UiSprites.Game` / `UiSpriteKey`，依据见 §4"同名精灵"）；没有图集路径的不取（`sprite-no-atlas`）。mod 图片读文件 `Sprite.Create(…, border)`。
 - 平台自己的界面也一样：创意工坊的底板 / 按钮底（`UIbase` / `btn_common2`）改走 `UiSprites.Default`（Common 图集）；自绘关卡进度条（`LevelBarView`）先用正在画的那块原版面板节点上的精灵，
   取不到按图集取（`icon_begin` 在 PanelLoading 与 PanelWarend 两个图集重名，缺省取加载界面的）。只剩创意工坊面板的配置名 `Workshop.PanelSprite`（缺省 `bg_popup`，不在 `res/atlas` 图集清单里）
@@ -213,6 +221,8 @@ ui.close(hero, Pick)
 | `sprite-no-atlas name=` / `sprite-ambiguous name= loaded=` | 没有图集路径的游戏精灵（不取）/ 按名字找（只有创意工坊面板的配置名）时已加载的同名精灵不止一张（取第一张） |
 | `layout screen=WxH canvas=WxH scale= ui= root=(x,y,w,h) fit= screen_rect=(…)` | 每次排版（每个界面每种分辨率最多 10 条）：根控件的画布矩形、缩小倍数与屏幕像素矩形；同时请求 0.5 秒后截图（标签 `ui-<界面 id>`，要 `shot` 标记） |
 | `layout-wait` / `layout-canvas-mismatch` | 画布还没定好尺寸（下一帧再画）/ 画布尺寸与按分辨率算的不一致（用画布的） |
+| `legacy-font picked= from=loaded\|builtin cjk= candidates= static=[名字(fontSize)…] first=名字(dynamic=…,size=…)` | 旧版 Text（输入框、平台 HUD 的文字）选中的字体；`static=` 是被排除的位图字体；`first=` 是加载顺序里的第一个（旧规则会选它，`dynamic=False` 就是以前满屏色块的那种情况，见 §7）；`cjk=False` 时中文靠系统字体回退 |
+| `text-oversize owner= node= reason=oversize\|static-font\|no-font height= limit= text=` | 旧版 Text 的兜底：字形超过屏幕高度 25% / 字体不是动态字体，这个 Text 已隐藏（`owner`：`skillbar` / `resource-bar` / `timerbar` / `round-notice`） |
 | `buffered obj=` | 本机英雄号还没对上时到的消息（缓存 5 秒后重放） |
 | `msg-bad` / `update-stale` / `open-unknown` | 消息格式坏 / 更新的令牌对不上 / 界面不在任何 client.json |
 

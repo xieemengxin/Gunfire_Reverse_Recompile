@@ -527,6 +527,7 @@ class Rage:
 - Q 组：`PC_Panel_war/lay_skill/lay_grenade/button_grenade`（`WarPanelManager.instance.warPanelInstance.transform.Find`），只关按钮、保留槽位，同排的武器副技能 / 冲刺图标不挪位。
 - 原版没有代码会重新打开它们（面板动画只写 localPosition）；面板每局重建，所以每帧检查一次，不是这个英雄时还原。日志 `GFDIAG mode hud-hide E (hero_skill_1) hero=540`、`hud-hide Q`。
 - mod 技能栏：形态外只显示 E（变身），形态内显示形态的按键技能与资源条（退出键与"只吃掉"的绑定不画）。
+  格子里的按键名 / 冷却数 / 充能数与资源条标签是旧版 UGUI Text：字体只用动态字体（位图字体会被放大成满屏色块，实机出过；mod_ui.md §7），改内容经 `UiKit.SetText`（超过屏幕高度 25% 就隐藏，`GFDIAG ui text-oversize`）。
 
 ## 形态与按键覆盖（`@mode`、`@hero(modes=, keys=)`）
 
@@ -704,6 +705,15 @@ crosshair={"default": {"style": "ring", "skill": 9091, "segments": "charges"},
 鼠标没锁定、俯视镜头（`view="topdown"`）时不显示。画在自己的覆盖层 Canvas（`gfmod_crosshair`，参考分辨率 1920x1080）上：UGUI `Image`（`Filled / Radial360`，从正上方顺时针）+ 运行时生成的圆环 / 圆点贴图（3 倍采样、1 像素抗锯齿）；
 每段三层：描边、底槽、亮段。纯逻辑（解析校验、分段数、每段填充、弧、扩散 / 空仓 / 命中 / 提亮的状态机）在 `loader/CrosshairModel.cs`，`loader.tests` 覆盖；画法与原版隐藏在 `loader/ModCrosshair.cs`。
 
+**版面与兜底**（`CrosshairLayout`，纯计算，`ModCrosshair` 建图层用的就是它的数）：所有图层锚在画布中心、尺寸显式给出（单位是 1920x1080 参考分辨率），不读画布的 rect；
+屏幕上的大小 = 单位 × `UiScale.Factor(屏幕宽, 屏幕高, 0.5)`（HUD 画布宽高各占一半匹配，= √(宽/1920 × 高/1080)）。`loader.tests` 在 1280×720、1920×1080、2560×1440、3440×1440、3840×2160、1280×1024 下断言：
+各层尺寸符合声明（示例圆环外径 2 × (22 + 1) 单位，1440p 上约 61px），示例与参数上限（半径 80、线宽 8、描边 3、字号 96）的每一层都不超过屏幕高度的 25%；
+建好时能看见的只有常驻圆环（分段 / 恢复弧 / 中心点），命中角标、切枪提示（整组 alpha 0）、按状态换上的每一项（根节点不激活）都看不见，进入对应状态才显示，任何时刻只有当前那一项激活；
+反馈与到顶提示按绝对时间算（不按每帧 dt 累加），480 帧与 30 帧在同一时刻给出同一个值，dt 为 0 / 时间倒退 / 卡顿时不出 NaN。
+运行时：准星根节点上有一个"闸门" `CanvasGroup`——画布还没被 `CanvasScaler` 定好尺寸（新建的 Canvas 首帧 rect 是 0）、分辨率刚变（画布还是旧尺寸，最多等 3 帧）时整个准星不画（`crosshair layout-wait`），
+定好后核对一遍：非当前状态的图层强制不激活，遍历每一层按 rect × 画布缩放量屏幕尺寸（不含动画缩放），超过屏幕高度 25% 的隐藏那一层（`crosshair layer-oversize`，之后放得下了再恢复），
+记一行 `crosshair layout`（进形态、分辨率变化、分段重建各一次）；某一帧算出非有限数（扩散缩放、抖动、仪表量位置……）时整个准星这一帧不画（`crosshair layout-error`），颜色插值把 NaN 当 0。
+
 **以后：作者自己的贴图**。`style` 留了扩展位：计划加 `style="texture"`（`ring` 换成 mod 目录里的 PNG：`ring="assets/xhair/ring.png"`、`dot=...`、`segment=...`，按同样的 Radial360 填充与旋转画每一段，
 颜色用贴图原色乘 `color`）。贴图读法同技能图标（`ImageConversion.LoadImage`），校验加在 SDK 的 `_crosshair` 与 `CrosshairModel.Check` 两处。
 
@@ -718,6 +728,9 @@ crosshair={"default": {"style": "ring", "skill": 9091, "segments": "charges"},
 - `crosshair charge sid=9091 left=3/4 next=0.25 per=0.80s was=4/4`：每次可用格数变化；
 - `crosshair visible=false reason=panel|cursor|dead|topdown|vanilla-hide|vanilla-canvas-off|vanilla-canvas-inactive mode=fist` / `visible=true`：显隐变化；
 - `crosshair fire sid=…`、`crosshair empty sid=… feedback=both`、`crosshair hit sid=… src=node0|pellets`；`crosshair off mode=fist why=…`；
+- 版面：`crosshair layout why=enter-fist|resize|segments mode=fist screen=2560x1440 canvas=1920x1080 expected=1920x1080 scale=1.333 state=base oversize=0 layers=[base/ring/fill#×4:69x69:on:1.00, …, state_9082_aim:…, weapon_toast/icon:160x53:on:0.00]`
+  （每层的屏幕像素尺寸、是否激活、实际不透明度；同一层级只差序号的合成一项）；`crosshair layout-wait screen=… canvas=0x0 expected=…`（画布还没定好，这一帧不画）；
+  `crosshair layer-oversize path=… size=…px extent=…px limit=…px`（这一层超过屏幕高度 25%，已隐藏）；`crosshair layout-error what=…`（这一帧算出非有限数，整个准星不画）；
 - 按技能状态切换：`crosshair state built key=9082:aim style=value value=slam_mult ticks=5 base=dim …`（`value=…(missing)` = 那个技能没有这个仪表量）、`crosshair digits font=Art_font SDF|fallback`；
   `crosshair state enter key=9082:aim style=value base=dim mode=fist`、`crosshair state full key=9082:aim style=value t=1.00 value=1.500 input=5.31`（到顶）、
   `crosshair state leave key=9082:aim why=release|other-hold|off last=1.420 input=4.20 t=0.84`（离开时的最后一个数，与 `skill gauge-predict` / 逻辑层 `gauge-input` 对照）；

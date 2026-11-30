@@ -682,6 +682,8 @@ static class SkillBar
                 Text charges = null;
                 if (b.Row != null && (b.Row.Charges > 1 || SkillInput.MaxCharges(b.Row) > 1))
                     charges = UiKit.NewText(root, "charges", b.Row.Charges.ToString(), 16, new Color(0.6f, 0.95f, 1f), new Vector2(Size - 6, 18), new Vector2(0, -Size / 2 + 10), TextAnchor.LowerRight);
+                UiKit.GuardText(key, "skillbar");
+                if (charges != null) UiKit.GuardText(charges, "skillbar");
                 slots.Add(new Slot { B = b, Mask = mask, Count = count, Key = key, Charges = charges, Bar = bar, BarBack = barBack.gameObject });
             }
 
@@ -702,6 +704,7 @@ static class SkillBar
                 fill.anchoredPosition = new Vector2(-width / 2, 0);
                 var name = ModSkills.Text(res.Name, lang) ?? res.Id;
                 var label = UiKit.NewText(root, "label", name, 14, Color.white, new Vector2(width, 18), new Vector2(0, 16), TextAnchor.LowerLeft);
+                UiKit.GuardText(label, "resource-bar");
                 bars.Add(new ResBar { Row = res, Fill = fill, FillImage = fillImg, Label = label, Width = width, Name = name });
             }
 
@@ -750,7 +753,7 @@ static class SkillBar
                 var left = clock.Left(s.B.Row.Cooldown, maxCharges);
                 rem = left > 0 ? 0 : clock.Next(s.B.Row.Cooldown);
                 total = clock.NextTotal(s.B.Row.Cooldown);
-                if (s.Charges != null) s.Charges.text = left.ToString();
+                UiKit.SetText(s.Charges, left.ToString(), "skillbar");
             }
             else
             {
@@ -760,7 +763,7 @@ static class SkillBar
 
             var frac = (float)SkillMath.CooldownFraction(rem, total);
             s.Mask.sizeDelta = new Vector2(Size, Size * frac);
-            s.Count.text = SkillMath.CooldownText(rem);
+            UiKit.SetText(s.Count, SkillMath.CooldownText(rem), "skillbar");
             var charging = s.B.State.Charging;
             if (s.BarBack.activeSelf != charging) s.BarBack.SetActive(charging);
             if (charging) s.Bar.sizeDelta = new Vector2(Size * (float)s.B.State.LastRatio, 6);
@@ -773,7 +776,7 @@ static class SkillBar
             var frac = max > 0 ? Mathf.Clamp01((float)v / max) : 0f;
             b.Fill.sizeDelta = new Vector2(b.Width * frac, 14);
             var full = max > 0 && v >= max;
-            b.Label.text = full ? $"{b.Name}  {v}/{max}  ★ {SkillMath.ReadyText(ClientTables.CurrentLanguageCode())}" : $"{b.Name}  {v}/{max}";
+            UiKit.SetText(b.Label, full ? $"{b.Name}  {v}/{max}  ★ {SkillMath.ReadyText(ClientTables.CurrentLanguageCode())}" : $"{b.Name}  {v}/{max}", "resource-bar");
             if (full != b.WasFull)
             {
                 b.FillImage.color = full ? new Color(1f, 0.85f, 0.2f, 1f) : new Color(0.95f, 0.35f, 0.15f, 0.95f);

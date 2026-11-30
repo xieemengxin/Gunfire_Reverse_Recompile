@@ -160,8 +160,185 @@ static class CrosshairTests
         Check("重置后没有残留反馈", Near(fx.Sample(5.0, "both").Spread, 0) && Near(fx.Pop(2, 5.0), 0) && Near(fx.Sample(4.05, "both").Hit, 0));
 
         States(newRoot);
+        Layout(newRoot);
+        Frames();
         return failures;
     }
+
+    // ---- 版面（CrosshairLayout）：尺寸符合声明、建好时只有常驻圆环可见、非当前状态不显示、画布就绪、超尺寸兜底，多种分辨率 ----
+
+    static readonly (double W, double H)[] Screens = { (1280, 720), (1920, 1080), (2560, 1440), (3440, 1440), (3840, 2160), (1280, 1024) };
+
+    // CanvasScaler.ScaleWithScreenSize（match 0.5）的独立写法：两边比例的几何平均
+    static double HudFactor(double w, double h) => Math.Sqrt(w / 1920.0 * (h / 1080.0));
+
+    const string MaxRing = "{\"style\":\"ring\",\"skill\":9091,\"segments\":12,\"size\":80.0,\"thickness\":8.0,\"gap\":0.0,\"dot\":12.0,\"outline\":3.0,\"spread\":30.0,\"recover\":1.0}";
+    const string MaxValue = "{\"style\":\"value\",\"value\":\"slam_mult\",\"font_size\":96.0,\"ticks\":8,\"outline\":3.0,\"base\":\"dim\"}";
+    const string MaxProg = "{\"style\":\"progress\",\"size\":80.0,\"thickness\":8.0,\"font_size\":96.0,\"value\":\"slam_mult\",\"outline\":3.0,\"base\":\"dim\"}";
+
+    static void Layout(Func<string> newRoot)
+    {
+        var r = ScanStates(newRoot, Both($"\"9082:aim\":{ValueSt},\"9081:charge\":{ProgSt}"));
+        var c = r.Ok ? r.Mods[0].ModeRows[0].Crosshair : null;
+        Check("版面：示例拳师的准星声明解析成功", c != null, r.Error);
+        if (c == null) return;
+        var plan = CrosshairLayout.Plan(c, 4);
+        CrosshairLayer L(string path) => plan.Find(x => x.Path == path);
+
+        // 尺寸符合声明（1080p 单位）
+        Check("版面：常驻圆环外沿 = 半径 + 半个线宽 + 描边，贴图半边长再留 2", Near(CrosshairLayout.RingOuter(c), 22 + 1 + 1) && Near(CrosshairLayout.RingHalf(c), 26) &&
+              Near(L("base/ring").W, 52) && Near(L("base/ring/fill0").W, 52) && Near(L("base/ring/fill3").H, 52) && L("base/ring/fill4") == null);
+        Check("版面：每段三层（描边 / 底槽 / 亮段）+ 恢复弧，4 段", plan.Count(x => x.Path.StartsWith("base/ring/", StringComparison.Ordinal)) == 4 * 3 + 1);
+        Check("版面：中心点直径 3 + 描边 1 + 抗锯齿边", Near(L("base/dot").W, 2 * (1.5 + 1 + 1.5)) && Near(L("base/dot_outline").W, L("base/dot").W));
+        Check("版面：命中角标 2.6x7（+ 描边）/ 2.2x6.5，离中心 max(5, 0.42 × 半径)", Near(L("base/hit_back0").W, 4.6) && Near(L("base/hit_back0").H, 9) && Near(L("base/hit0").W, 2.2) &&
+              Near(CrosshairLayout.HitDist(c), 22 * 0.42) && Near(CrosshairLayout.Hit(c, 0).X, Math.Sin(Math.PI / 4) * 22 * 0.42) && Near(CrosshairLayout.Hit(c, 0).Rot, -45));
+        var sv = c.While.Find(x => x.Key == "9082:aim").Look;
+        Check("版面：value 的数在圆环外沿之上、箭头在之下（字号 34）", Near(CrosshairLayout.ValueTextY(c, sv), 24 + 4 + 17) && Near(CrosshairLayout.TickY(c), -(24 + 9)) &&
+              Near(L("state_9082_aim/value").W, 220) && Near(L("state_9082_aim/value").H, 34 * 1.4) && Near(L("state_9082_aim/glow").W, 84 + 34) && Near(L("state_9082_aim/glow").H, 34 + 34 * 0.6));
+        Check("版面：value 每边 5 个箭头、每个两条短杠 × 三层（发光 / 描边 / 本体）", plan.Count(x => x.Path.StartsWith("state_9082_aim/tick", StringComparison.Ordinal)) == 5 * 2 * 2 * 3 &&
+              Near(L("state_9082_aim/tick0_-1_arm0").W, 10) && Near(L("state_9082_aim/tick0_-1_arm0").H, 2.6) && Near(L("state_9082_aim/tick4_1_glow1").W, 18));
+        var a0 = CrosshairLayout.Arm(0, 1, 0, -33);
+        var a1 = CrosshairLayout.Arm(0, 1, 1, -33);
+        var a4 = CrosshairLayout.Arm(4, -1, 0, -33);
+        Check("版面：箭头两条短杠上下对称、尖朝外，最外一个离中心 20 + 4 × 12 左右", Near(a0.X, a1.X) && Near(a0.Y + a1.Y, -66) && a0.Y > a1.Y && Near(a0.Rot, -40) && Near(a1.Rot, 40) &&
+              a4.X < -(20 + 4 * 12) + 5 && a4.X > -(20 + 4 * 12) - 5 && Near(a4.Rot, 40));
+        var sp = c.While.Find(x => x.Key == "9081:charge").Look;
+        Check("版面：progress 进度环 = 半径 30 + 半个线宽 1.5 + 描边 1 + 光圈余量 10", Near(CrosshairLayout.ProgressHalf(sp), 42.5) && Near(L("state_9081_charge/fill").W, 85) &&
+              Near(L("state_9081_charge/shock").H, 85) && L("state_9081_charge/value") == null);
+        Check("版面：切枪提示在圆环下方 44、160x70（图标 120x40、名字 240x24）", Near(CrosshairLayout.ToastY(c), -(24 + 44)) && Near(L("weapon_toast").W, 160) &&
+              Near(L("weapon_toast/icon").W, 120) && Near(L("weapon_toast/name").H, 24));
+
+        // 建好时只有常驻圆环看得见：命中角标透明、按状态换上的每一项根节点不激活、切枪提示整组透明
+        var visible = plan.Where(x => x.Kind != "group" && CrosshairLayout.InitiallyVisible(plan, x)).Select(x => x.Path).ToList();
+        Check("版面：建好时可见的只有圆环的分段 / 恢复弧 / 中心点", visible.Count > 0 && visible.All(p => p.StartsWith("base/ring/", StringComparison.Ordinal) || p.StartsWith("base/dot", StringComparison.Ordinal)),
+              string.Join(",", visible.Where(p => !p.StartsWith("base/ring/", StringComparison.Ordinal))));
+        Check("版面：value 箭头 / 柔光、progress 环、命中角标、切枪提示建好时都不可见",
+              plan.Where(x => x.State != null || x.Path.StartsWith("base/hit", StringComparison.Ordinal) || x.Path.StartsWith("weapon_toast", StringComparison.Ordinal))
+                  .All(x => !CrosshairLayout.InitiallyVisible(plan, x)) &&
+              !L(CrosshairLayout.StateRootName("9082:aim")).Active && !L("state_9081_charge").Active && Near(L("weapon_toast").Alpha, 0) && Near(L("state_9082_aim/glow").Alpha, 0) &&
+              Near(L("state_9081_charge/shock").Alpha, 0));
+
+        // 非当前状态的图层不显示：按状态机此刻的那一项，只有它激活
+        var picker = new CrosshairPicker();
+        string[] Roots() => c.While.Where(st => CrosshairLayout.StateActive(st.Key, picker.Current?.Key)).Select(st => st.Key).ToArray();
+        var none = Roots().Length == 0;
+        picker.Frame(c, 9082, "aim", false);
+        var onlyAim = Roots().SequenceEqual(new[] { "9082:aim" });
+        picker.Frame(c, null, null, false);
+        var noneAgain = Roots().Length == 0;
+        picker.Frame(c, 9081, "charge", false);
+        var onlyCharge = Roots().SequenceEqual(new[] { "9081:charge" });
+        Check("版面：平时没有按状态换上的图层激活；按住砸地只有 value、松开回常驻、按住崩拳只有 progress", none && onlyAim && noneAgain && onlyCharge);
+        Check("版面：StateActive 只认当前那一项（常驻时都不激活）", !CrosshairLayout.StateActive("9082:aim", null) && CrosshairLayout.StateActive("9082:aim", "9082:aim") &&
+              !CrosshairLayout.StateActive("9081:charge", "9082:aim") && !CrosshairLayout.StateActive(null, null));
+
+        // 多种分辨率：屏幕尺寸 = 单位 × 画布缩放；每层都远小于屏幕高度的 25%；圆环直径符合声明
+        var rm = ScanStates(newRoot, "{\"default\":" + MaxRing + ",\"while\":{\"9082:aim\":" + MaxValue + ",\"9081:charge\":" + MaxProg.Replace(",\"value\":\"slam_mult\"", "") + "}}");
+        var cm = rm.Ok ? rm.Mods[0].ModeRows[0].Crosshair : null;
+        Check("版面：参数上限的声明解析成功（半径 80、线宽 8、描边 3、字号 96、12 段、8 个箭头）", cm != null, rm.Error);
+        foreach (var (sw, sh) in Screens)
+        {
+            var f = HudFactor(sw, sh);
+            Check($"版面 {sw}x{sh}：画布缩放 = CanvasScaler（宽高各半匹配）", Near(UiScale.Factor((float)sw, (float)sh, UiScale.HudMatch), f, 1e-4) &&
+                  Near(CrosshairLayout.ScreenPx(100, sw, sh), 100 * f, 1e-3));
+            var ringPx = CrosshairLayout.ScreenPx(2 * (c.Size + c.Thickness / 2), sw, sh);
+            Check($"版面 {sw}x{sh}：常驻圆环的外径 = 2 × (22 + 1) 单位 × 缩放（{ringPx:0.0}px，不到屏幕高度的 6%）", Near(ringPx, 46 * f, 1e-3) && ringPx < sh * 0.06);
+            foreach (var (name, sc) in new[] { ("示例", c), ("参数上限", cm) })
+            {
+                if (sc == null) continue;
+                var worst = CrosshairLayout.Plan(sc, sc.Segments > 0 ? sc.Segments : 4).Where(x => x.Kind != "group")
+                    .Select(x => (x.Path, Px: CrosshairLayout.Extent(x.Kind, CrosshairLayout.ScreenPx(x.W, sw, sh), CrosshairLayout.ScreenPx(x.H, sw, sh))))
+                    .OrderByDescending(x => x.Px).First();
+                Check($"版面 {sw}x{sh}：{name}的每一层都不超过屏幕高度的 25%（最大 {worst.Path} {worst.Px:0}px / 上限 {UiOversize.Limit(sh):0}px）",
+                      !UiOversize.Exceeds(worst.Px, sh), $"{worst.Path}={worst.Px:0}px");
+            }
+        }
+
+        // 画布就绪：新建的 Canvas 在 CanvasScaler 跑之前 rect 是 0 -> 不画、等下一帧
+        Check("版面：画布 0x0 / 只有一边 / 缩放为 0 或 NaN 时不画", !CrosshairLayout.Ready(0, 0, 1) && !CrosshairLayout.Ready(1, 1080, 1) && !CrosshairLayout.Ready(1920, 1080, 0) &&
+              !CrosshairLayout.Ready(1920, 1080, double.NaN) && !CrosshairLayout.Ready(double.NaN, 1080, 1) && !CrosshairLayout.Ready(double.PositiveInfinity, 1080, 1));
+        Check("版面：画布定好尺寸后可以画", CrosshairLayout.Ready(1920, 1080, 1) && CrosshairLayout.Ready(1717.3, 965.9, 0.745));
+
+        // 超尺寸兜底：屏幕高度的 25%；非有限数 / 负数算超
+        Check("超尺寸：恰好 25% 不算超、多一点算超；NaN / 无穷 / 负数都算超", !UiOversize.Exceeds(270, 1080) && UiOversize.Exceeds(270.5, 1080) && UiOversize.Exceeds(double.NaN, 1080) &&
+              UiOversize.Exceeds(double.PositiveInfinity, 1080) && UiOversize.Exceeds(-1, 1080) && !UiOversize.Exceeds(0, 1080) && Near(UiOversize.Limit(1440), 360));
+        Check("超尺寸：图片按长边、文字按高度（文本框的宽是排版框）", Near(CrosshairLayout.Extent("image", 400, 50), 400) && Near(CrosshairLayout.Extent("text", 400, 50), 50));
+        // 截图里的色块：一个按屏幕高度量的东西（如 700px 高的字形 / 图层）在 1440p 上一定会被拦下
+        Check("超尺寸：满屏大小的图层（1440p 上 700px）会被隐藏", UiOversize.Exceeds(700, 1440) && UiOversize.Exceeds(CrosshairLayout.Extent("text", 220, 700), 1440));
+
+        // 日志里的图层清单
+        var infos = new List<CrosshairLayerInfo>
+        {
+            new("base/ring/fill0", 34.6, 34.6, true, 1), new("base/ring/fill1", 34.6, 34.6, true, 1), new("base/dot", 5.3, 5.3, true, 0.9),
+            new("state_9082_aim/tick0_-1_arm0", 6.7, 1.7, false, 0.22), new("state_9082_aim/tick1_1_arm1", 6.7, 1.7, false, 0.22),
+            new("state_9082_aim/value", 146.7, 31.7, false, 1), new("weapon_toast/icon", 80, 26.7, true, 0),
+        };
+        var sum = CrosshairLayout.Summarize(infos);
+        Check("日志：同一层级只差序号的合成一项（个数 / 最大尺寸 / 激活 / 最大不透明度），其余逐项",
+              sum == "[base/ring/fill#×2:35x35:on:1.00, base/dot:5x5:on:0.90, state_9082_aim/tick#_#_arm#×2:7x2:off:0.22, state_9082_aim/value:147x32:off:1.00, weapon_toast/icon:80x27:on:0.00]", sum);
+        Check("日志：部分激活记 mixed(k/n)、非有限尺寸记成无穷", CrosshairLayout.Summarize(new[] { new CrosshairLayerInfo("a/b0", 1, 1, true, 1), new CrosshairLayerInfo("a/b1", double.NaN, 1, false, 1) })
+                                                          .Contains("a/b#×2:infx1:mixed(1/2):1.00"));
+    }
+
+    // ---- 高帧率 / 低帧率：反馈与到顶提示都按绝对时间算（不按每帧 dt 累加），480 帧与 30 帧在同一时刻给出同一个值，dt 为 0 / 倒退 / 卡顿时不出 NaN、不越界 ----
+
+    static void Frames()
+    {
+        foreach (var fps in new[] { 480.0, 30.0 })
+        {
+            var fx = new CrosshairFx { Recover = 0.16 };
+            var cue = new CrosshairCue();
+            var maxKick = 0.0;
+            var rose = 0;
+            var ok = true;
+            var dt = 1.0 / fps;
+            for (var k = 0; k <= (int)(2.0 * fps); k++)
+            {
+                var now = 10.0 + k * dt;
+                if (k == (int)(0.1 * fps) || k == (int)(0.15 * fps)) fx.Fire(now);         // 两发连射
+                if (k == (int)(0.5 * fps)) fx.Hit(now);
+                if (k == (int)(0.6 * fps)) fx.Empty(now);
+                var f = fx.Sample(now, "both");
+                maxKick = Math.Max(maxKick, f.Spread);
+                ok &= Finite(f.Spread) && Finite(f.ShakeX) && Finite(f.Hit) && Finite(f.Warn) && f.Spread >= 0 && f.Spread <= CrosshairFx.MaxKick && f.Hit >= 0 && f.Hit <= 1 &&
+                      Math.Abs(f.ShakeX) <= CrosshairFx.ShakeAmp && f.Warn >= 0 && f.Warn <= 1;
+                var t = Math.Min(1, (now - 10.0) / 0.8);             // 0.8 秒蓄满
+                var s = cue.Sample(t, now);
+                if (s.Rose) rose++;
+                ok &= Finite(s.Flash) && Finite(s.Pulse) && s.Flash >= 0 && s.Flash <= 1 && s.Pulse >= 0 && s.Pulse <= 1;
+                ok &= Finite(CrosshairModel.ToastAlpha(now - 10.2)) && CrosshairModel.ToastAlpha(now - 10.2) <= 1;
+            }
+
+            Check($"帧率 {fps:0}：反馈量 / 到顶提示 / 切枪提示始终有限且在范围内", ok);
+            Check($"帧率 {fps:0}：连射叠加不超过上限、到顶只闪一次", maxKick > 1 && maxKick <= CrosshairFx.MaxKick + 1e-9 && rose == 1, $"maxKick={maxKick} rose={rose}");
+        }
+
+        // 同一时刻的值与帧率无关（时间点取两种帧率共有的 1/30 秒网格）
+        var a = new CrosshairFx { Recover = 0.16 };
+        var b = new CrosshairFx { Recover = 0.16 };
+        a.Fire(1.0);
+        b.Fire(1.0);
+        var same = true;
+        for (var k = 0; k < 16 * 30; k++)                       // a 每 1/480 秒采样一次（采样不改状态），b 每 1/30 秒一次
+        {
+            var now = 1.0 + k / 480.0;
+            var va = a.Sample(now, "both");
+            if (k % 16 != 0) continue;
+            var vb = b.Sample(now, "both");
+            same &= Near(va.Spread, vb.Spread) && Near(va.ShakeX, vb.ShakeX) && Near(va.Hit, vb.Hit);
+        }
+
+        Check("帧率：480 帧与 30 帧在同一时刻的扩散 / 抖动 / 命中闪光相同", same);
+        Check("帧率：扩散在 recover 秒内收回到 0（不论采样多密）", Near(a.KickNow(1.16), 0) && Near(a.KickNow(1.0), 1) && a.KickNow(1.08) > 0 && a.KickNow(1.08) < 1);
+        var c = new CrosshairFx { Recover = 0.16 };
+        c.Fire(5.0);
+        Check("帧率：dt = 0（同一时刻采样两次）/ 时间倒退 / 卡顿 3 秒都不出 NaN、不越界",
+              Near(c.Sample(5.0, "both").Spread, c.Sample(5.0, "both").Spread) && Finite(c.Sample(4.0, "both").Spread) && c.Sample(4.0, "both").Spread <= CrosshairFx.MaxKick &&
+              Near(c.Sample(8.0, "both").Spread, 0) && Finite(new CrosshairCue().Sample(1, 3.0).Flash) && Finite(CrosshairModel.ToastAlpha(-1)) && Near(CrosshairModel.ToastAlpha(double.NaN), 0));
+        Check("帧率：箭头点亮对 NaN 的位置给 0（不画出 NaN 颜色）", CrosshairModel.TickFills(5, double.NaN).All(x => Near(x, 0)) && CrosshairModel.TickFills(5, 1).All(x => Near(x, 1)));
+    }
+
+    static bool Finite(double v) => !double.IsNaN(v) && !double.IsInfinity(v);
 
     // ---- 按技能状态切换：{"default": 常驻圆环, "while": {"<SID>:aim" | "<SID>:charge": value / progress}} ----
 

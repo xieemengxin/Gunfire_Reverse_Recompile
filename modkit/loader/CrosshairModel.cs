@@ -433,7 +433,273 @@ public static class CrosshairModel
     public static bool HasShake(string empty) => empty == "shake" || empty == "both";
     public static bool HasFlash(string empty) => empty == "flash" || empty == "both";
 
-    static double Clamp01(double v) => v < 0 ? 0 : v > 1 ? 1 : v;
+    /// <summary>夹到 0..1；NaN 当 0（算出异常的数不能变成 NaN 颜色 / 填充）。</summary>
+    internal static double Clamp01(double v) => double.IsNaN(v) || v < 0 ? 0 : v > 1 ? 1 : v;
+}
+
+/// <summary>准星的一个图层（<see cref="CrosshairLayout.Plan" /> 给出）：路径（相对准星根，"/" 分隔）、种类、尺寸（1920x1080 参考分辨率的单位）、建好时是否激活、建好时的不透明度、所属的按状态换上的项（null = 常驻 / 切枪提示）。</summary>
+public sealed class CrosshairLayer
+{
+    public string Path, Kind;           // Kind：group（只有 RectTransform / CanvasGroup）/ image / text
+    public double W, H;
+    public bool Active = true;
+    public double Alpha = 1;
+    public string State;
+}
+
+/// <summary>运行时量到的一个图层（ModCrosshair 每次排版核对时遍历出来，日志 crosshair layout 的 layers=[…]）：屏幕像素尺寸、是否激活、实际不透明度（含上层 CanvasGroup）。</summary>
+public readonly struct CrosshairLayerInfo
+{
+    public readonly string Path;
+    public readonly double W, H, Alpha;
+    public readonly bool Active;
+
+    public CrosshairLayerInfo(string path, double w, double h, bool active, double alpha)
+    {
+        Path = path;
+        W = w;
+        H = h;
+        Active = active;
+        Alpha = alpha;
+    }
+}
+
+/// <summary>
+///     形态准星的版面（纯计算，ModCrosshair 建图层时用的就是这里的数；loader.tests 按多种分辨率核对）：
+///     准星画在自己的覆盖层 Canvas（UiKit.NewOverlayCanvas：参考 1920x1080、宽高各占一半匹配 UiScale.HudMatch）上，所有图层锚在中心、尺寸显式给出，
+///     不读画布的 rect（新建的 Canvas 在 CanvasScaler 跑之前 rect 是 0），屏幕上的大小 = 单位 × UiScale.Factor(屏幕宽, 屏幕高, HudMatch)。
+///     另有：画布就绪判断（首帧 0×0 时不画、等下一帧）、图层超尺寸判断（屏幕高度的 25%）、日志里图层清单的汇总。
+/// </summary>
+public static class CrosshairLayout
+{
+    public const double OversizeFraction = UiOversize.Fraction;
+    public const double TickX0 = 20, TickStep = 12, ArmLen = 10, ArmThick = 2.6, ArmAngle = 40;     // 箭头：最内一个离中心多远、间距、短杠长 / 粗、张角（单位 / 度）
+    public const double ToastW = 160, ToastH = 70, ToastIconW = 120, ToastIconH = 40, ToastNameW = 240, ToastNameH = 24, ToastGap = 44;
+    public const double TextW = 220, TextLine = 1.4;            // 数字的文本框：宽、高 = 字号 × TextLine
+    public const double HitLongBack = 7, HitShortBack = 2.6, HitLong = 6.5, HitShort = 2.2;
+
+    /// <summary>常驻圆环的外沿（圆环半径 + 半个线宽 + 描边）：数在它上方、箭头 / 切枪提示在它下方。</summary>
+    public static double RingOuter(CrosshairSpec s) => s.Size + s.Thickness / 2 + s.Outline;
+
+    /// <summary>常驻圆环贴图的半边长（外沿再留 2 个单位的抗锯齿边）：每段的描边 / 底槽 / 亮段、恢复弧都是这个大小的正方形。</summary>
+    public static double RingHalf(CrosshairSpec s) => RingOuter(s) + 2;
+
+    /// <summary>中心点贴图的半边长（直径的一半 + 描边 + 1.5）。</summary>
+    public static double DotHalf(CrosshairSpec s) => s.Dot / 2 + s.Outline + 1.5;
+
+    /// <summary>恢复进度弧（外圈内侧一条更细的弧）的内外半径；放不下（圆环太小）时 null。</summary>
+    public static (double Inner, double Outer)? RechargeBand(CrosshairSpec s)
+    {
+        var rt = Math.Max(1, s.Thickness * 0.45);
+        var rr = s.Size - s.Thickness / 2 - s.Outline - rt / 2 - 1.5;
+        return rr - rt / 2 > 1 ? (rr - rt / 2, rr + rt / 2) : null;
+    }
+
+    /// <summary>四个命中角标离中心的距离。</summary>
+    public static double HitDist(CrosshairSpec s) => Math.Max(5, s.Size * 0.42);
+
+    /// <summary>第 k 个命中角标（斜 45° 的短线）的位置与旋转（度）。</summary>
+    public static (double X, double Y, double Rot) Hit(CrosshairSpec s, int k)
+    {
+        var ang = 45 + 90 * k;
+        var rad = ang * Math.PI / 180;
+        var d = HitDist(s);
+        return (Math.Sin(rad) * d, Math.Cos(rad) * d, -ang);
+    }
+
+    /// <summary>progress 样式的进度环贴图半边长（比常驻圆环大一圈；留 10 个单位给蓄满时的光圈）。</summary>
+    public static double ProgressHalf(CrosshairSpec look) => look.Size + look.Thickness / 2 + look.Outline + 10;
+
+    /// <summary>value 样式：数的中心高度（常驻圆环外沿之上）。</summary>
+    public static double ValueTextY(CrosshairSpec ring, CrosshairSpec look) => RingOuter(ring) + 4 + look.FontSize * 0.5;
+
+    /// <summary>progress 样式：环上方的数的中心高度。</summary>
+    public static double ProgressTextY(CrosshairSpec look) => look.Size + look.Thickness + look.FontSize * 0.5 + 6;
+
+    /// <summary>value 样式：箭头一行的中心高度（常驻圆环外沿之下）。</summary>
+    public static double TickY(CrosshairSpec ring) => -(RingOuter(ring) + 9);
+
+    /// <summary>数背后那块柔光的大小。</summary>
+    public static (double W, double H) GlowSize(double fontSize) => (84 + fontSize, 34 + fontSize * 0.6);
+
+    /// <summary>数的文本框大小。</summary>
+    public static (double W, double H) TextSize(double fontSize) => (TextW, fontSize * TextLine);
+
+    /// <summary>
+    ///     第 i 个箭头（由内向外）在 side 边（-1 左、1 右）的第 arm 条短杠（0 上、1 下）的中心与旋转：两条短杠在尖端相接、尖朝外（左边 "&lt;"、右边 "&gt;"）。
+    /// </summary>
+    public static (double X, double Y, double Rot) Arm(int i, int side, int arm, double tickY)
+    {
+        var rad = ArmAngle * Math.PI / 180;
+        var tipX = side * (TickX0 + i * TickStep + ArmLen * Math.Cos(rad) * 0.5);
+        var up = arm == 0 ? 1 : -1;
+        var half = (ArmLen - ArmThick) / 2;
+        return (tipX - side * half * Math.Cos(rad), tickY + up * half * Math.Sin(rad), -side * up * ArmAngle);
+    }
+
+    /// <summary>切枪提示的中心高度（倍率箭头的下方）。</summary>
+    public static double ToastY(CrosshairSpec ring) => -RingOuter(ring) - ToastGap;
+
+    /// <summary>按技能状态换上的那一项的根节点名（"state_9082_aim"）。</summary>
+    public static string StateRootName(string key) => "state_" + (key ?? "").Replace(':', '_');
+
+    /// <summary>
+    ///     建好时的全部图层（ModCrosshair.Build 建出来的就是这些：名字、尺寸、激活与不透明度一一对应）。segments：常驻圆环此刻分几段。
+    ///     建好时能看见的只有常驻圆环（描边 / 底槽 / 亮段、恢复弧、中心点）；命中角标、按状态换上的每一项（根节点不激活）、切枪提示（整组不透明度 0）一律看不见，
+    ///     直到进入对应状态。
+    /// </summary>
+    public static List<CrosshairLayer> Plan(CrosshairSpec spec, int segments)
+    {
+        var L = new List<CrosshairLayer>();
+        void Add(string path, string kind, double w, double h, bool active = true, double alpha = 1, string state = null) =>
+            L.Add(new CrosshairLayer { Path = path, Kind = kind, W = w, H = h, Active = active, Alpha = alpha, State = state });
+
+        var half = RingHalf(spec);
+        Add("base", "group", 10, 10);
+        Add("base/ring", "group", half * 2, half * 2);
+        for (var i = 0; i < Math.Max(0, segments); i++)
+        {
+            if (spec.Outline > 0) Add($"base/ring/outline{i}", "image", half * 2, half * 2);
+            Add($"base/ring/track{i}", "image", half * 2, half * 2);
+            Add($"base/ring/fill{i}", "image", half * 2, half * 2);
+        }
+
+        if (segments > 0 && RechargeBand(spec) != null) Add("base/ring/recharge", "image", half * 2, half * 2);
+        for (var k = 0; k < 4; k++)
+        {
+            Add($"base/hit_back{k}", "image", HitShortBack + spec.Outline * 2, HitLongBack + spec.Outline * 2, alpha: 0);
+            Add($"base/hit{k}", "image", HitShort, HitLong, alpha: 0);
+        }
+
+        if (spec.Dot > 0)
+        {
+            var dh = DotHalf(spec);
+            if (spec.Outline > 0) Add("base/dot_outline", "image", dh * 2, dh * 2);
+            Add("base/dot", "image", dh * 2, dh * 2);
+        }
+
+        foreach (var st in spec.While)
+        {
+            var look = st.Look;
+            var root = StateRootName(st.Key);
+            Add(root, "group", 10, 10, active: false, state: st.Key);
+            if (look.Style == "value")
+            {
+                var (gw, gh) = GlowSize(look.FontSize);
+                var (tw, th) = TextSize(look.FontSize);
+                Add(root + "/glow", "image", gw, gh, alpha: 0, state: st.Key);
+                Add(root + "/shadow", "text", tw, th, state: st.Key);
+                Add(root + "/value", "text", tw, th, state: st.Key);
+                for (var i = 0; i < look.Ticks; i++)
+                for (var side = -1; side <= 1; side += 2)
+                for (var arm = 0; arm < 2; arm++)
+                {
+                    Add($"{root}/tick{i}_{side}_glow{arm}", "image", ArmLen + 8, ArmThick + 8, alpha: 0, state: st.Key);
+                    if (look.Outline > 0) Add($"{root}/tick{i}_{side}_edge{arm}", "image", ArmLen + look.Outline * 2, ArmThick + look.Outline * 2, state: st.Key);
+                    Add($"{root}/tick{i}_{side}_arm{arm}", "image", ArmLen, ArmThick, state: st.Key);
+                }
+            }
+            else
+            {
+                var h = ProgressHalf(look);
+                if (look.Outline > 0) Add(root + "/outline", "image", h * 2, h * 2, state: st.Key);
+                Add(root + "/track", "image", h * 2, h * 2, state: st.Key);
+                Add(root + "/fill", "image", h * 2, h * 2, state: st.Key);
+                Add(root + "/shock", "image", h * 2, h * 2, alpha: 0, state: st.Key);
+                if (look.Value != null)
+                {
+                    var (tw, th) = TextSize(look.FontSize);
+                    Add(root + "/shadow", "text", tw, th, state: st.Key);
+                    Add(root + "/value", "text", tw, th, state: st.Key);
+                }
+            }
+        }
+
+        Add("weapon_toast", "group", ToastW, ToastH, alpha: 0);
+        Add("weapon_toast/icon", "image", ToastIconW, ToastIconH);
+        Add("weapon_toast/name", "text", ToastNameW, ToastNameH);
+        return L;
+    }
+
+    /// <summary>建好时这一层看不看得见：自己与所有上层都激活、自己与上层（组）的不透明度都大于 0。</summary>
+    public static bool InitiallyVisible(List<CrosshairLayer> plan, CrosshairLayer layer)
+    {
+        for (var p = layer.Path; p != null; p = Parent(p))
+        {
+            var l = plan.Find(x => x.Path == p);
+            if (l == null) continue;
+            if (!l.Active || l.Alpha <= 0) return false;
+        }
+
+        return true;
+    }
+
+    static string Parent(string path)
+    {
+        var i = path.LastIndexOf('/');
+        return i < 0 ? null : path.Substring(0, i);
+    }
+
+    /// <summary>按状态换上的那一项此刻该不该激活：只有当前那一项（current = 当前项的键，null = 常驻圆环）。</summary>
+    public static bool StateActive(string stateKey, string currentKey) => stateKey != null && stateKey == currentKey;
+
+    /// <summary>屏幕上的像素尺寸 = 单位 × 画布缩放（UiScale.Factor，HUD 画布宽高各占一半匹配）。</summary>
+    public static double ScreenPx(double units, double screenW, double screenH) => units * UiScale.Factor((float)screenW, (float)screenH, UiScale.HudMatch);
+
+    /// <summary>超尺寸判断用的那一边：图片取较长边（旋转的短杠、圆环），文字取高度（文本框的宽是排版用的框，不是字形）。</summary>
+    public static double Extent(string kind, double w, double h) => kind == "text" ? h : Math.Max(w, h);
+
+    /// <summary>画布可以用来画了：尺寸已由 CanvasScaler 定好（两边都 ≥ 2）、缩放是有限正数。否则这一帧不画、等下一帧（日志 crosshair layout-wait）。</summary>
+    public static bool Ready(double canvasW, double canvasH, double scale) =>
+        Finite(canvasW) && Finite(canvasH) && Finite(scale) && canvasW >= 2 && canvasH >= 2 && scale > 0;
+
+    public static bool Finite(double v) => !double.IsNaN(v) && !double.IsInfinity(v);
+
+    /// <summary>
+    ///     日志里的图层清单：每项 "路径:宽x高:on|off:不透明度"（屏幕像素）；同一层级下只差序号的（每段的 fill0 / fill1…、箭头的 tick0_-1_arm0…）合成一项
+    ///     "路径×个数:最大宽x最大高:on|off|mixed(k/n):最大不透明度"，顶层节点（base / state_… / weapon_toast）不合并。
+    /// </summary>
+    public static string Summarize(IEnumerable<CrosshairLayerInfo> layers)
+    {
+        var groups = new List<(string Key, List<CrosshairLayerInfo> Items)>();
+        foreach (var l in layers)
+        {
+            var key = GroupKey(l.Path);
+            var g = groups.FindIndex(x => x.Key == key);
+            if (g < 0) groups.Add((key, new List<CrosshairLayerInfo> { l }));
+            else groups[g].Items.Add(l);
+        }
+
+        var parts = new List<string>();
+        foreach (var (key, items) in groups)
+        {
+            double w = 0, h = 0, a = 0;
+            var on = 0;
+            foreach (var x in items)
+            {
+                w = Math.Max(w, Finite(x.W) ? x.W : double.PositiveInfinity);
+                h = Math.Max(h, Finite(x.H) ? x.H : double.PositiveInfinity);
+                a = Math.Max(a, Finite(x.Alpha) ? x.Alpha : 0);
+                if (x.Active) on++;
+            }
+
+            var act = on == items.Count ? "on" : on == 0 ? "off" : $"mixed({on}/{items.Count})";
+            var name = items.Count == 1 ? items[0].Path : $"{key}×{items.Count}";
+            parts.Add($"{name}:{Px(w)}x{Px(h)}:{act}:{a.ToString("0.00", CultureInfo.InvariantCulture)}");
+        }
+
+        return "[" + string.Join(", ", parts) + "]";
+    }
+
+    static string Px(double v) => Finite(v) ? v.ToString("0", CultureInfo.InvariantCulture) : "inf";
+
+    static readonly System.Text.RegularExpressions.Regex Digits = new(@"-?\d+");
+
+    static string GroupKey(string path)
+    {
+        var i = path.LastIndexOf('/');
+        return i < 0 ? path : path.Substring(0, i + 1) + Digits.Replace(path.Substring(i + 1), "#");
+    }
 }
 
 /// <summary>一帧的反馈量：扩散（0..约 1.6，乘 spread 像素）、左右抖动（像素）、警示色（0..1）、命中闪光（0..1）。</summary>

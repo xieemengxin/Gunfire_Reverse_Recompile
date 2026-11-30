@@ -82,16 +82,113 @@ public static class UiKit
         return first;
     }
 
-    /// <summary>游戏里已加载的字体（Text 用的 Font，不是 TMP 字体）；没有就用内置 Arial。</summary>
+    /// <summary>
+    ///     旧版 UGUI Text 用的字体（不是 TMP 字体）：只取动态字体，按固定优先级（含中文的优先，同级按名字），一个都没有用内置 Arial（UiFontPick 的说明）。
+    ///     非动态（位图）字体绝不给 Text 用：它不按字号与画布缩放栅格化，游戏的位图数字字体会被放大成满屏色块（实机出过）。
+    ///     选中含中文的才缓存；没有含中文的（游戏字体还没加载）下次再找。日志 GFDIAG ui legacy-font。
+    /// </summary>
     public static Font FindFont()
     {
         if (font != null) return font;
+        var fonts = new List<Font>();
+        var cands = new List<UiFontPick.Candidate>();
         foreach (var f in Resources.FindObjectsOfTypeAll<Font>())
-            if (f != null) { font = f; return font; }
+        {
+            if (f == null) continue;
+            bool dyn = false, cjk = false;
+            var size = 0;
+            try
+            {
+                dyn = f.dynamic;
+                size = f.fontSize;
+                cjk = dyn && f.HasCharacter(UiFontPick.CjkProbe);
+            }
+            catch { }
 
-        font = Resources.GetBuiltinResource<Font>("Arial.ttf");
-        return font;
+            fonts.Add(f);
+            cands.Add(new UiFontPick.Candidate(f.name, dyn, cjk, size));
+        }
+
+        var i = UiFontPick.Choose(cands);
+        Font pick = null;
+        if (i >= 0) pick = fonts[i];
+        else
+            try { pick = Resources.GetBuiltinResource<Font>("Arial.ttf"); }
+            catch { }
+
+        var cjkOk = i >= 0 && cands[i].Cjk;
+        var name = pick != null ? pick.name : "none";
+        // first=：加载顺序里的第一个，即旧规则（取第一个）会选中的那个——它是 dynamic=False 的位图字体时，旧版本在这台机器上会画出满屏色块
+        var first = cands.Count > 0 ? $"{cands[0].Name}(dynamic={cands[0].Dynamic},size={cands[0].FontSize})" : "-";
+        UiDiag.Log("legacy-font-" + name, $"legacy-font picked={name} from={(i >= 0 ? "loaded" : "builtin")} cjk={cjkOk} candidates={cands.Count} " +
+                                          $"static={UiFontPick.Static(cands)} first={first} (UGUI Text only uses dynamic fonts)", 3);
+        if (cjkOk) font = pick;
+        return pick;
     }
+
+    /// <summary>这个图形所在画布此刻的缩放（根画布的 scaleFactor）；画布还没定好时按屏幕算（HUD 画布的匹配方式）。</summary>
+    public static float CanvasScale(Graphic g)
+    {
+        try
+        {
+            var c = g != null ? g.canvas : null;
+            if (c != null)
+            {
+                var s = c.rootCanvas != null ? c.rootCanvas.scaleFactor : c.scaleFactor;
+                if (s > 0.01f && !float.IsNaN(s) && !float.IsInfinity(s)) return s;
+            }
+        }
+        catch { }
+
+        return UiScale.Factor(Screen.width, Screen.height, UiScale.HudMatch);
+    }
+
+    /// <summary>
+    ///     旧版 Text 的兜底：不是动态字体，或字形高度（preferredHeight × 画布缩放）超过屏幕高度的 25%（UiOversize）时隐藏这个 Text，记 GFDIAG ui text-oversize；
+    ///     正常了再显示。返回是否显示。owner：哪个界面（日志用）。内容为空时不量。
+    /// </summary>
+    public static bool GuardText(Text t, string owner)
+    {
+        if (t == null) return false;
+        try
+        {
+            var f = t.font;
+            string reason = null;
+            double px = 0;
+            if (f == null) reason = "no-font";
+            else if (!f.dynamic) reason = "static-font";
+            else if (!string.IsNullOrEmpty(t.text))
+            {
+                px = t.preferredHeight * CanvasScale(t);
+                if (UiOversize.Exceeds(px, Screen.height)) reason = "oversize";
+            }
+
+            var ok = reason == null;
+            if (t.enabled != ok) t.enabled = ok;
+            if (!ok)
+                UiDiag.Log($"text-oversize-{owner}-{t.gameObject.name}-{reason}",
+                           $"text-oversize owner={owner} node={t.gameObject.name} reason={reason} font={(f != null ? f.name : "none")} dynamic={(f != null && f.dynamic)} " +
+                           $"font_size={t.fontSize} height={px:0}px limit={UiOversize.Limit(Screen.height):0}px screen={Screen.width}x{Screen.height} text='{Short(t.text)}' (hidden)", 5);
+            return ok;
+        }
+        catch (Exception e)
+        {
+            UiDiag.Log("text-guard-error-" + owner, $"text-guard error owner={owner} {e.GetType().Name}: {e.Message}", 3);
+            return true;
+        }
+    }
+
+    /// <summary>改旧版 Text 的内容（变了才改），改完过一遍 <see cref="GuardText" />。</summary>
+    public static void SetText(Text t, string s, string owner)
+    {
+        if (t == null) return;
+        s ??= "";
+        if (t.text == s) return;
+        t.text = s;
+        GuardText(t, owner);
+    }
+
+    static string Short(string s) => string.IsNullOrEmpty(s) ? "" : s.Length > 24 ? s.Substring(0, 24) + "…" : s;
 
     /// <summary>删掉 parent 的所有子物体。</summary>
     public static void Clear(Transform parent)
@@ -145,7 +242,7 @@ public static class UiKit
         scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
         scaler.referenceResolution = new Vector2(1920, 1080);
         scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
-        scaler.matchWidthOrHeight = 0.5f;
+        scaler.matchWidthOrHeight = UiScale.HudMatch;
         return canvas;
     }
 }

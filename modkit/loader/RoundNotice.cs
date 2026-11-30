@@ -66,7 +66,7 @@ static class RoundNotice
             rt.anchoredPosition = new Vector2(0, -60);
         }
 
-        text.text = msg;
+        UiKit.SetText(text, msg, "round-notice");
         canvas.gameObject.SetActive(true);
         hideAt = Time.unscaledTime + 10f;
     }
