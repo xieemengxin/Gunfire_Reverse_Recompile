@@ -83,7 +83,7 @@ class Sturdy:
 - 规格：hero_from_scratch.md 第 7–9 节；管线：`modkit/examples/example_brawler/tools/README_arms.md`（技能手）、`README_body.md`（身体与展示模型）。
   技能手骨架参考：`gfmod export hand 101 -o <目录>`（`skeleton.json`、`poses.json`、Blender 起始脚本 `blender_skeleton.py`、原版手臂网格）。
 
-**换成用户提供的模型**：完整流程（身体改绑、手臂规格、构建描述、核对、装机判据、完成标准）在 [reference/replace_model.md](reference/replace_model.md)。
+**换成用户提供的模型**：完整流程（身体改绑、手臂规格、构建描述、核对、装机判据、完成标准）与常见问题（发白、第一人称描边粗、持枪手变细、变身时手伸太远）在 [reference/replace_model.md](reference/replace_model.md)。
 
 ## 动作从哪来
 

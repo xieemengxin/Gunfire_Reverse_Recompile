@@ -81,7 +81,19 @@ def test_scratch_bundle_shader_and_materials_pass_through(tmp_path):
     assert "shader" not in h["model"]["bundles"][1] and "materials" not in h["model"]["bundles"][0]
 
 
-@pytest.mark.parametrize("field,value", [("shader", ""), ("shader", 3), ("materials", {"a": ""}), ("materials", ["x"])])
+def test_scratch_bundle_outline_width_pass_through(tmp_path):
+    m = json.loads(json.dumps(MODEL))
+    m["bundles"][0]["outline_width"] = 0
+    m["bundles"][1]["outline_width"] = 0.012
+    h = build_src(tmp_path, model=m)["heroes"][0]
+    assert h["model"]["bundles"][0]["outline_width"] == 0 and h["model"]["bundles"][1]["outline_width"] == 0.012
+    assert B.HERO_FPP_OUTLINE == 0.004          # 加载器 HeroModelSpec.FirstPersonOutlineWidth 同值
+    loader = open(os.path.join(os.path.dirname(__file__), "..", "..", "loader", "HeroModel.cs"), encoding="utf-8").read()
+    assert "FirstPersonOutlineWidth = 0.004f" in loader
+
+
+@pytest.mark.parametrize("field,value", [("shader", ""), ("shader", 3), ("materials", {"a": ""}), ("materials", ["x"]),
+                                         ("outline_width", -0.1), ("outline_width", 2), ("outline_width", "thin"), ("outline_width", True)])
 def test_scratch_bundle_shader_errors(tmp_path, field, value):
     m = json.loads(json.dumps(MODEL))
     m["bundles"][0][field] = value

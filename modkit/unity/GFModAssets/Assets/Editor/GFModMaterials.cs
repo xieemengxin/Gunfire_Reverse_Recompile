@@ -25,6 +25,30 @@ public static class GFModMaterials
         { "_OcclusionMap", "_OCCLUSIONMAP" }, { "_BumpMap", "_NORMALMAP" },
     };
 
+    /// <summary>
+    ///     别的 shader 的同义属性 -> 游戏角色 shader 的属性（URP / HDRP Lit、常见导出名）。构建描述里写了替身 shader 没有的槽时按它改名，
+    ///     不再整条跳过（跳过的结果是 _MainTex 为空、游戏里模型是白的）。加载器 CharacterMaterials.PropertyMoves 与
+    ///     SDK 核对 gfassets.herocheck.PROPERTY_MOVES 同值（测试核对）。
+    /// </summary>
+    public static readonly Dictionary<string, string> SlotAliases = new Dictionary<string, string>
+    {
+        { "_BaseMap", "_MainTex" }, { "_BaseColorMap", "_MainTex" }, { "_MainTexture", "_MainTex" },
+        { "_Albedo", "_MainTex" }, { "_AlbedoMap", "_MainTex" }, { "_Diffuse", "_MainTex" },
+        { "_DiffuseMap", "_MainTex" }, { "_BaseTexture", "_MainTex" },
+        { "_EmissiveColorMap", "_EmissionMap" }, { "_EmissionTex", "_EmissionMap" },
+        { "_NormalMap", "_BumpMap" },
+        { "_BaseColor", "_Color" }, { "_EmissiveColor", "_EmissionColor" },
+    };
+
+    /// <summary>槽名：shader 有就原样；没有而同义表里的目标有，就换成目标并记一行日志。</summary>
+    public static string Slot(Material mat, string slot, Action<string> log)
+    {
+        string to;
+        if (mat.HasProperty(slot) || !SlotAliases.TryGetValue(slot, out to) || !mat.HasProperty(to)) return slot;
+        log("material " + mat.name + ": slot " + slot + " -> " + to + " (shader " + mat.shader.name + " has no " + slot + ")");
+        return to;
+    }
+
     /// <summary>存数据而不是颜色的贴图槽：线性导入（sRGB 关）。</summary>
     public static readonly HashSet<string> LinearSlots = new HashSet<string>
     {
@@ -90,19 +114,26 @@ public static class GFModMaterials
     {
         var mat = new Material(shader) { name = name };
         var on = new List<string>();
+        var emissionMap = false;
+        var emissionColor = false;
         foreach (var kv in textures ?? new Dictionary<string, string>())
         {
-            if (!mat.HasProperty(kv.Key)) { log("material " + name + ": shader " + shader.name + " has no texture slot " + kv.Key + ", skipped"); continue; }
+            var slot = Slot(mat, kv.Key, log);
+            if (!mat.HasProperty(slot)) { log("WARN material " + name + ": shader " + shader.name + " has no texture slot " + kv.Key + ", skipped"); continue; }
             var tex = AssetDatabase.LoadAssetAtPath<Texture>(kv.Value);
             if (tex == null) throw new Exception("texture not loaded: " + kv.Value);
-            mat.SetTexture(kv.Key, tex);
+            mat.SetTexture(slot, tex);
+            if (slot == "_EmissionMap") emissionMap = true;
             string kw;
-            if (SlotKeywords.TryGetValue(kv.Key, out kw) && !on.Contains(kw)) on.Add(kw);
+            if (SlotKeywords.TryGetValue(slot, out kw) && !on.Contains(kw)) on.Add(kw);
         }
         foreach (var kv in colors ?? new Dictionary<string, Color>())
-            if (mat.HasProperty(kv.Key)) mat.SetColor(kv.Key, kv.Value);
+        {
+            var prop = Slot(mat, kv.Key, log);
+            if (mat.HasProperty(prop)) { mat.SetColor(prop, kv.Value); if (prop == "_EmissionColor") emissionColor = true; }
             else log("material " + name + ": no color property " + kv.Key + ", skipped");
-        if (textures != null && textures.ContainsKey("_EmissionMap") && mat.HasProperty("_EmissionColor") && (colors == null || !colors.ContainsKey("_EmissionColor")))
+        }
+        if (emissionMap && mat.HasProperty("_EmissionColor") && !emissionColor)
             mat.SetColor("_EmissionColor", Color.white);
         foreach (var kv in floats ?? new Dictionary<string, float>())
             if (mat.HasProperty(kv.Key)) mat.SetFloat(kv.Key, kv.Value);
@@ -111,6 +142,8 @@ public static class GFModMaterials
         foreach (var k in on) mat.EnableKeyword(k);
         log("material " + name + " shader=" + shader.name + " textures=" + string.Join(",", (textures ?? new Dictionary<string, string>()).Keys.ToArray())
             + " keywords=" + string.Join(",", mat.shaderKeywords));
+        if (mat.HasProperty("_MainTex") && mat.GetTexture("_MainTex") == null)
+            log("WARN material " + name + ": _MainTex is empty, the game's character shader will draw it as plain _Color (white by default)");
         return mat;
     }
 

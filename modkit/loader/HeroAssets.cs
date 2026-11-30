@@ -99,9 +99,11 @@ static class HeroAssets
         // 副本挂在未激活节点下、自身保持激活：游戏从它实例化出来的对象是激活的。名字 = 请求路径的最后一段（与原版资源同规则）
         var copy = UnityEngine.Object.Instantiate(asset, holder.transform, false).Cast<GameObject>();
         copy.name = requested.Substring(requested.Replace('\\', '/').LastIndexOf('/') + 1);
-        var (fixedCount, missing, kept) = FixShaders(copy, h.Model, h.Model.BundleOf(src.File));
+        var bdesc = h.Model.BundleOf(src.File);
+        var (fixedCount, missing, kept) = FixShaders(copy, h.Model, bdesc, role);
         prefabs[key] = copy;
         HeroScratch.Diag("res-hit-" + role, $"hero={h.Sid} role={role} path={requested} <- {src.File}:{src.Prefab} shaders_fixed={fixedCount} shaders_missing={missing} mod_shaders={kept}");
+        ApplyOutline(copy, HeroModelSpec.OutlineWidthFor(bdesc, role), bdesc?.OutlineWidth != null, h.Sid, role);
         return copy;
     }
 
@@ -224,7 +226,7 @@ static class HeroAssets
     ///     材质的 shader：目标是游戏的就换成游戏的；目标是注册的 mod shader 就原样保留（它随材质打在 mod 包里，引用是通的），
     ///     只核对材质上确实是它（名字一致、显卡支持），否则记 mod-shader-broken。返回 (换成 / 确认的个数, 缺的个数, 保留的 mod shader 个数)。
     /// </summary>
-    static (int, int, int) FixShaders(GameObject go, HeroModelSpec spec, HeroModelSpec.Bundle bundle)
+    static (int, int, int) FixShaders(GameObject go, HeroModelSpec spec, HeroModelSpec.Bundle bundle, string role)
     {
         int fixedCount = 0, missing = 0, kept = 0;
         foreach (var r in go.GetComponentsInChildren<Renderer>(true))
@@ -249,11 +251,85 @@ static class HeroAssets
                 continue;
             }
 
-            if (cur == null || real.Pointer != cur.Pointer) m.shader = real;   // 属性（贴图 / 颜色）按名字留在材质里，换 shader 后重新绑定
+            if (cur == null || real.Pointer != cur.Pointer)
+            {
+                // 属性（贴图 / 颜色）按名字留在材质里，换 shader 后只认新 shader 声明过的名字；源 shader 还在（作者把它打进了包里）时，
+                // 先按同义表读出 _BaseMap / _BaseColor 等，换完写到 _MainTex / _Color 上，否则这些值丢掉、模型是白的
+                var moves = ReadMoves(m, cur);
+                m.shader = real;
+                WriteMoves(m, moves, role);
+            }
             fixedCount++;
+            if (m.HasProperty("_MainTex") && m.GetTexture("_MainTex") == null)
+                HeroScratch.Diag("material-no-maintex", $"role={role} material={m.name} shader={want}: _MainTex is empty, the material renders as plain _Color " +
+                                                        "(white by default); put the base color texture on _MainTex (see replace_model.md)", 10);
         }
 
         return (fixedCount, missing, kept);
+    }
+
+    /// <summary>换 shader 前从源 shader 读同义属性（CharacterMaterials.PropertyMoves）。源 shader 断开（替身已丢弃）时什么也读不到。</summary>
+    static List<(string From, string To, Texture Tex, Vector2 Scale, Vector2 Offset, Color Col, bool Texture, bool HasTo, bool ToEmpty)> ReadMoves(Material m, Shader cur)
+    {
+        var list = new List<(string, string, Texture, Vector2, Vector2, Color, bool, bool, bool)>();
+        if (cur == null || !cur.isSupported) return list;
+        try
+        {
+            foreach (var (from, to, tex) in CharacterMaterials.PropertyMoves)
+            {
+                if (!m.HasProperty(from)) continue;
+                var hasTo = m.HasProperty(to);
+                if (tex)
+                {
+                    var t = m.GetTexture(from);
+                    if (t == null) continue;
+                    list.Add((from, to, t, m.GetTextureScale(from), m.GetTextureOffset(from), default, true, hasTo, hasTo && m.GetTexture(to) == null));
+                }
+                else list.Add((from, to, null, default, default, m.GetColor(from), false, hasTo, false));
+            }
+        }
+        catch (Exception e) { HeroScratch.Diag("shader-props-error", $"material={m.name}: {e.Message}", 5); }
+        return list;
+    }
+
+    static void WriteMoves(Material m, List<(string From, string To, Texture Tex, Vector2 Scale, Vector2 Offset, Color Col, bool Texture, bool HasTo, bool ToEmpty)> moves, string role)
+    {
+        if (moves.Count == 0) return;
+        var done = new HashSet<string>(StringComparer.Ordinal);
+        var moved = new List<string>();
+        try
+        {
+            foreach (var mv in moves)
+            {
+                if (!m.HasProperty(mv.To) || !CharacterMaterials.ShouldMove(true, mv.HasTo, mv.ToEmpty, done.Contains(mv.To))) continue;
+                if (mv.Texture) { m.SetTexture(mv.To, mv.Tex); m.SetTextureScale(mv.To, mv.Scale); m.SetTextureOffset(mv.To, mv.Offset); }
+                else m.SetColor(mv.To, mv.Col);
+                done.Add(mv.To);
+                moved.Add(mv.From + "->" + mv.To);
+            }
+        }
+        catch (Exception e) { HeroScratch.Diag("shader-props-error", $"material={m.name}: {e.Message}", 5); }
+        if (moved.Count > 0) HeroScratch.Diag("shader-props", $"role={role} material={m.name} moved={string.Join(",", moved)}", 10);
+    }
+
+    /// <summary>
+    ///     描边宽度（HeroModelSpec.OutlineWidthFor）：写到预制体里有 _OutlineWidth 的材质上。技能手缺省按原版第一人称 0.004，
+    ///     model.json 包条目的 outline_width 覆盖（0 = 不画描边）。null 表示不动（第三人称用材质自己的值）。
+    /// </summary>
+    static void ApplyOutline(GameObject go, float? width, bool declared, int sid, string role)
+    {
+        if (width == null) return;
+        var n = 0;
+        foreach (var r in go.GetComponentsInChildren<Renderer>(true))
+        foreach (var m in r.sharedMaterials)
+        {
+            if (m == null || !m.HasProperty("_OutlineWidth")) continue;
+            m.SetFloat("_OutlineWidth", width.Value);
+            n++;
+        }
+
+        HeroScratch.Diag("outline", $"hero={sid} role={role} width={width.Value.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture)} " +
+                                    $"source={(declared ? "model.json" : "first-person-default")} materials={n}");
     }
 
     public static GameObject Spawn(GameObject prefab, bool active)

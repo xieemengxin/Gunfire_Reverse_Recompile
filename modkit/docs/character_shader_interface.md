@@ -53,6 +53,22 @@
 | `SHADOWCASTER` | 投影 | `Cull [_Cull]` |
 | `DepthOnly` | 深度预渲染 | `Cull [_Cull]` |
 
+**描边宽度是世界空间的米数**（`OutLine` pass 的顶点程序，从 `data468` 的 D3D11 字节码反汇编，常量表里只有 `_OutlineWidth`、`_InfluenceByViewDis`、
+`_WorldSpaceCameraPos`、`unity_ObjectToWorld`、`unity_WorldToObject`、`unity_MatrixVP`）：
+
+```
+n_w   = normalize(mul(normal, (float3x3)unity_WorldToObject))       // 世界法线，归一化
+pos_w = mul(unity_ObjectToWorld, vertex).xyz
+k     = 1 + 0.005 * _InfluenceByViewDis * length(pos_w - _WorldSpaceCameraPos)
+clip  = mul(unity_MatrixVP, pos_w);  clip.xy += mul((float3x3)unity_MatrixVP, n_w).xy * k * _OutlineWidth
+```
+
+即顶点沿世界法线外扩 `_OutlineWidth` 米（不除 w，屏幕上的宽度随距离变细）；法线在世界空间归一化，**与模型 / 骨骼缩放无关**。
+原版材质的取值：第一人称手臂 `101_fpp` / `110_fpp` 0.004，第三人称身体 `101_Body` / `101_Teammate` / `110_teammate_1_Alpha` 0.015（= shader 缺省），
+展示 `101_Forshow` 0.02，帽子等配件 0.011；`_InfluenceByViewDis` 全是 0。离相机 0.1–1 米的第一人称手臂用 0.015 会比原版粗近 4 倍，
+所以加载器给技能手的材质缺省设 0.004（`HeroModelSpec.FirstPersonOutlineWidth`，`model.json` 包条目 `outline_width` 可改）。
+网格法线不连续（硬边、拆开的 UV 缝）时外扩的面会裂开，描边出现缺口，这与宽度无关。
+
 溶解关键字（`ENABLE_DISSOLVE / ENABLE_DIR_DISSOLVE / ENABLE_DIR_CHANGE`）在 `LightweightForward`、`OutLine`、`SHADOWCASTER`、`DepthOnly` 四个 pass 里都编了：溶掉的部分，描边、影子、深度一起没。
 
 匹配检查对管线的要求：

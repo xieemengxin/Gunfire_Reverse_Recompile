@@ -34,6 +34,8 @@ import arms_build as B  # noqa: E402
 import arms_rig as R  # noqa: E402
 
 JOINT_TOL = 2e-3          # 外部骨架的静止关节与 skeleton.json 的允许偏差（米；Unity 侧 GFModHeroHandBuild 也按 2e-3 拒绝）
+LENGTH_TOL = 2e-3          # 动作里手臂骨局部位置与模板的允许偏差（米；herocheck.CLIP_LENGTH_TOLERANCE 同值）
+SCALE_TOL = 0.02           # 动作里手臂骨缩放的允许偏差（herocheck.SCALE_TOLERANCE 同值）
 LOOP_TOL_POS = 1e-3
 LOOP_TOL_DEG = 0.5
 
@@ -127,6 +129,43 @@ def sample_action(bs, rig, imp, act, fps_out):
         frames.append((i, W))
     imp.animation_data.action = None
     return frames, length, abs(length - length_in)
+
+
+def arm_paths(sk):
+    """肩（Clavicle）以下的手臂骨。武器动作里它们只转不移、缩放恒为 1（骨长 = 模板骨长），技能手的动作也只能这样。"""
+    return [p for p in sk.paths if "Clavicle/" in p]
+
+
+def keep_template_lengths(sk, frames):
+    """外部动作里手臂骨的局部位置换回模板的、缩放去掉（只留旋转）。返回 (新帧, 最大骨长偏差 m, 最大缩放偏差)。
+
+    世界变换搬运（sample_action）会把外部动作里的骨长 / 缩放变化原样带过来：技能手里的手臂被拉长或放大，
+    持枪时武器动作又把它们写回模板值，结果是"变身时手伸得很远、拿枪时手变细"。这里在标准骨架上逐帧改成只转骨骼。"""
+    import numpy as np
+    arms = set(arm_paths(sk))
+    worst_p = worst_s = 0.0
+    out = []
+    for f, W in frames:
+        Wn = {p: np.array(W[p], dtype=float) for p in sk.paths}
+        L = sk.locals_from_world(Wn)
+        for p in arms:
+            M = L[p]
+            rest = sk.rest_local[p]
+            worst_p = max(worst_p, float(np.abs(M[:3, 3] - rest[:3, 3]).max()))
+            c = M[:3, :3]
+            sc = np.linalg.norm(c, axis=0)
+            rs = np.linalg.norm(rest[:3, :3], axis=0)
+            worst_s = max(worst_s, float(np.abs(sc - rs).max()))
+            R0 = c / sc[None, :]
+            if np.linalg.det(R0) * np.linalg.det(rest[:3, :3]) < 0:      # 原版 *Nub 骨的 -1 缩放：行列式取与静止同号
+                R0 = -R0
+            N = np.eye(4)
+            N[:3, :3] = R0 @ np.diag(rs)
+            N[:3, 3] = rest[:3, 3]
+            L[p] = N
+        Wo = sk.world(L)
+        out.append((f, {p: AB.mm(Wo[p]) for p in sk.paths}))
+    return out, worst_p, worst_s
 
 
 def rot_deg(a, b):
@@ -255,6 +294,10 @@ def main(argv):
             if act is None:
                 continue
             fr, length, drift = sample_action(bs, rig, imp, act, A.FPS)
+            fr, dp, ds = keep_template_lengths(sk, fr)
+            if dp > LENGTH_TOL or ds > SCALE_TOL:
+                log("warn: %s 的动作改了手臂骨的骨长 %.3f m / 缩放 %.3f，已改成只转骨骼、骨长与缩放取模板（持枪时武器动作也是模板值；"
+                    "不改的话变身时手伸得远、拿枪时手变细）" % (st["name"], dp, ds))
             if drift > 1e-4:
                 log("warn: %s 的长度 %.4f s 不是 1/%d 秒的整数倍，按 %.4f s 采样" % (st["name"], length + drift, A.FPS, length))
             frames_of[st["name"]], source[st["name"]], lengths[st["name"]] = fr, "fbx", length

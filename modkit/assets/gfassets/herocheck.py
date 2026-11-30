@@ -22,6 +22,21 @@ from .export_core import parse_mono_header
 
 HAND_ROLE = "hand"
 BINDPOSE_TOLERANCE = 1e-3
+SCALE_TOLERANCE = 0.02          # 手臂骨 / 渲染器的世界缩放、动作里的骨骼缩放与 1 的允许偏差
+CLIP_LENGTH_TOLERANCE = 2e-3    # 动作里手臂骨（肩以下）局部位置与静止姿态的允许偏差（米；骨长不能变）
+
+# 换成游戏角色 shader 时的同义属性（加载器 CharacterMaterials.PropertyMoves、Unity GFModMaterials.SlotAliases 同值，测试核对）：
+# 源 shader 的属性名 -> M1/Character 的属性名，贴图为 True
+PROPERTY_MOVES = (
+    ("_BaseMap", "_MainTex", True), ("_BaseColorMap", "_MainTex", True), ("_MainTexture", "_MainTex", True),
+    ("_Albedo", "_MainTex", True), ("_AlbedoMap", "_MainTex", True), ("_Diffuse", "_MainTex", True),
+    ("_DiffuseMap", "_MainTex", True), ("_BaseTexture", "_MainTex", True),
+    ("_EmissiveColorMap", "_EmissionMap", True), ("_EmissionTex", "_EmissionMap", True),
+    ("_NormalMap", "_BumpMap", True),
+    ("_BaseColor", "_Color", False), ("_EmissiveColor", "_EmissionColor", False),
+)
+DEFAULT_SHADER = "Lightweight Render Pipeline/M1/Character"
+MOD_SHADER_PREFIX = "GFMod/"
 
 
 class _Bundle:
@@ -179,7 +194,7 @@ def check_hand_bundle(bundle_path: str, prefab_name: str, career, states: List[s
     if not anim:
         errs.append("根节点没有 Animator")
     else:
-        errs.extend(_check_animator(b, anim[0][0], anim[0][1], paths, states))
+        errs.extend(_check_animator(b, anim[0][0], anim[0][1], paths, states, nodes))
 
     # 手臂渲染器
     bone_set = handskel.WEAPON_FPP_BONE_SET
@@ -197,6 +212,7 @@ def check_hand_bundle(bundle_path: str, prefab_name: str, career, states: List[s
             continue
         e2, bone_names = _check_smr(b, smr[0][0], smr[0][1], nm, child["path"], tid_path, W)
         errs.extend(e2)
+        errs.extend(_check_weapon_hand_scale(nm, child["path"], bone_names, nodes, W))
         outside = [x for x in bone_names if x not in bone_set]
         if outside:
             errs.append("%s 蒙了武器骨架名单之外的骨（换武器时找不到，骨骼数组会错位）: %s" % (nm, ", ".join(outside)))
@@ -207,6 +223,38 @@ def check_hand_bundle(bundle_path: str, prefab_name: str, career, states: List[s
         for t, csf, o in n["components"]:
             if t == "SkinnedMeshRenderer":
                 errs.extend(_check_smr(b, csf, o, n["name"], n["path"], tid_path, W)[0])
+    return errs
+
+
+def _col_scales(m: List[float]) -> List[float]:
+    return [(m[c] ** 2 + m[4 + c] ** 2 + m[8 + c] ** 2) ** 0.5 for c in range(3)]
+
+
+def _check_weapon_hand_scale(label: str, smr_path: str, bone_names: List[str], nodes: List[dict], W: dict) -> List[str]:
+    """会被复制到武器上的手（hero_fpp_<C>_A_L/R）：渲染器与所蒙的骨在静止姿态的世界缩放必须是 1（原版 101 / 110 全是 1）。
+
+    换武器时游戏把网格与 bindpose 原样交给武器 Home/Bip001 下的同名骨，武器动作每帧把这些骨的缩放写成 ±1、位置写成模板骨长
+    （武器 clip 约 80 根骨都带 scale / position 曲线，值恒为模板的）。静止姿态里骨骼缩放 s ≠ 1 时 bindpose 带着 1/s，
+    在技能手里被 s 抵消、看着正常，套到武器上就只剩 1/s：s > 1 的手持枪时变细变小，s < 1 的变粗。"""
+    errs = []
+    sw = _col_scales(W.get(smr_path, handskel.IDENTITY))
+    if any(abs(v - 1) > SCALE_TOLERANCE for v in sw):
+        errs.append("%s 渲染器节点的世界缩放是 %s，必须是 1（换武器时网格交给武器上的手臂节点，缩放不会跟过去）" % (
+            label, "/".join("%.3f" % v for v in sw)))
+    path_of = {}
+    for n in nodes:
+        path_of.setdefault(n["name"], n["path"])
+    bad = []
+    for nm in bone_names:
+        p = path_of.get(nm)
+        if p is None or p not in W:
+            continue
+        sc = _col_scales(W[p])
+        if any(abs(v - 1) > SCALE_TOLERANCE for v in sc):
+            bad.append("%s %s" % (nm, "/".join("%.3f" % v for v in sc)))
+    if bad:
+        errs.append("%s 蒙的骨在静止姿态里带缩放（必须是 1）：%s。持枪时武器动作把这些骨的缩放写回 1，手会按缩放的倒数变细或变粗；"
+                    "导出前在 Blender 里对骨架和网格 Apply Scale（Ctrl+A），不要用骨骼缩放调手臂粗细" % (label, ", ".join(bad[:6])))
     return errs
 
 
@@ -241,7 +289,47 @@ def _check_smr(b: _Bundle, sf, o, label: str, smr_path: str, tid_path: dict, W: 
     return errs, [n for n in names if n]
 
 
-def _check_animator(b: _Bundle, sf, o, paths: set, states: List[str]) -> List[str]:
+def _arm_bone_paths(nodes: List[dict]) -> Dict[str, dict]:
+    """肩（Clavicle）以下的手臂骨：路径 -> 节点。武器动作里这些骨只转不移、缩放恒为 1（骨长 = 模板骨长）。"""
+    out = {}
+    for n in nodes:
+        if n["bone"] and ("Clavicle/" in n["path"]) and not n["name"].endswith("Clavicle"):
+            out[n["path"]] = n
+    return out
+
+
+def _check_clip_lengths(clip, arm: Dict[str, dict]) -> Optional[str]:
+    """技能手动作里手臂骨的局部位置与缩放必须等于静止姿态（只转骨骼）。返回错误说明或 None。"""
+    worst_p, worst_s = (0.0, ""), (0.0, "")
+    n = 8
+    for c in clip.curves:
+        if c.path not in arm or c.kind not in ("position", "scale"):
+            continue
+        node = arm[c.path]
+        rest = node["position"] if c.kind == "position" else node["scale"]
+        for k in range(n + 1):
+            v = animclip.sample_curve(c, clip.length * k / n)
+            if c.kind == "position":
+                d = max(abs(x - y) for x, y in zip(v, rest))
+                if d > worst_p[0]:
+                    worst_p = (d, node["name"])
+            else:
+                d = max(abs(abs(x) - abs(y)) for x, y in zip(v, rest))
+                if d > worst_s[0]:
+                    worst_s = (d, node["name"])
+    parts = []
+    if worst_p[0] > CLIP_LENGTH_TOLERANCE:
+        parts.append("骨 %s 的位置偏离静止姿态 %.3f m（骨长变了）" % (worst_p[1], worst_p[0]))
+    if worst_s[0] > SCALE_TOLERANCE:
+        parts.append("骨 %s 的缩放偏离 %.3f" % (worst_s[1], worst_s[0]))
+    if not parts:
+        return None
+    return ("clip %s：%s。手臂骨（肩以下）在动作里只能转、不能移动或缩放：持枪时武器动作把骨长和缩放固定成模板值，"
+            "技能手里被拉长 / 放大的手臂换到枪上会变短变细，砸地等动作里手也会被甩出去。动作要做在模板骨架上（gfmod export hand 101），"
+            "只 key 旋转" % (clip.name, "；".join(parts)))
+
+
+def _check_animator(b: _Bundle, sf, o, paths: set, states: List[str], nodes: Optional[List[dict]] = None) -> List[str]:
     from .export_hand import state_clips
 
     errs: List[str] = []
@@ -273,7 +361,90 @@ def _check_animator(b: _Bundle, sf, o, paths: set, states: List[str]) -> List[st
         unresolved = animclip.resolve_paths(clip, cands)
         if unresolved:
             errs.append("clip %s 有 %d 条曲线的路径不是预制体里的节点（路径应相对技能手根，如 Bip001/...）" % (clip.name, len(unresolved)))
+        if nodes:
+            e = _check_clip_lengths(clip, _arm_bone_paths(nodes))
+            if e:
+                errs.append(e)
     return errs
+
+
+# ---------------------------------------------------------------- 材质（所有角色）
+def shader_for(entry: Optional[dict], material: str) -> str:
+    """同加载器 HeroModelSpec.ShaderFor：materials 按材质名 > 包的 shader > 缺省角色 shader。"""
+    entry = entry or {}
+    return (entry.get("materials") or {}).get(material) or entry.get("shader") or DEFAULT_SHADER
+
+
+def _cab_names(path: str) -> set:
+    try:
+        return {sf.name.lower() for sf in _Bundle(path).files}
+    except Exception:
+        return set()
+
+
+def check_materials(bundle_path: str, prefab_name: str, entry: Optional[dict] = None,
+                    other_bundles: Optional[Dict[str, str]] = None) -> Tuple[List[str], List[str]]:
+    """预制体里每个渲染器材质的贴图。返回 (错误, 提示)。
+
+    错误：贴图引用落在这个包之外（运行时引用是断的，材质用缺省白贴图）。other_bundles（文件名 -> 路径）是同一模型目录的别的包，
+    落在它们里面的同样算错（加载器只载这个预制体所在的包与 mod shader 的包）。
+    提示（换成游戏 shader 的材质）：_MainTex 为空——M1/Character 只认 _MainTex，空着就是纯 _Color 色（缺省白色）；
+    贴图挂在 _BaseMap 一类同义属性上的另行说明（源 shader 随包打进来时加载器会搬，替身 / 断开时搬不了）。"""
+    errs: List[str] = []
+    notes: List[str] = []
+    try:
+        b = _Bundle(bundle_path)
+    except Exception:
+        return errs, notes                 # 读不了由别的检查报
+    hit = b.find_prefab(prefab_name)
+    if hit is None:
+        return errs, notes
+    root = b.build_tree(*hit)
+    seen = set()
+    others = None
+    for n in _walk(root):
+        for t, csf, o in n["components"]:
+            if t not in ("SkinnedMeshRenderer", "MeshRenderer") or o is None:
+                continue
+            for mp in o.read_typetree().get("m_Materials") or []:
+                r = b.resolve(csf, mp)
+                if r is None or (r[0].name, r[1].path_id) in seen:
+                    continue
+                seen.add((r[0].name, r[1].path_id))
+                msf, mo = r
+                mt = mo.read_typetree()
+                mname = mt.get("m_Name", "?")
+                texs = {}
+                for slot, te in (mt.get("m_SavedProperties") or {}).get("m_TexEnvs") or []:
+                    ptr = te.get("m_Texture") or {}
+                    if not ptr.get("m_PathID"):
+                        continue
+                    if b.resolve(msf, ptr) is not None:
+                        texs[slot] = True
+                        continue
+                    try:
+                        cab = msf.externals[ptr["m_FileID"] - 1].path.replace("\\", "/").rsplit("/", 1)[-1].lower()
+                    except (IndexError, KeyError):
+                        cab = "?"
+                    if others is None:
+                        others = {f: _cab_names(p) for f, p in (other_bundles or {}).items()}
+                    where = [f for f, cabs in others.items() if cab in cabs]
+                    errs.append("材质 %s 的贴图 %s 不在这个包里（在 %s）：运行时引用是断的，材质显示成缺省白色。每个包要自带它的材质用到的贴图"
+                                "（打包时不要给贴图单独设 AssetBundle 名，也不要让几个包共用一张贴图资源）" % (
+                                    mname, slot, ("模型目录的另一个包 " + where[0]) if where else "别的包 " + cab))
+                    texs[slot] = False
+                if shader_for(entry, mname).startswith(MOD_SHADER_PREFIX):
+                    continue
+                if texs.get("_MainTex"):
+                    continue
+                alias = [f for f, to, tex in PROPERTY_MOVES if tex and to == "_MainTex" and texs.get(f)]
+                if alias:
+                    notes.append("材质 %s 的底色贴图在 %s 上、_MainTex 是空的：游戏角色 shader 只认 _MainTex。源 shader 随包打进来时加载器会搬过去"
+                                 "（日志 shader-props moved=），用替身 shader 打的包搬不了、显示成白色——把贴图接到 _MainTex" % (mname, alias[0]))
+                elif "_MainTex" not in texs:
+                    notes.append("材质 %s 没有底色贴图（_MainTex 为空）：游戏里显示成纯 _Color 色（缺省白色）。有贴图的话接到 _MainTex"
+                                 "（构建描述 materials[].textures 的槽名 / 身体规格的 texture）" % mname)
+    return errs, notes
 
 
 # ---------------------------------------------------------------- 整个英雄模型
@@ -287,9 +458,14 @@ def _body_checker():
     return getattr(herocheck_body, "check_body_prefab", None)
 
 
-def check_hero_model(model_dir: str, doc: dict, career) -> List[str]:
-    """model.json（kind hero）的 bundles：每个文件、每个 role 调对应检查。返回错误清单（只含真错误）。"""
+def check_hero_model(model_dir: str, doc: dict, career, notes: Optional[List[str]] = None) -> List[str]:
+    """model.json（kind hero）的 bundles：每个文件、每个 role 调对应检查。返回错误清单（只含真错误）；notes 给了就把提示追加进去。"""
     errs: List[str] = []
+    present = {}
+    for bd in doc.get("bundles") or []:
+        f = bd.get("file")
+        if f and os.path.isfile(os.path.join(model_dir, f)):
+            present[f] = os.path.join(model_dir, f)
     hand = doc.get("hand") or {}
     states = list(hand.get("states") or [])
     for key in ("default", "form_idle"):
@@ -308,6 +484,10 @@ def check_hero_model(model_dir: str, doc: dict, career) -> List[str]:
                 errs.append("资源包不存在: %s" % f)
             continue
         for role, prefab in sorted((bd.get("prefabs") or {}).items()):
+            me, mn = check_materials(path, prefab, bd, {k: v for k, v in present.items() if k != f})
+            errs.extend("%s[%s]: %s" % (f, prefab, e) for e in me)
+            if notes is not None:
+                notes.extend("%s[%s]: %s" % (f, prefab, n) for n in mn)
             if role == HAND_ROLE:
                 if not states:
                     errs.append("%s: model.json 没有 hand.states，没法核对技能手的 controller" % f)

@@ -200,3 +200,104 @@ def test_real_export_hand_101(tmp_path):
                             str(out / "skeleton.json"), "--poses", str(out / "poses.json"), "--pose", "ready"],
                            capture_output=True, text=True, timeout=120)
         assert "HANDSKEL bones=68 problems=[]" in r.stdout, r.stdout[-2000:] + r.stderr[-2000:]
+
+
+# ---------------------------------------------------------------- 替换模型的常见问题（replace_model.md「常见问题」）
+def _scratch_bundle(tmp_path, edit):
+    """拿入库的示例包改一处（UnityPy 改 typetree 再存），给核对造反例。"""
+    import UnityPy
+    env = UnityPy.load(EXAMPLE_BUNDLE)
+    for o in env.objects:
+        edit(o)
+    out = tmp_path / "edited.bundle"
+    out.write_bytes(env.file.save(packer="lz4"))
+    return str(out)
+
+
+def _material_edit(fn):
+    def edit(o):
+        if o.type.name == "Material":
+            t = o.read_typetree()
+            if t["m_Name"] == "pugilist_fpp":
+                fn(t)
+                o.save_typetree(t)
+    return edit
+
+
+@need_bundle
+def test_check_materials_main_texture(tmp_path):
+    entry = {"materials": {"pugilist_gauntlet": "GFMod/example_brawler/GauntletPulse"}}
+    assert herocheck.check_materials(EXAMPLE_BUNDLE, "pugilist_hand", entry) == ([], [])
+
+    def to_basemap(t):
+        te = t["m_SavedProperties"]["m_TexEnvs"]
+        t["m_SavedProperties"]["m_TexEnvs"] = [("_BaseMap", v) if k == "_MainTex" else (k, v) for k, v in te]
+    errs, notes = herocheck.check_materials(_scratch_bundle(tmp_path, _material_edit(to_basemap)), "pugilist_hand", entry)
+    assert errs == [] and len(notes) == 1 and "_BaseMap" in notes[0] and "pugilist_fpp" in notes[0]
+
+    def no_main(t):
+        t["m_SavedProperties"]["m_TexEnvs"] = [(k, v) for k, v in t["m_SavedProperties"]["m_TexEnvs"] if k != "_MainTex"]
+    errs, notes = herocheck.check_materials(_scratch_bundle(tmp_path, _material_edit(no_main)), "pugilist_hand", entry)
+    assert errs == [] and len(notes) == 1 and "没有底色贴图" in notes[0]
+
+    def external(t):
+        for k, v in t["m_SavedProperties"]["m_TexEnvs"]:
+            if k == "_MainTex":
+                v["m_Texture"]["m_FileID"] = 1          # 指到包外（替身 shader 的包）
+    errs, notes = herocheck.check_materials(_scratch_bundle(tmp_path, _material_edit(external)), "pugilist_hand", entry)
+    assert len(errs) == 1 and "_MainTex 不在这个包里" in errs[0]
+
+
+def _node(path, name, parent, scale=(1, 1, 1), pos=(0, 0, 0)):
+    return {"path": path, "name": name, "parent": parent, "bone": name.startswith("Bip001"),
+            "position": list(pos), "rotation": [0, 0, 0, 1], "scale": list(scale)}
+
+
+def test_weapon_hand_scale():
+    nodes = [_node("Bip001", "Bip001", ""), _node("Bip001/Bip001 R Clavicle", "Bip001 R Clavicle", "Bip001"),
+             _node("Bip001/Bip001 R Clavicle/Bip001 R Hand", "Bip001 R Hand", "Bip001/Bip001 R Clavicle", pos=(0.5, 0, 0)),
+             _node("hero_fpp_540_A_R", "hero_fpp_540_A_R", "")]
+    W = handskel.world_matrices(nodes)
+    assert herocheck._check_weapon_hand_scale("A_R", "hero_fpp_540_A_R", ["Bip001 R Hand"], nodes, W) == []
+    nodes[1]["scale"] = [1.25, 1.25, 1.25]                     # 骨架上带缩放：持枪时手按 1/1.25 变细
+    W = handskel.world_matrices(nodes)
+    errs = herocheck._check_weapon_hand_scale("A_R", "hero_fpp_540_A_R", ["Bip001 R Hand"], nodes, W)
+    assert len(errs) == 1 and "Bip001 R Hand 1.250" in errs[0] and "Apply Scale" in errs[0]
+    nodes[1]["scale"] = [1, 1, 1]
+    nodes[3]["scale"] = [0.01, 0.01, 0.01]
+    errs = herocheck._check_weapon_hand_scale("A_R", "hero_fpp_540_A_R", ["Bip001 R Hand"], nodes, handskel.world_matrices(nodes))
+    assert len(errs) == 1 and "渲染器节点" in errs[0]
+
+
+def test_clip_arm_lengths():
+    from gfassets import animclip
+    nodes = [_node("Bip001", "Bip001", ""), _node("Bip001/Bip001 R Clavicle", "Bip001 R Clavicle", "Bip001"),
+             _node("Bip001/Bip001 R Clavicle/Bip001 R Forearm", "Bip001 R Forearm", "Bip001/Bip001 R Clavicle", pos=(0.3, 0, 0))]
+    arm = herocheck._arm_bone_paths(nodes)
+    assert list(arm) == ["Bip001/Bip001 R Clavicle/Bip001 R Forearm"]
+
+    def curve(path, attr, a, b):
+        return animclip.Curve(path_hash=0, attribute=attr, path=path,
+                              comps=[[animclip.Key(0, x), animclip.Key(1, y)] for x, y in zip(a, b)])
+
+    p = "Bip001/Bip001 R Clavicle/Bip001 R Forearm"
+    ok = animclip.Clip(name="ok", stop_time=1.0, curves=[curve(p, animclip.ATTR_POSITION, (0.3, 0, 0), (0.3, 0, 0)),
+                                                         curve(p, animclip.ATTR_SCALE, (-1, -1, -1), (-1, -1, -1)),
+                                                         curve("Bip001", animclip.ATTR_POSITION, (0, 0, 0), (0, 0.5, 0))])
+    assert herocheck._check_clip_lengths(ok, arm) is None      # 根骨可以移动；手臂骨缩放 ±1 都算 1
+    long = animclip.Clip(name="slam", stop_time=1.0, curves=[curve(p, animclip.ATTR_POSITION, (0.3, 0, 0), (0.45, 0, 0))])
+    e = herocheck._check_clip_lengths(long, arm)
+    assert e and "slam" in e and "Bip001 R Forearm" in e and "骨长变了" in e
+    big = animclip.Clip(name="big", stop_time=1.0, curves=[curve(p, animclip.ATTR_SCALE, (1.3, 1.3, 1.3), (1.3, 1.3, 1.3))])
+    assert "缩放偏离" in herocheck._check_clip_lengths(big, arm)
+
+
+def test_property_moves_same_everywhere():
+    """同义属性表三处同值：SDK 核对、加载器、Unity 构建入口。"""
+    import re
+    loader = open(os.path.join(MODKIT, "loader", "HeroModel.cs"), encoding="utf-8").read()
+    unity = open(os.path.join(MODKIT, "unity", "GFModAssets", "Assets", "Editor", "GFModMaterials.cs"), encoding="utf-8").read()
+    py = {(f, t, tex) for f, t, tex in herocheck.PROPERTY_MOVES}
+    cs = {(f, t, tex == "true") for f, t, tex in re.findall(r'\("(_\w+)", "(_\w+)", (true|false)\)', loader)}
+    un = set(re.findall(r'\{ "(_\w+)", "(_\w+)" \}', unity.split("SlotAliases", 1)[1].split("};", 1)[0]))
+    assert py == cs and {(f, t) for f, t, _ in py} == un

@@ -129,6 +129,8 @@ class Pugilist:
 - 角色：`hand`（技能手，必需）、`teammate`（第三人称，必需）、`body`（组队大厅 / 赛季主页）、`show`（结算 Win / Lose）、`show_home`（主界面）、`selecthome`（选人）。
 - 包条目可选 `"shader": "<shader 名>"`（这个包里所有材质用它）与 `"materials": {"<材质名>": "<shader 名>"}`（个别材质单独指定）；不写就是角色 shader。
   名字只能是游戏 shader 表里的，或本模型注册的 mod 自带 shader（`"shaders": [{"name", "file"}]`，写在包条目或顶层），写错构建失败。两类 shader 见下"材质与 shader"。
+- 包条目可选 `"outline_width": <0–1>`：这个包里材质的描边宽度（世界米，0 = 不画描边）。不写时：技能手（`hand`）的材质由加载器设成原版第一人称的 0.004，
+  其余角色用材质自己的值（替身 / shader 缺省 0.015，与原版第三人称一致）。依据见 `character_shader_interface.md` 第 2 节「描边」。日志 `GFDIAG hero-scratch outline … width= source=`。
 - 包按顺序登记，后面的包覆盖前面的同名角色；`optional` 的包不存在就跳过（例如不入库、由使用者自己转换的 Y Bot 身体包）。
   `optional` 的包只影响外观，不进 mod 指纹（`ModScanner.Fingerprint`）：联机双方一个有、一个没有也能进同一局。
 - `gfmod build` 把存在的包和图标复制进产物，`client.json` 的英雄项带上整理后的 `model`；并跑离线核对（`modkit/assets/gfassets/herocheck.py`，需要 UnityPy），有错整个构建失败：
@@ -149,7 +151,7 @@ class Pugilist:
 - 其余调用者：`BindObject / OnResListLoadCompleted / SaveAssetBundle` 是找到包之后的回调（纯 mod 路径到不了），`LoadSubSprite(InAtlas) / LoadFontAsset` 是图标 / 字体（`Looks` / `ModIcons`），`EngineLogicLink.L2CLog` 报的是 "Logicdata" / "Mapdata"。
 
 资源包与预制体整局常驻（`DontUnloadUnusedAsset`，挂在 `DontDestroyOnLoad` 的未激活节点下）；`ObjectPoolManager` 按预制体实例号建池，复用正常。
-诊断：`GFDIAG hero-scratch res-roles / res-hit-<角色> / res-<入口>-<角色> / res-missing-… / shader-… / bundle-failed`、`GFDIAG res-preload tag=… seeded=… dropped=… rewritten=…`、`GFDIAG res-pool path=…`。
+诊断：`GFDIAG hero-scratch res-roles / res-hit-<角色> / res-<入口>-<角色> / res-missing-… / shader-… / shader-props / material-no-maintex / outline / bundle-failed`、`GFDIAG res-preload tag=… seeded=… dropped=… rewritten=…`、`GFDIAG res-pool path=…`。
 
 ### 材质与 shader（两类）
 
@@ -182,6 +184,14 @@ class Pugilist:
   - 属性表照抄游戏的，由 `gfassets.shaderinfo placeholder` 生成。作者材质上设的值（自发光贴图、颜色等）都随材质带进包里，换回游戏 shader 后按属性名生效。
   - 构建描述的材质可以接 `_EmissionMap` / `_MetallicGlossMap` / `_OcclusionMap` 等，只接存在的。接了会按游戏材质面板的规则打开 `_EMISSION` 等关键字，规则在 `GFModAssets/Assets/Editor/GFModMaterials.cs`。
   - `M1/Character` 没有法线贴图槽，`TempCharacter` 有。
+- 换 shader 只保留新 shader 声明过的属性名。`M1/Character` 的底色是 `_MainTex` × `_Color`（与 Standard、LWRP 4.x Lit 同名）；
+  别的 shader 的同义属性（URP / HDRP Lit 的 `_BaseMap` / `_BaseColor`、导出器常用的 `_Albedo` / `_Diffuse` / `_MainTexture` 等，表在 `CharacterMaterials.PropertyMoves`）
+  在源 shader 随包打进来、运行时还在时，加载器换之前读出、换之后写到对应属性上（`GFDIAG hero-scratch shader-props role= material= moved=_BaseMap->_MainTex,…`）；
+  用替身打的包源 shader 已丢弃、读不到，只能在构建时接对槽（Unity 构建入口按同一张表改槽名，`gfmod build` 对 `_MainTex` 为空的材质给提示）。
+  换完 `_MainTex` 仍为空的材质记 `GFDIAG hero-scratch material-no-maintex`：游戏里是纯 `_Color` 色，缺省白色。
+- 材质用到的贴图必须在同一个包里：落在包外（别的 mod 包、没打进来的依赖）运行时引用是断的、显示成白色，`gfmod build` 报错。
+- 原版各角色共用同一套材质（101 的 `101_Body` 同时用于队友、主界面、选人），大厅 / 主界面没有额外的关键字、渲染队列或 `_Alpha` 要求；
+  `_Alpha` 结尾的 SMR 只影响第三人称队友半透明时的分组（第 3.3 节）。
 
 **2. mod 自带 shader（注册类）**
 
@@ -224,6 +234,9 @@ class Pugilist:
 - 换武器时 `ChangeWeaponHand / ChangeHandSkin`（0x1817c6b00 / 0x1817c6710）把这两个 SMR 的网格与材质复制到武器自己的 `Home/hero_fpp_101_A_L/R` 上，骨骼**按名字**在武器 `Home/Bip001` 子树里找（找不到的骨被跳过，骨数组变短、与 bindposes 错位）；不改 rootBone / bounds。
   所以 `hero_fpp_<C>_A_L/R` 只放普通手套与细臂（会上到所有武器），骨名必须是武器骨架里有的；大拳套另起一个 SMR，只在技能手里，用 clip 的渲染器开关控制（形态内拳套开、普通右手关）。
 - 层 8（Weapon，WeaponCam FOV 45、near 0.1 只渲染这一层）；手的大小只由 WeaponCam 决定。
+- 武器动作（例 `1002` 的 5 个 clip）给约 80 根骨都打了位置与缩放曲线，值恒为模板骨长与 ±1：持枪时手臂骨的长度与缩放总是模板的。
+  所以 `hero_fpp_<C>_A_L/R` 的渲染器节点与所蒙的骨在静止姿态的世界缩放必须是 1，技能手的动作里手臂骨（肩以下）只转不移不缩放；
+  `gfmod build` 的离线核对两条都查（`herocheck._check_weapon_hand_scale` / `_check_clip_lengths`），违反时构建失败。
 - Animator：状态机不靠参数，加载器 CrossFade 到状态名（`hand_anim` 步骤）；一次性状态在 controller 里按 exit time 回 `FormIdle`。
 - 按住蓄力 / 瞄准的阶段：`@skill` 的 `show` 可写 `hold` 时间线（按下开始蓄力 / 瞄准时执行，技能对象还没建，只能用 `hand_anim` / `fov`）；按住时被取消，技能手复位。
 - 再播同一个状态（手炮连发）从头播（`Animator.Play(状态, 0, 0)`），否则 `CrossFade(状态, 归一化时长, 0, 0)`。

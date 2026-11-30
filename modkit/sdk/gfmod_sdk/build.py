@@ -1322,6 +1322,8 @@ def _load_model(src_dir, model_rel, kind="weapon"):
 HERO_DEFAULT_SHADER = SH.DEFAULT_SHADER   # 英雄模型材质缺省换成的游戏 shader（与加载器 HeroModelSpec.DefaultShader 同值）
 HERO_ROLES = ("hand", "teammate", "body", "show", "show_home", "selecthome")     # 加载器 HeroModelSpec.Roles 同值
 HERO_REQUIRED_ROLES = ("hand", "teammate")
+HERO_FPP_OUTLINE = 0.004      # 技能手材质缺省的描边宽度（原版 101_fpp / 110_fpp；加载器 HeroModelSpec.FirstPersonOutlineWidth 同值）
+HERO_OUTLINE_MAX = 1.0        # M1/Character 的 _OutlineWidth 是 Range(0, 1)
 HERO_ICON_KEYS = ("head", "head_big", "head_shop", "head_locked", "addition", "benediction")
 
 
@@ -1335,7 +1337,11 @@ def _default_hero_check(model_dir, doc, career):
         from gfassets import herocheck
     except ImportError as e:
         raise BuildError("英雄模型的离线核对需要仓库里的 modkit/assets/gfassets 与 UnityPy（pip install UnityPy）：%s" % e)
-    return herocheck.check_hero_model(model_dir, doc, career)
+    notes = []
+    errs = herocheck.check_hero_model(model_dir, doc, career, notes=notes)
+    for n in notes:
+        _warn("英雄模型 %s: %s" % (os.path.basename(os.path.normpath(model_dir)), n))
+    return errs
 
 
 def _default_shader_check(bundle_path, name):
@@ -1435,8 +1441,12 @@ def _load_hero_model(src_dir, model_rel, career, hero_check, mod_id=None, shader
     if not isinstance(doc.get("bundles"), list) or not doc["bundles"]:
         raise _ModelError("%s 的 bundles 必须是非空列表" % where)
     for i, b in enumerate(doc["bundles"]):
-        if not isinstance(b, dict) or set(b) - {"file", "optional", "prefabs", "shader", "materials", "shaders"} or not isinstance(b.get("prefabs"), dict) or not b["prefabs"]:
-            raise _ModelError("%s 的 bundles[%d] 必须是 {file, prefabs: {角色: 预制体名}, optional?, shader?, materials?, shaders?}" % (where, i))
+        if not isinstance(b, dict) or set(b) - {"file", "optional", "prefabs", "shader", "materials", "shaders", "outline_width"} or not isinstance(b.get("prefabs"), dict) or not b["prefabs"]:
+            raise _ModelError("%s 的 bundles[%d] 必须是 {file, prefabs: {角色: 预制体名}, optional?, shader?, materials?, shaders?, outline_width?}" % (where, i))
+        outline = b.get("outline_width")
+        if outline is not None and (not _num(outline) or not 0 <= outline <= HERO_OUTLINE_MAX):
+            raise _ModelError("%s 的 bundles[%d].outline_width 必须是 0–%g 的数（描边外扩的世界米数，0 = 不画描边；不写时技能手按原版第一人称 %g，其余用材质自己的值）"
+                              % (where, i, HERO_OUTLINE_MAX, HERO_FPP_OUTLINE))
         shader = b.get("shader")
         if shader is not None and (not isinstance(shader, str) or not shader):
             raise _ModelError("%s 的 bundles[%d].shader 必须是 shader 名（游戏的或注册的 mod shader；缺省 %s）" % (where, i, HERO_DEFAULT_SHADER))
@@ -1467,6 +1477,8 @@ def _load_hero_model(src_dir, model_rel, career, hero_check, mod_id=None, shader
             entry["shader"] = shader
         if mats:
             entry["materials"] = dict(sorted(mats.items()))
+        if outline is not None:
+            entry["outline_width"] = outline
         bundles.append(entry)
     missing = [r for r in HERO_REQUIRED_ROLES if r not in roles]
     if missing:

@@ -74,6 +74,8 @@ modkit/examples/example_brawler/tools/build_body.sh --ybot <模型.fbx>
   - `hero_fpp_540_A_L`、`hero_fpp_540_A_R`：平时拿枪时看到的手（会被复制到武器上）。只能蒙武器骨架名单里的骨（`skeleton.json` 的 `weapon_bones`），通常是 17 根：扭转骨、手、手指。**包围盒不要超出原版手臂太多**，否则在武器上会被视锥剔除。大拳套之类的东西不要放在这两块里，会套在枪上穿模。
   - `pugilist_gauntlet_R`（名字可以换，但要同步构建描述）：只在技能手里显示的大块部件（拳套、护甲）。
 - 全部节点在第 8 层（第一人称武器相机只渲染这一层），几何离相机要超过 0.1 米。
+- 缩放：`hero_fpp_540_A_L/R` 的节点与它们蒙的骨在静止姿态的世界缩放必须是 1（导出前对骨架与网格 Apply Scale）；动作里手臂骨（肩以下）只转、不移动、不缩放。
+  持枪时武器动作把这些骨固定成模板骨长与缩放 1，违反的话拿枪时手变细 / 变粗、变身时手伸得远（见「常见问题」3、4）。`gfmod build` 两条都查。
 - 材质换成哪个游戏 shader 由 `model.json` 的包条目决定：缺省 `Lightweight Render Pipeline/M1/Character`；个别材质要别的，写 `"materials": {"<材质名>": "<shader 名>"}`（名字要在游戏 shader 表里）。
   工程里材质用同名替身（`Assets/Shaders/Placeholders/`，属性表照抄游戏的），贴图槽名与游戏 shader 一致（`_MainTex`，自发光 `_EmissionMap`）；构建描述 `materials[]` 的写法见 `README_arms.md`「Unity 构建入口」。
 - 状态机：16 个状态，名字必须和 `model.json` 的 `hand.states` 一致：
@@ -96,6 +98,62 @@ modkit/examples/example_brawler/tools/build_body.sh --ybot <模型.fbx>
 
 用户模型如果太大，手臂包请做成可选包（同身体的做法：`model.json` 里加 `"optional": true` 的条目），不入库。
 
+## 3.1 常见问题（现象 → 原因 → 改法 → 判据）
+
+下面四条都是实机反馈过的现象。先分清是平台问题还是素材问题：平台问题已经在加载器 / 构建核对里修了，素材问题按"改法"改模型，改完用"判据"确认。
+
+### 1. 大厅（主界面 / 选人）里模型是白色的
+
+- **原因**：材质的底色贴图没有落在游戏角色 shader 认的 `_MainTex` 上。加载器把材质换成 `M1/Character`，换完只保留这个 shader 声明过的属性名；
+  `M1/Character` 的底色 = `_MainTex` × `_Color`，`_MainTex` 空着时用缺省白贴图，`_Color` 缺省白色，于是整个模型是白的（光照照常，所以是"亮白"）。常见来源：
+  - 工程里材质用的是 URP / HDRP Lit（底色在 `_BaseMap` / `_BaseColor`）或导出器的 `_Albedo` / `_Diffuse` / `_MainTexture`；
+  - 构建描述 `materials[].textures` 的槽名写成了这些名字（旧版构建入口整条跳过）；
+  - 贴图被打进了别的包（给贴图单独设了 AssetBundle 名、几个包共用一张贴图），运行时引用是断的；
+  - 身体走 `build_body.sh --ybot` 改绑：那条路给身体上的是两色色板（深灰 / 橙），不带模型自己的贴图和 UV（`bl_ybot_rebind.py`），要原贴图得自己在规格里接。
+  大厅与局内用的是同一套材质（原版 101 的 `101_Body` 同时用于队友、主界面、选人），大厅没有额外的关键字、光照探针、`_Alpha` 命名或渲染队列要求；在大厅先发现只是因为那里看得最清楚。
+- **平台已修**：加载器换 shader 前按同义表（`_BaseMap` / `_BaseColorMap` / `_Albedo` / `_Diffuse` / `_MainTexture` … → `_MainTex`，`_BaseColor` → `_Color`，
+  `_EmissiveColor(Map)` → `_EmissionColor` / `_EmissionMap`，`_NormalMap` → `_BumpMap`）读出源 shader 的值、换完写过去——只在源 shader 随包打进来、运行时还在时有效；
+  用替身 shader 打的包（平台的构建入口）源 shader 已丢弃，靠构建期：Unity 构建入口按同一张表改槽名；`gfmod build` 对 `_MainTex` 为空的材质给提示，贴图在包外的报错。
+- **改法**：让每个材质的底色贴图接在 `_MainTex` 上——构建描述里写 `"textures": {"_MainTex": "<贴图>"}`（身体规格写 `texture`）；自己的 Unity 工程里给材质用游戏 shader 的替身
+  （`gfassets.shaderinfo placeholder` 生成）或 Standard，把贴图拖到 Albedo（`_MainTex`）。贴图与材质打在同一个包里。
+- **判据**：`gfmod build` 没有"没有底色贴图 / 底色贴图在 _BaseMap 上 / 贴图不在这个包里"的提示或报错；Unity 构建日志没有 `WARN material … _MainTex is empty`；
+  游戏日志没有 `GFDIAG hero-scratch material-no-maintex`，若有 `shader-props … moved=_BaseMap->_MainTex` 说明是加载器搬过来的（能用，但最好在素材里接对）。
+  `res-hit-<角色> … shaders_fixed=N` 只说明 shader 换上了，不说明贴图在。
+
+### 2. 第一人称（变身形态）模型边缘有很厚的黑边
+
+- **原因**：`M1/Character` 的 `OutLine` pass 把顶点沿世界法线外扩 `_OutlineWidth` **米**（与模型 / 骨骼缩放无关，依据见 `modkit/docs/character_shader_interface.md` 第 2 节「描边」）。
+  原版第一人称手臂材质是 0.004，第三人称身体 0.015；替身 shader 与游戏 shader 的缺省值是 0.015。离相机 0.1–1 米的手臂用 0.015，黑边比原版粗近 4 倍。
+  这是平台问题（以前没有给技能手设第一人称的值），不是素材问题；平台自带的示例手臂也一样粗。
+- **平台已修**：加载器给技能手预制体里所有带 `_OutlineWidth` 的材质（游戏 shader 与注册的 mod shader）设 0.004；`model.json` 包条目可写 `"outline_width": <米>` 覆盖，0 = 不画描边。
+- **改法**：素材不用改。想要更细 / 不要描边，在本地 `model.json` 的手臂包条目里加 `"outline_width": 0.002`（或 0）。描边断成一段一段的，是网格法线在硬边 / UV 缝处不连续，在 Blender 里把这些边设平滑（或用加权法线）再导出。
+- **判据**：`GFDIAG hero-scratch outline hero=540 role=hand width=0.004 source=first-person-default materials=N`（写了 `outline_width` 时 `source=model.json`），N 等于手臂包的材质数。
+
+### 3. 拿枪时手变得很细
+
+- **原因**：持枪时游戏把 `hero_fpp_540_A_L/R` 的网格和 bindpose 原样交给武器骨架（按骨名），武器动作给手臂骨都打了位置和缩放曲线，值恒为模板骨长与缩放 1（例：`1002` 的 5 个 clip 各 80 条缩放曲线，全是 ±1）。
+  手臂在自己的骨架上带缩放时——静止姿态里骨骼 / 渲染器节点缩放 s ≠ 1，或者动作里把手臂骨放大了 s 倍——在技能手里被 s 撑起来、看着正常，到了武器上就只剩 1/s：s > 1 的手持枪时变细变小。
+  常见来源：Blender 里没 Apply Scale（骨架或网格物体带 0.01 / 100 或别的缩放）；为了让手臂"粗壮"去缩放了骨骼；动作是从别的比例的骨架搬来的。这是素材问题，平台补的是检查。
+- **平台已修**：`gfmod build` 的离线核对报错——`hero_fpp_<C>_A_L/R … 蒙的骨在静止姿态里带缩放`、`渲染器节点的世界缩放是 …`、`clip …：骨 … 的缩放偏离 …`；
+  外部动作入口（`build_arms.sh --fbx`）把动作里手臂骨的缩放与骨长换回模板的并警告（`warn: <状态> 的动作改了手臂骨的骨长 … / 缩放 …`）。
+- **改法**：Blender 里选骨架与手臂网格，Ctrl+A → All Transforms（至少 Scale），骨骼在姿态模式下缩放清零（Alt+S）；手臂的粗细做在网格上，不要用骨骼缩放；
+  动作只 key 旋转。改完重新导出、重新构建。
+- **判据**：`gfmod build` 通过、没有上面三类报错；实机拿几把不同的枪，手的粗细与建模时一致、与原版英雄拿同一把枪时的手相当；`GFDIAG hand … leftSmr=True rightSmr=True`。
+
+### 4. 砸地时手臂向前伸出很多、悬在空中，而不是往下砸
+
+- **原因**（两层，先看第一层）：
+  - 示例的砸地动作就是这么设计的。技能手的动作是 Animator 状态（`SlamRaise` → `SlamHold` → `SlamLand`），clip 由 `arms_anim.py` 的关键姿势经 IK 烘成骨骼动画：
+    关键姿势写的是相机空间里手腕的目标位置（`POSES["slam_down"]` 是左右各 `(±0.16, -0.31, 1.02)`：眼睛下方 31 cm、前方 1 米），IK 用模板骨长解出肩 / 肘 / 腕。
+    解出来肘在腕的下方（肘 y≈-0.52，腕 y=-0.31）、腕向下折 88°，看起来就是"拳头伸在前面、手臂悬空"。这与换不换模型无关；模型的拳头 / 前臂比模板粗大时更显眼。
+  - 动作里手臂骨被拉长时（外部动作带了骨长变化），手会再往前甩出去；这一层与第 3 条同源，构建核对会报错、外部入口会改回模板骨长。
+  动作已经是"按模板骨长"写的：替换模型时手臂骨架必须是模板的（68 根骨、静止关节与 `skeleton.json` 偏差 ≤ 2 mm，构建时核对），网格贴合这副骨架；比例不同的手臂要缩放网格去贴骨架，而不是改骨架。
+- **平台已修**：骨长变化的检查与改回（同第 3 条）。砸地的姿势是示例的设计，没有改（改了要重新在测试机打手臂包）。
+- **改法**：要"用手肘往下砸"，改 `examples/example_brawler/tools/arms_anim.py` 的 `POSES["slam_down"]`（以及 `SlamLand` 的关键帧）：手腕目标的 y 往下（如 -0.6 以下）、z 拉近，
+  拳的朝向 `fist` 朝下，`pole` 控制肘的朝向；或者自己做 `SlamRaise` / `SlamHold` / `SlamLand` 三个动作走 `build_arms.sh --fbx`（只 key 旋转）。改完跑 `build_arms.sh` 重打手臂包，看联系表。
+- **判据**：联系表 `modkit/dev/build/pugilist_arms/sheets/` 里 `SlamLand` 的末段手在画面下方、自上而下；`arms_check.py` 通过（脚本版状态的数值抽查里"SlamLand 自上而下"仍要满足）；
+  外部动作构建时没有 `warn: … 改了手臂骨的骨长` 警告。
+
 ## 4. 图标（可选）
 
 头像、选人大图、锁定图、祝福图标、三棵觉醒树的图标在 `assets/pugilist/icons/`，路径登记在 `model.json` 的 `icons`。PNG，尺寸照现有文件。
@@ -114,7 +172,8 @@ modkit/skills/gfmod-workflow/scripts/deploy.sh --keep modkit/dev/build/logs modk
 - `GFDIAG hero-scratch res-hit-hand` / `res-hit-teammate` / `res-hit-selecthome`（资源从 mod 包里取到了）；
 - `GFDIAG hero-scratch shader-missing` / `mod-shader-broken` 不应出现；`res-hit-<角色> … shaders_fixed=N mod_shaders=M` 的 N + M 应等于该预制体的材质数；`shader-load … via=table`（按表从游戏 shader 包取到）；
 - `GFDIAG res-miss` 不应出现带 `owner=example_brawler` 的条目；
-- `GFDIAG hand-anim no-animator` / `inactive` 不应出现。
+- `GFDIAG hand-anim no-animator` / `inactive` 不应出现；
+- `GFDIAG hero-scratch material-no-maintex` 不应出现；`GFDIAG hero-scratch outline … role=hand width=0.004`（或 `model.json` 写的值）。
 
 游戏启动后会停在公告页，需要用户手动点"确认"进大厅；之后的实机检查（第一人称手、变身动作、选人界面、结算、主界面）交给用户。截图诊断：在 `BepInEx/gfmod/` 下建空文件 `shot`，游戏会定时存图到 `BepInEx/gfmod/shots/`。
 

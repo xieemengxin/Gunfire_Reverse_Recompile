@@ -130,6 +130,12 @@ python3 arms_sheet.py design <ref_hand101>/skeleton.json <ref_hand101>/poses.jso
   - 扭转骨（`UpArmTwist`、`ForeTwist`）同位同父，按静止相对关系跟着 UpperArm / Forearm 走；1 号扭转骨保持静止局部。
   - 手的局部轴：−X 指向手指，+Y 是掌心，+Z 朝食指一侧（左手镜像到 −Z）。
   - 手指绕局部 Z 负方向弯，朝掌心收。
+- **骨长与缩放**：手臂骨（肩 `Clavicle` 以下）在全部状态里只转、不移、不缩放，与武器动作一致（武器 clip 把这些骨的位置 / 缩放写成模板值）。
+  外部动作里的骨长 / 缩放变化由 `arms_external.py` 换回模板的并警告；包里的 clip 由 `gfmod build` 的离线核对（`herocheck`）查，超过 2 mm / 2% 构建失败。
+  手臂网格的渲染器节点与它蒙的骨在静止姿态的世界缩放必须是 1（同一核对），否则持枪时手按缩放的倒数变细或变粗。
+- **材质的贴图槽**：`materials[].textures` 的槽名写游戏角色 shader 的（`_MainTex`、`_EmissionMap` …）。写成 `_BaseMap` / `_BaseColor` 一类别的 shader 的名字时，
+  构建入口按同义表（`GFModMaterials.SlotAliases`）改成对应的槽并记 `slot _BaseMap -> _MainTex`；`_MainTex` 最后为空时日志有 `WARN material … _MainTex is empty`。
+- **描边**：技能手材质的 `_OutlineWidth` 由加载器设成原版第一人称的 0.004（`model.json` 包条目 `outline_width` 可改，0 = 不画）；材质上的值不用管。
 - **插值**：手的朝向在关键帧之间做四元数球面插值，角速度均匀。
 - **采样率**：60 fps。全部时长都是 1/60 s 的整数倍，所以 0.25、0.15、0.35 这类时长都精确。
 

@@ -586,6 +586,30 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
               HeroModelSpec.ShaderFor(sp.BundleOf("assets/p/arms.bundle"), "g (Instance)") == "GFMod/m/Pulse");
     }
     {
+        using var owDoc = System.Text.Json.JsonDocument.Parse(
+            "{\"bundles\":[{\"file\":\"a.bundle\",\"prefabs\":{\"hand\":\"h\"}}," +
+            "{\"file\":\"b.bundle\",\"prefabs\":{\"hand\":\"h2\",\"teammate\":\"t\"},\"outline_width\":0}," +
+            "{\"file\":\"c.bundle\",\"prefabs\":{\"teammate\":\"t\"},\"outline_width\":0.012}]}");
+        var ow = HeroModelSpec.Read(owDoc.RootElement, "/m");
+        Check("从零英雄：描边宽度（技能手缺省原版第一人称 0.004，outline_width 覆盖、0 = 关，第三人称不写不动）",
+              HeroModelSpec.OutlineWidthFor(ow.BundleOf("a.bundle"), "hand") == 0.004f &&
+              HeroModelSpec.OutlineWidthFor(ow.BundleOf("a.bundle"), "teammate") == null &&
+              HeroModelSpec.OutlineWidthFor(ow.BundleOf("b.bundle"), "hand") == 0f &&
+              HeroModelSpec.OutlineWidthFor(ow.BundleOf("b.bundle"), "teammate") == 0f &&
+              HeroModelSpec.OutlineWidthFor(ow.BundleOf("c.bundle"), "show_home") == 0.012f &&
+              HeroModelSpec.OutlineWidthFor(null, "hand") == 0.004f);
+        var toMain = new List<string>();
+        foreach (var (f, t, _) in CharacterMaterials.PropertyMoves) if (t == "_MainTex") toMain.Add(f);
+        Check("换游戏 shader 时搬的同义属性：URP / HDRP Lit 与常见导出名 -> _MainTex / _Color；目标已有值不覆盖",
+              toMain.Contains("_BaseMap") && toMain.Contains("_BaseColorMap") && toMain.Contains("_Albedo") &&
+              Array.Exists(CharacterMaterials.PropertyMoves, x => x.From == "_BaseColor" && x.To == "_Color" && !x.Texture) &&
+              CharacterMaterials.ShouldMove(true, false, false, false) &&      // URP Lit：没有 _MainTex -> 搬
+              CharacterMaterials.ShouldMove(true, true, true, false) &&        // 有 _MainTex 但空 -> 搬
+              !CharacterMaterials.ShouldMove(true, true, false, false) &&      // 源 shader 自己的 _MainTex 有贴图 -> 不动
+              !CharacterMaterials.ShouldMove(true, false, false, true) &&      // 前面的同义属性已经填了 -> 不覆盖
+              !CharacterMaterials.ShouldMove(false, false, false, false));
+    }
+    {
         var mods = new HashSet<string> { "GFMod/m/Pulse" };
         Check("MaterialCtrl 白名单：原版判断不变、注册的 mod shader 按角色 shader 收",
               CharacterMaterials.Classify("Lightweight Render Pipeline/M1/Character", null) == CharacterMaterials.Kind.Character &&

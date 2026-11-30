@@ -39,6 +39,7 @@ python3 modkit/skills/gfmod-debug/scripts/grep_diag.py LogOutput.log -k skill -k
 | `mod-shader-broken` | 同一行 | mod 注册的 shader（`shaders: [{name: "GFMod/<mod id>/…", file}]`）载入后不可用；构建期的匹配检查见 character_shader_interface.md |
 | `shader-source` / `shader-source-missing` / `shader-source-error` | 同一行 | `Shader.Find` 找不到时经游戏资源管理器载入原版资源取 shader 的退路：取到几个 / 没取到 / 出错 |
 | `bundle-failed` | 同一行 | 包是别的 Unity 版本打的或损坏 |
+| 英雄模型发白 / 描边很粗 / 持枪手变细 / 变身时手伸得很远 | `material-no-maintex`、`shader-props`、`outline`；`gfmod build` 的提示与报错 | 替换模型的常见问题，逐条见 `gfmod-hero` 的 [replace_model.md](../gfmod-hero/reference/replace_model.md)「常见问题」 |
 | 表行缺失（客户端查不到某号） | `GFDIAG … table … added N rows`、`client lookup … row=fallback` | 补表的时机没到 / 行没登记；多半先有更早的错误 |
 | 技能按了没反应 | `GFDIAG skill bind / press / key refused … blocked= cooling= busy=` → `InitSkill … result=` | 键没绑上、被阻塞、冷却中、被禁止规则拦下 |
 | 位移被拉回 | 逻辑层 `GFDIAG move reject … safe=`、`move stop … reason=`、`no dash data`、`logic skill-halt … why=` | 两层速度不一致；场景盒（`safe=False`：普通移动出了看不见的场景盒；@skill 位移期间应该是 `bounds-skip`，没有就是那段写了 `bounds_check=True` 或不是位移节点）；结束时 `bounds-restore … from= to=` 是平台把人拉回盒内（skill_from_scratch.md「位移被拉回」） |
@@ -59,7 +60,7 @@ python3 modkit/skills/gfmod-debug/scripts/grep_diag.py LogOutput.log -k skill -k
 | 武器开火 | `GFDIAG fire …`、`GFDIAG wdamage …` | [weapon_fire.md](../../docs/weapon_fire.md)「诊断」 |
 | 武器界面 | `GFDIAG bag-data / bag-page …` | [weapon_ui.md](../../docs/weapon_ui.md) |
 | 英雄 | `GFDIAG hero-scratch …`、`hand …`、`hand-anim …`、`war-begin / war-end / war-hero-set` | [hero_from_scratch.md](../../docs/hero_from_scratch.md) 第 13 节 |
-| 英雄材质 shader | `GFDIAG hero-scratch shader-load / shader-missing / shader-bundle-not-loaded / shader-asset-missing / mod-shader-broken / shader-source`、`matctrl-mod / matctrl-names`（MaterialCtrl 白名单） | hero_from_scratch.md 第 7 节「材质与 shader」、[character_shader_interface.md](../../docs/character_shader_interface.md) |
+| 英雄材质 shader | `GFDIAG hero-scratch shader-load / shader-missing / shader-bundle-not-loaded / shader-asset-missing / mod-shader-broken / shader-source`、`shader-props … moved=`（同义属性搬到 `_MainTex` / `_Color`）、`material-no-maintex`（底色贴图为空 → 白色）、`outline … width= source=`（描边宽度）、`matctrl-mod / matctrl-names`（MaterialCtrl 白名单） | hero_from_scratch.md 第 7 节「材质与 shader」、[character_shader_interface.md](../../docs/character_shader_interface.md) |
 | 觉醒 | `GFDIAG awaken …`、`awaken-panel …` | 同上第 10 节 |
 | 被动 / 状态 | `GFDIAG passive …`、`GFDIAG state …`、`GFDIAG fx overshield …` | [passive_and_state.md](../../docs/passive_and_state.md) §9 |
 | 怪物 | `GFDIAG mai …`、`GFDIAG mskill …`、`GFDIAG monster row …` | [monster_from_scratch.md](../../docs/monster_from_scratch.md)「诊断」 |

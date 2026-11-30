@@ -9,7 +9,8 @@
    a. 外部动作 + 网格来自另一个 FBX（脚本版的 FBX）+ --fill-missing script：13 个状态的逐帧骨骼世界矩阵要与脚本版真值一致（< 1e-4），
       缺的 3 个来自脚本版；
    b. 同样的外部动作、不加 --fill-missing：必须失败，并列出缺的 3 个状态；
-   c. 只给网格（动作全用脚本版）：16 个状态都是 script。
+   c. 只给网格（动作全用脚本版）：16 个状态都是 script；
+   d. 外部动作把右手整段前推 12 cm（骨长被拉长）：输出只转骨骼、骨长取模板，与脚本版真值一致，每个拉长的状态一条警告。
 全部通过退出码 0。Unity 构建与 arms_check.py 的包级核对在测试机上跑（build_arms.sh --fbx ...）。
 """
 import json
@@ -23,7 +24,10 @@ DROP = ("UltHover", "UltDive", "Exit")
 
 
 # ---------------------------------------------------------------- Blender 一侧：造外部 FBX
-def make_foreign(ref, truth_path, out):
+STRETCH = 0.12           # 自测 d：外部动作把右手整段往前推 12 cm（骨长被拉长，"手伸得很远"的样子）
+
+
+def make_foreign(ref, truth_path, out, stretch=False):
     import importlib.util
 
     import bpy
@@ -61,10 +65,15 @@ def make_foreign(ref, truth_path, out):
         if st in DROP:
             continue
         frames = [(f, {p: Matrix(M) for p, M in W.items()}) for f, W in zip(tc["frames"], tc["world"])]
+        if stretch:
+            for _, W in frames:
+                for p, M in W.items():
+                    if "Bip001 R Hand" in p:
+                        M[2][3] += STRETCH
         bs.key_action(arm, rig, "anim_" + st, frames)
         frame_end = max(frame_end, frames[-1][0])
     os.makedirs(out, exist_ok=True)
-    takes = bs.export_fbx(os.path.join(out, "foreign_anim.fbx"), arm, rig, [], frame_end)
+    takes = bs.export_fbx(os.path.join(out, "foreign_anim_stretch.fbx" if stretch else "foreign_anim.fbx"), arm, rig, [], frame_end)
     print("SELFTEST made foreign fbx takes=%d" % len(takes))
 
 
@@ -156,6 +165,23 @@ def main(argv):
         fails.append("c: 只给网格时动作应全是脚本版：%s" % tcj["source"])
     print("c: 动作全部 script，网格 fbx")
 
+    # d. 外部动作拉长了骨（右手整段前推）：输出只转骨骼、骨长取模板，与脚本版真值一致，并给出警告
+    run(bl + [os.path.abspath(__file__), "--", "make", ref, os.path.join(script, "pugilist_arms_truth.json"), inp, "stretch"])
+    out_d = os.path.join(work, "case_d")
+    _, outd, _ = run(bl + [ext, "--", ref, out_d, "--fbx", os.path.join(inp, "foreign_anim_stretch.fbx"),
+                           "--mesh", os.path.join(script, "pugilist_arms.fbx"), "--build", desc_path, "--fill-missing", "script"])
+    td = json.load(open(os.path.join(out_d, "pugilist_arms_truth.json"), encoding="utf-8"))
+    worst = 0.0
+    for st, tc in td["clips"].items():
+        mp, mr = max_err(tc, script_truth["clips"][st])
+        worst = max(worst, mp)
+        if mp > 1e-4 or mr > 1e-4:
+            fails.append("d: %s 去掉拉长后与脚本版真值不一致（位置 %.2e，旋转 %.2e）" % (st, mp, mr))
+    warned = [l for l in outd.splitlines() if "只转骨骼" in l]
+    if len(warned) != 13:
+        fails.append("d: 应对 13 个拉长的外部状态各给一条警告，实际 %d 条" % len(warned))
+    print("d: 外部动作前推右手 %.2f m -> 骨长取模板，与脚本版真值最大位置误差 %.2e m，警告 %d 条" % (STRETCH, worst, len(warned)))
+
     if fails:
         print("自测失败：")
         for f in fails:
@@ -168,6 +194,6 @@ def main(argv):
 if __name__ == "__main__":
     if "--" in sys.argv and sys.argv[sys.argv.index("--") + 1:][:1] == ["make"]:
         a = sys.argv[sys.argv.index("--") + 2:]
-        make_foreign(a[0], a[1], a[2])
+        make_foreign(a[0], a[1], a[2], stretch=a[3:4] == ["stretch"])
     else:
         sys.exit(main(sys.argv[1:]))
