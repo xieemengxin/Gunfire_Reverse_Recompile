@@ -280,6 +280,7 @@ def collect(decl):
         fMoveScale = S.check_move_scale('skill %d' % iSID, dMeta.get('hold_move_scale', 1.0))
         bBounds = S.check_bounds_check('skill %d' % iSID, dMeta.get('bounds_check', False))
         dGauges = S.check_gauges('skill %d' % iSID, dMeta.get('gauges'))
+        sHoldEx = S.check_hold_exclusive('skill %d' % iSID, dMeta.get('hold_exclusive', 'refuse'), bool(bHold) or dAim is not None)
     except S.SpecError as e:
         raise ValueError(str(e))
     for i, dNode in enumerate(lNodes):
@@ -320,7 +321,8 @@ def collect(decl):
                     'kind': sKind, 'per_trajectory': bool(bPerTraj),
                     'host': sHost, 'range': dHostMeta['range'], 'interruptible': dHostMeta['interruptible'],
                     'backswing': dHostMeta['backswing'], 'repeat_from': dHostMeta['repeat_from'], 'repeat_index': iRepeat,
-                    'bounds_check': bBounds, 'gauges': dGauges or {}}
+                    'bounds_check': bBounds, 'gauges': dGauges or {},
+                    'hold_exclusive': sHoldEx}
     return decl['spec']
 
 

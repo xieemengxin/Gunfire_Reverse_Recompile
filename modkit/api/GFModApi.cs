@@ -114,6 +114,38 @@ public interface IGFModContext
 
     /// <summary>游戏是否已就绪（大厅已出现、表可读）。</summary>
     bool GameReady { get; }
+
+    /// <summary>主相机的视野（FOV）偏移：与技能 / 形态的 fov 步骤同一个按持有者登记的栈（栈顶生效），插件卸载时撤掉自己的。</summary>
+    ICameraControl Camera { get; }
+
+    /// <summary>原版武器准星的显隐：与形态准星同一组持有者（有任何持有者就隐藏），插件卸载时撤掉自己的。</summary>
+    ICrosshairControl Crosshair { get; }
+}
+
+/// <summary>
+///     主相机的视野偏移（docs/csharp_plugins.md「镜头与准星」）。每个持有者（owner，本插件内的名字）压一项偏移，栈顶生效、栈空回原值；
+///     技能 / 形态的 fov 步骤也在这个栈里，所以插件结束时只撤自己的那一项，不会把技能正在用的视野一起撤掉。
+/// </summary>
+public interface ICameraControl
+{
+    /// <summary>压一项视野偏移 delta（度；正数 = 视野变宽），time 秒缓入。owner 已压过就换成新值并挪到栈顶。</summary>
+    void PushFov(string owner, float delta, float time = 0.1f);
+
+    /// <summary>拿掉 owner 的偏移：它在栈顶时 time 秒缓回下一项 / 原值，不在栈顶只拿掉。返回它是否压过。</summary>
+    bool PopFov(string owner, float time = 0.15f);
+}
+
+/// <summary>原版武器准星的显隐（docs/csharp_plugins.md「镜头与准星」）：有任何持有者（插件的 owner、形态准星）就隐藏，最后一个撤销时还原。</summary>
+public interface ICrosshairControl
+{
+    /// <summary>以 owner 的名义隐藏原版准星（同一个 owner 重复调用只算一次）。</summary>
+    void HideVanilla(string owner);
+
+    /// <summary>撤销 owner 的隐藏；返回它是否隐藏过。所有持有者都撤销后原版准星还原。</summary>
+    bool RestoreVanilla(string owner);
+
+    /// <summary>原版准星此刻是否被（任何持有者）隐藏。</summary>
+    bool VanillaHidden { get; }
 }
 
 public interface IModLog

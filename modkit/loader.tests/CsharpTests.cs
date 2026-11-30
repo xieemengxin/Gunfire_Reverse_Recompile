@@ -266,6 +266,24 @@ static class CsharpTests
             Check("卸载：没注入过类型 -> 可以重载", !mp.Injected && host.Reload("csplug", x => x) != null);   // 已卸载的 mod 没法重载（返回原因）
         }
         {
+            // ctx.Camera / ctx.Crosshair：与平台同一组持有者（PresentOwners），卸载时只撤这个插件的
+            var root = newRoot();
+            var m = Ready(Mod(root, "csplug", plug));
+            File.WriteAllText(Path.Combine(m.Dir, "behavior.txt"), "present");
+            PresentOwners.Fov.Clear();
+            PresentOwners.Sight.Clear();
+            PresentOwners.Fov.Push("skill-owner", 6, 0.1);
+            var p = new FakePlatform();
+            var host = new PluginHost(p);
+            var err = host.LoadAll(new[] { m });
+            Check("插件压的 FOV 在栈顶、原版准星隐藏", err == null && PresentOwners.Fov.Target == -12 && PresentOwners.Sight.Hidden &&
+                  PresentOwners.Fov.Stack.Contains(new PluginOwner("csplug", "main", "zoom")), err + " " + PresentOwners.Fov);
+            host.UnloadMod("csplug", "test");
+            Check("卸载：撤掉插件的 FOV 与准星隐藏，平台自己的那项不动", PresentOwners.Fov.Target == 6 && PresentOwners.Fov.Stack.Count == 1 && !PresentOwners.Sight.Hidden &&
+                  p.Has("present-release mod=csplug plugin=main owners=2"), string.Join("\n", p.Lines));
+            PresentOwners.Fov.Clear();
+        }
+        {
             var root = newRoot();
             var m = Ready(Mod(root, "csplug", plug));
             var p = new FakePlatform();

@@ -57,6 +57,8 @@ public sealed class OrbitPlugin : IGFModPlugin
 | `Assets` | `Path / Exists / ReadBytes / ReadText`（不能跳出 mod 目录）、`LoadBundle`（卸载时 `Unload(true)`；不要载 model.json 已声明的包）、`LoadTexture / LoadSprite` |
 | `Logic` | `Send(channel, json)` 发给本 mod 的 Python（`@csharp.on(channel)`）；`On(channel, handler)` 收 Python 的 `csharp.send(英雄, channel, 数据)` |
 | `Nodes` | `Register(name, factory)`：自定义节点（§5） |
+| `Camera` | `PushFov(owner, delta, time)` / `PopFov(owner, time)`：主相机视野偏移，按持有者登记（§5a） |
+| `Crosshair` | `HideVanilla(owner)` / `RestoreVanilla(owner)` / `VanillaHidden`：原版武器准星的显隐，按持有者登记（§5a） |
 | `RegisterType<T>()` | `ClassInjector.RegisterTypeInIl2Cpp`，并把插件记为"注入过类型" |
 | `Track(IDisposable)` / `OnCleanup(Action)` | 平台不认识的东西（自己挂的游戏委托、线程、句柄）：卸载时逆序执行 |
 | `GameReady` | 游戏是否已就绪 |
@@ -183,6 +185,18 @@ sealed class OrbitNode : ICustomNode { void Start(INodeContext n); void Update(I
 限制：`node.Custom` 不能用在怪物技能（`host="monster"`：没有施放者客户端）；`CustomEvent` 只能写在 `node.Custom` 节点里；插件没注册 / 已卸载时客户端只剩载体 Timer
 （`GFDIAG csharp node-missing`），逻辑层照常到时结束。
 
+## 5a. 镜头与准星（`ctx.Camera` / `ctx.Crosshair`）
+
+主相机的 FOV 与原版武器准星的显隐都是"全局只有一份"的表现量，技能、形态与插件可能同时想改它。插件经上下文改，与平台共用同一组持有者
+（`loader/PresentOwners.cs`；技能侧的规则见 skill_from_scratch.md「表现的持有者」）：
+
+- `ctx.Camera.PushFov("scope", -20f, 0.2f)`：以 `"scope"`（本插件内的名字，平台按 `plugin:<mod>/<插件>:<名字>` 登记）压一项视野偏移，栈顶生效；技能的 `fov` 步骤也在这个栈里。
+  `PopFov("scope")` 只撤这一项：它在栈顶时缓回下一项 / 原值，不在栈顶（之后又有技能压了偏移）只拿掉、不动镜头。同一个名字再 `PushFov` = 换值并挪到栈顶。
+- `ctx.Crosshair.HideVanilla("scope")`：隐藏原版准星；与形态准星（`mode-crosshair:<形态>`）并列，有任何持有者就隐藏，最后一个 `RestoreVanilla` 时还原。
+  `VanillaHidden` 是此刻的总状态（不只是本插件的）。
+- 卸载 / 停用时平台撤掉本插件登记的全部偏移与隐藏（`GFDIAG csharp present-release mod=… plugin=… owners=N`），插件不用自己在 `OnUnload` 里还原。
+- 不要直接改主相机的 `fieldOfView` 或 SightCanvas 的 `CanvasGroup`：持有栈不空的期间平台每帧按它写这两样，直接改的会被盖掉，还原时也按平台记下的原值写回。
+
 ## 6. 创意工坊与市场
 
 - **已安装页**：带 C# 插件的 mod 在列表名称后标橙色 `[C#]`；详情里有"C# 插件"一节：程序集、自定义节点、
@@ -280,6 +294,7 @@ interop 程序集是 Il2CppInterop 从**使用者本机的游戏**生成的（Be
 | `send mod= msg <频道> bytes= words=` / `recv mod= channel= obj= local= handlers=` / `send-skip … 不在局内` / `msg-bad` | 通道（客户端） |
 | `node-start name= sid= node= local= time= max_hits=` / `node-hit name= object= point= caster= tag=` / `node-end … why= reported= tree= owned= destroyed= leaked=`（结束后两帧写）/ `node-leak … leaked-names=` / `node-abort why= mod= nodes=` / `node-late-own` / `behaviour-attach … active= flags= ready=` / `behaviour-update … first=1`（托管组件的 Update 确实在跑）/ `behaviour-died … ready= disposing= updated=` / `node-missing name=` | 自定义节点（客户端） |
 | `unloaded mod= why= errors= injected=` / `reload mod= ok` / `reload … refused: …` | 停用与重载 |
+| `present-release mod= plugin= owners=` | 卸载时撤掉插件经 `ctx.Camera` / `ctx.Crosshair` 登记的持有者（§5a） |
 | 逻辑层 `runtime.log`：`send mod= channel=` / `msg-nohandler` / `node-start` / `hit sid= node= object=<号>[ rejected=原因] … candidates= dealt= total= point= self= nearest=` / `hit-stale` / `hit-cap` / `hit-reject … reason=range` / `node-event-*` / `logic-error` | 逻辑层通道与命中核对 |
 
 ## 11. 示例 `example_csharp`

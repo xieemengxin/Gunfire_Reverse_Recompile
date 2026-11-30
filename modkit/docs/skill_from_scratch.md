@@ -224,7 +224,10 @@ class GroundSlam:
 准星那一项写 `until="land"` 时，松手后把这个数定格显示到落地（「形态准星」的「松手后保持」）。没在放出时量过（怪物 / 武器技能、测试直接调节点）就在第一次读时量。
 日志：客户端松手时 `skill gauge-predict sid=9082 at=release slam_mult=1.420(height=4.20)`，逻辑层 `skill logic gauge-input sid=9082 height=4.25 pos=(…) values=slam_mult=1.425`、结算时 `skill logic gauge sid=9082 name=slam_mult from=height input=4.25 value=1.425`——两行对照就能看出两层是否一致。
 
-**按住期间减速**：`@skill(hold_move_scale=0.45)`（按住蓄力）或 `aim={"move_scale": 0.45}`（按住瞄准；两个都写时取 aim 的），1 = 不减速。用游戏自己的移速入口 `HMMJS.SetSpeed`（游戏的"专注"减速同样是 `SetSpeed(倍数 × 基础速度)`），基础速度每次现取 `PlayerProp.Speed / 100`（`PlayerPropChange` 写进 `SetSpeed` 的同一个值），恢复时不会写回过期的值；按住期间属性变了就每帧补回。任何退出路径都恢复：松开释放、取消、换绑（换形态 / 换英雄 / 新的一局），以及绑定不再处于按住状态（死亡、打断等，每帧检查）。逻辑层普通 MOVE 不校验速度。日志 `skill slow on sid=… scale=… base=… speed=…` / `skill slow off … why=release|cancel|rebind|reset|not-holding`。
+**按住期间减速**：`@skill(hold_move_scale=0.45)`（按住蓄力）或 `aim={"move_scale": 0.45}`（按住瞄准；两个都写时取 aim 的），1 = 不减速。用游戏自己的移速入口 `HMMJS.SetSpeed`（游戏的"专注"减速 `ConcentrationStatu` 同样是 `SetSpeed(倍数 × 基础速度)`、结束 `SetSpeed(基础速度)`）。
+每次按住登记一份倍数（「表现的持有者」），全部相乘、**乘在游戏此刻的速度上**（`GetHeroSpeed`）：游戏自己写了速度（属性变化、专注开始 / 结束）时，此刻的速度与我们上次写的不同——按新的游戏速度再乘上份额；没写就不写（不每帧覆盖游戏的减速）。
+撤销只除掉自己的份额，最后一份撤掉时回到游戏此刻的速度（同一帧里游戏已经写回了自己的速度就不写，不把过期的减速写回去）。任何退出路径都撤：松开释放、取消、被顶替、换绑（换形态 / 换英雄 / 新的一局），以及按住已经不在（死亡、打断等，每帧检查）。逻辑层普通 MOVE 不校验速度。
+日志 `skill slow on sid=… owner=hold9081#… scale=… game=… speed=… shares=…` / `skill slow off owner=… why=release|cancel|replaced|rebind|reset|not-holding game=… speed=…` / `skill slow follow game=… speed=…`（游戏改了速度，按它重乘）。
 
 **逻辑层对客户端缺数据的容错**：客户端节点没启用（加载器在节点 InitSuccess 里出错、没调 `EnableCtrl`）时，节点数据缺游戏 `InitTraceClient` 直接下标取的键（WinkPos `End`、DirectPos / RayCast `Start` `End`、JumpAttack `Direction`），原来会 `KeyError`。现在先查（`_skill.missing_client_keys`），缺了就记 `GFDIAG skill logic node-nodata sid=… node=… kind=… missing=[…] have=[…]` 并 `Halt('gfmod-nodata')` 干净结束。
 
@@ -279,7 +282,7 @@ class GroundSlam:
 | `weapon_down` | `time`（0.1） | `CActionBase.AllWeaponDown(skill, time × 100)` |
 | `weapon_up` | `time`（0.2） | `CActionBase.AllWeaponUp(skill, time × 100, false)` |
 | `camera_shake` | `time`（0.2）、`speed`（9）、`amp`（`[0, 0, 3]`） | `CActionBase.CustomCameraShake(skill, speed, time, amp, Attack)`。缺省值照原版 9314 的 `(9, 0.2, (0, 0, 4))` |
-| `fov` | `delta`（8 度）、`time`（0.1）、`back`（0） | 加载器自己在 LateUpdate 里对主相机做补间；`back > 0` 时这么多秒后缓回（回弹），否则保持到技能结束、0.15 秒内缓回 |
+| `fov` | `delta`（8 度）、`time`（0.1）、`until`（按时间线）、`back`（0，旧写法 = `until` 秒数） | 每个 `fov` 步骤登记一项偏移（「表现的持有者」：栈顶生效，撤的时候只撤自己的），加载器在 LateUpdate 里对主相机做补间（`time` 秒缓入、0.15 秒缓回）。`until`：施放里 `end`（缺省，施放结束）、`hold` 时间线 `release`（缺省，松开 / 取消）或 `end`（放出去后跟着施放到结束）、形态 `enter` 里 `exit`（缺省，退出形态）；秒数 = 缓入后再保持这么多秒（各时间线都能写，`halt` / `cancel` / 形态 `exit` 只能写秒数，缺省 0.3）。`until` 与 `back > 0` 不能同时写 |
 | `effect` | `path`（别名 `explosion` / `explosion_small` / `hit_flesh`，或 `Res/…` 路径）、`at`（`self` / `end` / `hits`：霰弹每发打中敌人的点）、`time`（2 秒）、`scale`（1） | `ObjectPoolManager.CreateGameObjectByPrefab_PR` 生成、`DeleteObject(t, time)` 到点回收（不依赖技能对象的加载路径，同 `EffectManager.AddEffect`）；日志 `skill effect … loaded=yes/no` |
 | `sound` | `path`（别名见下，或 `Res/Sound/…`）、`at`（同 `effect`） | `CActionBase.SoundEffectNew(skill, () => DYResourceManager.CreateObjectAsyncForSkill(sid, path), pos, …)`，之后几帧看预制体上的 `AkEvent`：游戏没 Post（`playingId == 0`）就自己 `ExecTrigger()` 一次。日志 `skill sound … object=yes` 与 `skill sound result … result=game / posted playingId=… / no-akevent / gone` |
 | `tracer` | `time`（0.08）、`width`（0.08）、`color`（[1, 0.8, 0.35]） | 从手的位置（主相机视口右下）到本节点终点的一道快速光线（头部 time 秒到达，尾部随后淡出）；纯表现 |
@@ -294,8 +297,8 @@ class GroundSlam:
 
 - 执行 `end` 时间线；
 - 还没到点的延时步骤也执行掉；
-- 武器若还放着就抬起；
-- FOV 缓回原值；
+- 这次施放收着枪、且没有别的持有者（形态、另一个施放）时抬起（「表现的持有者」）；
+- 这次施放登记的 FOV 偏移撤掉（栈顶换了才缓动）；
 - 技能手按下面「技能手的归属与收尾」收尾（被打断 / 超时 / 离开战斗时执行 `halt` 时间线，没写才由平台缺省复位）。
 
 #### 时间线（`show` 的阶段）
@@ -339,6 +342,31 @@ class GroundSlam:
 - **平台自动做的只有两件事**：死亡 / 复活 / 换关（形态被清掉）时换底并直接回到 `hand.default`（不淡入，`reset-<原因>`，之前的施放的收尾一律让路）；以及技能没写 `halt` / `cancel` 时的上述缺省复位。
   形态进出没写 `hand_anim` 时切到 `form_idle` / `default` 属于形态的时间线（`mode-enter|exit-auto`）。
 - 日志：`GFDIAG hand-anim play … owner=…`（每次切状态的拥有者）、`adopt`、`settle-skip`、`close-by-mod at=skill9083-halt owner=… steps=N`（mod 接管收尾，`steps=0` 即空列表）、`skip-missing`。
+
+#### 表现的持有者（FOV、按住减速、收枪、原版准星、落点预览）
+
+审计 P0-5：这几样表现都是"全局只有一份"的量，以前各自假设只有一个用户——`FovTween` 是全局单例（形态 / `hold` 时间线里的 `fov` 0.4 秒后被硬撤，而 `hold` 明明可以写 `fov`）；
+`HoldSlow` 只记一个技能、每帧把速度改回 `基础 × 倍数`（盖掉游戏自己的"专注"减速，结束时写回基础速度）；每次施放结束都无条件抬枪（A 被 B 打断时枪抬起又放下）；
+原版准星只有形态准星一个隐藏者（每帧 alpha 0、还原写 1）；落点预览只认当前那一行（同时按住右键与 E，先松开的拿到另一个的落点）。
+现在它们和技能手一样有持有者（`loader/PresentOwners.cs`，纯逻辑，`loader.tests` 的 `PresentTests` 覆盖；游戏里的一半在 `Present.cs`、`SkillPresent.cs`、`ModCrosshair.cs`、`SkillAim.cs`）：
+每个持有者登记自己的一份，结束时只撤自己的。持有者是一次施放（`SkillRun`）、一次按住（`hold<SID>#序号`）、一次形态（`mode-<id>#序号`）或 C# 插件的名字（`plugin:<mod>/<插件>:<名字>`）。
+
+| 表现量 | 生效值 | 谁登记 / 何时撤 |
+|---|---|---|
+| FOV 偏移 | 栈顶（`Owned<double>`），栈空回原值 | 每个 `fov` 步骤一项，按 `until` 撤（见「表现步骤」）；`hold` 里 `until="end"` 的松开放出去时转给施放；插件 `ctx.Camera.PushFov / PopFov` |
+| 按住减速 | 全部份额相乘，乘在游戏此刻的速度上 | 每次按住一份；松开 / 取消 / 被顶替 / 换绑 / 按住不在时撤 |
+| 收枪 | 有任何持有者就收着 | `weapon_down` 登记、`weapon_up` / 施放结束放手；最后一个放手才抬。形态 `enter` 收枪后形态是持有者：形态里技能自己的 `weapon_up` 不抬，退出形态才抬。打断（旧技能收尾 + 新技能开始）在同一批里结算：新技能接着收枪就一直收着 |
+| 原版准星隐藏 | 有任何持有者就隐藏 | 形态准星 `mode-crosshair:<形态>`、插件 `ctx.Crosshair.HideVanilla(owner)`；最后一个撤销时还原 |
+| 落点预览 | 栈顶那次按住的 | 每次按住一份（技能行与开始时间）；松开时按**它自己**的射程 / 轻点设定取落点，落点存进这次施放（`SkillRun.MarkPoint`） |
+
+**按住互斥**（`@skill(hold_exclusive="refuse" | "replace")`，缺省 `refuse`，只有客户端用）：正在按住一个技能（蓄力 / 瞄准）时又按下另一个按住类技能——
+按**正在按住的那个**技能的设定：`refuse` 拒绝新的按键（`GFDIAG skill hold-refused sid=<新> holding=<旧> …`）；`replace` 取消正在按住的（同按住取消：`cancel` 时间线、预览、减速、FOV 都收掉，`skill hold-replaced sid=<旧> by=<新>`），新的开始按住。
+没有按住阶段的技能（没有 `hold=True` 也没有 `aim=`）写 `replace` 构建报错。不按住的技能（按下即放）不受它影响，照常按 `blocking` 判断。
+
+日志（关键字 `GFDIAG present`）：`present fov push owner=<步骤位置>#序号 group=<持有者> delta=… until=end|release|exit|seconds(…) stack=[…]`、`present fov pop group=… n=… why=skill-<结束原因>|hold-release|hold-fired|hold-cancel|mode-exit stack=[…]`、
+`present fov adopt from=hold… to=…`（松开放出去）、`present fov skip … (owner already ended)`（延时步骤到点时持有者已结束）、`present fov until-fallback …`（时间线不认的 `until`，按缺省）；
+`present weapon down-skip … (already down) holders=[…]`、`present weapon up-skip … (still held down) holders=[…]`、`present weapon up at=fire<SID> after-interrupt`（打断的批结束时抬）；
+`skill finish … weapon-holders=[…] fov=[…]`；原版准星见「形态准星」的日志（`vanilla-hide … owners=[…]`）；插件卸载 `GFDIAG csharp present-release mod=… plugin=… owners=N`。
 
 ## 链路
 
@@ -542,7 +570,8 @@ class FistStance:
   进入形态时还调 `HeroAttackCtrl.ReleaseFire()`（停掉按住的连射）与 `CancelAllSight()`（退出开镜）。
   不要拦 `PCWP_Hotkey_logic.StartActiveSkills / StartUnitSkills / ThrowGrenadeDown / ThrowGrenadeUP`：它们和别的方法共用同一段代码（同一个 RVA），拦了会波及另一个方法。
 - 表现：形态的 `enter / exit` 时间线不依赖技能对象（收枪 / 抬枪直接调 `HeroMotionCtrl.AllDown_MianWeapon / AllUp_MianWeapon`，FOV、顿帧照常；震屏需要技能对象，这里跳过）。
-  `enter` 里收了枪时，形态期间技能自己的 `weapon_up` 不执行（不然放一个技能就把枪抬起来了），退出形态时才抬。
+  `enter` 里收了枪时形态是收枪的持有者（「表现的持有者」）：形态期间技能自己的 `weapon_up` 不抬枪（不然放一个技能就把枪抬起来了），退出形态时才抬；
+  `enter` 里的 `fov` 缺省保持到退出形态（`until="exit"`），`exit` 里的 `fov` 只能写秒数（缺省 0.3 秒）。
 
 **日志**：
 
@@ -663,9 +692,10 @@ crosshair={"default": {"style": "ring", "skill": 9091, "segments": "charges"},
 **日志**（关键字 `GFDIAG crosshair`）：
 
 - `crosshair built mode=fist why=… style=ring skill=9091 segments=charges size=… …`：进入形态、准星建好（`skill=9091(missing)` = 绑定的技能没找到）；
-- `crosshair vanilla-hide ok target=<SightCanvas 物体名> group=added|existing(alpha=…) ignoreParentGroups=0 canvasEnabled=… active=… why=enter-fist|keep`；
+- `crosshair vanilla-hide ok target=<SightCanvas 物体名> group=added|existing(alpha=…) ignoreParentGroups=0 canvasEnabled=… active=… why=enter-fist owners=[mode-crosshair:fist]|keep`
+  （隐藏按持有者：形态准星与 C# 插件 `ctx.Crosshair.HideVanilla` 并列，有任何持有者就隐藏，最后一个撤销时还原）；
   `vanilla-hide partial …`（有子节点不吃 alpha）、`vanilla-hide failed reason=no-sight-canvas|exception:…`（还没进战斗或取不到，之后每帧重试）；
-- `crosshair vanilla-restore ok target=… group=own alpha=1|existing alpha=… why=exit-<原因>`：退出形态还原（原因 `toggle / server / die / relife / level / out-war / tick`）；
+- `crosshair vanilla-restore ok target=… group=own alpha=1|existing alpha=… why=exit-<原因>|keep`：最后一个持有者撤销时还原（退出形态的原因 `toggle / server / die / relife / level / out-war / tick`；插件撤销在下一帧 `keep`）；
 - `crosshair segments n=4 max=4 synced=4 row=4 sid=9091`（分段数变化时重建）、`crosshair max-charges synced=5 row=4 …`（同步值与技能行不一致，以同步值为准）；
 - `crosshair charge sid=9091 left=3/4 next=0.25 per=0.80s was=4/4`：每次可用格数变化；
 - `crosshair visible=false reason=panel|cursor|dead|topdown|vanilla-hide|vanilla-canvas-off|vanilla-canvas-inactive mode=fist` / `visible=true`：显隐变化；

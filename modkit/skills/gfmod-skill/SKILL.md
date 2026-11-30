@@ -53,7 +53,9 @@ class CollapsingFist:
 
 ## 按键形态：hold / aim / charges / blocking
 
-- `hold=True, charge_time=秒`：按住蓄力、松开释放；`hold_move_scale` 按住期间移速倍率。`show` 可写 `hold` 时间线与按住被取消时的 `cancel` 时间线（都只能用 `hand_anim` / `fov`）。
+- `hold=True, charge_time=秒`：按住蓄力、松开释放；`hold_move_scale` 按住期间移速倍率（乘在游戏此刻的速度上，游戏的"专注"减速照常）。`show` 可写 `hold` 时间线与按住被取消时的 `cancel` 时间线
+  （都只能用 `hand_anim` / `fov`；`hold` 里的 `fov` 缺省保持到松开 / 取消——不再 0.4 秒后被撤——，`until="end"` 放出去后跟着施放）。
+  `hold_exclusive="refuse"`（缺省）/ `"replace"`：按住它时再按别的按住类技能，拒绝新的 / 取消这次按住换成新的。
 - `aim={"max_range": 15, "shape": "sector" | "circle", "radius": 5, "angle": 140, "tap": 0.5, "tap_time": 0.2, "move_scale": …}`：按住瞄准、松开释放，落点交给 `JumpAttack(toward="mark")`；
   Timer 的 `mark > 0` 是悬停选点。`aim={"line": False}` / Timer 的 `mark_line = False`：只画落点区域，不画从自己指向落点的线（缺省画）。
 - `gauges={"名字": {"from": "height" | "charge", "curve": [[x, y], …]}}`：仪表量——输入按折线插值、两端封顶。逻辑层结算用 `cls.gauge(skill, "名字")` / `gfmod.gauge(skill, …)`
@@ -66,10 +68,12 @@ class CollapsingFist:
 ## 表现步骤（`show`）
 
 技能级 `start / end`（`hold / halt / cancel`），节点级 `start / hit / end`；每步可带 `delay`；结束 / 打断 / 超时（20 秒）时加载器恢复现场。全表（参数与实现）在 skill_from_scratch.md「表现步骤」：
-`weapon_down` / `weapon_up`、`camera_shake`、`fov`、`effect`（`at = self / end / hits / muzzle`）、`sound`（别名 `sound_hit` …）、`tracer`、`hitstop`、`jump`、
+`weapon_down` / `weapon_up`（收枪按持有者计数：形态收着枪时技能的 `weapon_up` 不抬，打断时新技能接着收着不抬起再放下）、`camera_shake`、
+`fov`（`until`：施放里 `end`、`hold` 里 `release` / `end`、形态 `enter` 里 `exit`，或秒数；每个 `fov` 一项偏移、栈顶生效，结束只撤自己的）、`effect`（`at = self / end / hits / muzzle`）、`sound`（别名 `sound_hit` …）、`tracer`、`hitstop`、`jump`、
 `hand_anim`（从零英雄的技能手 Animator 状态，状态名必须在英雄 `model.json` 的 `hand.states` 里，构建期核对；`"optional": True` 的可以不在，客户端没有就跳过、日志 `hand-anim skip-missing`）、
 `weapon_anim`（武器技能）、`telegraph` / `monster_anim`（怪物技能）。
 表现缺省只在施放者自己的客户端执行；`for="all"` 让队友也看到（武器技能缺省 all）。
+FOV、按住减速、收枪、原版准星、落点预览都有持有者（施放 / 按住 / 形态 / 插件各一份，结束只撤自己的）：skill_from_scratch.md「表现的持有者」。
 
 **技能手的收尾归 mod**（skill_from_scratch.md「技能手的归属与收尾」）：
 - `halt`（技能被打断 / 超时 / 离开战斗时，`end` 之后）、`cancel`（按住蓄力 / 瞄准被取消时，要有 `hold=True` 或 `aim=`）：只能用 `hand_anim` / `fov`，英雄技能才有。

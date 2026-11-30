@@ -19,9 +19,8 @@ static class AimIndicator
     const int GroundMask = Spec.Client.SceneMask;
     const int CircleSegments = 48, ArcSegments = 24;
 
-    // 当前显示的是谁的：预览（技能的 aim）或落点圈（Timer mark）
-    static SkillRow previewRow;
-    static float previewStart;
+    // 当前显示的是谁的：预览（技能的 aim，每次按住一份，显示栈顶；PresentOwners.cs AimPreviews）或落点圈（Timer mark）
+    static readonly AimPreviews previews = new();
     public static SkillRun MarkOwner;
     static float radius, range, angle, inner;
     static bool sector, arc, cone, showLine = true;
@@ -36,36 +35,57 @@ static class AimIndicator
     static GameObject lineGo;
     static LineRenderer edge, arrow;
 
-    public static bool Previewing => previewRow != null;
+    public static bool Previewing => previews.Count > 0;
 
-    public static void BeginPreview(SkillRow row)
+    static void ConfigureFor(SkillRow row)
     {
-        previewRow = row;
-        previewStart = Time.time;
         cone = row.Aim.Shape == "cone";
         near = (float)row.Aim.Near;
         showLine = row.Aim.Line;
         Configure((float)row.Aim.Radius, (float)row.Aim.MaxRange, (float)row.Aim.Angle, row.Aim.Shape == "sector", row.Aim.Shape == "arc", (float)row.Aim.Inner);
-        SkillDiag.Log("skill-aim-begin-" + row.Sid, $"skill aim preview sid={row.Sid} shape={row.Aim.Shape} radius={row.Aim.Radius:0.0} range={row.Aim.MaxRange:0.0} line={showLine} prefab={(prefab != null)}", 10);
     }
 
-    /// <summary>结束预览；fire 时返回最终落点（按住不到 tap_time 秒 = 轻点：准星水平方向 max_range × tap）。</summary>
-    public static Vector3? EndPreview(bool fire, string why)
+    /// <summary>开始一次按住的预览（owner = 这次按住）：显示它（压在之前的预览上面）。</summary>
+    public static void BeginPreview(object owner, SkillRow row)
     {
-        var row = previewRow;
-        previewRow = null;
+        previews.Begin(owner, row, Time.time);
+        ConfigureFor(row);
+        SkillDiag.Log("skill-aim-begin-" + row.Sid, $"skill aim preview sid={row.Sid} owner={owner} shape={row.Aim.Shape} radius={row.Aim.Radius:0.0} range={row.Aim.MaxRange:0.0} line={showLine} prefab={(prefab != null)} previews={previews.Count}", 10);
+    }
+
+    /// <summary>
+    ///     结束 owner 的预览；fire 时按它自己的设定（射程、轻点）返回落点（按住不到 tap_time 秒 = 轻点：准星水平方向 max_range × tap）。
+    ///     还有别的按住的预览时换回它（栈顶），没有就隐藏（落点圈在用时除外）。
+    /// </summary>
+    public static Vector3? EndPreview(object owner, bool fire, string why)
+    {
+        var p = owner != null ? previews.End(owner) : null;
+        if (p == null) return null;
+        var row = p.Row;
         Vector3? result = null;
-        if (row != null && fire)
+        if (fire)
         {
-            var held = Time.time - previewStart;
+            ConfigureFor(row);
+            var held = Time.time - (float)p.Start;
             var tap = held < row.Aim.TapTime;
             if (Place(tap, (float)row.Aim.Tap)) result = Point;
-            SkillDiag.Log($"skill-aim-fire-{row.Sid}-{tap}", $"skill aim fire sid={row.Sid} held={held:0.00} tap={tap} point={Point} dist={Flat(Point - Self()).magnitude:0.0}", 20);
+            SkillDiag.Log($"skill-aim-fire-{row.Sid}-{tap}", $"skill aim fire sid={row.Sid} owner={owner} held={held:0.00} tap={tap} point={Point} dist={Flat(Point - Self()).magnitude:0.0}", 20);
         }
-        else if (row != null) SkillDiag.Log($"skill-aim-cancel-{row.Sid}-{why}", $"skill aim cancel sid={row.Sid} why={why}", 10);
+        else SkillDiag.Log($"skill-aim-cancel-{row.Sid}-{why}", $"skill aim cancel sid={row.Sid} owner={owner} why={why}", 10);
 
-        if (MarkOwner == null) SetVisible(false);
+        var top = previews.Top;
+        if (top != null) ConfigureFor(top.Row);
+        else if (MarkOwner == null) SetVisible(false);
         return result;
+    }
+
+    /// <summary>换绑 / 重置：全部预览结束（不取落点）。</summary>
+    public static void EndAllPreviews(string why)
+    {
+        if (previews.Count == 0) return;
+        previews.Clear();
+        if (MarkOwner == null) SetVisible(false);
+        SkillDiag.Log($"skill-aim-clear-{why}", $"skill aim clear-previews why={why}", 10);
     }
 
     public static void BeginMark(SkillRun run, float r, float maxRange, bool line = true)
@@ -89,12 +109,12 @@ static class AimIndicator
     public static void Tick()
     {
         if (MarkOwner != null && MarkOwner.Finished) EndMark(MarkOwner, "finished");
-        if (previewRow == null && MarkOwner == null) return;
+        if (previews.Count == 0 && MarkOwner == null) return;
         try { Place(false, 0f); }
         catch (Exception e)
         {
             SkillDiag.Error("aim tick", e);
-            previewRow = null;
+            previews.Clear();
             MarkOwner = null;
             SetVisible(false);
         }

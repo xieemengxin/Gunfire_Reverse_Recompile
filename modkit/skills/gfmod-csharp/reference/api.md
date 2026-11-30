@@ -24,6 +24,8 @@
 | `Assets`：`Path / Exists / ReadBytes / ReadText / LoadBundle / LoadTexture / LoadSprite` | 包 `Unload(true)`、贴图 / 精灵销毁 |
 | `Logic`：`Send(channel, json)` → bool、`On(channel, Action<LogicMessage>)` | 处理函数移除 |
 | `Nodes`：`Register(name, Func<ICustomNode>)` | 注销；正在跑的节点 `End("unload")` |
+| `Camera`：`PushFov(owner, delta, time=0.1)`、`PopFov(owner, time=0.15)` → bool（与技能 / 形态的 `fov` 同一个持有栈：栈顶生效，只撤自己的） | 撤掉本插件的全部偏移 |
+| `Crosshair`：`HideVanilla(owner)`、`RestoreVanilla(owner)` → bool、`VanillaHidden`（与形态准星并列的持有者，最后一个撤销时还原） | 撤掉本插件的全部隐藏 |
 | `RegisterType<T>()` / `RegisterType(Type)` | 无法注销：插件变成"只能停用" |
 | `Track(IDisposable)` / `OnCleanup(Action)` | 逆序执行 |
 

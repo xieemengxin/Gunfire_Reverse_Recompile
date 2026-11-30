@@ -10,7 +10,8 @@
 //        Sight_logic.CrossHairEvent 的 HideCrossHair / ShowCrossHair 只由扫描模式 ScanManager.SetScanState 发）；
 //     4) 面板自己的 CanvasGroup alpha（Sight_logic.SetDontFireAlpha：不能开火时的半透明）。
 // 隐藏：在 SightCanvas 物体上挂一个我们自己的 CanvasGroup、alpha = 0（与上面四层都正交：原版照常改它自己的状态，我们只是在外面乘一个 0）；
-//   退出形态时把它的 alpha 设回 1（组件留着，下次进形态复用），原版的显隐状态原样保留（死亡镜头、过场、开着的界面期间退出也一致）。SightCanvas 上原本就有 CanvasGroup 时改它的 alpha、退出时还原。
+//   隐藏按持有者登记（PresentOwners.Sight：形态准星 "mode-crosshair:<形态>"、C# 插件经 ctx.Crosshair.HideVanilla(owner)），有任何持有者就隐藏，
+//   最后一个撤销时把 alpha 设回 1（组件留着，下次复用），原版的显隐状态原样保留（死亡镜头、过场、开着的界面期间退出也一致）。SightCanvas 上原本就有 CanvasGroup 时改它的 alpha、还原时写回原值。
 // mod 准星的显隐跟随原版"此刻该不该显示准星"：上面 1)–3) 任一为隐藏就不显示（读 Canvas.enabled、activeInHierarchy、Animator.GetBool("Hide")），
 //   另外死亡、开着界面（PCWarPanelManager.HadPanelShow）、鼠标没锁定、俯视镜头时不显示。
 // 数据：技能栏同一个来源——CoolDownManager 的冷却节点实时读数（SkillInput.Clock：GetCD / GetCacheRemainTime / GetSumTime；不用只在收包时赋值的 GetTotalRemainTime）、每格冷却 row.Cooldown（觉醒修正），
@@ -119,17 +120,25 @@ static class ModCrosshair
         picker.Reset();
         if (builtFor != spec || canvas == null || root == null) Build();
         else ReadColors();
-        if (builtFor == spec) VanillaSight.Hide("enter-" + row.Id);      // 没建成（异常已记）就不藏原版准星：宁可两个都没换，也不能一个都没有
+        if (builtFor == spec)
+        {
+            PresentOwners.Sight.Hide(SightOwner(row));          // 没建成（异常已记）就不藏原版准星：宁可两个都没换，也不能一个都没有
+            VanillaSight.Apply("enter-" + row.Id);
+        }
         else SkillDiag.Log("crosshair-build-failed-" + row.Id, $"crosshair build failed mode={row.Id}: vanilla crosshair kept", 10);
         SkillDiag.Log($"crosshair-built-{row.Id}", $"crosshair built mode={row.Id} why={why} style={spec.Style} skill={spec.Skill}{(skill == null ? "(missing)" : "")} segments={(spec.Segments > 0 ? spec.Segments.ToString() : "charges")} " +
                                                    $"size={spec.Size} thickness={spec.Thickness} gap={spec.Gap} dot={spec.Dot} outline={spec.Outline} spread={spec.Spread} recover={spec.Recover} hit={spec.Hit} empty={spec.Empty} " +
                                                    $"color={spec.Color} hit_color={spec.HitColor}", 40);
     }
 
+    /// <summary>形态准星隐藏原版准星时登记的持有者（与插件的持有者并列，最后一个撤销时才还原）。</summary>
+    static string SightOwner(ModeRow row) => "mode-crosshair:" + row.Id;
+
     static void Off(string why)
     {
         var id = specMode?.Id;
-        VanillaSight.Restore("exit-" + why);
+        if (specMode != null) PresentOwners.Sight.Show(SightOwner(specMode));
+        VanillaSight.Apply("exit-" + why);
         if (current != null) SwitchState(null, "off", picker.Kept);
         picker.Reset();
         if (canvas != null) canvas.gameObject.SetActive(false);
@@ -677,7 +686,6 @@ static class ModCrosshair
     {
         Apply(Wanted(), "tick");
         if (spec == null || canvas == null || builtFor != spec) return;
-        VanillaSight.Hide("keep");
         var why = HiddenBecause();
         var show = why == null;
         if (show != shown || (!show && why != hiddenWhy))
@@ -866,9 +874,20 @@ static class ModCrosshair
     }
 }
 
-/// <summary>原版武器准星的隐藏 / 还原（见文件头）。</summary>
+/// <summary>原版武器准星的隐藏 / 还原（见文件头）：按 PresentOwners.Sight 的持有者，有任何持有者就隐藏，没有了就还原。</summary>
 static class VanillaSight
 {
+    /// <summary>每帧（SkillTicker.LateUpdate）：有持有者就保持隐藏（SightCanvas 换了对象时重新挂），没有了还原。</summary>
+    public static void Tick() => Apply("keep");
+
+    /// <summary>按持有者现在的状态隐藏或还原（形态准星进出时当场调，不等下一帧）。</summary>
+    public static void Apply(string why)
+    {
+        var m = PresentOwners.Sight;
+        if (m.Hidden) Hide(why == "keep" ? "keep" : $"{why} owners={m}");
+        else if (target != null || group != null) Restore(why);
+    }
+
     static GameObject target;
     static CanvasGroup group, own;           // own：我们挂过的那个（还原时只把 alpha 设回 1、不删，免得同一帧删了又取到）
     static bool added;
@@ -892,8 +911,8 @@ static class VanillaSight
         catch { return null; }
     }
 
-    /// <summary>挂上 / 保持 alpha 0（每帧调：SightCanvas 换了对象就先还原旧的再挂新的；已挂好时只核对 alpha）。</summary>
-    public static void Hide(string why)
+    /// <summary>挂上 / 保持 alpha 0（每帧经 Apply 调：SightCanvas 换了对象就先还原旧的再挂新的；已挂好时只核对 alpha）。</summary>
+    static void Hide(string why)
     {
         try
         {
@@ -937,7 +956,7 @@ static class VanillaSight
         SkillDiag.Log($"crosshair-vanilla-hide-failed-{reason}", $"crosshair vanilla-hide failed reason={reason} why={why}", 10);
     }
 
-    public static void Restore(string why)
+    static void Restore(string why)
     {
         if (target == null && group == null) return;
         var name = "?";

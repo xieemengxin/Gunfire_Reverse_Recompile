@@ -80,3 +80,14 @@ def test_stale_active_record_expires(game):
     oHero.m_Game.frame = 100 + 25 * 31                            # 30 秒还没收到 End / Halt：当作技能对象已被回收
     assert b().CanUse(oHero, {}) == 1
     a.m_HaltRS = 'x'
+
+
+@pytest.mark.parametrize('meta,msg', [
+    ({'hold_exclusive': 'replace'}, 'hold_exclusive'),                     # 没有按住阶段
+    ({'hold_exclusive': 'queue'}, 'hold_exclusive'),
+])
+def test_hold_exclusive_invalid(game, meta, msg):
+    declare_skill(game)
+    game.gfmod._registry.g_Decls[-1]['meta'].update(meta)
+    with pytest.raises(ValueError, match=msg):
+        apply(game)

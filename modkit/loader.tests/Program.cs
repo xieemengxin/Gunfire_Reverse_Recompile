@@ -1616,6 +1616,7 @@ failures += LangTests.Run(NewRoot);
 failures += VersionTests.Run(NewRoot);
 failures += OwnedTests.Run();
 failures += HandAnimTests.Run(NewRoot);
+failures += PresentTests.Run();
 
 // ---- 结算页：结束在 mod 幕时的文字（ActLayers.SettleText）----
 {

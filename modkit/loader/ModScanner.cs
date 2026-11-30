@@ -167,6 +167,7 @@ public sealed class SkillRow
     public Dictionary<string, GaugeSpec> Gauges = new(StringComparer.Ordinal);   // 仪表量（@skill(gauges=)）：两层同一条曲线，客户端准星显示
     public double Blocking = -1;                 // 放出后阻塞其它 mod 技能多久（秒；-1 = 直到结束，0 = 不阻塞）
     public double HoldMoveScale = 1;             // 按住蓄力 / 瞄准期间移动速度的倍数（1 = 不减速）
+    public string HoldExclusive = HoldRules.Refuse;   // 按住它时再按别的按住类技能：refuse 拒绝 / replace 被新的顶替（PresentOwners.cs HoldRules）
     public List<int> CancelBy = new();           // 任何时候都能打断本技能的技能
     public double Interval;                      // 两次使用的最小间隔（秒）
     public int ForbidRule;                       // skillinfo.ForbidRule
@@ -700,6 +701,7 @@ public static class ModScanner
         row.RepeatFrom = Str(k, "repeat_from");
         if (OptNum(k, "blocking") is double bl) row.Blocking = bl;
         if (OptNum(k, "hold_move_scale") is double hm) row.HoldMoveScale = hm;
+        row.HoldExclusive = Str(k, "hold_exclusive") ?? HoldRules.Refuse;
         if (k.TryGetProperty("cancel_by", out var cb) && cb.ValueKind == JsonValueKind.Array)
             foreach (var x in cb.EnumerateArray())
                 if (x.ValueKind == JsonValueKind.Number && x.TryGetInt32(out var xc)) row.CancelBy.Add(xc);

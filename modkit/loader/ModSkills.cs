@@ -368,7 +368,11 @@ static class ModSkills
             }
             var charge = ctrl ? SkillInput.TakePendingCharge(row.Sid) : 0;
             var run = new SkillRun(row, skill, ctrl, charge);
-            if (ctrl) run.MarkPoint = SkillInput.TakePendingAim(row.Sid);      // 技能的 aim 指示器松开时定下的落点
+            if (ctrl)
+            {
+                run.MarkPoint = SkillInput.TakePendingAim(row.Sid);      // 这次按住（技能的 aim 指示器）松开时定下的落点：每次施放一份
+                run.FromHold = SkillInput.TakePendingHold(row.Sid);      // 放出它的那次按住：until=end 的 fov 转给这次施放
+            }
             runs[skill.Pointer] = run;
             SkillDiag.Log("skill-action-" + row.Sid, $"skill action sid={row.Sid} ctrl={ctrl} act={skill.ActNum} att={skill.AttID} charge={charge:0.000}{(row.IsMonster ? " host=monster" : "")}", 10);
             if (row.IsWeapon) SkillDiag.Log($"fire-action-{row.Sid}-{ctrl}", $"fire action sid={row.Sid} kind={row.Kind} ctrl={ctrl} act={skill.ActNum} att={skill.AttID} per_trajectory={row.PerTrajectory}", 30);
@@ -430,7 +434,7 @@ static class ModSkills
 }
 
 /// <summary>一次施放：按节点图依次建节点（上一个结束时建下一个），执行表现时间线，结束时恢复。</summary>
-sealed partial class SkillRun
+sealed partial class SkillRun : IPresentGroup
 {
     public readonly SkillRow Row;
     public readonly CSkillBase Skill;
@@ -441,7 +445,9 @@ sealed partial class SkillRun
 
     readonly List<(float At, SkillStep Step, string Where)> later = new();
     readonly Dictionary<int, int> hits = new();
-    bool weaponDown, fovUsed, jumpUsed;
+    bool jumpUsed;
+    public HoldToken FromHold;     // 放出这次施放的按住（hold 时间线里 until=end 的 fov 转给施放）
+    public bool Closed => Finished;
     public readonly HandOwner Hand;    // 本机施放：技能手持有栈里的拥有者（HandAnim；被打断时只在它在栈顶时复位，收尾步骤没被之后的拥有者接手才执行）
     bool closing;                  // 正在收尾（Finish）：此时执行的 hand_anim（end 时间线、补放的延时步骤）是收尾步骤
     float? savedGravity;           // 悬停节点（Timer hover）改过本机重力：节点结束 / 技能结束时还原
@@ -527,6 +533,7 @@ sealed partial class SkillRun
             var t = CharacterMotionManager.HeroTran;
             if (t != null) startY = maxY = t.position.y;
             if (Hand != null) HandAnim.AdoptHold(Row.Sid, Hand);      // 按住阶段（hold 时间线）切的姿势转给这次施放：被打断时由它收尾
+            if (FromHold != null) Present.FovAdopt(FromHold, this);    // 按住阶段 until=end 的视野偏移跟着这次施放
         }
 
         Steps(Row.Show, "start", "skill");
@@ -1164,20 +1171,13 @@ sealed partial class SkillRun
             switch (st.Do)
             {
                 case "weapon_down":
-                    CActionBase.AllWeaponDown(Skill, (float)(N(st, "time", 0.1) * 100));
-                    weaponDown = true;
+                    // 收枪按持有者计数（PresentOwners.Holster）：已经收着（别的施放 / 形态收的，或打断的同一批里刚放手）就不再收
+                    if (Present.WeaponDown(this, $"skill{Row.Sid}-{where}")) CActionBase.AllWeaponDown(Skill, (float)(N(st, "time", 0.1) * 100));
                     break;
                 case "weapon_up":
-                    if (ModeState.Holstered)
-                    {
-                        // 形态收着枪：技能结束时不抬枪（退出形态时才抬）
-                        weaponDown = false;
-                        SkillDiag.Log($"skill-step-holster-{Row.Sid}", $"skill step-skip sid={Row.Sid} do=weapon_up (mode holstered)", 5);
-                        return;
-                    }
-
+                    // 还有别的持有者（形态收着枪、另一个施放）就不抬：形态期间放技能不会把枪抬起来，被打断时新技能接着收着
+                    if (!Present.WeaponUp(this, N(st, "time", 0.2), $"skill{Row.Sid}-{where}")) return;
                     CActionBase.AllWeaponUp(Skill, (float)(N(st, "time", 0.2) * 100), false);
-                    weaponDown = false;
                     break;
                 case "camera_shake" when Row.IsMonster:
                     MonsterShake(st, where);
@@ -1187,10 +1187,7 @@ sealed partial class SkillRun
                     CActionBase.CustomCameraShake(Skill, (float)N(st, "speed", 9), (float)N(st, "time", 0.2), amp, GO_ENUM.TARGET_TYPE.Attack);
                     break;
                 case "fov":
-                    FovTween.To((float)N(st, "delta", 8), (float)N(st, "time", 0.1));
-                    fovUsed = true;
-                    var back = (float)N(st, "back", 0);
-                    if (back > 0) SkillTicker.Later((float)N(st, "time", 0.1) + back, () => FovTween.Release(0.15f));
+                    Present.FovStep(st, $"skill{Row.Sid}-{where}", this, FovUntil.Cast, closing);     // 这次施放的一项偏移：施放结束 / 秒数到点只撤它
                     break;
                 case "weapon_anim":
                     WeaponAnim(st, where);
@@ -1335,8 +1332,8 @@ sealed partial class SkillRun
             CustomFinishAll(why);
             foreach (var k in new List<int>(moves.Keys)) EndMove(k, "finish:" + why);
             ForbidMove(false, "finish:" + why);                // 任何结束路径都把移动输入还给玩家
-            if (Ctrl && weaponDown && !ModeState.Holstered) CActionBase.AllWeaponUp(Skill, 20f, false);
-            if (fovUsed) FovTween.Release(0.15f);
+            if (Ctrl && PresentOwners.Holster.Release(this, 0.2)) CActionBase.AllWeaponUp(Skill, 20f, false);    // 收着枪的只剩它：抬（同一批里被打断时等批结束）
+            Present.FovEnd(this, "skill-" + why);
             if (Ctrl) CloseHand(why);
             if (jumpUsed) SkillTicker.Later(0.6f, ResetJump);
             if (savedGravity != null) Hover(false, -1);
@@ -1357,7 +1354,7 @@ sealed partial class SkillRun
         }
 
         var rise = float.IsNaN(startY) ? "-" : (maxY - startY).ToString("0.00");
-        SkillDiag.Log($"skill-finish-{Row.Sid}-{why}", $"skill finish sid={Row.Sid} why={why} ctrl={Ctrl} weaponRestored={weaponDown} rise={rise}", 40);
+        SkillDiag.Log($"skill-finish-{Row.Sid}-{why}", $"skill finish sid={Row.Sid} why={why} ctrl={Ctrl} weapon-holders={PresentOwners.Holster} fov={PresentOwners.Fov} rise={rise}", 40);
         if (Ctrl) ModCrosshair.OnCastEnd(this, why);         // 形态准星松手后保持：技能结束 / 打断 / 超时即离开
     }
 
@@ -1381,48 +1378,6 @@ sealed partial class SkillRun
         }
 
         HandAnim.Release(Hand);
-    }
-}
-
-/// <summary>主相机 FOV 的临时偏移：技能开始时在原值上加 delta，结束时缓回原值。只有一个相机，所以是全局的。</summary>
-static class FovTween
-{
-    static float baseFov = -1, from, to, t0, dur;
-    static bool releasing;
-
-    static Camera Cam() => CameraManager.MainCameraCom;
-
-    public static void To(float delta, float time)
-    {
-        var cam = Cam();
-        if (cam == null) return;
-        if (baseFov < 0) baseFov = cam.fieldOfView;
-        from = cam.fieldOfView;
-        to = baseFov + delta;
-        t0 = Time.time;
-        dur = Math.Max(0.01f, time);
-        releasing = false;
-    }
-
-    public static void Release(float time)
-    {
-        var cam = Cam();
-        if (cam == null || baseFov < 0) { baseFov = -1; return; }
-        from = cam.fieldOfView;
-        to = baseFov;
-        t0 = Time.time;
-        dur = Math.Max(0.01f, time);
-        releasing = true;
-    }
-
-    public static void LateTick()
-    {
-        if (baseFov < 0) return;
-        var cam = Cam();
-        if (cam == null) { baseFov = -1; return; }
-        var k = Mathf.Clamp01((Time.time - t0) / dur);
-        cam.fieldOfView = Mathf.Lerp(from, to, k);
-        if (releasing && k >= 1) baseFov = -1;
     }
 }
 

@@ -56,6 +56,15 @@ ctx.Nodes.Register("orbit_shot", () => new OrbitNode());     // ICustomNode：St
   通过的逐个调节点的 `Hit`（`m_Update['CurVID']` = 受击者，`cls.deal` / 声明式 damage / `after_hit` 照常）。上报点与 tag：`skill.m_Cache['_gfmod']['custom_hit']`。
 - 不能用在怪物技能；插件没加载时客户端只剩载体 Timer（`GFDIAG csharp node-missing`）。
 
+## 镜头与准星
+
+```csharp
+ctx.Camera.PushFov("scope", -20f, 0.2f);   // 视野偏移：与技能 / 形态的 fov 同一个持有栈（栈顶生效）；PopFov("scope") 只撤自己的
+ctx.Crosshair.HideVanilla("scope");        // 隐藏原版准星：与形态准星并列的持有者，最后一个 RestoreVanilla 时还原
+```
+
+卸载时平台撤掉本插件登记的全部偏移与隐藏（`GFDIAG csharp present-release`）。不要直接改主相机的 `fieldOfView` 或准星画布的 `CanvasGroup`（持有栈不空的期间平台每帧按它写）。见 [csharp_plugins.md](../../docs/csharp_plugins.md) §5a。
+
 ## 与逻辑层通信
 
 ```python

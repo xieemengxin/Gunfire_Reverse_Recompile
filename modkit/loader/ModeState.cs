@@ -15,8 +15,10 @@ static class ModeState
     static ModeRow currentRow;
     static Il2CppSystem.Collections.Generic.List<int> forbidList;
     static Dictionary<string, ModeRow> rows;
-    /// <summary>形态的 enter 表现里收了枪：形态期间技能自己的 weapon_up 不执行（不然放一个技能就把枪抬起来了）。</summary>
+    /// <summary>形态的 enter 表现里收了枪（形态内切枪推迟举枪用，StanceWeapon）。技能自己的 weapon_up 在形态期间不抬枪由收枪的持有者计数决定（PresentOwners.Holster）。</summary>
     public static bool Holstered;
+    /// <summary>这一次形态（进入到退出）：形态 enter 时间线的 fov（until=exit）与收枪的持有者。</summary>
+    static ModeToken token;
 
     public static ModeRow Row(string id)
     {
@@ -100,6 +102,7 @@ static class ModeState
 
         Holstered = false;
         StanceWeapon.Reset();
+        token = new ModeToken(currentRow.Id);
         Steps("enter");
         ApplyForbid();
         SkillDiag.Log("mode-enter-" + currentRow.Id, $"mode enter id={currentRow.Id} forbid=[{string.Join(",", ModeLogic.ForbidTypes(currentRow))}] holstered={Holstered}", 20);
@@ -122,6 +125,14 @@ static class ModeState
         }
 
         if (redo is { } r) StanceWeapon.Redo(r, row, why);
+        if (token != null)
+        {
+            Present.FovEnd(token, "mode-exit");                         // 形态 enter 里 until=exit（缺省）的视野偏移
+            PresentOwners.Holster.Forget(token, raised: redo != null);   // 形态不再收着枪（exit 没写 weapon_up 时枪保持收着，由之后的 weapon_up 抬）
+            token.Close();
+            token = null;
+        }
+
         Holstered = false;
         SkillDiag.Log("mode-exit-" + row?.Id + "-" + why, $"mode exit id={row?.Id} why={why}", 20);
     }
@@ -149,8 +160,10 @@ static class ModeState
                 }
 
                 var delay = (float)st.Delay;
-                if (delay > 0) SkillTicker.Later(delay, () => StepRunner.DoStatic(st, "mode-" + ev, owner));
-                else StepRunner.DoStatic(st, "mode-" + ev, owner);
+                var group = token;
+                var timeline = ev == "enter" ? FovUntil.ModeEnter : FovUntil.Close;
+                if (delay > 0) SkillTicker.Later(delay, () => StepRunner.DoStatic(st, "mode-" + ev, owner, false, group, timeline));
+                else StepRunner.DoStatic(st, "mode-" + ev, owner, false, group, timeline);
                 if (ev == "enter" && st.Do == "weapon_down") Holstered = true;
                 if (st.Do == "hand_anim") handStep = true;
             }
@@ -174,6 +187,7 @@ static class ModeState
     {
         Set(null, why);
         HandAnim.Reset(why);         // 死亡 / 复活 / 换关：技能手回到缺省状态（不淡入）
+        if (why is "relife" or "level" or "out-war") PresentOwners.Holster.Reset();     // 游戏重建武器视图 / 英雄视图已拆：收枪的持有者清空（不抬）
     }
 }
 
@@ -197,8 +211,11 @@ static class StepRunner
         }
     }
 
-    /// <summary>hand：这一步切的技能手状态归谁；closing：收尾步骤（见 HandAnim.Play）。</summary>
-    public static void DoStatic(SkillStep st, string where, HandOwner hand, bool closing = false)
+    /// <summary>
+    ///     hand：这一步切的技能手状态归谁；closing：收尾步骤（见 HandAnim.Play）。group：fov / 收枪的持有者分组（一次按住 / 一次形态；收尾时间线没有分组）；
+    ///     timeline：fov 的 until 按哪条时间线取（FovUntil.Hold / ModeEnter / Close）。
+    /// </summary>
+    public static void DoStatic(SkillStep st, string where, HandOwner hand, bool closing = false, object group = null, string timeline = FovUntil.Close)
     {
         try
         {
@@ -206,15 +223,13 @@ static class StepRunner
             switch (st.Do)
             {
                 case "weapon_down":
-                    ctrl?.AllDown_MianWeapon((float)N(st, "time", 0.1));
+                    if (Present.WeaponDown(group, where)) ctrl?.AllDown_MianWeapon((float)N(st, "time", 0.1));
                     break;
                 case "weapon_up":
-                    ctrl?.AllUp_MianWeapon((float)N(st, "time", 0.2));
+                    if (Present.WeaponUp(group, N(st, "time", 0.2), where)) ctrl?.AllUp_MianWeapon((float)N(st, "time", 0.2));
                     break;
                 case "fov":
-                    FovTween.To((float)N(st, "delta", 8), (float)N(st, "time", 0.1));
-                    var back = (float)N(st, "back", 0);
-                    SkillTicker.Later((float)N(st, "time", 0.1) + (back > 0 ? back : 0.3f), () => FovTween.Release(0.15f));
+                    Present.FovStep(st, where, group, timeline, closing);      // 形态 enter：until=exit 缺省；按住：release 缺省；收尾 / 形态 exit：秒数
                     break;
                 case "hand_anim":
                     HandAnim.Play(st.Str.TryGetValue("state", out var hs) ? hs : "", (float)N(st, "fade", 0.08), where, hand, closing, st.Optional);

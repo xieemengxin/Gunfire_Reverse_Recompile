@@ -380,14 +380,15 @@ SHOW_EVENTS_NODE = ('start', 'hit', 'end')     # 节点的 hit 时间线每个�
 # self = 只有自己、all = 每个客户端（队友也看得到 / 听得到）、others = 只有别人。不写 for 时武器技能（kind != active）按 all，英雄技能按 self
 STEP_FOR = ('self', 'all', 'others')
 STEP_FOR_STEPS = ('effect', 'sound', 'weapon_anim')
-OPTIONAL_STEP_KEYS = ('for', 'optional')       # 不写就不补缺省（for：客户端按技能种类决定；optional：缺省 False，不写不进产物）
+OPTIONAL_STEP_KEYS = ('for', 'optional', 'until')       # 不写就不补缺省（for：客户端按技能种类决定；optional：缺省 False；until：按时间线取缺省；不写不进产物）
 STEPS = {
     'weapon_down': {'time': ('float', 0.1, (0.0, 2.0))},
     'weapon_up': {'time': ('float', 0.2, (0.0, 2.0))},
     'camera_shake': {'time': ('float', 0.2, (0.01, 3.0)), 'speed': ('float', 9.0, (0.1, 100.0)),
                      'amp': ('vec3', [0.0, 0.0, 3.0], (-30.0, 30.0))},
     'fov': {'delta': ('float', 8.0, (-40.0, 40.0)), 'time': ('float', 0.1, (0.0, 2.0)),
-            'back': ('float', 0.0, (0.0, 3.0))},                       # back > 0：这么多秒后缓回原值（回弹）；0：保持到技能结束
+            'back': ('float', 0.0, (0.0, 3.0)),                        # back > 0：这么多秒后缓回原值（回弹，同 until=秒数）；0：按 until
+            'until': ('until', None, (0.0, 30.0))},                    # 什么时候撤：end / release / exit 或秒数（按时间线，见 FOV_UNTIL）
     'hitstop': {'time': ('float', 0.06, (0.01, 0.5)), 'scale': ('float', 0.05, (0.0, 1.0))},   # 顿帧：本机时间放慢到 scale 倍，持续 time 秒（真实时间）
     'jump': {'height': ('float', 2.0, (0.2, 8.0))},
     # 特效 / 音效：path 是游戏资源路径或别名（见 FX_ALIASES）；at = self（自己）/ end（本节点的终点：射线命中点、范围检测中心、冲刺终点；技能级时间线是自己）
@@ -586,6 +587,45 @@ def check_hold_show(where, show, holdable, host='hero'):
                                    dStep['do']))
 
 
+# ---- 表现层的持有者（docs/skill_from_scratch.md「表现的持有者」；客户端 PresentOwners.cs 同一套规则） ----
+# fov 步骤的 until：这一项视野偏移什么时候撤（每个 fov 步骤各自一份，撤的时候只撤自己的，栈顶生效）。按所在的时间线：
+#   技能 start / end、节点时间线：end（缺省，施放结束）；hold：release（缺省，松开 / 取消）/ end（放出去后跟着施放到结束）；
+#   形态 enter：exit（缺省，退出形态）；halt / cancel 与形态 exit：只能写秒数（缺省 0.3 秒）。秒数 = 缓入之后再保持这么多秒（同 back）。
+FOV_UNTIL = ('end', 'release', 'exit')
+# @skill(hold_exclusive=)：正在按住这个技能（蓄力 / 瞄准）时又按下另一个按住类技能——refuse（缺省）拒绝新的；replace 取消这次按住、换成新的
+HOLD_EXCLUSIVE = ('refuse', 'replace')
+
+
+def fov_until_allowed(events, event):
+    """事件 event（所在时间线 events 里的一个）上的 fov 步骤可以写哪些 until 字符串（秒数总是可以）。"""
+    if tuple(events) == MODE_SHOW_EVENTS:
+        return ('exit',) if event == 'enter' else ()
+    if event == 'hold':
+        return ('release', 'end')
+    if event in CLOSE_EVENTS:
+        return ()
+    return ('end',)
+
+
+def check_hold_exclusive(where, value, holdable):
+    """@skill(hold_exclusive=)：只有有按住阶段的技能（hold=True 或 aim=）能写 replace。"""
+    if value not in HOLD_EXCLUSIVE:
+        raise SpecError('%s 的 hold_exclusive 必须是 %s 之一，实际为 %r' % (where, ' / '.join(HOLD_EXCLUSIVE), value))
+    if value != 'refuse' and not holdable:
+        raise SpecError('%s 写了 hold_exclusive=%r，但技能既没有 hold=True 也没有 aim=（不会有按住的阶段）' % (where, value))
+    return value
+
+
+def _check_until(where, event, events, v, oRange):
+    lAllowed = fov_until_allowed(events, event)
+    if isinstance(v, str):
+        if v not in lAllowed:
+            raise SpecError('%s：show[%s] 里 fov 的 until 不能是 %r（这条时间线可写 %s）'
+                            % (where, event, v, ' / '.join(list(lAllowed) + ['秒数'])))
+        return v
+    return _check_value(where, 'until', ('float', None, False, oRange), v)
+
+
 def check_show(where, show, events, host='hero', node_kind=None):
     """校验表现时间线 {事件: [步骤, ...]}，返回补齐缺省值的副本。步骤是 {"do": 名字, 参数..., "delay": 秒}。
     host="monster"：步骤表换成 MONSTER_STEPS（每个客户端都看得到怪物的技能：for 缺省 all；只对本机英雄有意义的步骤不能用），
@@ -659,6 +699,8 @@ def check_show(where, show, events, host='hero', node_kind=None):
                 elif sType == 'opt_float':
                     v = dStep[sKey]
                     dNorm[sKey] = None if v is None else _check_value(where, sKey, ('float', None, False, oRange), v)
+                elif sType == 'until':
+                    dNorm[sKey] = _check_until(where, sEvent, events, dStep[sKey], oRange)
                 else:
                     dNorm[sKey] = _check_value(where, sKey, (sType, None, False, oRange), dStep[sKey])
             for sKey in sorted(dSpec):
@@ -670,6 +712,8 @@ def check_show(where, show, events, host='hero', node_kind=None):
                     oDefault = dSpec[sKey][1]
                     dNorm[sKey] = list(oDefault) if isinstance(oDefault, list) else oDefault
             dNorm.setdefault('delay', 0.0)
+            if 'until' in dNorm and dNorm.get('back', 0.0) > 0:
+                raise SpecError('%s：show[%s] 里 fov 同时写了 until 与 back（back 是旧写法，只写 until）' % (where, sEvent))
             if bMonster:
                 dNorm = _monster_step(where, dNorm, dStep, node_kind)
             lOut.append(dNorm)
@@ -759,6 +803,7 @@ def charge_from_wire(value):
 def node_id(index):
     """节点号：第 index 个声明的节点（从 0 起）的 m_SID = index，每个节点只建一次（序号 0），节点号 = index << 8。"""
     return index << 8
+
 
 
 # ---- 觉醒（@awaken）对技能 / 资源参数的修正：两层同一套规则与公式（客户端 AwakenMath） ----

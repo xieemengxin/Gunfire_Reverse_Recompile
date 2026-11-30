@@ -547,76 +547,67 @@ static class SoundWatch
 }
 
 /// <summary>
-///     按住蓄力 / 瞄准期间的减速（@skill(hold_move_scale=) / aim={"move_scale": …}）。用游戏自己的移速入口 HMMJS.SetSpeed——
-///     游戏的"专注"减速（ConcentrationStatu）同样是 SetSpeed(倍数 × 基础速度)、结束 SetSpeed(基础速度)。基础速度每次现取
-///     PlayerProp.Speed / 100（CharacterMotionManager.PlayerPropChange 写进 SetSpeed 的同一个值），恢复时不会写回过期的值；
-///     按住期间属性变了（被 PlayerPropChange 改回全速）就每帧补回。逻辑层普通 MOVE 不校验速度（见路径安全一节）。
-///     任何退出路径都恢复：松开释放、取消、换绑（换形态 / 换英雄 / 新的一局）、绑定里不再处于按住状态（死亡、打断等）时 Tick 收掉。
+///     按住蓄力 / 瞄准期间的减速（@skill(hold_move_scale=) / aim={"move_scale": …}）。用游戏自己的移速入口 HMMJS.SetSpeed（游戏的"专注"减速
+///     ConcentrationStatu 同样是 SetSpeed(倍数 × 基础速度)、结束 SetSpeed(基础速度)）。每次按住一份倍数（PresentOwners.Slow），全部相乘、
+///     乘在游戏此刻的速度上（GetHeroSpeed）：游戏自己写了速度（属性变化、专注开始 / 结束）时按新的游戏速度再乘上份额，没写就不写——不每帧覆盖游戏的减速；
+///     撤销只除掉自己的份额，最后一份撤掉时回到游戏此刻的速度（不写回过期的值）。逻辑层普通 MOVE 不校验速度（见路径安全一节）。
+///     任何退出路径都撤：松开释放、取消、被顶替、换绑（换形态 / 换英雄 / 新的一局），以及按住已经不在（死亡、打断等）时 Tick 收掉。
 /// </summary>
 static class HoldSlow
 {
-    static int sid;
-    static double scale = 1;
-    static bool on;
+    static SpeedShares M => PresentOwners.Slow;
 
-    public static bool Active => on;
-
-    static float BaseSpeed()
+    static double Current(out HeroMoveState.HeroMoveMotor motor)
     {
-        try
-        {
-            var prop = NewObjectCache.GetPlayerProp(CharacterMotionManager.HeroID);
-            if (prop != null) return prop.Speed / 100f;
-        }
-        catch { }
-
-        return -1;
+        motor = CharacterMotionManager.HMMJS;
+        try { return motor != null ? motor.GetHeroSpeed() : -1; }
+        catch { return -1; }
     }
 
-    public static void On(SkillRow row)
+    static void Write(HeroMoveState.HeroMoveMotor motor, double? speed)
+    {
+        if (speed is not double v || motor == null) return;
+        try { motor.SetSpeed((float)v); }
+        catch (Exception e) { SkillDiag.Error("hold slow set-speed", e); }
+    }
+
+    public static void On(HoldToken owner, SkillRow row)
     {
         var s = SkillMath.HoldMoveScale(row);
         if (s >= 0.999) return;
-        var b = BaseSpeed();
-        var motor = CharacterMotionManager.HMMJS;
-        if (b <= 0 || motor == null) return;
-        sid = row.Sid;
-        scale = s;
-        on = true;
-        motor.SetSpeed((float)(b * s));
-        SkillDiag.Log($"skill-slow-on-{sid}", $"skill slow on sid={sid} scale={s:0.00} base={b:0.00} speed={b * s:0.00}", 20);
+        var cur = Current(out var motor);
+        if (cur <= 0 || motor == null) return;
+        var w = M.Add(owner, s, cur);
+        Write(motor, w);
+        SkillDiag.Log($"skill-slow-on-{row.Sid}", $"skill slow on sid={row.Sid} owner={owner} scale={s:0.00} game={M.GameSpeed:0.00} speed={w ?? cur:0.00} shares={M.Count}", 20);
     }
 
-    public static void Off(string why)
+    public static void Off(object owner, string why)
     {
-        if (!on) return;
-        on = false;
-        var b = BaseSpeed();
-        try
-        {
-            if (b > 0) CharacterMotionManager.HMMJS?.SetSpeed(b);
-        }
-        catch { }
-
-        SkillDiag.Log($"skill-slow-off-{sid}-{why}", $"skill slow off sid={sid} scale={scale:0.00} why={why} speed={b:0.00}", 20);
+        if (owner == null || !M.Contains(owner)) return;
+        var cur = Current(out var motor);
+        var game = M.GameSpeed;
+        var w = M.Remove(owner, cur);
+        Write(motor, w);
+        SkillDiag.Log($"skill-slow-off-{owner}-{why}", $"skill slow off owner={owner} why={why} game={(w is null ? cur : game):0.00} speed={w ?? cur:0.00}{(w is null ? " (game already wrote its own speed)" : "")} shares={M.Count}", 20);
     }
 
-    /// <summary>每帧：按住的绑定已经不在按住状态就恢复；还在按住就保持减速（属性变化会把速度改回去）。</summary>
-    public static void Tick(Func<int, bool> stillHolding)
+    public static void Clear(string why)
     {
-        if (!on) return;
-        if (!stillHolding(sid))
-        {
-            Off("not-holding");
-            return;
-        }
+        foreach (var o in M.Owners) Off(o, why);
+    }
 
-        try
-        {
-            var b = BaseSpeed();
-            var motor = CharacterMotionManager.HMMJS;
-            if (b > 0 && motor != null && Math.Abs(motor.GetHeroSpeed() - b * scale) > 1e-3) motor.SetSpeed((float)(b * scale));
-        }
-        catch { }
+    /// <summary>每帧：按住已经不在的份额撤掉；游戏写了自己的速度就按它重乘（没写不动）。</summary>
+    public static void Tick(Func<object, bool> alive)
+    {
+        if (M.Count == 0) return;
+        foreach (var o in M.Owners)
+            if (!alive(o)) Off(o, "not-holding");
+        if (M.Count == 0) return;
+        var cur = Current(out var motor);
+        var w = M.Observe(cur);
+        if (w == null) return;
+        Write(motor, w);
+        SkillDiag.Log("skill-slow-follow", $"skill slow follow game={M.GameSpeed:0.00} speed={w:0.00} shares={M.Count} (game wrote its own speed: kept, ours multiplied on top)", 20);
     }
 }

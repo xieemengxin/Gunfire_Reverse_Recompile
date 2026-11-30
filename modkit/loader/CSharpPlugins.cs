@@ -283,6 +283,24 @@ public sealed class PluginContext : IGFModContext
     public ILogicChannel Logic => Services.Logic;
     public INodeRegistry Nodes => nodes ??= new NodeRegistryView(this);
     NodeRegistryView nodes;
+    public ICameraControl Camera => camera ??= Present(new PluginCamera(ModId, PluginId));
+    public ICrosshairControl Crosshair => crosshair ??= Present(new PluginCrosshair(ModId, PluginId));
+    ICameraControl camera;
+    ICrosshairControl crosshair;
+    bool presentCleanup;
+
+    /// <summary>第一次用 Camera / Crosshair 时登记卸载清理：撤掉本插件经它们登记的全部持有者（PresentOwners.ReleasePlugin）。</summary>
+    T Present<T>(T view)
+    {
+        if (presentCleanup) return view;
+        presentCleanup = true;
+        OnCleanup(() =>
+        {
+            var n = PresentOwners.ReleasePlugin(ModId, PluginId);
+            if (n > 0) platform.Log(PluginLogLevel.Info, $"GFDIAG csharp present-release mod={ModId} plugin={PluginId} owners={n}");
+        });
+        return view;
+    }
     public bool GameReady => PluginHost.GameReady;
 
     public int PatchAll()

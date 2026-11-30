@@ -53,7 +53,8 @@ public class SkillTicker : MonoBehaviour
             Tracer.Tick();
             Momentum.Tick();
             SoundWatch.Tick();
-            HoldSlow.Tick(SkillInput.StillHolding);
+            HoldSlow.Tick(SkillInput.HoldAlive);
+            VanillaSight.Tick();
             TimerBar.Tick();
             Telegraphs.Tick();
             LaunchFx.LateTick();
@@ -79,12 +80,14 @@ sealed class SkillBinding
     public string KeyName;
     public readonly SkillKeyState State = new();
     public HandOwner HandHold;      // 这次按住（蓄力 / 瞄准）切的技能手状态归它；松开放出去时转给施放，取消时按它收尾
+    public HoldToken Hold;          // 这次按住：fov（hold 时间线）、减速份额、落点预览都登记在它名下（PresentOwners）
 }
 
 static class SkillInput
 {
     static readonly Dictionary<int, double> pendingCharge = new();
     static readonly Dictionary<int, Vector3> pendingAim = new();
+    static readonly Dictionary<int, HoldToken> pendingHold = new();
     public static readonly List<SkillBinding> Bindings = new();
     static int boundHero = -1;
     static string boundMode;
@@ -94,10 +97,10 @@ static class SkillInput
         Bindings.Clear();
         boundHero = -1;
         boundMode = null;
+        EndHolds("reset");
         pendingCharge.Clear();
         pendingAim.Clear();
-        HoldSlow.Off("reset");
-        if (AimIndicator.Previewing) AimIndicator.EndPreview(false, "reset");
+        pendingHold.Clear();
         InputGate.Clear();
         ResourceState.Clear();
         SkillBar.Rebuild();
@@ -109,6 +112,14 @@ static class SkillInput
         if (!pendingAim.TryGetValue(sid, out var p)) return null;
         pendingAim.Remove(sid);
         return p;
+    }
+
+    /// <summary>放出这次施放的那次按住（只取一次）：hold 时间线里 until=end 的 fov 转给施放。</summary>
+    public static HoldToken TakePendingHold(int sid)
+    {
+        if (!pendingHold.TryGetValue(sid, out var h)) return null;
+        pendingHold.Remove(sid);
+        return h;
     }
 
     /// <summary>InitSkill 同步执行技能委托时，解释器从这里取这次的蓄力比例（只取一次）。</summary>
@@ -157,8 +168,7 @@ static class SkillInput
 
     static void Rebind(HeroRow hero, string mode)
     {
-        if (AimIndicator.Previewing) AimIndicator.EndPreview(false, "rebind");
-        HoldSlow.Off("rebind");
+        EndHolds("rebind");
         Bindings.Clear();
         InputGate.Clear();
         boundHero = hero.Sid;
@@ -368,49 +378,126 @@ static class SkillInput
             switch (d)
             {
                 case SkillDecision.StartCharge:
-                    SkillDiag.Log("skill-charge-" + b.Row.Sid, $"skill charge-start sid={b.Row.Sid} key={b.KeyName}", 10);
-                    if (aimed) AimIndicator.BeginPreview(b.Row);
-                    HoldSlow.On(b.Row);
+                {
+                    var held = OtherHolding(b);
+                    if (held != null && !HoldRules.Replaces(held.Row))
+                    {
+                        // 正在按住别的技能（缺省 hold_exclusive="refuse"）：这一下不开始按住
+                        b.State.Charging = false;
+                        b.State.LastRatio = 0;
+                        SkillDiag.Log($"skill-hold-refused-{b.Row.Sid}-{held.Row.Sid}", $"skill hold-refused sid={b.Row.Sid} key={b.KeyName} holding={held.Row.Sid} owner={held.Hold} (hold_exclusive=refuse)", 20);
+                        break;
+                    }
+
+                    if (held != null)
+                    {
+                        // 正在按住的技能写了 hold_exclusive="replace"：取消它（同按住取消），换成这次
+                        SkillDiag.Log($"skill-hold-replaced-{held.Row.Sid}-{b.Row.Sid}", $"skill hold-replaced sid={held.Row.Sid} owner={held.Hold} by={b.Row.Sid}", 20);
+                        held.State.Charging = false;
+                        held.State.LastRatio = 0;
+                        CancelHold(held, "replaced");
+                    }
+
+                    b.Hold = new HoldToken(b.Row.Sid);
+                    SkillDiag.Log("skill-charge-" + b.Row.Sid, $"skill charge-start sid={b.Row.Sid} key={b.KeyName} owner={b.Hold}", 10);
+                    if (aimed) AimIndicator.BeginPreview(b.Hold, b.Row);
+                    HoldSlow.On(b.Hold, b.Row);
                     b.HandHold = HandAnim.NewHold(b.Row.Sid);
-                    HoldShow(b.Row, b.HandHold);
+                    HoldShow(b.Row, b.HandHold, b.Hold);
                     break;
+                }
                 case SkillDecision.Cancel:
-                    SkillDiag.Log("skill-cancel-" + b.Row.Sid, $"skill charge-cancel sid={b.Row.Sid} reason={why}", 10);
-                    if (aimed) AimIndicator.EndPreview(false, why ?? "cancel");
-                    HoldSlow.Off("cancel");
-                    CloseHold(b, "cancel");
+                    SkillDiag.Log("skill-cancel-" + b.Row.Sid, $"skill charge-cancel sid={b.Row.Sid} reason={why} owner={b.Hold}", 10);
+                    CancelHold(b, why ?? "cancel");
                     break;
                 case SkillDecision.Fire:
-                    HoldSlow.Off("release");
+                {
+                    var hold = b.Hold;
+                    HoldSlow.Off(hold, "release");
+                    Present.FovEnd(hold, "hold-release", t => t.Until != FovUntil.End);     // release / 秒数：松开就撤；until=end 的等施放接手
                     if (aimed)
                     {
-                        var p = AimIndicator.EndPreview(true, "release");
+                        var p = AimIndicator.EndPreview(hold, true, "release");          // 按这次按住自己的设定取落点（同时按住的别的技能不串）
                         if (p is Vector3 pv) pendingAim[b.Row.Sid] = pv;
                     }
 
                     var gauges = ReleaseGauges(b.Row, ratio);
                     ModCrosshair.OnRelease(b.Row, ratio, gauges);      // 形态准星：until=land / end 的那一项定格为这一份数（与 gauge-predict 同一份）
+                    if (hold != null) pendingHold[b.Row.Sid] = hold;
                     var fired = Fire(b, ratio);
                     ModCrosshair.OnFired(b.Row.Sid, fired);
                     pendingAim.Remove(b.Row.Sid);
+                    pendingHold.Remove(b.Row.Sid);
                     if (!fired) CloseHold(b, "refused");     // 松开了却没放出去：同按住取消
+                    Present.FovEnd(hold, fired ? "hold-fired" : "hold-refused");      // 没转给施放的（没放出去）一并撤
+                    hold?.Close();
+                    b.Hold = null;
                     HandAnim.Release(b.HandHold);             // 放出去了：按住那一项已转给施放（InitSkill 同步建施放，SkillRun.Start → HandAnim.AdoptHold），这里只清掉没转出去的
                     b.HandHold = null;
                     break;
+                }
             }
         }
     }
 
-    /// <summary>技能的 hold 时间线：按住蓄力 / 瞄准开始时执行（技能对象还没建，只有不需要它的步骤：hand_anim、fov）。</summary>
-    static void HoldShow(SkillRow row, HandOwner hand)
+    /// <summary>
+    ///     技能的 hold 时间线：按住蓄力 / 瞄准开始时执行（技能对象还没建，只有不需要它的步骤：hand_anim、fov）。
+    ///     fov 登记在这次按住名下（until 缺省 release：松开 / 取消才撤；end：放出去后跟着施放），延时步骤到点时按住已结束就不执行。
+    /// </summary>
+    static void HoldShow(SkillRow row, HandOwner hand, HoldToken hold)
     {
         if (!row.Show.TryGetValue("hold", out var list)) return;
         foreach (var st in list)
         {
             var delay = (float)st.Delay;
-            if (delay > 0) SkillTicker.Later(delay, () => { if (StillHolding(row.Sid)) StepRunner.DoStatic(st, "hold" + row.Sid, hand); });
-            else StepRunner.DoStatic(st, "hold" + row.Sid, hand);
+            if (delay > 0) SkillTicker.Later(delay, () => { if (!hold.Closed) StepRunner.DoStatic(st, "hold" + row.Sid, hand, false, hold, FovUntil.Hold); });
+            else StepRunner.DoStatic(st, "hold" + row.Sid, hand, false, hold, FovUntil.Hold);
         }
+    }
+
+    /// <summary>正在按住（蓄力 / 瞄准）的另一个绑定；没有返回 null。</summary>
+    static SkillBinding OtherHolding(SkillBinding b)
+    {
+        foreach (var o in Bindings)
+            if (o != b && o.Row != null && o.State.Charging && o.Hold != null) return o;
+        return null;
+    }
+
+    /// <summary>按住结束却没放（取消 / 被顶替）：收掉这次按住登记的一切——落点预览、减速份额、fov，以及技能手（CloseHold）。</summary>
+    static void CancelHold(SkillBinding b, string why)
+    {
+        var hold = b.Hold;
+        if (b.Row?.Aim != null) AimIndicator.EndPreview(hold, false, why);
+        HoldSlow.Off(hold, why);
+        Present.FovEnd(hold, "hold-" + why);
+        hold?.Close();
+        b.Hold = null;
+        CloseHold(b, why);
+    }
+
+    /// <summary>换绑 / 重置：每个还在按住的绑定都按取消收掉（不动技能手：死亡 / 换关的复位另有 HandAnim.Reset）。</summary>
+    static void EndHolds(string why)
+    {
+        foreach (var b in Bindings)
+        {
+            if (b.Hold == null) continue;
+            if (b.Row?.Aim != null) AimIndicator.EndPreview(b.Hold, false, why);
+            HoldSlow.Off(b.Hold, why);
+            Present.FovEnd(b.Hold, "hold-" + why);
+            b.Hold.Close();
+            b.Hold = null;
+        }
+
+        HoldSlow.Clear(why);
+        AimIndicator.EndAllPreviews(why);
+    }
+
+    /// <summary>这次按住还在吗（绑定仍处于按住、仍是这次）：减速份额每帧按它收掉已经不在的。</summary>
+    public static bool HoldAlive(object owner)
+    {
+        for (var k = 0; k < Bindings.Count; k++)
+            if (ReferenceEquals(Bindings[k].Hold, owner) && Bindings[k].State.Charging) return true;
+        return false;
     }
 
     /// <summary>
@@ -491,10 +578,16 @@ static class SkillInput
             }
 
             var performId = map[sid];
-            ModSkills.InterruptFor(b.Row);         // 可被打断的旧技能先走 Halt 收尾（客户端 SkillHalt 会把 Halt 发给逻辑层）
-            pendingCharge[sid] = ratio;
-            var actNum = SkillManager.GetClientActNum();
-            var skill = SkillManager.InitSkill(HeroCtrlMgr.HeroID, actNum, sid, performId, true, null, new SkillCusData(), 0, false, 0, false);
+            CSkillBase skill = null;
+            var actNum = 0;
+            // 打断与新技能在同一批里结算收枪：旧技能收尾时先不抬枪，新技能接着收着就一直收着（不抬起再放下）
+            Present.WeaponBatch(() =>
+            {
+                ModSkills.InterruptFor(b.Row);         // 可被打断的旧技能先走 Halt 收尾（客户端 SkillHalt 会把 Halt 发给逻辑层）
+                pendingCharge[sid] = ratio;
+                actNum = SkillManager.GetClientActNum();
+                skill = SkillManager.InitSkill(HeroCtrlMgr.HeroID, actNum, sid, performId, true, null, new SkillCusData(), 0, false, 0, false);
+            }, "fire" + sid);
             pendingCharge.Remove(sid);
             SkillDiag.Log("skill-init-" + sid, $"skill InitSkill sid={sid} performId={performId} act={actNum} charge={ratio:0.000} result={(skill != null ? "ok" : "null (IsCanUseSkill refused: forbid / Enable / energy)")}", 20);
             if (skill != null)

@@ -388,6 +388,7 @@ def _skill_client(d):
            **({"gauges": d["gauges"]} if d.get("gauges") else {}),            # 没写仪表量的技能行保持不变
            "blocking": d["blocking"], "cancel_by": d["cancel_by"], "hold_move_scale": d["hold_move_scale"],
            "forbid_rule": d["forbid_rule"], "show": d["show"],
+           **({"hold_exclusive": d["hold_exclusive"]} if d.get("hold_exclusive", "refuse") != "refuse" else {}),
            "nodes": [dict({"index": n["index"], "name": n["name"], "kind": n["kind"], "params": S.client_node_params(n["params"]), "charge": n["charge"],
                            "show": n["show"]}, **({"args": n["args"]} if n["kind"] == "Custom" else {}))
                      for n in d["nodes"]]}

@@ -1,5 +1,6 @@
 // loader.tests 的测试插件：mod id 固定 "csplug"。behavior.txt（mod 目录里）：
-//   （空）正常；throw = OnLoad 抛异常；skip-node = 不注册 csharp.nodes 里的节点；bad-node = 注册没登记的节点；inject = 经 ctx.RegisterType 注入类型。
+//   （空）正常；throw = OnLoad 抛异常；skip-node = 不注册 csharp.nodes 里的节点；bad-node = 注册没登记的节点；inject = 经 ctx.RegisterType 注入类型；
+//   present = 经 ctx.Camera / ctx.Crosshair 压 FOV、隐藏原版准星（卸载时由平台撤掉）。
 using System;
 using System.IO;
 using GFMod.Api;
@@ -27,6 +28,11 @@ public sealed class Main : IGFModPlugin
         if (b != "skip-node") c.Nodes.Register("orbit", () => new Node());
         if (b == "bad-node") c.Nodes.Register("unlisted", () => new Node());
         if (b == "inject") c.RegisterType<Main>();
+        if (b == "present")
+        {
+            c.Camera.PushFov("zoom", -12f, 0.2f);
+            c.Crosshair.HideVanilla("zoom");
+        }
     }
 
     public void OnUnload() => ctx.Log.Info("onunload");
