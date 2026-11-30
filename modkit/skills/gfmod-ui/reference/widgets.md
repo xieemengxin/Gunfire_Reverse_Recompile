@@ -5,7 +5,7 @@
 ## 公共参数
 
 `id`（事件带回的控件名）、`anchor`（`center` `top` `bottom` `left` `right` `top_left` `top_right` `bottom_left` `bottom_right` 或 `[x, y]`）、`pivot`、
-`pos=[x, y]`（y 向上）、`size=[w, h]`（`<= 0` = 父容器内宽 / 高加这个数）、`visible`、`tooltip`、`alpha`。在 `row` / `column` / `grid` 里 `anchor` / `pos` 不起作用（由排列决定）。
+`pos=[x, y]`（画布单位，y 向上；画布按高度匹配：1080 高、宽随屏幕比例）、`size=[w, h]`（`<= 0` = 父容器内宽 / 高加这个数；根控件放不下时整体等比缩小）、`visible`、`tooltip`、`alpha`。在 `row` / `column` / `grid` 里 `anchor` / `pos` 不起作用（由排列决定）。
 
 ## 容器
 

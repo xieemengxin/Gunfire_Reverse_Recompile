@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""离线预览 mod 界面：读构建产物的 client.json，按与加载器相同的规则（数据绑定 / repeat / 锚点 / 横竖网格排列，ModUiModel.cs）
-算出每个控件的矩形，写成一个 1920x1080 的 HTML 页（浏览器打开即看）。只看版面与文字，不是游戏里的真实观感；
+"""离线预览 mod 界面：读构建产物的 client.json，按与加载器相同的规则（数据绑定 / repeat / 锚点 / 横竖网格排列 / 放不下时等比缩小，ModUiModel.cs）
+算出每个控件的矩形，写成一个画布大小（高 1080 单位，宽按 --screen-size 的比例）的 HTML 页（浏览器打开即看）。只看版面与文字，不是游戏里的真实观感；
 给了 --sprites（gfassets ui-sprites --preview 导出的目录）时，game: 精灵用导出的 PNG 画，mod: 图片取产物里的文件。
 
     gfmod build modkit/examples/example_boons -o /tmp/out
@@ -208,6 +208,28 @@ def children(n, kids, l, t, iw, ih, mode):
         layout(c)
 
 
+def fit(n, cw, ch, margin=16.0):
+    """同加载器 UiLayout.Fit：放不下时等比缩小并按锚点重新定位，再夹在画布内。"""
+    f = 1.0
+    if n["w"] > 0 and n["h"] > 0:
+        f = min(1.0, max(1.0, cw - 2 * margin) / n["w"], max(1.0, ch - 2 * margin) / n["h"])
+    if f < 1.0:
+        a = anchor(n["p"].get("anchor"), (0.5, 0.5))
+        p = anchor(n["p"].get("pivot"), a)
+        pos = n["p"].get("pos")
+        dx, dy = (num(pos[0], 0), num(pos[1], 0)) if isinstance(pos, list) and len(pos) == 2 else (0.0, 0.0)
+        n["x"] = a[0] * cw + dx - p[0] * n["w"] * f
+        n["y"] = (1 - a[1]) * ch - dy - (1 - p[1]) * n["h"] * f
+    n["x"] = max(0.0, min(n["x"], cw - n["w"] * f))
+    n["y"] = max(0.0, min(n["y"], ch - n["h"] * f))
+    n["scale"] = f
+
+
+def canvas_size(sw, sh):
+    """画布按高度匹配（加载器 UiScale.Match = 1）：高 1080 单位，宽按屏幕比例。"""
+    return 1080.0 * sw / sh, 1080.0
+
+
 def color(v, d):
     v = COLORS.get(v, v)
     if isinstance(v, str) and re.match(r"^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$", v):
@@ -239,6 +261,8 @@ class Render(object):
     def node(self, n):
         p, t = n["p"], n["type"]
         style = "left:%.0fpx;top:%.0fpx;width:%.0fpx;height:%.0fpx;" % (n["x"], n["y"], n["w"], n["h"])
+        if n.get("scale", 1.0) < 1.0:
+            style += "transform:scale(%.4f);transform-origin:0 0;" % n["scale"]
         inner_html = []
         cls = "w " + t
         tip = text_of(p.get("tooltip"), self.lang)
@@ -317,6 +341,7 @@ def main(argv=None):
     ap.add_argument("--lang", default="SimpleCN")
     ap.add_argument("--sprites", help="gfassets ui-sprites --preview 导出的目录（game: 精灵用它的 PNG）")
     ap.add_argument("--list", action="store_true", help="列出这个 mod 的界面")
+    ap.add_argument("--screen-size", default="1920x1080", help="模拟的屏幕分辨率（如 2560x1440、3440x1440、1600x1200）：画布按高度匹配，页面按画布单位画")
     ap.add_argument("-o", "--output", help="HTML 输出路径（缺省 <界面 id>.html）")
     a = ap.parse_args(argv)
     with open(os.path.join(a.mod_dir, "client.json"), encoding="utf-8") as f:
@@ -334,6 +359,8 @@ def main(argv=None):
     if a.data:
         with open(a.data, encoding="utf-8") as f:
             data.update(json.load(f))
+    sw, sh = (float(x) for x in a.screen_size.lower().split("x"))
+    cw, ch = canvas_size(sw, sh)
     out = []
     expand(s["layout"], Scope(data), a.lang, out)
     body = ""
@@ -341,11 +368,13 @@ def main(argv=None):
         body += '<div class="dim" style="opacity:%.2f"></div>' % s["dim"]
     if out:
         root = out[0]
-        root["w"], root["h"] = size_in(root, REF_W, REF_H)
-        place(root, REF_W, REF_H)
+        root["w"], root["h"] = size_in(root, cw, ch)
+        place(root, cw, ch)
         layout(root)
+        fit(root, cw, ch)
         body += Render(ui, a.mod_dir, a.sprites, a.lang).node(root)
-    page = "<!doctype html><meta charset=utf-8><title>%s</title><style>%s</style><div id=stage>%s</div>" % (html.escape(a.screen), CSS, body)
+    page = ("<!doctype html><meta charset=utf-8><title>%s</title><style>%s</style><div id=stage style=\"width:%.0fpx;height:%.0fpx\">%s</div>"
+            % (html.escape(a.screen), CSS, cw, ch, body))
     path = a.output or a.screen + ".html"
     with open(path, "w", encoding="utf-8") as f:
         f.write(page)

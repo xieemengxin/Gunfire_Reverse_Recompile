@@ -65,7 +65,7 @@ ui.close(hero, Pick)
 
 公共参数（所有控件）：`id`、`anchor`（`center` / `top` / `bottom` / `left` / `right` / `top_left` / `top_right` / `bottom_left` / `bottom_right` 或 `[x, y]`）、`pivot`（缺省同 anchor）、
 `pos=[x, y]`（相对锚点的偏移，y 向上）、`size=[w, h]`（`> 0` 像素；`<= 0` = 父容器内宽 / 高再加这个数，`0` 就是撑满）、`visible`、`tooltip`（悬停提示文字）、`alpha`。
-参考分辨率 1920×1080，等比缩放（`CanvasScaler` match 0.5，同创意工坊）。
+坐标单位是**画布单位**：参考分辨率 1920×1080，`CanvasScaler` 的 `ScaleWithScreenSize` **按高度匹配**（`matchWidthOrHeight = 1`，`UiScale.Match`）——任何宽高比下画布都是 1080 高、宽 = 1080 × 屏幕宽 / 屏幕高（2560×1440 → 1920，2576×1440 → 1932，3440×1440 → 2580，1600×1200 → 1440）。选高度的依据：mod 界面按 1080 高设计，16:9 / 21:9 / 32:9 上大小一致、竖直方向总放得下，超宽屏只是两侧多出空间（锚 `left` / `right` 的 HUD 贴着屏幕边，`center` 的窗口居中）；比 16:9 窄的屏（4:3、16:10）画布宽不足 1920，**根控件放不下时整体等比缩小**到画布减两侧 16 单位安全边距以内，并按声明的锚点重新定位；最后根控件总被夹在屏幕内。子控件不受影响（只缩根）。
 
 | 控件 | 参数（除公共参数） | 说明 |
 |---|---|---|
@@ -145,7 +145,8 @@ ui.close(hero, Pick)
 | 加载器 | `loader/ModUiModel.cs`（纯逻辑，`loader.tests/UiTests.cs`）、`ModUi.cs`、`ModUiWidgets.cs` | 分片收齐、绑定、布局；渲染、输入、提示、导航；精灵取用与原版风格控件（创意工坊的勾选框共用） |
 
 - 加载器收消息：`LaunchTriggerPatch`（`OCAni.SetTrigger` 前缀）里 `gfmod:ui:` 开头的转给 `ModUi.OnTrigger`；不新增补丁目标。
-- 渲染：全部界面在一个覆盖层 Canvas（`gfmod_ui`，sortingOrder 200，在创意工坊 250 之下），参考分辨率 1920×1080；节点一律锚在父节点左上角，坐标由 `UiLayout` 算好（y 向下）。
+- 渲染：全部界面在一个覆盖层 Canvas（`gfmod_ui`，sortingOrder 200，在创意工坊 250 之下），参考分辨率 1920×1080、按高度匹配；每个界面一个与画布一样大、锚在中心且尺寸显式给出的根，其下节点一律锚在父节点左上角，坐标由 `UiLayout.Arrange`（含 `Fit`）算好（y 向下），根控件放不下时 `localScale` 等比缩小（轴心在左上角）。
+- **画布尺寸取 Canvas 自己的 rect，而且等它定好再画**：新建的 Canvas 在 `CanvasScaler` 跑之前 rect 是 0。第一版在同一帧里建 Canvas 并渲染，界面根（拉伸到 0 大小的画布）缩成屏幕中心的一个点，锚在它左上角的窗口于是左上角落在屏幕中心、大半截出屏（实机 2576×1440 截图；HUD 因为晚开、画布已定好而正常）。现在画布没定好时记 `layout-wait` 并下一帧再画；分辨率变化时全部重新排版。按屏幕分辨率算的期望画布尺寸（`UiScale.CanvasSize`）只用来核对（不一致记 `layout-canvas-mismatch`）。
 - 游戏精灵经 `DYResourceManager.LoadSubSpriteInAtlas("<图集路径>/<名字>")` 取（先找已加载的同名精灵），mod 图片读文件 `Sprite.Create(…, border)`。
 - 发事件：`s2cnetwar.C2GSClientEvent(71, Il2CppSystem.Collections.Generic.List<int>)`。滑条在松手时发、输入框在回车时发（轮询，不挂委托）。
 - 裁剪方法：`SpriteState` 的构造函数与 `CanvasGroup.interactable` 在游戏里被裁剪（`loader.tests` 的 StrippedCheck 查出），改为取现成的 `spriteState` 改字段、HUD 只用 `blocksRaycasts`。
@@ -176,6 +177,8 @@ ui.close(hero, Pick)
 | `render-error screen= …` | 渲染异常（附堆栈）：整屏已销毁、输入屏蔽已弹出，并给逻辑层发了 `__error` |
 | `sprite-unknown ref=` / `image-unknown ref=` | 数据里的引用没在 client.json 登记（源码里没有这个字面量）→ 不取、不触发资源缺失 |
 | `sprite-null <图集>/<名字>` / `sprite-error` | 登记过但游戏取不到（图集包没加载成功）；会同时有原版的资源缺失日志 |
+| `layout screen=WxH canvas=WxH scale= ui= root=(x,y,w,h) fit= screen_rect=(…)` | 每次排版（每个界面每种分辨率最多 10 条）：根控件的画布矩形、缩小倍数与屏幕像素矩形；同时请求 0.5 秒后截图（标签 `ui-<界面 id>`，要 `shot` 标记） |
+| `layout-wait` / `layout-canvas-mismatch` | 画布还没定好尺寸（下一帧再画）/ 画布尺寸与按分辨率算的不一致（用画布的） |
 | `buffered obj=` | 本机英雄号还没对上时到的消息（缓存 5 秒后重放） |
 | `msg-bad` / `update-stale` / `open-unknown` | 消息格式坏 / 更新的令牌对不上 / 界面不在任何 client.json |
 

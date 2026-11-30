@@ -269,6 +269,7 @@ public sealed class UiNode
     public string ListKey;
     public float X, Y, W, H;
     public float ContentW, ContentH;      // scroll：内容区大小
+    public float Scale = 1f;              // 根节点：放不下时等比缩小（UiLayout.Fit），X/Y 是缩小后矩形的左上角
     public int TabValue;                  // tabs：当前页
 
     public JsonNode this[string k] => P.TryGetValue(k, out var v) ? v : null;
@@ -476,12 +477,39 @@ public static class UiLayout
         return (w, h);
     }
 
-    /// <summary>根节点放在 w × h 的画布（参考分辨率）里，递归算出全部矩形。</summary>
-    public static void Arrange(UiNode root, float w = UiConst.RefW, float h = UiConst.RefH)
+    /// <summary>
+    ///     根节点放在 w × h 的画布（画布单位，见 UiScale.CanvasSize）里，递归算出全部矩形；再按 Fit 规则把根节点等比缩小到放得下、整个夹在画布内。
+    ///     子节点的坐标都相对父节点（不受根节点缩放影响）；根节点的 X/Y 是缩放后矩形的左上角，Scale 是缩放倍数。
+    /// </summary>
+    public static void Arrange(UiNode root, float w = UiConst.RefW, float h = UiConst.RefH, float margin = UiScale.Margin)
     {
         (root.W, root.H) = SizeIn(root, w, h);
         Place(root, w, h);
         Layout(root);
+        Fit(root, w, h, margin);
+    }
+
+    /// <summary>
+    ///     放不下（比画布减去两侧安全边距还大）时等比缩小，按声明的锚点 / 轴心重新定位；最后把矩形夹在画布内（不越出屏幕）。
+    /// </summary>
+    public static void Fit(UiNode root, float cw, float ch, float margin)
+    {
+        var f = 1f;
+        if (root.W > 0 && root.H > 0) f = Math.Min(1f, Math.Min(Math.Max(1f, cw - 2 * margin) / root.W, Math.Max(1f, ch - 2 * margin) / root.H));
+        root.Scale = f;
+        if (f < 1f)
+        {
+            var a = Anchor(root["anchor"], (0.5f, 0.5f));
+            var p = Anchor(root["pivot"], a);
+            var (dx, dy) = UiJson.Vec2(root["pos"], 0, 0);
+            root.X = a.X * cw + dx - p.X * root.W * f;
+            root.Y = (1 - a.Y) * ch - dy - (1 - p.Y) * root.H * f;
+        }
+
+        var sw = root.W * f;
+        var sh = root.H * f;
+        root.X = Math.Max(0f, Math.Min(root.X, cw - sw));
+        root.Y = Math.Max(0f, Math.Min(root.Y, ch - sh));
     }
 
     static void Place(UiNode n, float pw, float ph)
@@ -563,6 +591,39 @@ public static class UiLayout
         }
 
         foreach (var c in kids) Layout(c);
+    }
+}
+
+/// <summary>
+///     画布缩放（与 UGUI CanvasScaler 的 ScaleWithScreenSize 同一公式）：参考分辨率 1920×1080，matchWidthOrHeight = Match。
+///     mod 界面按高度匹配（Match = 1）：任何宽高比下画布高度都是 1080 个单位，按 1080 高设计的界面在 16:9 / 21:9 / 32:9 上大小一致、竖直方向总放得下；
+///     比 16:9 窄的屏（4:3、16:10）画布宽度小于 1920，放不下的由 UiLayout.Fit 等比缩小。
+///     渲染时画布尺寸用这里按 Screen.width/height 算出的值，不读刚建好的 Canvas 的 rect（新建的 Canvas 在 CanvasScaler 跑之前 rect 是 0：实机第一次打开时窗口左上角落在屏幕中心）。
+/// </summary>
+public static class UiScale
+{
+    public const float Match = 1f;
+    public const float Margin = 16f;
+
+    public static float Factor(float screenW, float screenH, float match = Match)
+    {
+        if (screenW <= 0 || screenH <= 0) return 1f;
+        var lw = Math.Log(screenW / UiConst.RefW, 2);
+        var lh = Math.Log(screenH / UiConst.RefH, 2);
+        return (float)Math.Pow(2, lw + (lh - lw) * match);
+    }
+
+    public static (float W, float H) CanvasSize(float screenW, float screenH, float match = Match)
+    {
+        var f = Factor(screenW, screenH, match);
+        return (screenW / f, screenH / f);
+    }
+
+    /// <summary>根节点在屏幕上的矩形（像素，左上角原点，y 向下）。</summary>
+    public static (float X, float Y, float W, float H) ScreenRect(UiNode root, float screenW, float screenH, float match = Match)
+    {
+        var f = Factor(screenW, screenH, match);
+        return (root.X * f, root.Y * f, root.W * root.Scale * f, root.H * root.Scale * f);
     }
 }
 

@@ -42,6 +42,8 @@ static class ModUi
         public Vector2 DragFrom;
         public Vector2 Offset;
         public RectTransform TitleBar;
+        public bool Pending;          // 画布还没被 CanvasScaler 定好尺寸：下一帧再画
+        public bool Shot;             // 打开后截图诊断只请求一次
     }
 
     static Dictionary<string, UiScreenDef> defs;
@@ -53,6 +55,7 @@ static class ModUi
     static TextMeshProUGUI tipText;
     static Image focusFrame;
     static bool inputPushed;
+    static int lastW, lastH;
 
     static Dictionary<string, UiScreenDef> Defs
     {
@@ -225,6 +228,8 @@ static class ModUi
     {
         if (canvas != null) return canvas;
         canvas = UiKit.NewOverlayCanvas("gfmod_ui", 200);
+        var scaler = canvas.GetComponent<CanvasScaler>();
+        if (scaler != null) scaler.matchWidthOrHeight = UiScale.Match;      // 按高度匹配（UiScale 的说明）
         canvas.gameObject.AddComponent<GraphicRaycaster>();
         tipRoot = UiWidgets.Rect(canvas.transform, "gfmod_ui_tip", 0, 0, 420, 80);
         var bg = UiWidgets.Img(tipRoot, "bg", UiSprites.Default("UIbase"), new Color(0.05f, 0.06f, 0.09f, 0.95f));
@@ -258,11 +263,29 @@ static class ModUi
         {
             var c = EnsureCanvas();
             var crt = c.GetComponent<RectTransform>();
-            var cw = crt.rect.width > 1 ? crt.rect.width : UiConst.RefW;
-            var ch = crt.rect.height > 1 ? crt.rect.height : UiConst.RefH;
+            // 新建的 Canvas 在 CanvasScaler 跑之前 rect 是 0（实机：第一次打开时窗口左上角落在屏幕中心）——等它定好尺寸再画
+            if (crt.rect.width < 2 || crt.rect.height < 2)
+            {
+                l.Pending = true;
+                UiDiag.Log("layout-wait-" + l.Def.Full, $"layout-wait screen={l.Def.Full} canvas={crt.rect.width:0}x{crt.rect.height:0} (canvas not sized yet, render next frame)", 5);
+                return;
+            }
+
+            l.Pending = false;
+            var (ew, eh) = UiScale.CanvasSize(Screen.width, Screen.height);
+            var cw = crt.rect.width;
+            var ch = crt.rect.height;
+            if (Math.Abs(cw - ew) > 2 || Math.Abs(ch - eh) > 2)
+                UiDiag.Log("layout-canvas-" + (int)cw + "x" + (int)ch, $"layout-canvas-mismatch canvas={cw:0}x{ch:0} expected={ew:0}x{eh:0} screen={Screen.width}x{Screen.height} (using the canvas rect)", 5);
+            lastW = Screen.width;
+            lastH = Screen.height;
             var lang = Lang();
             l.Tree = UiBind.Resolve(l.Def.Layout, l.Data, lang);
-            var rootRt = UiWidgets.Fill(c.transform, "screen_" + l.Def.Full);
+            // 每个界面一个和画布一样大的根（锚在中心、尺寸显式给出，不靠拉伸）：坐标原点是画布左上角
+            var rootRt = UiWidgets.Rect(c.transform, "screen_" + l.Def.Full, 0, 0, cw, ch);
+            rootRt.anchorMin = rootRt.anchorMax = rootRt.pivot = new Vector2(0.5f, 0.5f);
+            rootRt.anchoredPosition = Vector2.zero;
+            rootRt.sizeDelta = new Vector2(cw, ch);
             l.Root = rootRt.gameObject;
             var group = l.Root.AddComponent<CanvasGroup>();
             if (l.Def.Modal)
@@ -277,8 +300,14 @@ static class ModUi
                     if (t.Id != null && l.TabValues.TryGetValue(t.Id, out var tv)) t.P["value"] = JsonValue.Create(tv);
                 UiLayout.Arrange(l.Tree, cw, ch);
                 l.Body = Build(l, l.Tree, rootRt);
+                if (l.Tree.Scale < 1f) l.Body.localScale = new Vector3(l.Tree.Scale, l.Tree.Scale, 1f);     // 放不下：等比缩小（轴心在左上角，X/Y 已按缩小后算好）
                 l.Offset = keepOffset;
                 l.Body.anchoredPosition += keepOffset;
+                var sr = UiScale.ScreenRect(l.Tree, Screen.width, Screen.height);
+                UiDiag.Log("layout-" + l.Def.Full + "-" + Screen.width + "x" + Screen.height,
+                           $"layout screen={Screen.width}x{Screen.height} canvas={cw:0}x{ch:0} scale={c.scaleFactor:0.###} ui={l.Def.Full} root=({l.Tree.X:0},{l.Tree.Y:0},{l.Tree.W:0},{l.Tree.H:0}) fit={l.Tree.Scale:0.###} " +
+                           $"screen_rect=({sr.X:0},{sr.Y:0},{sr.W:0},{sr.H:0})", 10);
+                if (!l.Shot) { l.Shot = true; ShotService.Request(0.5f, "ui-" + l.Def.Id); }
             }
 
             if (!l.Def.Modal)
@@ -897,6 +926,10 @@ static class ModUi
 
             assembler.Expire(now);
             if (live.Count == 0) return;
+            var resized = (Screen.width != lastW || Screen.height != lastH) && lastW > 0;
+            foreach (var l in live.Values.ToList())
+                if (l.Pending || resized) Render(l);         // 画布刚定好尺寸 / 分辨率变了：重新排版
+            if (resized) SyncInput();
             foreach (var l in live.Values.ToList())
             {
                 if (l.Root == null) continue;

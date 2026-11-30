@@ -94,6 +94,34 @@ static class UiTests
         UiLayout.Arrange(tr);
         Check("右上角", tr.X == 1920 - 20 - 64 && tr.Y == 10);
 
+        // 分辨率与缩放：画布按高度匹配（UiScale.Match = 1），根节点按锚点放、放不下等比缩小，屏幕矩形完全在屏幕内
+        foreach (var (sw, sh) in new[] { (1280f, 720f), (1920f, 1080f), (2560f, 1440f), (2576f, 1440f), (3440f, 1440f), (3840f, 2160f), (1600f, 1200f), (1280f, 1024f) })
+        {
+            var (cw, ch) = UiScale.CanvasSize(sw, sh);
+            var f = UiScale.Factor(sw, sh);
+            Check($"画布 {sw}x{sh}：高度 1080、宽按比例", Math.Abs(ch - 1080) < 0.01 && Math.Abs(cw - 1080 * sw / sh) < 0.01 && Math.Abs(f - sh / 1080) < 1e-4, $"{cw}x{ch} f={f}");
+            var win = UiBind.Resolve(JsonNode.Parse("{\"type\":\"window\",\"title\":\"t\",\"size\":[1320,740]}").AsObject(), null, "");
+            UiLayout.Arrange(win, cw, ch);
+            var r = UiScale.ScreenRect(win, sw, sh);
+            var expectScale = Math.Min(1f, (cw - 2 * UiScale.Margin) / 1320f);
+            Check($"居中窗口 {sw}x{sh}：中心 = 屏幕中心", Math.Abs(r.X + r.W / 2 - sw / 2) < 0.5 && Math.Abs(r.Y + r.H / 2 - sh / 2) < 0.5, $"{r}");
+            Check($"居中窗口 {sw}x{sh}：大小按参考分辨率等比（放不下才缩）", Math.Abs(win.Scale - expectScale) < 1e-4 && Math.Abs(r.W - 1320 * f * expectScale) < 0.5 && Math.Abs(r.H - 740 * f * expectScale) < 0.5, $"{r} scale={win.Scale}");
+            Check($"居中窗口 {sw}x{sh}：在屏幕内", r.X >= -0.01 && r.Y >= -0.01 && r.X + r.W <= sw + 0.01 && r.Y + r.H <= sh + 0.01, $"{r}");
+            var big = UiBind.Resolve(JsonNode.Parse("{\"type\":\"window\",\"size\":[2400,1300],\"anchor\":\"top_left\",\"pos\":[40,-40]}").AsObject(), null, "");
+            UiLayout.Arrange(big, cw, ch);
+            var rb = UiScale.ScreenRect(big, sw, sh);
+            Check($"超大窗口 {sw}x{sh}：等比缩到安全边距内", big.Scale < 1 && rb.X >= 0 && rb.Y >= 0 && rb.X + rb.W <= sw + 0.01 && rb.Y + rb.H <= sh + 0.01 &&
+                  Math.Abs(rb.W / rb.H - 2400f / 1300f) < 1e-3 && (rb.W <= (cw - 2 * UiScale.Margin) * f + 0.5) && (rb.H <= (ch - 2 * UiScale.Margin) * f + 0.5), $"{rb} scale={big.Scale}");
+            var hud = UiBind.Resolve(JsonNode.Parse("{\"type\":\"column\",\"layout\":\"v\",\"anchor\":\"left\",\"pos\":[18,60],\"size\":[64,720]}").AsObject(), null, "");
+            UiLayout.Arrange(hud, cw, ch);
+            var rh = UiScale.ScreenRect(hud, sw, sh);
+            Check($"左侧 HUD {sw}x{sh}：贴左缘、竖直位置按高度等比", Math.Abs(rh.X - 18 * f) < 0.5 && Math.Abs(rh.Y - (540 - 60 - 360) * f) < 0.5 && hud.Scale == 1, $"{rh}");
+        }
+
+        var off = UiBind.Resolve(JsonNode.Parse("{\"type\":\"panel\",\"size\":[300,200],\"anchor\":\"top_right\",\"pos\":[200,50]}").AsObject(), null, "");
+        UiLayout.Arrange(off);
+        Check("偏出屏幕的面板夹回屏幕内", off.X == 1920 - 300 && off.Y == 0, $"{off.X},{off.Y}");
+
         Check("颜色", UiColor.Parse("#ff000080") is { } c && c.R == 1 && Math.Abs(c.A - 128 / 255f) < 1e-6 && UiColor.Parse("gold") != null && UiColor.Parse("x") == null);
         Check("倒计时", UiCountdown.Format("$mm:$ss", 65.2) == "01:06" && UiCountdown.Format(null, 0.4) == "1" && UiCountdown.Format("$t", 1.25) == "1.3");
 

@@ -54,6 +54,7 @@ class Supply:
 - **模态与 HUD**：`modal=False` 是 HUD：不屏蔽输入、所有图形不接收射线（不拦鼠标），悬停提示只在鼠标可见时出现。`esc_close=False` 的模态界面玩家必须在界面里做选择。
 - **生命周期**：界面挂在英雄对象上——死亡时关 `close_on_death=True`（缺省）的界面；**换关重建英雄、结算、回大厅时客户端全部销毁**，HUD 要在 `enter_level` 时重新 `ui.open`（示例的做法，客户端加载完地图后才发）。
 - **联机**：每个玩家各自的界面与回调；点击经原版 C2S 包 `C2GSClientEvent`（类型 71）到主机。界面消息挂在目标玩家的英雄上广播到场景，各客户端只处理本机英雄的。
+- **坐标与缩放**：画布单位，按高度匹配——画布永远 1080 高、宽随屏幕比例（超宽屏更宽）；`anchor` 决定贴哪条边 / 居中，`pos` 是相对锚点的偏移（y 向上）。根控件放不下（窄屏）时整体等比缩小并夹在屏幕内；所以窗口宽度尽量 ≤ 1408（4:3 下也不缩），HUD 用边上的锚点。`preview_screen.py --screen-size 3440x1440` 可离线看不同比例。
 - 控件 id、界面 id：小写字母 / 数字 / 下划线；同一 mod 内界面 id 唯一（运行时全名 `<mod id>.<界面 id>`）。
 
 ## 工具
@@ -71,5 +72,5 @@ gfmod run modkit/skills/gfmod-ui/scripts/check_ui.py -- example_boons.hud data='
 
 ## 诊断
 
-客户端 `LogOutput.log`：`GFDIAG ui defs / open / close why= / send / layout-mismatch / render-error / sprite-unknown / sprite-null / image-unknown / buffered / msg-bad / update-stale`；
+客户端 `LogOutput.log`：`GFDIAG ui layout screen= canvas= scale= root= fit= screen_rect=`（排版结果，另自动截图 `ui-<界面>`）、`layout-wait`、`defs / open / close why= / send / layout-mismatch / render-error / sprite-unknown / sprite-null / image-unknown / buffered / msg-bad / update-stale`；
 逻辑层 `runtime.log`：`GFDIAG ui register / open / update / close / event / event-stale / event-unknown / event-bad / client-error / logic-error`。判读见 mod_ui.md「诊断」。
