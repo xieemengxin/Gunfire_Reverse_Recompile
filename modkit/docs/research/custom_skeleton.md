@@ -3,6 +3,8 @@
 日期 2026-11-30。只读调研：IDA（`reverse_bin/GameAssembly.dll.i64`，地址是 IDA 里的 VA）、Il2CppDumper 的 `dump.cs` / `stringliteral.json`（`modkit/dev/build/stubs/work/dump/`）、
 本地资源缓存（`modkit/dev/build/assets/cache/`，UnityPy 离线读）、仓库现有文档与工具。**没进游戏、没用测试机。**
 
+以上是初版调研范围。**初版 IDA 库与 dump 不是同一版二进制**，正文旧 VA 不能直接用于测试机；2026-11-30 补做了测试机原文件的只读哈希核对和当前入口对照，见第 13 节。这不是刚发生更新的证据；已有 `character_shader_interface.md` 第 3 节也注明过两个来源版本不同。尚未实机游玩验证。
+
 标注：**[IDA]** 反编译 / 反汇编看到的；**[资源]** 离线读游戏资源包得到的；**[dump]** `dump.cs` 里的保留方法；**[推断]** 没有直接证据的推理；**[待实机]** 必须进游戏确认。
 
 用户的问题："不能完全使用自己自定义的骨骼吗？持枪是游戏自己映射的骨骼脚本对吧。"——对：持枪时是游戏脚本按**骨骼名字**把英雄手臂网格重新绑到武器预制体自带的那副手臂骨架上。
@@ -495,6 +497,49 @@ Harmony 前缀（`HeroHandSkinCtrl` 的 private static 方法，签名 `(int, Tr
 - 平台俯视镜头用的 `Camera.onPreCull` 在 LWRP 下可能不触发（6.4）。
 
 ---
+
+## 13. 当前测试机二进制的只读复核（2026-11-30）
+
+### 13.1 来源与适用范围
+
+| 来源 | PE 时间戳（UTC，非发行版本号） | SHA256 |
+|---|---|---|
+| 初版 IDA 输入 `reverse_bin/GameAssembly.dll` | 2026-09-16 13:23:33 | `0ef391262ef16e0fb6c6f543a260aca28c14eac327e6da603da1de8968da9c91` |
+| 测试机当前 `GameAssembly.dll` | 2026-11-04 08:54:52 | `641cbf802b553859d376654d37ed2935ffcd7957ffa4fa24a60db2cf3c323478` |
+
+当前文件是只读复制 / 计算哈希，没有改动游戏文件。`modkit/dev/build/stubs/work/GameAssembly.dll` 与测试机当前文件逐字节哈希一致，所以其 `dump/dump.cs` / `script.json` 可用作当前地址来源；开发机与测试机的 `BepInEx/interop/Assembly-CSharp.dll` 也哈希一致（`fb1dc9428eaa3fb33fe380567027bfd7ddf18fa7da606d88a953afb66d3103b6`）。初版旧 VA 仍只对应旧 IDA 输入，不改写它们冒充当前地址。
+
+### 13.2 挂手入口地址与等价检查
+
+当前方法签名来自 `dump.cs:933042–933088`；下面均为 VA，映像基址 `0x180000000`。
+
+| 方法 | 旧 IDA VA | 当前 VA |
+|---|---|---|
+| StartHero | `0x1817c7f10` | `0x1811a5190` |
+| ClearHero | `0x1817c6de0` | `0x1811a40e0` |
+| Init（无参数） | `0x1817c76e0` | `0x1811a4960` |
+| InitInstallationHand | `0x1817c7140` | `0x1811a4440` |
+| InitSeasonHand | `0x1817c7430` | `0x1811a46e0` |
+| ChangeHeroHand | `0x1817c6960` | `0x1811a3c60` |
+| ChangeWeaponHand | `0x1817c6b00` | `0x1811a3e00` |
+| ChangeHandSkin | `0x1817c6710` | `0x1811a3a10` |
+| GetHandSkinned | `0x1817c6e80` | `0x1811a4180` |
+
+复用 `dev/client_calls.py` 的方法表 / PE 读取 / Capstone 反汇编逻辑，在独立解释器里给当前输入和缓存显式换路径；没有改原工具、旧缓存或 IDB。对完整函数机器码只归零 RIP 相对地址及函数外 call / jmp 的重定位字段，保留字段偏移、常数、寄存器和函数内分支。上表除两个 Init*Hand 入口外的 **7 个函数**，归一化机器码、解析出的调用序列、符号引用序列全部相同。
+
+两个 Init*Hand 不能称逐字节等价：当前装置手函数 672 字节、赛季手 640 字节，差异中包含删除旧 ParaTest 调试日志。当前调用链仍为创建持久预制体、挂相机父级、取 Transform 数组、左右各调用一次 ChangeHandSkin；未见新增 MaterialCtrl 调用。未据此宣称所有分支或跨局生命周期已实机验证。
+
+### 13.3 当前 bones 写入口
+
+当前 `SkinnedMeshRenderer.set_bones` 为 `0x183451860`。扫描当前 PE 的 `.text` / `il2cpp` 节所有 direct call 候选，并从所属函数首重新反汇编确认指令边界，只有三个调用者：
+
+- `HeroHandSkinCtrl.ChangeHandSkin`，调用点 `0x1811a3bd1`；
+- `UnityMeshSimplifier.LODGenerator.CreateSkinnedLevelRenderer`，入口 `0x18277e890`；
+- `BrainFailProductions.PolyFewRuntime.UtilityServicesRuntime.CreateSkinnedLevelRenderer`，入口 `0x184579300`。
+
+这复核了当前版本中已知玩法挂手仍走 ChangeHandSkin；direct call 扫描不等于排除所有间接调用。当前 ChangeHandSkin 仍直接设置 bones、sharedMaterials、sharedMesh。运行时补丁按类型和参数签名定位，没有把上述旧 / 新 VA 硬编码进挂手实现。
+
+本地可复核数字证据在 `dev/build/model_integration/` 的 `startup_binary_consistency.json`、`startup_pe_comparison.json`、`current_hand_code_comparison.json`、`current_hand_calls.log`、`current_bones_writers.json`，只供开发机核查，不分发原始二进制。此复核不是启动崩溃的归因，也不替代第 11 节实机项目。
 
 ## 附：地址与依据索引
 

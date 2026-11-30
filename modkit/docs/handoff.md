@@ -54,6 +54,8 @@
   - 超宽屏下会整体按比例缩小（3440×1440 约缩到 0.87）。
   - 验证前要用户执行 `deploy.sh --loader modkit/examples/example_brawler`（会带上用户本地的模型）。
 - **完全自定义骨骼**：调研见 `modkit/docs/research/custom_skeleton.md`；已做**阶段 0 基础库、阶段 1 构建期自动改绑、阶段 2 TPP 保留作者骨架**，状态与入口见 `modkit/docs/custom_skeleton.md`。阶段 3 FPP 运行时已离线实现 / 验收，未实机，不能声称整个目标已完成。
+  - **当前二进制复核**：旧 IDA 输入与当前测试机不是同一 PE；当前 dumper 工作文件与测试机哈希相同。已补当前挂手入口地址、7 个核心函数的重定位归一化机器码等价和 bones direct call 写入口复核，见调研第 13 节。不是游戏刚更新或崩溃归因的证据。
+  - **本地素材与启动验收**：真实 125 / 389 骨本地可选包已构建并装机；用户素材与本地 model.json 未提交，平台测试不依赖它们。新增空材质槽修复 `48be77bbf`、Unity 新建 clip 循环缓存修复 `b7e56d004`，各自完整干净验收通过，当前 assets 为 274 项。最终包 SlamDive 0.35 秒循环，已从 Unity 实际包逐一读取循环属性。启动在 report.json 出现前发生原生 0xc0000005 / 地址 0；临时移出自己的 Loader / DevConsole、只留原有另一个插件启动仍相同崩溃，之后已完整恢复两个 GFMod 原目录。待用户决定是否临时停用原有插件继续单独启动对照；不要擅动它或把现状说成已实机通过。本地详细证据 / 状态在被忽略的 `dev/build/model_integration/checkpoint_latest.json` 与 `验收说明.md`。
   - 新增唯一规格 `skeleton_spec.json`、SDK 源声明解析、`gfassets.skelmap`（七类预设 / 自动识别 / 显式与原生映射 / 链条与歧义检查）、`retarget`（双轴静止偏移 / 两段 IK）；四元数纯运算从 herobody 抽到 rigmath 共用。
   - `gfmod build-model` 输出模板格式：FPP 68 骨、TPP 61 节点且保留作者段长；支持原生人形映射、分视图 map、缩放烘焙、多材质、自带 shader。普通 `gfmod build` 只接生成目录；无 client.json / 加载器接口新增，无版本提升。
   - 阶段 1 端到端 `assets/tests/run_skeleton_pipeline.py` 用自有网格随机骨名、132 / 389 骨，真实 Blender / Unity 打包后普通 gfmod build；只离线，没启停游戏。测试图不能代表用户目标模型或实机效果。

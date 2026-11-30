@@ -134,6 +134,7 @@ modkit/skills/gfmod-platform-dev/scripts/verify_all.sh     # 上面这些 + skil
 - 逻辑层：反编译源码 `decompiled_data1_full/clientlogic`（CL）、`decompiled_data3_full/scriptclient`（SC）；客户端：IDA 数据库 `reverse_bin/*.i64`（IDA MCP 工具）、
   interop 程序集 `modkit/dev/interop/Assembly-CSharp.dll`（Mono.Cecil 读类型签名）、`modkit/dev/client_calls.py <方法全名>` 列调用序列。
 - 只读：不改反编译源码，不在 IDA 里打补丁 / 改名 / 存库（`idb_save`、`patch`、`rename` 一类的操作不用）；结论写进文档并注明 `文件:行` 或地址。
+- 二进制来源：现有 IDA 输入与当前 dump 可能不同。挂手入口的两版 PE 哈希、当前 VA 与机器码复核见 `docs/research/custom_skeleton.md` 第 13 节；不要把旧 VA 当当前地址，也不要仅凭二进制不同就归因崩溃。
 - 这些都是大文件、不入库（见 `.gitignore`），靠工具再生。
 
 ## 提交
