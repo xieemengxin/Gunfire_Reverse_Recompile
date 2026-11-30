@@ -975,6 +975,8 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
         var ult = ex.Ok ? ex.Mods[0].Skills.Find(k => k.Sid == 9084) : null;
         Check("示例 example_brawler：砸地与毁天灭地的落点指示器只画落点区域（不画指向线）", slam != null && !slam.Aim.Line && ult != null &&
               ult.Nodes.Exists(n => n.Kind == "Timer" && n.Num.TryGetValue("mark", out var mk) && mk > 0 && !SkillMath.MarkLine(n)), ex.Error);
+        Check("示例 example_brawler：砸地的浮空加成（离地高度 0 -> 1 倍、5 米及以上 1.5 倍）", slam != null && slam.Gauges.TryGetValue("slam_mult", out var sm) && sm.From == "height" &&
+              GaugeMath.Curve(sm.Curve, 0) == 1.0 && GaugeMath.Curve(sm.Curve, 2.5) == 1.25 && GaugeMath.Curve(sm.Curve, 20) == 1.5, ex.Error);
         var xh = ex.Ok ? ex.Mods[0].ModeRows[0].Crosshair : null;
         Check("示例 example_brawler：拳法形态的准星是圆环、绑手炮 9091、按充能格数分段", xh != null && xh.Style == "ring" && xh.Skill == 9091 && xh.Segments == 0, ex.Error);
     }
@@ -1131,6 +1133,45 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
         var l2 = lr.Ok ? lr.Mods[0].Skills.Find(k => k.Sid == 9002) : null;
         Check("落点指示器：aim 的 line=false 不画指向线，没写照旧画", l1 != null && l2 != null && !l1.Aim.Line && l2.Aim.Line && new AimSpec().Line, lr.Error);
         Check("落点圈：Timer 的 mark_line=false 不画指向线，没写（旧产物）照旧画", l1 != null && l2 != null && !SkillMath.MarkLine(l1.Nodes[0]) && SkillMath.MarkLine(l2.Nodes[0]), lr.Error);
+    }
+}
+
+// ---- 技能的仪表量（@skill(gauges=)）：与逻辑层 _skillspec.curve_value / height_from_probe 同一组数（runtime tests 的 SLAM_TABLE） ----
+{
+    var slamCurve = new List<(double X, double Y)> { (0, 1.0), (5.0, 1.5) };
+    var table = new (double? H, double Want)[] { (0.0, 1.0), (1.25, 1.125), (2.5, 1.25), (4.0, 1.4), (5.0, 1.5), (8.0, 1.5), (null, 1.5) };
+    Check("仪表量：砸地浮空加成——地面 1 倍、线性、5 米及以上封顶 1.5 倍（25 米内没有地面按最远算）",
+          table.All(t => Math.Abs(GaugeMath.Curve(slamCurve, t.H ?? GaugeMath.HeightFromProbe(null)) - t.Want) < 1e-12));
+    var three = new List<(double X, double Y)> { (0, 0.8), (0.5, 1.0), (1.0, 2.0) };
+    Check("仪表量：多段折线、两端之外取端点", GaugeMath.Curve(three, 0.75) == 1.5 && GaugeMath.Curve(three, -3) == 0.8 && GaugeMath.Curve(three, 7) == 2.0);
+    Check("离地高度：向下找到地面的距离 - 0.2，找不到按 25 米（逻辑层 GetGroundPos 同一偏移与最远）",
+          new double?[] { 0.2, 5.2, 0.0, null, 99.0 }.Select(GaugeMath.HeightFromProbe).SequenceEqual(new[] { 0.0, 5.0, 0.0, 24.8, 24.8 }));
+    var gs = new GaugeSpec { Name = "slam_mult", From = "height", Curve = slamCurve };
+    Check("仪表量：值在曲线范围里的位置（准星刻度）", GaugeMath.Range(gs) == (1.0, 1.5) && GaugeMath.Normalized(gs, 1.25) == 0.5 && GaugeMath.Normalized(gs, 2) == 1 && GaugeMath.Normalized(gs, 0) == 0);
+
+    var groot = NewRoot();
+    var gd = Path.Combine(groot, "a");
+    Directory.CreateDirectory(Path.Combine(gd, "logic"));
+    File.WriteAllText(Path.Combine(gd, "mod.json"), "{\"id\":\"a\",\"version\":\"1\",\"requires\":[],\"modules\":[\"m\"]}");
+    string GSk(int sid, string gauges) => $"{{\"sid\":{sid},\"key\":\"X\",\"name\":{{}},\"desc\":{{}},\"icon\":null,\"cooldown\":1.0,\"hold\":false,\"charge_time\":1.0,\"forbid_rule\":0,\"show\":{{}}{gauges}," +
+                                          "\"nodes\":[{\"index\":0,\"name\":\"W\",\"kind\":\"Timer\",\"params\":{\"time\":0.2},\"charge\":{},\"show\":{}}]}";
+    void GWrite(string gauges) => File.WriteAllText(Path.Combine(gd, "client.json"), $"{{\"skills\":[{GSk(9001, gauges)}]}}");
+    File.WriteAllText(Path.Combine(gd, "logic", "m.pyc"), "x");
+    GWrite(",\"gauges\":{\"slam_mult\":{\"from\":\"height\",\"curve\":[[0.0,1.0],[5.0,1.5]]}}");
+    var gr = ModScanner.Scan(groot);
+    var gsk = gr.Ok ? gr.Mods[0].Skills[0] : null;
+    Check("仪表量：解析 client.json 的 gauges", gsk != null && gsk.Gauges["slam_mult"].From == "height" && gsk.Gauges["slam_mult"].Curve.SequenceEqual(slamCurve), gr.Error);
+    foreach (var (bad, why) in new[]
+             {
+                 (",\"gauges\":{\"m\":{\"from\":\"speed\",\"curve\":[[0,1],[5,1.5]]}}", "from"),
+                 (",\"gauges\":{\"m\":{\"from\":\"height\",\"curve\":[[0,1]]}}", "curve"),
+                 (",\"gauges\":{\"m\":{\"from\":\"height\",\"curve\":[[5,1],[0,1.5]]}}", "严格递增"),
+                 (",\"gauges\":{\"m\":{\"from\":\"height\",\"curve\":[[0,1],[5]]}}", "[x, y]"),
+             })
+    {
+        GWrite(bad);
+        var br = ModScanner.Scan(groot);
+        Check($"仪表量：坏的 gauges 整个 mod 不启用（{why}）", !br.Ok && br.Error.Contains(why), br.Error);
     }
 }
 

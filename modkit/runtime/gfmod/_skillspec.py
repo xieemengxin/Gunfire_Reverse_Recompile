@@ -89,6 +89,74 @@ def check_aim(where, aim):
     return dOut
 
 
+# ---- 技能的仪表量（@skill(gauges=...)）----
+# 一个随状态变化的数：客户端每帧按同一条曲线预测着显示（形态准星 style="value" / "progress" 读它，不走网络），逻辑层结算时按同一条曲线算出同一个数
+# （gfmod.gauge(skill, 名字) / 节点类的 cls.gauge(skill, 名字)）。写法：{"名字": {"from": 输入, "curve": [[x0, y0], [x1, y1], ...]}}，
+# 输入取值后按折线插值，x 在两端之外取端点的 y（封顶 / 保底）。加载器 GaugeMath 同一套规则与常量。
+GAUGE_INPUTS = ('height', 'charge')
+# height：英雄离地高度（米）。逻辑层在技能开始（松开按键、技能放出）的那一刻量一次，整次施放都用它；客户端按住期间每帧量（准星显示）。
+#   量法两层相同：从脚下往上 GROUND_PROBE_UP 米处竖直向下找地面，最远 GROUND_PROBE_MAX 米，高度 = 找到的距离 - GROUND_PROBE_UP（找不到按最远算）。
+#   逻辑层用 cl_action.GetGroundPos（Scene_GroundDistance，PXMASK_GROUNDBLK，同样的 0.2 / 25，ac_pfative.py:7836），客户端用 Physics.Raycast（落地检测的层）。
+# charge：蓄力比例 0..1（hold=True 的技能；逻辑层 = gfmod.charge(skill)，客户端 = 按住时长 / 蓄满时长）。
+GAUGE_NAME_RE = r'^[a-z][a-z0-9_]{0,23}$'
+GAUGE_MAX = 4                  # 每个技能最多几个仪表量
+GAUGE_MAX_POINTS = 8           # 曲线最多几个点
+GROUND_PROBE_UP = 0.2
+GROUND_PROBE_MAX = 25.0
+
+
+def check_gauges(where, gauges):
+    """@skill(gauges=)：None 或 {名字: {"from": 输入, "curve": [[x, y], ...]}}；返回规范化后的 dict（曲线的数都是 float），没写返回 None。"""
+    import re
+    if gauges is None:
+        return None
+    if not isinstance(gauges, dict) or not gauges:
+        raise SpecError('%s 的 gauges 必须是 {名字: {"from": "height" | "charge", "curve": [[x, y], ...]}}' % where)
+    if len(gauges) > GAUGE_MAX:
+        raise SpecError('%s 的 gauges 最多 %d 个' % (where, GAUGE_MAX))
+    dOut = {}
+    for sName in sorted(gauges):
+        w = '%s 的 gauges[%r]' % (where, sName)
+        if not isinstance(sName, str) or not re.match(GAUGE_NAME_RE, sName):
+            raise SpecError('%s：名字必须是小写字母开头的小写字母 / 数字 / 下划线（1–24 个字符）' % w)
+        g = gauges[sName]
+        if not isinstance(g, dict) or set(g) != set(['from', 'curve']):
+            raise SpecError('%s 必须是 {"from": 输入, "curve": [[x, y], ...]}（正好这两项）' % w)
+        if g['from'] not in GAUGE_INPUTS:
+            raise SpecError('%s 的 from 必须是 %s 之一，实际为 %r' % (w, ' / '.join(GAUGE_INPUTS), g['from']))
+        lCurve = g['curve']
+        if not isinstance(lCurve, (list, tuple)) or not 2 <= len(lCurve) <= GAUGE_MAX_POINTS:
+            raise SpecError('%s 的 curve 必须是 2–%d 个 [x, y] 点' % (w, GAUGE_MAX_POINTS))
+        lPts = []
+        for oPt in lCurve:
+            if not isinstance(oPt, (list, tuple)) or len(oPt) != 2 or not all(_is_num(v) and -1e6 <= v <= 1e6 for v in oPt):
+                raise SpecError('%s 的 curve 的每个点必须是 [x, y] 两个数（绝对值不超过 1e6），实际为 %r' % (w, oPt))
+            lPts.append([float(oPt[0]), float(oPt[1])])
+        for i in range(1, len(lPts)):
+            if lPts[i][0] <= lPts[i - 1][0]:
+                raise SpecError('%s 的 curve 的 x 必须严格递增' % w)
+        dOut[sName] = {'from': g['from'], 'curve': lPts}
+    return dOut
+
+
+def curve_value(curve, x):
+    """折线插值：x 在两端之外取端点的 y（封顶 / 保底）。加载器 GaugeMath.Curve 同一公式。"""
+    if x <= curve[0][0]:
+        return float(curve[0][1])
+    for i in range(1, len(curve)):
+        x0, y0 = curve[i - 1]
+        x1, y1 = curve[i]
+        if x <= x1:
+            return float(y0 + (y1 - y0) * (x - x0) / (x1 - x0))
+    return float(curve[-1][1])
+
+
+def height_from_probe(distance):
+    """离地高度：从脚下往上 GROUND_PROBE_UP 处向下找到地面的距离（找不到 = None / 最远）-> 高度（米，0..GROUND_PROBE_MAX - GROUND_PROBE_UP）。"""
+    d = GROUND_PROBE_MAX if distance is None else min(max(float(distance), 0.0), GROUND_PROBE_MAX)
+    return max(0.0, d - GROUND_PROBE_UP)
+
+
 def check_key_binding(where, key, value, allow_none=False):
     """形态 / 英雄的按键绑定：值是技能 SID，或 {"skill": SID, "fallback": "swallow"|"vanilla"}；allow_none 时 None 表示只吃掉这个键（不放技能）。
     返回 {"skill": SID 或 None, "fallback": ...}。"""

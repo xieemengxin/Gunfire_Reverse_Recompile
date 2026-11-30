@@ -185,6 +185,15 @@ def _obj(oSkill, sKey):
     return oSkill.m_Game.GetObject(oSkill.m_Base.get(sKey))
 
 
+g_GroundY = 0.0      # 测试设的地面高度（GetGroundPos 向下找到的地面）；None = 25 米内没有地面
+
+
+def GetGroundPos(oSkill, vPos):
+    # 真游戏（ac_pfative.py:7836）：fGroundDis = Scene_GroundDistance(Scene, (x, y + 0.2, z), 25, PXMASK_GROUNDBLK)；返回 (x, y + 0.2 - fGroundDis, z)
+    fDis = 25.0 if g_GroundY is None else min(25.0, max(0.0, vPos[1] + 0.2 - g_GroundY))
+    return (vPos[0], vPos[1] + 0.2 - fDis, vPos[2])
+
+
 def CrtArgSelfPos(oSkill):
     o = _obj(oSkill, 'AID')
     if o is None:

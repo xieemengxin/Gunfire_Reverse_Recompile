@@ -368,6 +368,7 @@ def _skill_client(d):
            "hold": d["hold"], "charge_time": d["charge_time"], "charges": d["charges"], "interval": d["interval"],
            **({"cost": {k: (-1 if v == "full" else v) for k, v in d["cost"].items()}} if d["cost"] else {}),
            **({"aim": d["aim"]} if d["aim"] else {}),
+           **({"gauges": d["gauges"]} if d.get("gauges") else {}),            # 没写仪表量的技能行保持不变
            "blocking": d["blocking"], "cancel_by": d["cancel_by"], "hold_move_scale": d["hold_move_scale"],
            "forbid_rule": d["forbid_rule"], "show": d["show"],
            "nodes": [dict({"index": n["index"], "name": n["name"], "kind": n["kind"], "params": S.client_node_params(n["params"]), "charge": n["charge"],

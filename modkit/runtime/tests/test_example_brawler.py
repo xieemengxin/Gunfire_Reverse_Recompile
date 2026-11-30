@@ -184,3 +184,58 @@ def test_ground_slam_launches_in_place_then_stuns(game, finder_mod, tmp_path, mo
         fn()
         stun = mod.SLAM["stun"] + (mod.AWK_VAL["earth_split"]["stun"][2] if lvl == 3 else 0.0)
         assert m.timers['gfmod_stun_end'][1] == fx._frames(stun)      # 裂地 3 级 +0.9 秒
+
+
+# ---- 砸地的浮空加成：松开释放那一刻的离地高度 -> 伤害倍数（gauges 曲线；loader.tests 的 GaugeMath 用同一张表） ----
+# (离地高度, 倍数)：地面 1 倍，线性，5 米及以上封顶 1.5 倍；None = 25 米内没有地面（按最远 24.8 米算，封顶）
+SLAM_TABLE = [(0.0, 1.0), (1.25, 1.125), (2.5, 1.25), (4.0, 1.4), (5.0, 1.5), (8.0, 1.5), (None, 1.5)]
+
+
+class _Hero(object):
+    def __init__(self, y):
+        self.m_ID = 7
+        self.y = y
+
+    def GetPos(self):
+        return (1.0, self.y, 2.0)
+
+
+def test_ground_slam_height_bonus_interpolates_and_caps(game, finder_mod, tmp_path, monkeypatch):
+    from test_skill import FakeGame as SkillGame, FakeMonster, FakeSkill
+    _boot(game, finder_mod, tmp_path)
+    S = importlib.import_module('gfmod._skill')
+    decl = S.find_decl(9082)
+    mod = importlib.import_module(decl['cls'].__module__)
+    A = importlib.import_module('cl_action')
+    monkeypatch.setattr(mod, 'awaken_level', lambda skill, sid: 0)
+    assert (mod.SLAM["air_full"], mod.SLAM["air_max"]) == (5.0, 1.5)
+    desc = decl['meta']['desc']                                # 说明写明加成与封顶（数与 SLAM 一致）
+    assert "1.5 倍" in desc["SimpleCN"] and "5 米" in desc["SimpleCN"] and "1.5x" in desc["English"] and "5 m" in desc["English"]
+    for height, want in SLAM_TABLE:
+        ground = 3.0
+        monkeypatch.setattr(A, 'g_GroundY', None if height is None else ground)
+        g = SkillGame()
+        hero = _Hero(ground + (height or 0.0))
+        g.objects[7] = hero
+        g.objects[5] = FakeMonster(5, pos=(3.0, ground, 0.0))
+        skill = FakeSkill(game=g)
+        skill.m_Base['pfid'] = 9082
+        del A.g_Calls[:]
+        module(game, 9082).Action(skill)                       # 松开释放：技能放出的那一刻量高度
+        hero.y = ground                                       # 扑向落点、落到地面上之后才结算（用放出时的高度）
+        skill.m_Update['CurVID'] = 5
+        module(game, 9082).CCartoon2.Hit(skill)                # Impact
+        dmg = [c for c in A.g_Calls if c[0] == 'PerformDamage']
+        assert dmg and dmg[-1][2]['Att'] == int(1000 * mod.SLAM["att"] * want), (height, want, dmg)
+        assert abs(game.gfmod.gauge(skill, 'slam_mult') - want) < 1e-9
+
+
+def test_gauge_curve_and_probe_shared_rules(game):
+    # 两层同一套规则（加载器 GaugeMath 的测试用同一组数）：折线插值两端封顶 / 保底；离地高度 = 向下找到地面的距离 - 0.2（找不到按 25 米）
+    Sp = importlib.import_module('gfmod._skillspec')
+    curve = [[0.0, 1.0], [5.0, 1.5]]
+    for h, want in SLAM_TABLE:
+        hh = Sp.height_from_probe(None) if h is None else h
+        assert abs(Sp.curve_value(curve, hh) - want) < 1e-12
+    assert Sp.curve_value([[0.0, 0.8], [0.5, 1.0], [1.0, 2.0]], 0.75) == 1.5 and Sp.curve_value([[0.0, 0.8], [1.0, 2.0]], -3) == 0.8
+    assert [Sp.height_from_probe(d) for d in (0.2, 5.2, 0.0, None, 99.0)] == [0.0, 5.0, 0.0, 24.8, 24.8]

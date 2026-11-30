@@ -386,6 +386,7 @@ static class SkillInput
                         if (p is Vector3 pv) pendingAim[b.Row.Sid] = pv;
                     }
 
+                    if (b.Row.Gauges.Count > 0) LogGauges(b.Row, ratio);
                     Fire(b, ratio);
                     pendingAim.Remove(b.Row.Sid);
                     break;
@@ -402,6 +403,26 @@ static class SkillInput
             var delay = (float)st.Delay;
             if (delay > 0) SkillTicker.Later(delay, () => { if (StillHolding(row.Sid)) StepRunner.DoStatic(st, "hold" + row.Sid); });
             else StepRunner.DoStatic(st, "hold" + row.Sid);
+        }
+    }
+
+    /// <summary>松开释放时客户端预测的仪表量（与逻辑层 GFDIAG skill logic gauge-input / gauge 对照：两层同一条曲线，输入差在位置同步的延迟）。</summary>
+    static void LogGauges(SkillRow row, double ratio)
+    {
+        try
+        {
+            var parts = new List<string>();
+            foreach (var g in row.Gauges.Values)
+            {
+                var v = ClientGauges.Value(g, ratio, out var input);
+                parts.Add($"{g.Name}={v:0.000}({g.From}={input:0.00})");
+            }
+
+            SkillDiag.Log("skill-gauge-release-" + row.Sid, $"skill gauge-predict sid={row.Sid} at=release {string.Join(" ", parts)}", 200);
+        }
+        catch (Exception e)
+        {
+            SkillDiag.Error("gauge predict", e);
         }
     }
 

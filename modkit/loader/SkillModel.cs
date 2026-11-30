@@ -227,6 +227,9 @@ public static class SkillMath
         if (row.Charges < 1 || row.Charges > 20) return $"charges {row.Charges} 不在 1-20 内";
         if (row.Aim != null && (row.Aim.MaxRange <= 0 || row.Aim.Radius <= 0 || Array.IndexOf(AimShapes, row.Aim.Shape) < 0))
             return "aim 的 max_range / radius 必须大于 0，shape 只能是 " + string.Join(" / ", AimShapes);
+        if (row.Gauges.Count > GaugeMath.MaxGauges) return $"gauges 最多 {GaugeMath.MaxGauges} 个";
+        foreach (var g in row.Gauges.Values)
+            if (GaugeMath.Check(g) is string gBad) return gBad;
         return CheckWeapon(row);
     }
 
@@ -566,6 +569,99 @@ public sealed class SkillKeyState
 }
 
 public enum SkillDecision { None, StartCharge, Fire, Cancel }
+
+/// <summary>技能的仪表量（@skill(gauges={名字: {"from": 输入, "curve": [[x, y], ...]}})）。</summary>
+public sealed class GaugeSpec
+{
+    public string Name;
+    public string From;                          // height（离地高度，米）/ charge（蓄力比例 0..1）
+    public List<(double X, double Y)> Curve = new();
+    public string ParseError;
+}
+
+/// <summary>
+///     仪表量的公式（与逻辑层 _skillspec.curve_value / height_from_probe 同一规则、同一组常量）：输入按折线插值，两端之外取端点值；
+///     离地高度 = 从脚下往上 ProbeUp 米处向下找到地面的距离 - ProbeUp（最远 ProbeMax 米，找不到按最远算）。
+/// </summary>
+public static class GaugeMath
+{
+    public const double ProbeUp = 0.2, ProbeMax = 25.0;
+    public const int MaxGauges = 4, MaxPoints = 8;
+    public static readonly string[] Inputs = { "height", "charge" };
+
+    public static GaugeSpec Parse(string name, JsonElement e)
+    {
+        var g = new GaugeSpec { Name = name };
+        if (e.ValueKind != JsonValueKind.Object) { g.ParseError = "必须是 {\"from\": …, \"curve\": […]}"; return g; }
+        if (e.TryGetProperty("from", out var f) && f.ValueKind == JsonValueKind.String) g.From = f.GetString();
+        if (e.TryGetProperty("curve", out var c) && c.ValueKind == JsonValueKind.Array)
+            foreach (var pt in c.EnumerateArray())
+            {
+                if (pt.ValueKind != JsonValueKind.Array || pt.GetArrayLength() != 2 || pt[0].ValueKind != JsonValueKind.Number || pt[1].ValueKind != JsonValueKind.Number)
+                {
+                    g.ParseError = "curve 的每个点必须是 [x, y]";
+                    break;
+                }
+
+                g.Curve.Add((pt[0].GetDouble(), pt[1].GetDouble()));
+            }
+
+        return g;
+    }
+
+    /// <summary>合法返回 null。</summary>
+    public static string Check(GaugeSpec g)
+    {
+        if (g.ParseError != null) return $"gauge {g.Name}: {g.ParseError}";
+        if (Array.IndexOf(Inputs, g.From) < 0) return $"gauge {g.Name} 的 from '{g.From}' 不认识（height / charge）";
+        if (g.Curve.Count < 2 || g.Curve.Count > MaxPoints) return $"gauge {g.Name} 的 curve 必须是 2–{MaxPoints} 个点";
+        for (var i = 1; i < g.Curve.Count; i++)
+            if (g.Curve[i].X <= g.Curve[i - 1].X) return $"gauge {g.Name} 的 curve 的 x 必须严格递增";
+        return null;
+    }
+
+    /// <summary>折线插值，两端之外取端点的 y（_skillspec.curve_value）。</summary>
+    public static double Curve(IList<(double X, double Y)> pts, double x)
+    {
+        if (x <= pts[0].X) return pts[0].Y;
+        for (var i = 1; i < pts.Count; i++)
+        {
+            var (x0, y0) = pts[i - 1];
+            var (x1, y1) = pts[i];
+            if (x <= x1) return y0 + (y1 - y0) * (x - x0) / (x1 - x0);
+        }
+
+        return pts[pts.Count - 1].Y;
+    }
+
+    /// <summary>离地高度：向下找到地面的距离（null = 最远内没找到）-> 高度（_skillspec.height_from_probe）。</summary>
+    public static double HeightFromProbe(double? distance)
+    {
+        var d = distance is double v ? Math.Min(Math.Max(v, 0), ProbeMax) : ProbeMax;
+        return Math.Max(0, d - ProbeUp);
+    }
+
+    /// <summary>曲线的取值范围（最小 / 最大的 y）：准星的刻度按它把值归一到 0..1。</summary>
+    public static (double Lo, double Hi) Range(GaugeSpec g)
+    {
+        double lo = double.PositiveInfinity, hi = double.NegativeInfinity;
+        foreach (var (_, y) in g.Curve)
+        {
+            lo = Math.Min(lo, y);
+            hi = Math.Max(hi, y);
+        }
+
+        return (lo, hi);
+    }
+
+    /// <summary>值在曲线取值范围里的位置 0..1（范围为零时：到了就是 1）。</summary>
+    public static double Normalized(GaugeSpec g, double v)
+    {
+        var (lo, hi) = Range(g);
+        if (hi - lo < 1e-9) return v >= hi ? 1 : 0;
+        return SkillMath.Clamp01((v - lo) / (hi - lo));
+    }
+}
 
 public static class SkillInputLogic
 {

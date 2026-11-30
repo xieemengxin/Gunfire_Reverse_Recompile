@@ -163,6 +163,7 @@ public sealed class SkillRow
     public int Charges = 1;                      // 充能格数（MaxCover）
     public Dictionary<string, double> Cost = new(StringComparer.Ordinal);   // 花费的资源：id -> 数量（-1 = 要求满、扣到 0）
     public AimSpec Aim;                          // 落点指示器（按住瞄准、松开释放）；null = 没有
+    public Dictionary<string, GaugeSpec> Gauges = new(StringComparer.Ordinal);   // 仪表量（@skill(gauges=)）：两层同一条曲线，客户端准星显示
     public double Blocking = -1;                 // 放出后阻塞其它 mod 技能多久（秒；-1 = 直到结束，0 = 不阻塞）
     public double HoldMoveScale = 1;             // 按住蓄力 / 瞄准期间移动速度的倍数（1 = 不减速）
     public List<int> CancelBy = new();           // 任何时候都能打断本技能的技能
@@ -607,6 +608,10 @@ public static class ModScanner
                 Line = !(aim.TryGetProperty("line", out var al) && al.ValueKind == JsonValueKind.False)
             };
         }
+
+        if (k.TryGetProperty("gauges", out var gs) && gs.ValueKind == JsonValueKind.Object)
+            foreach (var g in gs.EnumerateObject())
+                row.Gauges[g.Name] = GaugeMath.Parse(g.Name, g.Value);
 
         if (k.TryGetProperty("range", out var rg) && rg.ValueKind == JsonValueKind.Array && rg.GetArrayLength() == 2 &&
             rg[0].ValueKind == JsonValueKind.Number && rg[1].ValueKind == JsonValueKind.Number)

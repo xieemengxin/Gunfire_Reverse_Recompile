@@ -319,6 +319,34 @@ static class AimIndicator
     }
 }
 
+/// <summary>
+///     仪表量（@skill(gauges=)）的客户端取值：本机现量输入、按 GaugeMath 的同一条曲线换算（准星显示用，不走网络；逻辑层结算时按同一条曲线算权威值）。
+///     离地高度：英雄脚下（CharacterMotionManager.HeroTran，SuperCharacterController 的根在脚底）往上 ProbeUp 处竖直向下打射线，
+///     掩码同游戏的落地检测 0xC1000001（客户端 SkillBolt.CArgBase.GetGroundPos 0x181318de0 同一个掩码），最远 ProbeMax 米。
+/// </summary>
+static class ClientGauges
+{
+    const int GroundMask = unchecked((int)0xC1000001);
+
+    public static double Height()
+    {
+        var t = CharacterMotionManager.HeroTran;
+        if (t == null) return 0;
+        var from = t.position + Vector3.up * (float)GaugeMath.ProbeUp;
+        double? dist = Physics.Raycast(from, Vector3.down, out var hit, (float)GaugeMath.ProbeMax, GroundMask) ? hit.distance : null;
+        return GaugeMath.HeightFromProbe(dist);
+    }
+
+    /// <summary>输入的当前值：height = 离地高度，charge = 这个技能正在按住的蓄力比例（没在按住为 0）。</summary>
+    public static double Input(GaugeSpec g, double charge) => g.From == "charge" ? charge : Height();
+
+    public static double Value(GaugeSpec g, double charge, out double input)
+    {
+        input = Input(g, charge);
+        return GaugeMath.Curve(g.Curve, input);
+    }
+}
+
 /// <summary>节点的确认键：悬停 / 选点时按它让 Timer 提前结束（这一下不交给原版、也不触发这个键上绑的技能）。</summary>
 static class SkillConfirm
 {

@@ -78,6 +78,10 @@ SLAM = {                            # 砸地（形态内 E）：按住瞄准（�
     "dive_speed": 45.0, "dive_time": 0.6,                         # 扑向落点：速度（米/秒）、最长时间（到点即停；25 米约 0.55 秒）
     "length": 9.5, "angle": 150.0, "near": 1.8, "height": 3.0,    # 冲击范围（cone）：从落点向前铺开的扇形（长度、全角）+ 落点周围 near 米的近身圈（身后两侧也算）
     "att": 1.4,                                                   # 伤害倍数
+    "air_full": 5.0, "air_max": 1.5,                              # 浮空加成：松开释放那一刻离地越高伤害越高——地面 1 倍，离地 air_full 米及以上 air_max 倍，
+                                                                  # 中间线性、封顶。量的是松开那一刻（技能放出、自己的起跳之前）：地面上砸恰好 1 倍，
+                                                                  # 按住瞄准时准星上的数就是松手后结算的数。冲天拳升到 6 米、滞空 0.2 秒，到顶附近松手满额，
+                                                                  # 下落途中松手按当时的高度（掉 1 米约 0.4 秒，仍有 1.4 倍以上）
     "launch_height": 1.2, "launch_time": 0.5,                     # 命中的敌人原地被短暂、低矮地挑起（不做水平位移）：高 1.2 米、滞空 0.5 秒——
                                                                   # 约原来击退上抛（1.1 米）的高度，仍在崩拳的打击范围里（空中出拳可接、浮空加成照算）；
                                                                   # 比冲天拳的挑飞（6 米 / 1.6 秒）短得多，砸地是"震起 + 晕"而不是"打上天"
@@ -313,12 +317,15 @@ class CollapsingFist:
 
 
 @skill(sid=9082, icon="assets/icons/skills/9082.png", cooldown=SLAM["cooldown"], category="career",
+       gauges={"slam_mult": {"from": "height", "curve": [[0.0, 1.0], [SLAM["air_full"], SLAM["air_max"]]]}},   # 浮空加成：两层同一条曲线（准星显示 / 落地结算）
        aim={"max_range": SLAM["max_range"], "shape": "cone", "near": SLAM["near"], "radius": SLAM["length"], "angle": SLAM["angle"],
             "tap": SLAM["tap"], "tap_time": SLAM["tap_time"], "move_scale": SLAM["move_scale"],
             "line": False},                                  # 只画落点区域（扇形 + 近身圈），不画从自己指向落点的线
        name={"SimpleCN": "砸地", "TraditionCN": "砸地", "English": "Ground Slam"},
-       desc={"SimpleCN": "按住瞄准落点，松开后跃起扑向落点、砸地：落点周围与前方扇形内的敌人受到伤害，被原地短暂震起，落地后眩晕。轻点直接砸向前方。",
-             "English": "Hold to aim, release to leap at the spot and slam: enemies around the landing point and in the wide cone ahead are hit, briefly bounced up in place, and stunned on landing. Tap to slam straight ahead."})
+       desc={"SimpleCN": "按住瞄准落点，松开后跃起扑向落点、砸地：落点周围与前方扇形内的敌人受到伤害，被原地短暂震起，落地后眩晕。轻点直接砸向前方。"
+                         "浮空加成：松开时离地越高伤害越高，离地 5 米及以上达到最高 1.5 倍（准星上显示当前倍率）。",
+             "English": "Hold to aim, release to leap at the spot and slam: enemies around the landing point and in the wide cone ahead are hit, briefly bounced up in place, and stunned on landing. Tap to slam straight ahead. "
+                        "Aerial bonus: the higher you are when you release, the harder it hits, up to 1.5x damage at 5 m or more above the ground (the crosshair shows the current multiplier)."})
 class GroundSlam:
     m_BaseAttrData = {"Att": 50000}
     m_ForbidRule = 0                                   # 突进期间不加禁止规则
@@ -353,7 +360,8 @@ class GroundSlam:
 
         @classmethod
         def Hit(cls, skill):
-            cl_action.PerformDamage(skill, {"Att": _att(skill, skill.m_Cache["Att"] * SLAM["att"])})
+            # 浮空加成：松开释放那一刻的离地高度按 gauges 的曲线换成倍数（1 -> 1.5，封顶），客户端准星显示的是同一个数
+            cl_action.PerformDamage(skill, {"Att": _att(skill, skill.m_Cache["Att"] * SLAM["att"] * cls.gauge(skill, "slam_mult"))})
             _on_hit(skill, 9082)
             fx.launch(skill, height=SLAM["launch_height"], time=SLAM["launch_time"])        # 原地短暂挑起（受控状态 launch：乘势 / 连环劲 / 引爆照认）
             fx.stun(skill, time=SLAM["stun"] + (_v("earth_split", "stun", skill) or 0.0))   # 落地后再晕（fx.stun 缺省等浮空结束）；裂地加时

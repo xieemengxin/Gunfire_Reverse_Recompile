@@ -70,6 +70,10 @@ class Node(object):
         return (0.0, 0.0, 0.0)
 
     @classmethod
+    def gauge(cls, sk, name):
+        return 1.0          # 仪表量（砸地的浮空加成）：在地面上放 = 1 倍（高度换算见 test_example_brawler）
+
+    @classmethod
     def deal(cls, sk, mult=None, explosion=None):
         sk.dealt.append(('deal', round(mult, 6)))
 

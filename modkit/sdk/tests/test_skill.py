@@ -470,6 +470,28 @@ class Ult:
     assert "mark_line" in err(tmp_path, src.replace("mark_line = False", 'mark_line = "no"'))
 
 
+def test_gauges_extracted_into_client_json(tmp_path):
+    # 仪表量：两层同一条曲线（客户端准星显示、逻辑层结算）；没写的技能行保持不变
+    src = '''from gfmod import node, skill
+SLAM = {"full": 5.0, "max": 1.5}
+@skill(9082, name="砸地", cooldown=7, gauges={"slam_mult": {"from": "height", "curve": [[0, 1], [SLAM["full"], SLAM["max"]]]}})
+class Slam:
+    class Hit(node.DirectPos):
+        radius = 4
+@skill(9083, name="别的", cooldown=7)
+class Other:
+    class Hit(node.DirectPos):
+        radius = 4
+'''
+    d = read_declarations(w(tmp_path, src))[0]
+    assert d["gauges"] == {"slam_mult": {"from": "height", "curve": [[0.0, 1.0], [5.0, 1.5]]}}
+    c = build_mod(tmp_path / "b", {"logic/s.py": src})
+    assert c["skills"][0]["gauges"] == d["gauges"] and "gauges" not in c["skills"][1]
+    assert "from" in err(tmp_path, src.replace('"from": "height"', '"from": "speed"'))
+    assert "严格递增" in err(tmp_path, src.replace('[0, 1], [SLAM', '[9, 1], [SLAM'))
+    assert "名字" in err(tmp_path, src.replace('"slam_mult"', '"Slam"'))
+
+
 def test_blocking_arc_and_steps_extracted(tmp_path):
     src = '''from gfmod import node, skill
 @skill(9083, name="冲天拳", cooldown=8, blocking=0.22, cancel_by=[9081])

@@ -116,7 +116,7 @@ node = _skill.NodeApi()
 
 def skill(sid, key=None, name=None, cooldown=None, desc=None, icon=None, hold=False, charge_time=1.0, charges=1, interval=0.0, cost=None, aim=None,
           blocking=True, cancel_by=None, hold_move_scale=1.0, kind='active', category='skill', host='hero', range=None, interruptible=True,
-          backswing=0.0, repeat_from=None, bounds_check=False):
+          backswing=0.0, repeat_from=None, bounds_check=False, gauges=None):
     # 从零实现的主动技能（不克隆原版技能）。sid 取 9001–9999 的空号；key：作为额外技能时的按键（Unity KeyCode 名，不能用 W/A/S/D/E/Q/R/F；
     # 只经 @mode / @hero(keys=...) 绑定的技能可以不写）；name、cooldown 必填；
     # cooldown：冷却秒数（换算成 m_BaseAttrData['ColdTime']，类体可覆盖）；hold=True：按住蓄力、松开释放，charge_time 秒蓄满；
@@ -138,12 +138,15 @@ def skill(sid, key=None, name=None, cooldown=None, desc=None, icon=None, hold=Fa
     #   backswing：节点链走完后的后摇（秒）；repeat_from：节点类名，按 AI 给的连发次数（BallisticType）从这个节点再走几遍
     # bounds_check：True = 受控位移（WinkPos / JumpAttack / JumpCrash 节点、对英雄的 fx.launch / knockback）照常受逻辑层场景边界检查；
     #   缺省 False：位移期间跳过（场景盒顶可能只比最高的墙高一点），结束时人不在场景盒内就拉回路径上最后一个在盒内的点。节点也可单独写 bounds_check = True
+    # gauges：仪表量 {"名字": {"from": "height" | "charge", "curve": [[x, y], ...]}}：客户端按同一条曲线预测着显示（形态准星读它），
+    #   逻辑层结算时 gfmod.gauge(skill, "名字") / cls.gauge(skill, "名字") 算出同一个数（height = 技能放出那一刻的离地高度）
     def deco(cls):
         _registry.declare('skill', _mod_id_of(cls), sid, None, cls,
                           {'key': key, 'name': name, 'desc': desc, 'icon': icon, 'cooldown': cooldown, 'hold': hold, 'charge_time': charge_time,
                            'charges': charges, 'interval': interval, 'cost': cost, 'aim': aim, 'blocking': blocking, 'cancel_by': cancel_by,
                            'hold_move_scale': hold_move_scale, 'kind': kind, 'category': category, 'host': host, 'range': range,
-                           'interruptible': interruptible, 'backswing': backswing, 'repeat_from': repeat_from, 'bounds_check': bounds_check})
+                           'interruptible': interruptible, 'backswing': backswing, 'repeat_from': repeat_from, 'bounds_check': bounds_check,
+                           'gauges': gauges})
         return cls
     return deco
 
@@ -264,6 +267,11 @@ def revoke(who, sid):
     # 移除 grant 加的被动（RemovePerform：停用撤销全部效果）。返回原来有没有
     from . import _passive
     return _passive.revoke(who, sid)
+
+
+def gauge(skill_obj, name):
+    # 技能的仪表量（@skill(gauges=)）：按声明的曲线算这次施放的值（height 取技能放出那一刻的离地高度，charge 取蓄力比例）；客户端准星显示的是同一个数
+    return _skill.gauge(skill_obj, name)
 
 
 def charge(skill_obj):

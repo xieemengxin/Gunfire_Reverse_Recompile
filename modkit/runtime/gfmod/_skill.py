@@ -279,6 +279,7 @@ def collect(decl):
         fBlock, lCancelBy = S.check_blocking('skill %d' % iSID, dMeta.get('blocking', True), dMeta.get('cancel_by'))
         fMoveScale = S.check_move_scale('skill %d' % iSID, dMeta.get('hold_move_scale', 1.0))
         bBounds = S.check_bounds_check('skill %d' % iSID, dMeta.get('bounds_check', False))
+        dGauges = S.check_gauges('skill %d' % iSID, dMeta.get('gauges'))
     except S.SpecError as e:
         raise ValueError(str(e))
     for i, dNode in enumerate(lNodes):
@@ -319,7 +320,7 @@ def collect(decl):
                     'kind': sKind, 'per_trajectory': bool(bPerTraj),
                     'host': sHost, 'range': dHostMeta['range'], 'interruptible': dHostMeta['interruptible'],
                     'backswing': dHostMeta['backswing'], 'repeat_from': dHostMeta['repeat_from'], 'repeat_index': iRepeat,
-                    'bounds_check': bBounds}
+                    'bounds_check': bBounds, 'gauges': dGauges or {}}
     return decl['spec']
 
 
@@ -347,6 +348,57 @@ def _cache(oSkill):
         except Exception:
             pass
     return dCache.setdefault(CACHE_KEY, {'charge': None, 'nodes': {}, 'hits': {}, 'geo': {}, 'dir': None, 'chain_hits': {}})
+
+
+def hero_height(oSkill):
+    """施放者离地高度（米）与脚下坐标：从脚下往上 GROUND_PROBE_UP 处竖直向下找地面（cl_action.GetGroundPos：Scene_GroundDistance，
+    PXMASK_GROUNDBLK，最远 25 米，ac_pfative.py:7836），找不到按最远算（_skillspec.height_from_probe；客户端 ClientGauges 同一量法）。"""
+    oHero = _hero_obj(oSkill)
+    if oHero is None:
+        return 0.0, None
+    vPos = tuple(oHero.GetPos())
+    vGround = _game('cl_action').GetGroundPos(oSkill, vPos)
+    return S.height_from_probe(vPos[1] + S.GROUND_PROBE_UP - vGround[1]), vPos
+
+
+def gauge_input(oSkill, sFrom):
+    """仪表量的输入：height = 技能放出那一刻（Action，作者的 Start 之前）量下的离地高度（没量过——比如测试里直接调节点——就现在量）；charge = 蓄力比例。"""
+    if sFrom == 'charge':
+        return charge_of(oSkill)
+    dIn = _cache(oSkill).setdefault('gauge_in', {})
+    if sFrom not in dIn:
+        dIn[sFrom] = hero_height(oSkill)[0]
+    return dIn[sFrom]
+
+
+def gauge(oSkill, sName, iSID=None):
+    """技能的仪表量（@skill(gauges=)）在这次施放的值：输入按声明的曲线插值（两端封顶 / 保底）。客户端准星按同一条曲线显示。"""
+    if iSID is None:
+        iSID = (getattr(oSkill, 'm_Base', None) or {}).get('pfid')
+    dDecl = find_decl(iSID)
+    dGauges = ((dDecl or {}).get('spec') or {}).get('gauges') or {}
+    if sName not in dGauges:
+        raise ValueError('skill %r has no gauge %r (declared: %s)' % (iSID, sName, ', '.join(sorted(dGauges)) or 'none'))
+    dG = dGauges[sName]
+    x = gauge_input(oSkill, dG['from'])
+    v = S.curve_value(dG['curve'], x)
+    diag('gauge-%s-%s' % (iSID, sName), 'logic gauge sid=%s name=%s from=%s input=%.2f value=%.3f' % (iSID, sName, dG['from'], x, v), 40)
+    return v
+
+
+def _snapshot_gauges(oSkill, iSID, dGauges):
+    """技能放出时（Action 开头）量下 height 输入：整次施放都用这个值（扑向落点、落地时人已在地面上）。"""
+    if not any(g['from'] == 'height' for g in dGauges.values()):
+        return
+    try:
+        fH, vPos = hero_height(oSkill)
+    except Exception:
+        _log.write('GFDIAG skill logic gauge-error sid=%d\n%s' % (iSID, traceback.format_exc()))
+        return
+    _cache(oSkill).setdefault('gauge_in', {})['height'] = fH
+    diag('gauge-in-%d' % iSID, 'logic gauge-input sid=%d height=%.2f pos=%s values=%s' % (
+        iSID, fH, None if vPos is None else '(%.1f, %.1f, %.1f)' % vPos,
+        ' '.join('%s=%.3f' % (k, S.curve_value(g['curve'], fH)) for k, g in sorted(dGauges.items()) if g['from'] == 'height')), 200)
 
 
 def charge_of(oSkill):
@@ -1289,6 +1341,7 @@ def _make_node_class(iSID, iIndex, dNode, sModName):
         'deal': classmethod(deal),                                               # 按节点的 damage（skill / weapon / 声明式）结算这一击
         'deal_to': classmethod(deal_to),                                         # 同一结算打给另一个受击者（周围引爆之类）
         'weapon_value': classmethod(lambda cls, oSkill, sName: _weapon_value(cls, oSkill, sName)),   # 这次施放的主武器输出（Att / ShotDamage / DPS…）
+        'gauge': classmethod(lambda cls, oSkill, sName: gauge(oSkill, sName, cls._gf_sid)),          # 技能的仪表量（@skill(gauges=)）
         'chain': classmethod(lambda cls, oSkill: _cur_loop(oSkill)),             # per_trajectory：当前是第几条链（第几发弹丸）
         '_gf_weapon': False,
         '_gf_spawn': None,
@@ -1461,6 +1514,8 @@ def build(decl):
                 _game('cl_action').SendUseCareerPFMsg(oSkill)      # 原版职业技能的 Action 同样发（p1301）："使用主要技能时"的秘卷 / 祝福听它
             except Exception:
                 _log.write('GFDIAG skill use-career-msg-error sid=%d\n%s' % (iSID, traceback.format_exc()))
+        if dSpec.get('gauges'):
+            _snapshot_gauges(oSkill, iSID, dSpec['gauges'])     # 放出那一刻的离地高度（之后的起跳 / 突进不算）
         _call_author(iSID, '-', 'Start', dCb.get('Start'), oAuthor, oSkill)
         _bounds_join(oSkill)                # 先登记再收掉旧技能：旧技能的位移窗口由这次接着用（空中衔接不被拉回）
         _interrupt_others(oSkill, iSID)

@@ -173,8 +173,8 @@
         "English": "Ground Slam"
       },
       "desc": {
-        "SimpleCN": "按住瞄准落点，松开后跃起扑向落点、砸地：落点周围与前方扇形内的敌人受到伤害，被原地短暂震起，落地后眩晕。轻点直接砸向前方。",
-        "English": "Hold to aim, release to leap at the spot and slam: enemies around the landing point and in the wide cone ahead are hit, briefly bounced up in place, and stunned on landing. Tap to slam straight ahead."
+        "SimpleCN": "按住瞄准落点，松开后跃起扑向落点、砸地：落点周围与前方扇形内的敌人受到伤害，被原地短暂震起，落地后眩晕。轻点直接砸向前方。浮空加成：松开时离地越高伤害越高，离地 5 米及以上达到最高 1.5 倍（准星上显示当前倍率）。",
+        "English": "Hold to aim, release to leap at the spot and slam: enemies around the landing point and in the wide cone ahead are hit, briefly bounced up in place, and stunned on landing. Tap to slam straight ahead. Aerial bonus: the higher you are when you release, the harder it hits, up to 1.5x damage at 5 m or more above the ground (the crosshair shows the current multiplier)."
       },
       "icon": "assets/icons/skills/9082.png",
       "cooldown": 7.0,
@@ -193,6 +193,21 @@
         "shape": "cone",
         "tap": 0.5,
         "tap_time": 0.15
+      },
+      "gauges": {
+        "slam_mult": {
+          "from": "height",
+          "curve": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              5.0,
+              1.5
+            ]
+          ]
+        }
       },
       "blocking": -1.0,
       "cancel_by": [],
