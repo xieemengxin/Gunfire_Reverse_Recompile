@@ -10,6 +10,7 @@ from . import mesh
 from . import game_ids
 from . import monster_anims
 from . import modmeta
+from . import materials as MAT
 from . import csharp
 from . import effects
 from . import shaders as SH
@@ -1080,13 +1081,16 @@ def _load_bundle(doc, mdir, mrel, where):
 
     animations: {模板里的动画片段名: 资源包里的片段名}，覆盖动作模板的动画；
     prefabs:    {模板预制体名（如 "1002"、"1002_TPP"）: 资源包里的预制体名}，整个替换模板的预制体。
+    材质（资源包预制体里的材质，加载器 ModMaterials）：
+    shader / materials: 目标游戏 shader（包的 / {材质名: shader}；名字在游戏 shader 表里）；不写时坏掉的材质换成模板的主 shader；
+    outline_width / material_props / effect_textures / normalize: 同英雄包条目（gfmod_sdk.materials），角色 = 模板预制体名。
     """
     b = doc.get("bundle")
     if b is None:
         return None
     if not isinstance(b, dict):
         raise _ModelError("%s 的 bundle 必须是字典" % where)
-    unknown = sorted(set(b) - {"file", "animations", "prefabs"})
+    unknown = sorted(set(b) - {"file", "animations", "prefabs", "shader", "materials"} - set(MAT.DECL_KEYS))
     if unknown:
         raise _ModelError("%s 的 bundle 里有不认识的键: %s" % (where, ", ".join(map(str, unknown))))
     norm = _inside(mdir, b.get("file"), "%s 的 bundle.file" % where)
@@ -1105,6 +1109,27 @@ def _load_bundle(doc, mdir, mrel, where):
         out[key] = {k: m[k] for k in sorted(m)}
     if not out["animations"] and not out["prefabs"]:
         raise _ModelError("%s 的 bundle 至少要有 animations 或 prefabs 之一" % where)
+    shader = b.get("shader")
+    mats = b.get("materials") or {}
+    if shader is not None and (not isinstance(shader, str) or SH.game_shader(shader) is None):
+        raise _ModelError("%s 的 bundle.shader=%r 不是游戏 shader（表：sdk/gfmod_sdk/data/game_shaders.json）" % (where, shader))
+    if not isinstance(mats, dict) or not all(isinstance(k, str) and k and isinstance(v, str) for k, v in mats.items()):
+        raise _ModelError("%s 的 bundle.materials 必须是 {材质名: 游戏 shader 名}" % where)
+    for k, v in sorted(mats.items()):
+        if SH.game_shader(v) is None:
+            hint = SH.suggest(v)
+            raise _ModelError("%s 的 bundle.materials[%r]=%r 不是游戏 shader%s" % (where, k, v, "；是不是 %s" % " / ".join(map(repr, hint)) if hint else ""))
+    decl = _material_decl(b, "%s 的 bundle" % where, set(out["prefabs"]), shader, mats)
+    if decl and not out["prefabs"]:
+        raise _ModelError("%s 的 bundle 写了材质声明（%s）但没有 prefabs：材质声明只作用于资源包里的预制体" % (where, ", ".join(sorted(decl))))
+    if shader is not None:
+        out["shader"] = shader
+    if mats:
+        out["materials"] = {k: mats[k] for k in sorted(mats)}
+    used = sorted(({shader} if shader else set()) | set(mats.values()))
+    if used:
+        out["shaders"] = {n: {"game": {"bundle": SH.game_shader(n)["bundle"], "asset": SH.game_shader(n)["asset"]}} for n in used}
+    out.update(decl)
     return out
 
 
@@ -1326,8 +1351,22 @@ def _load_model(src_dir, model_rel, kind="weapon"):
 HERO_DEFAULT_SHADER = SH.DEFAULT_SHADER   # 英雄模型材质缺省换成的游戏 shader（与加载器 HeroModelSpec.DefaultShader 同值）
 HERO_ROLES = ("hand", "teammate", "body", "show", "show_home", "selecthome")     # 加载器 HeroModelSpec.Roles 同值
 HERO_REQUIRED_ROLES = ("hand", "teammate")
-HERO_FPP_OUTLINE = 0.004      # 技能手材质缺省的描边宽度（原版 101_fpp / 110_fpp；加载器 HeroModelSpec.FirstPersonOutlineWidth 同值）
-HERO_OUTLINE_MAX = 1.0        # M1/Character 的 _OutlineWidth 是 Range(0, 1)
+HERO_FPP_OUTLINE = MAT.hand_outline()   # 技能手材质缺省的描边宽度（原版 101_fpp / 110_fpp；规则 data/material_rules.json，加载器编进 dll）
+
+
+def _material_decl(entry, where, roles, shader, mats):
+    """包的材质声明（outline_width / material_props / effect_textures / normalize，见 gfmod_sdk.materials）。
+    shader：包的目标 shader（None = 武器 / 怪物用模板的主 shader，属性按模板 shader 的并集核对）；mats：{材质名: shader}。"""
+    base = shader or MAT.TEMPLATE
+
+    def targets_for(key):
+        if key != "*" and key in mats:
+            return [mats[key]]
+        return [base] + (sorted(set(mats.values())) if key == "*" else [])
+    try:
+        return MAT.validate(entry, where, roles, targets_for)
+    except MAT.DeclError as e:
+        raise _ModelError(str(e))
 HERO_ICON_KEYS = ("head", "head_big", "head_shop", "head_locked", "addition", "benediction")
 
 
@@ -1445,12 +1484,10 @@ def _load_hero_model(src_dir, model_rel, career, hero_check, mod_id=None, shader
     if not isinstance(doc.get("bundles"), list) or not doc["bundles"]:
         raise _ModelError("%s 的 bundles 必须是非空列表" % where)
     for i, b in enumerate(doc["bundles"]):
-        if not isinstance(b, dict) or set(b) - {"file", "optional", "prefabs", "shader", "materials", "shaders", "outline_width"} or not isinstance(b.get("prefabs"), dict) or not b["prefabs"]:
-            raise _ModelError("%s 的 bundles[%d] 必须是 {file, prefabs: {角色: 预制体名}, optional?, shader?, materials?, shaders?, outline_width?}" % (where, i))
-        outline = b.get("outline_width")
-        if outline is not None and (not _num(outline) or not 0 <= outline <= HERO_OUTLINE_MAX):
-            raise _ModelError("%s 的 bundles[%d].outline_width 必须是 0–%g 的数（描边外扩的世界米数，0 = 不画描边；不写时技能手按原版第一人称 %g，其余用材质自己的值）"
-                              % (where, i, HERO_OUTLINE_MAX, HERO_FPP_OUTLINE))
+        if not isinstance(b, dict) or set(b) - {"file", "optional", "prefabs", "shader", "materials", "shaders"} - set(MAT.DECL_KEYS) \
+                or not isinstance(b.get("prefabs"), dict) or not b["prefabs"]:
+            raise _ModelError("%s 的 bundles[%d] 必须是 {file, prefabs: {角色: 预制体名}, optional?, shader?, materials?, shaders?, %s}"
+                              % (where, i, ", ".join(k + "?" for k in MAT.DECL_KEYS)))
         shader = b.get("shader")
         if shader is not None and (not isinstance(shader, str) or not shader):
             raise _ModelError("%s 的 bundles[%d].shader 必须是 shader 名（游戏的或注册的 mod shader；缺省 %s）" % (where, i, HERO_DEFAULT_SHADER))
@@ -1466,6 +1503,7 @@ def _load_hero_model(src_dir, model_rel, career, hero_check, mod_id=None, shader
                 raise _ModelError("%s 的 bundles[%d] 有不认识的角色 %r（可用：%s）" % (where, i, role, ", ".join(HERO_ROLES)))
             if not isinstance(name, str) or not name:
                 raise _ModelError("%s 的 bundles[%d].prefabs[%r] 必须是预制体名" % (where, i, role))
+        decl = _material_decl(b, "%s 的 bundles[%d]" % (where, i), set(b["prefabs"]), shader or HERO_DEFAULT_SHADER, mats or {})
         full = os.path.join(mdir, norm)
         if not os.path.isfile(full):
             if optional:
@@ -1481,8 +1519,7 @@ def _load_hero_model(src_dir, model_rel, career, hero_check, mod_id=None, shader
             entry["shader"] = shader
         if mats:
             entry["materials"] = dict(sorted(mats.items()))
-        if outline is not None:
-            entry["outline_width"] = outline
+        entry.update(decl)
         bundles.append(entry)
     missing = [r for r in HERO_REQUIRED_ROLES if r not in roles]
     if missing:

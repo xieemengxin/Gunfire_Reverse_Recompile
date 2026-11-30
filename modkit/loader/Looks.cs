@@ -6,6 +6,9 @@
 // 游戏按这些路径加载；这里同样把路径换回模板的，做副本、换贴图 / 网格 / 动画。怪物的子节点不改名（没有证据表明游戏按模型号找怪物的子节点）。
 // 两者走同一套"取模板预制体 -> 副本 -> 换"的机制，区别只在"自己的路径片段 -> 模板的路径片段"的对照（Look.Aliases）。
 // 游戏的资源包与模板的预制体都不动。
+// 资源包预制体（model.json bundle.prefabs）：材质走 ModMaterials（声明的目标 shader，坏掉的换成模板的主 shader，材质声明按模板预制体名生效；
+// 缺 shader 的副本下次取用时重试）。Load 交出副本；CreateGameObject / CreateObjectAsync 直接实例化副本、CreateObjectAsyncRight 把副本放进
+// gameObjectPool[原路径]、LoadAsync 同步交出副本——这些入口原先会按改写后的路径实例化原版模板（静默用回原版模型）。
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -133,18 +136,27 @@ static class Looks
     /// 这样游戏再从它实例化出来的对象是正常激活的。</summary>
     public static UnityEngine.Object Template(Look look, string requested, UnityEngine.Object prefab)
     {
-        if (Templates.TryGetValue(requested, out var cached) && cached != null) return cached;
+        if (Templates.TryGetValue(requested, out var cached) && cached != null)
+        {
+            if (FixStates.TryGetValue(requested, out var st) && st.ShouldRetry(Time.realtimeSinceStartup) && TemplateShaders.TryGetValue(requested, out var ts))
+                FixMaterials(look, cached.Cast<GameObject>(), PrefabKey(look, requested), requested, ts);
+            return cached;
+        }
+
         var source = prefab.TryCast<GameObject>();
         if (source == null) return prefab;
         var prefabKey = PrefabKey(look, requested);
+        Shader templateShader = null;
+        var fromBundle = false;
         if (look.Model.Prefabs.TryGetValue(prefabKey, out var own))
         {
-            // 这个预制体整个由 mod 的资源包提供；材质的 shader 指回游戏自己的
+            // 这个预制体整个由 mod 的资源包提供；材质换成游戏的 shader（ModMaterials：声明的，坏掉的换成模板的主 shader）
             var mine = LoadFromBundle<GameObject>(look, own);
             if (mine != null)
             {
-                FixShaders(look, mine, source);
+                templateShader = ModMaterials.TemplateShader(source);
                 source = mine;
+                fromBundle = true;
             }
         }
 
@@ -165,8 +177,45 @@ static class Looks
         AttachNodePins(look, copy, prefabKey);
         Apply(look, copy);
         Templates[requested] = copy;
+        if (fromBundle)
+        {
+            TemplateShaders[requested] = templateShader;
+            FixMaterials(look, copy, prefabKey, requested, templateShader);
+        }
+
         return copy;
     }
+
+    static readonly Dictionary<string, MaterialFixState> FixStates = new(StringComparer.Ordinal);
+    static readonly Dictionary<string, Shader> TemplateShaders = new(StringComparer.Ordinal);
+
+    /// <summary>
+    ///     资源包预制体的材质（ModMaterials）：作者声明的目标 shader > 坏掉的换成模板的主 shader（不再按名字 Shader.Find——替身丢弃后名字读不到，
+    ///     找到的是错误 shader，显示成粉红）；材质声明（outline_width / material_props / effect_textures / normalize）按模板预制体名生效。
+    ///     有 shader 没取到就标成待修，下次取用时重试。
+    /// </summary>
+    static void FixMaterials(Look look, GameObject copy, string prefabKey, string requested, Shader templateShader)
+    {
+        var bm = look.Model.BundleMaterials ?? BundleMaterials.Empty;
+        var job = new MaterialJob
+        {
+            Owner = (look.Monster ? "monster:" : "weapon:") + look.Sid, Role = prefabKey, Roles = look.Model.Prefabs.Keys, Decl = bm.Decl,
+            Target = (name, cur) => bm.TargetFor(name) ?? (ModMaterials.Usable(cur) ? null : templateShader?.name),
+            SourceOf = bm.SourceOf, Fallback = templateShader
+        };
+        var res = ModMaterials.Fix(copy, job);
+        if (!FixStates.TryGetValue(requested, out var st)) FixStates[requested] = st = new MaterialFixState();
+        st.Record(res.Missing, Time.realtimeSinceStartup);
+        if (res.Missing > 0)
+            Plugin.L.LogWarning($"模型 {look.Sid}：{prefabKey} 有 {res.Missing} 个材质的 shader 没取到（模板 shader {(templateShader != null ? templateShader.name : "无")}），下次取用时重试");
+    }
+
+    /// <summary>这个请求的预制体整个由 mod 资源包提供：游戏经 Create* / 异步入口直接实例化时，要交出我们的副本（否则会实例化原版模板）。</summary>
+    public static bool OwnsPrefab(Look look, string requested) => look != null && look.Model.Prefabs.ContainsKey(PrefabKey(look, requested));
+
+    /// <summary>请求路径对应的副本（经 DYResourceManager.Load：前缀改路径、后缀交出副本）。</summary>
+    public static GameObject OwnCopy(string requested) =>
+        GameCoder.Engine.DYResourceManager.Load(requested, Il2CppInterop.Runtime.Il2CppType.Of<GameObject>())?.TryCast<GameObject>();
 
     /// <summary>根节点下名字以 "&lt;模板外形号&gt;_" 开头的子节点，改成以新外形号开头。幂等。</summary>
     public static void Rename(Look look, GameObject go)
@@ -250,36 +299,6 @@ static class Looks
         if (typed == null) Plugin.L.LogError($"模型 {look.Sid}：资源包里没有名为 {name} 的 {typeof(T).Name}");
         else typed.hideFlags = HideFlags.DontUnloadUnusedAsset;
         return typed;
-    }
-
-    /// <summary>资源包里的材质用的是作者工程里的同名替身 shader，在游戏里不可用；换成游戏自己的同名 shader，找不到就用模板预制体的。</summary>
-    static void FixShaders(Look look, GameObject mine, GameObject template)
-    {
-        Shader fallback = null;
-        foreach (var r in template.GetComponentsInChildren<Renderer>(true))
-        {
-            var m = r.sharedMaterial;
-            if (m != null && m.shader != null && m.shader.isSupported)
-            {
-                fallback = m.shader;
-                break;
-            }
-        }
-
-        foreach (var r in mine.GetComponentsInChildren<Renderer>(true))
-        foreach (var m in r.sharedMaterials)
-        {
-            if (m == null || (m.shader != null && m.shader.isSupported && !m.shader.name.StartsWith("Hidden/", StringComparison.Ordinal))) continue;
-            var real = m.shader == null ? null : Shader.Find(m.shader.name);
-            if (real == null || !real.isSupported) real = fallback;
-            if (real == null)
-            {
-                Plugin.L.LogWarning($"模型 {look.Sid}：材质 {m.name} 的 shader 不可用，也找不到可替代的");
-                continue;
-            }
-
-            m.shader = real;
-        }
     }
 
     /// <summary>
@@ -630,8 +649,33 @@ static class LookResourcePatches
         }
     }
 
+    /// <summary>整个预制体由 mod 资源包提供的：直接交出我们副本的实例（原版会按改写后的路径实例化模板）；其余改路径、实例出来后补做。</summary>
     [HarmonyPrefix, HarmonyPatch(nameof(GameCoder.Engine.DYResourceManager.CreateGameObject))]
-    static void CreatePrefix(ref string __0, out LookState __state) => __state = Enter(ref __0);
+    static bool CreatePrefix(ref string __0, bool __1, ref GameObject __result, out LookState __state)
+    {
+        __state = null;
+        var requested = __0;
+        if (TryOwn(requested, "CreateGameObject", out var copy))
+        {
+            __result = copy != null ? HeroAssets.Spawn(copy, __1) : null;
+            return false;
+        }
+
+        __state = Enter(ref __0);
+        return true;
+    }
+
+    static bool TryOwn(string requested, string api, out GameObject copy)
+    {
+        copy = null;
+        var probe = requested;
+        var look = Looks.Rewrite(ref probe);
+        if (look == null || !Looks.OwnsPrefab(look, requested)) return false;
+        try { copy = Looks.OwnCopy(requested); }
+        catch (Exception e) { Plugin.L.LogError($"外观 {look.Sid}：{api} {requested} 取副本失败: {e.Message}"); }
+        if (copy == null) Plugin.L.LogWarning($"外观 {look.Sid}：{api} {requested} 取不到资源包预制体的副本");
+        return copy != null;
+    }
 
     [HarmonyPostfix, HarmonyPatch(nameof(GameCoder.Engine.DYResourceManager.CreateGameObject))]
     static void CreatePostfix(GameObject __result, LookState __state)
@@ -640,7 +684,18 @@ static class LookResourcePatches
     }
 
     [HarmonyPrefix, HarmonyPatch(nameof(GameCoder.Engine.DYResourceManager.CreateObjectAsync))]
-    static void AsyncPrefix(ref string __0, out LookState __state) => __state = Enter(ref __0);
+    static bool AsyncPrefix(ref string __0, bool __2, ref Transform __result, out LookState __state)
+    {
+        __state = null;
+        if (TryOwn(__0, "CreateObjectAsync", out var copy))
+        {
+            __result = HeroAssets.Spawn(copy, __2).transform;
+            return false;
+        }
+
+        __state = Enter(ref __0);
+        return true;
+    }
 
     [HarmonyPostfix, HarmonyPatch(nameof(GameCoder.Engine.DYResourceManager.CreateObjectAsync))]
     static void AsyncPostfix(Transform __result, LookState __state)
@@ -648,8 +703,14 @@ static class LookResourcePatches
         if (__state != null && __result != null) Looks.ApplyLater(__state.Look, __result.gameObject, __state.Requested);
     }
 
+    /// <summary>整个预制体由 mod 资源包提供的：不改路径，把副本放进 gameObjectPool[原路径]，原版走"池里有"交出它（同 ModResources）。</summary>
     [HarmonyPrefix, HarmonyPatch(nameof(GameCoder.Engine.DYResourceManager.CreateObjectAsyncRight))]
-    static void AsyncRightPrefix(ref string __0, out LookState __state) => __state = Enter(ref __0);
+    static void AsyncRightPrefix(ref string __0, out LookState __state)
+    {
+        __state = null;
+        if (TryOwn(__0, "CreateObjectAsyncRight", out var copy) && ModResources.Seed(__0, copy, "CreateObjectAsyncRight")) return;
+        __state = Enter(ref __0);
+    }
 
     [HarmonyPostfix, HarmonyPatch(nameof(GameCoder.Engine.DYResourceManager.CreateObjectAsyncRight))]
     static void AsyncRightPostfix(GameCoder.Engine.DYResourceManager.CreateObjectResult __result, LookState __state)
@@ -660,8 +721,26 @@ static class LookResourcePatches
     [HarmonyPrefix, HarmonyPatch(nameof(GameCoder.Engine.DYResourceManager.IsAssetExists))]
     static void ExistsPrefix(ref string __0) => Looks.Rewrite(ref __0);
 
+    /// <summary>异步取预制体：同步交出处理好的副本（与 Load 同一个），原版的异步载入交出的是没换过的模板。</summary>
     [HarmonyPrefix, HarmonyPatch(nameof(GameCoder.Engine.DYResourceManager.LoadAsync))]
-    static void LoadAsyncPrefix(ref string __0) => Looks.Rewrite(ref __0);
+    static bool LoadAsyncPrefix(ref string __0, Il2CppSystem.Action<UnityEngine.Object> __2)
+    {
+        var probe = __0;
+        var look = Looks.Rewrite(ref probe);
+        if (look == null) return true;
+        UnityEngine.Object copy = null;
+        try { copy = Looks.OwnCopy(__0); }
+        catch (Exception e) { Plugin.L.LogError($"外观 {look.Sid}：LoadAsync {__0} 取副本失败: {e.Message}"); }
+        if (copy == null)
+        {
+            __0 = probe;                       // 取不到副本：照旧改成模板路径交给原版
+            return true;
+        }
+
+        try { __2?.Invoke(copy); }
+        catch (Exception e) { Plugin.L.LogError($"外观 {look.Sid}：LoadAsync 回调 {__0}: {e}"); }
+        return false;
+    }
 
     [HarmonyPrefix, HarmonyPatch(nameof(GameCoder.Engine.DYResourceManager.CanAsyncLoad))]
     static void CanAsyncPrefix(ref string __0) => Looks.Rewrite(ref __0);

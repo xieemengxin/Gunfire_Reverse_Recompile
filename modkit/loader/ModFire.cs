@@ -565,7 +565,9 @@ static class FireVisuals
         return line;
     }
 
-    /// <summary>mod 资源包里的预制体（必须用 Unity 2018.4 打、目标 Windows）：实例化一份，材质的着色器换成游戏里同名的。</summary>
+    static readonly Dictionary<string, MaterialFixState> fixedPrefabs = new(StringComparer.Ordinal);
+
+    /// <summary>mod 资源包里的预制体（必须用 Unity 2018.4 打、目标 Windows）：材质经 ModMaterials 处理一次，实例化一份。</summary>
     public static GameObject FromBundle(string modDir, string bundle, string asset)
     {
         if (modDir == null) return null;
@@ -591,16 +593,22 @@ static class FireVisuals
             return null;
         }
 
-        var go = UnityEngine.Object.Instantiate(prefab).Cast<GameObject>();
-        foreach (var r in go.GetComponentsInChildren<Renderer>(true))
-        foreach (var m in r.materials)
+        var key = full + "|" + asset;
+        if (!fixedPrefabs.TryGetValue(key, out var st) || st.ShouldRetry(Time.realtimeSinceStartup))
         {
-            if (m == null || m.shader == null) continue;
-            var sh = Shader.Find(m.shader.name);
-            if (sh != null) m.shader = sh;
+            // 材质统一走 ModMaterials（预制体本身改一次，不再每个实例各换一遍）：可用的 shader（随包打进来的特效 shader）保留；
+            // 坏掉的按原名在游戏里找（Shader.Find / 游戏 shader 表），找不到记 GFDIAG mat shader-missing，下次实例化时重试
+            var job = new MaterialJob
+            {
+                Owner = "fire:" + bundle, Role = asset, Roles = new[] { asset },
+                Target = (_, cur) => ModMaterials.Usable(cur) ? null : cur != null && !cur.name.StartsWith("Hidden/", StringComparison.Ordinal) ? cur.name : null
+            };
+            var res = ModMaterials.Fix(prefab, job);
+            if (st == null) fixedPrefabs[key] = st = new MaterialFixState();
+            st.Record(res.Missing, Time.realtimeSinceStartup);
         }
 
-        return go;
+        return UnityEngine.Object.Instantiate(prefab).Cast<GameObject>();
     }
 
     /// <summary>关掉承载预制体自己的渲染器（keep 及其子物体除外），返回关掉的那些（节点结束时还原）。</summary>

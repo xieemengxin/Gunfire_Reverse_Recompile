@@ -1,7 +1,8 @@
 // mod 自带地图的客户端资源：场景包路径、预制体。
 //  - DYResourceManager.GetAssetBundlePath("data<地图号>") 返回 mod 目录里的场景包（游戏用 LoadFromFileAsync(路径, 0, 50) 加载，所以场景包带 50 字节前缀，打包时加好）。
 //  - 路径是 mod 地图声明的预制体时，从 mod 的资源包里取（资源包用 AssetBundle.LoadFromFile，不带前缀）；各加载入口的拦截在 ModResources。
-//    预制体材质用的是工程里的替身 shader（不进包），加载后统一换成游戏自己的场景 shader。
+//    预制体材质用的是工程里的替身 shader（不进包），加载后统一换成游戏自己的场景 shader（ModMaterials：按游戏 shader 表取 M1/Scene，
+//    裁剪材质用它的 alpha test 变体；取不到的标成待修，下次取用时重试）。
 //  - layerculldistancedata 按场景名查行：mod 地图没有行，取 like 地图的。
 using System;
 using System.Collections.Generic;
@@ -56,7 +57,12 @@ static class MapAssets
         var hit = MapPaths.ByPrefab(Mods, path);
         if (hit == null) return null;
         var (mod, map, asset) = hit.Value;
-        if (Prefabs.TryGetValue(asset, out var cached) && cached != null) return cached;
+        if (Prefabs.TryGetValue(asset, out var cached) && cached != null)
+        {
+            if (FixStates.TryGetValue(asset, out var st) && st.ShouldRetry(Time.realtimeSinceStartup)) FixShaders(map.Id, asset, cached);
+            return cached;
+        }
+
         try
         {
             if (!Bundles.TryGetValue(map.Id, out var bundle) || bundle == null)
@@ -80,8 +86,8 @@ static class MapAssets
             }
 
             go.hideFlags = HideFlags.DontUnloadUnusedAsset;
-            FixShaders(map.Id, go);
             Prefabs[asset] = go;
+            FixShaders(map.Id, asset, go);
             Plugin.L.LogMessage($"地图 {map.Id}：载入预制体 {asset}");
             return go;
         }
@@ -92,38 +98,32 @@ static class MapAssets
         }
     }
 
-    /// <summary>材质的 shader 是工程里的替身（不在包里，引用丢失）：换成游戏自己的场景 shader，颜色等属性按名字保留。</summary>
-    static void FixShaders(int mapId, GameObject go)
+    const string SceneShader = "Lightweight Render Pipeline/M1/Scene";
+    static readonly Dictionary<string, MaterialFixState> FixStates = new(StringComparer.Ordinal);
+
+    /// <summary>
+    ///     材质的 shader 是工程里的替身（不在包里，引用丢失）：全部换成游戏的场景 shader（ModMaterials 按游戏 shader 表取，颜色 / 贴图等属性按名字保留，
+    ///     接了贴图的槽开关键字，裁剪材质用 alpha test）。按表取不到时退到 Shader.Find 的老顺序。有材质没换上就标成待修，下次取用时重试。
+    /// </summary>
+    static void FixShaders(int mapId, string asset, GameObject go)
     {
-        Shader real = null;
-        string used = null;
+        Shader fallback = null;
         foreach (var name in ShaderNames)
         {
             var s = Shader.Find(name);
             if (s != null && s.isSupported)
             {
-                real = s;
-                used = name;
+                fallback = s;
                 break;
             }
         }
 
-        var fixedCount = 0;
-        foreach (var r in go.GetComponentsInChildren<Renderer>(true))
-        foreach (var m in r.sharedMaterials)
-        {
-            if (m == null) continue;
-            if (real == null)
-            {
-                Plugin.L.LogWarning($"地图 {mapId}：找不到可用的 shader，材质 {m.name} 会显示成粉红");
-                continue;
-            }
-
-            m.shader = real;
-            fixedCount++;
-        }
-
-        if (fixedCount > 0) Plugin.L.LogMessage($"地图 {mapId}：{fixedCount} 个材质换成 shader {used}");
+        var job = new MaterialJob { Owner = "map:" + mapId, Role = asset, Roles = new[] { asset }, Target = (_, _) => SceneShader, Fallback = fallback };
+        var res = ModMaterials.Fix(go, job);
+        if (!FixStates.TryGetValue(asset, out var st)) FixStates[asset] = st = new MaterialFixState();
+        st.Record(res.Missing, Time.realtimeSinceStartup);
+        if (res.Missing > 0) Plugin.L.LogWarning($"地图 {mapId}：{asset} 有 {res.Missing} 个材质找不到可用的 shader（会显示成粉红），下次取用时重试");
+        else if (res.Fixed > 0) Plugin.L.LogMessage($"地图 {mapId}：{asset} 的 {res.Fixed} 个材质换成游戏的场景 shader");
     }
 
     /// <summary>layerculldistancedata 里没有 mod 地图的行：用 like 地图的。</summary>

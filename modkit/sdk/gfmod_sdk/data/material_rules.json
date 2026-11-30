@@ -1,0 +1,59 @@
+{
+ "format": 1,
+ "source": "mod 模型材质换成游戏 shader 时的规则（唯一一份）：加载器把它编进 GFMod.Loader.dll（EmbeddedResource，ModMaterials / MaterialRules）、SDK 校验与离线核对（gfmod_sdk.materials、gfassets.herocheck）直接读它；Unity 构建入口 GFModMaterials.cs 的 SlotAliases / SlotKeywords 由测试核对同值。依据见 modkit/docs/character_shader_interface.md。",
+ "shaders": {
+  "Lightweight Render Pipeline/M1/Character": {
+   "bundle": "data468", "asset": "assets/arts/testasset/m1character/m1character.shader",
+   "keywords": ["ENABLE_DIR_CHANGE", "ENABLE_DIR_DISSOLVE", "ENABLE_DISSOLVE", "ENABLE_FRESNEL_ANIMATION", "ENABLE_HIDE_OUTLINE", "ENABLE_SMOOTH_FRESNEL", "ENABLE_UV_ANIMATION", "FOG_LINEAR", "_ADDITIONAL_LIGHTS", "_EMISSION", "_GLOSSYREFLECTIONS_OFF", "_MAIN_LIGHT_SHADOWS", "_MAIN_LIGHT_SHADOWS_CASCADE", "_METALLICSPECGLOSSMAP", "_OCCLUSIONMAP", "_RECEIVE_SHADOWS_OFF", "_SPECULARHIGHLIGHTS_OFF", "_SPECULAR_SETUP"]
+  },
+  "Lightweight Render Pipeline/M1/TempCharacter": {
+   "bundle": "data468", "asset": "assets/arts/testasset/m1tempcharacter/m1tempcharacter.shader",
+   "keywords": ["ENABLE_SMOOTH_FRESNEL", "ENABLE_UV_ANIMATION", "FOG_LINEAR", "_ADDITIONAL_LIGHTS", "_EMISSION", "_MAIN_LIGHT_SHADOWS", "_MAIN_LIGHT_SHADOWS_CASCADE", "_METALLICSPECGLOSSMAP", "_NORMALMAP", "_OCCLUSIONMAP", "_RECEIVE_SHADOWS_OFF"]
+  },
+  "Lightweight Render Pipeline/M1/Scene": {
+   "bundle": "data468", "asset": "assets/arts/testasset/m1scene/m1scene.shader",
+   "keywords": ["ENABLE_SMOOTH_FRESNEL", "ENABLE_UV_ANIMATION", "FOG_LINEAR", "LIGHTMAP_ON", "_ADDITIONAL_LIGHTS", "_ALPHATEST_ON", "_EMISSION", "_MAIN_LIGHT_SHADOWS", "_MAIN_LIGHT_SHADOWS_CASCADE", "_METALLICSPECGLOSSMAP", "_NORMALMAP", "_OCCLUSIONMAP", "_RECEIVE_SHADOWS_OFF", "_SMOOTHNESS_TEXTURE_ALBEDO_CHANNEL_A"]
+  }
+ },
+ "property_moves": [
+  {"from": "_BaseMap", "to": "_MainTex", "texture": true},
+  {"from": "_BaseColorMap", "to": "_MainTex", "texture": true},
+  {"from": "_MainTexture", "to": "_MainTex", "texture": true},
+  {"from": "_Albedo", "to": "_MainTex", "texture": true},
+  {"from": "_AlbedoMap", "to": "_MainTex", "texture": true},
+  {"from": "_Diffuse", "to": "_MainTex", "texture": true},
+  {"from": "_DiffuseMap", "to": "_MainTex", "texture": true},
+  {"from": "_BaseTexture", "to": "_MainTex", "texture": true},
+  {"from": "_EmissiveColorMap", "to": "_EmissionMap", "texture": true},
+  {"from": "_EmissionTex", "to": "_EmissionMap", "texture": true},
+  {"from": "_NormalMap", "to": "_BumpMap", "texture": true},
+  {"from": "_BaseColor", "to": "_Color", "texture": false},
+  {"from": "_EmissiveColor", "to": "_EmissionColor", "texture": false}
+ ],
+ "slot_keywords": {
+  "_EmissionMap": "_EMISSION",
+  "_MetallicGlossMap": "_METALLICSPECGLOSSMAP",
+  "_SpecGlossMap": "_METALLICSPECGLOSSMAP",
+  "_OcclusionMap": "_OCCLUSIONMAP",
+  "_BumpMap": "_NORMALMAP"
+ },
+ "effect_textures": {
+  "_FresnelAniTex": "Res/Effects/Res/materials_change/NoiseCaustic03"
+ },
+ "render_modes": {
+  "cutout_keywords": ["_ALPHATEST_ON"],
+  "transparent_keywords": ["_ALPHABLEND_ON", "_ALPHAPREMULTIPLY_ON", "_SURFACE_TYPE_TRANSPARENT"],
+  "cutout_queue": [2450, 2999],
+  "transparent_queue": 3000,
+  "cutout_names": ["hair", "lash", "brow", "cutout", "alphatest", "leaf", "fur", "feather"],
+  "transparent": {"_Surface": 1, "_SrcBlend": 5, "_DstBlend": 10, "_ZWrite": 0, "queue": 3000},
+  "transparent_cutout": {"_Surface": 1, "_SrcBlend": 5, "_DstBlend": 10, "_ZWrite": 1, "queue": 3000},
+  "alphatest": {"_Surface": 0, "_AlphaClip": 1, "_SrcBlend": 1, "_DstBlend": 0, "_ZWrite": 1, "queue": 2450, "keyword": "_ALPHATEST_ON"},
+  "opaque": {"_Surface": 0, "_AlphaClip": 0, "_SrcBlend": 1, "_DstBlend": 0, "_ZWrite": 1, "queue": -1}
+ },
+ "defaults": {
+  "hand_outline_width": 0.004,
+  "effect_textures": "game",
+  "shield_off": true
+ }
+}

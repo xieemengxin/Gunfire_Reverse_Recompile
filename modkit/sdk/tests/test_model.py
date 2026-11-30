@@ -361,6 +361,37 @@ def test_bundle_is_copied_and_listed(tmp_path):
     assert (out / "example_gun/assets/m/g.bundle").read_bytes() == BUNDLE
 
 
+def test_bundle_material_decl(tmp_path):
+    """武器 / 怪物资源包预制体的材质声明：目标 shader（写 shaders 表给加载器取）与同英雄的四个键，角色 = 模板预制体名。"""
+    temp = "Lightweight Render Pipeline/M1/TempCharacter"
+    src = model_mod(tmp_path, doc(bundle={"file": "g.bundle", "prefabs": {"1002": "p", "1002_TPP": "q"}, "shader": temp,
+                                          "materials": {"glow": "Lightweight Render Pipeline/M1/Character"},
+                                          "outline_width": {"1002": 0.004}, "material_props": {"*": {"_EnableShield": 0}},
+                                          "effect_textures": "keep", "normalize": {"shield_off": True}}),
+                    {"g.bundle": BUNDLE, "textures/c.png": PNG})
+    b = built(tmp_path, src)[1]["weapons"][0]["model"]["bundle"]
+    assert b["shader"] == temp and b["materials"] == {"glow": "Lightweight Render Pipeline/M1/Character"}
+    assert b["shaders"][temp] == {"game": {"bundle": "data468", "asset": "assets/arts/testasset/m1tempcharacter/m1tempcharacter.shader"}}
+    assert b["outline_width"] == {"1002": 0.004} and b["material_props"] == {"*": {"_EnableShield": 0}}
+    assert b["effect_textures"] == "keep" and b["normalize"] == {"shield_off": True}
+
+
+@pytest.mark.parametrize("extra,msg", [
+    ({"shader": "M1/Nope"}, "不是游戏 shader"),
+    ({"materials": {"glow": "Lightweight Render Pipeline/M1/Charactr"}}, "是不是"),
+    ({"outline_width": {"1003": 0.004}}, "不在这个包里"),
+    ({"material_props": {"*": {"_NoSuchProp": 1}}}, "没有属性"),
+    ({"material_props": {"*": {"_BumpScale": 1}}}, None),                      # 武器模板 TempCharacter 有：没声明 shader 时按并集核对
+])
+def test_bundle_material_decl_checks(tmp_path, extra, msg):
+    bundle = dict({"file": "g.bundle", "prefabs": {"1002": "p"}}, **extra)
+    src = model_mod(tmp_path, doc(bundle=bundle), {"g.bundle": BUNDLE, "textures/c.png": PNG})
+    if msg is None:
+        built(tmp_path, src)
+    else:
+        fails(tmp_path, src, msg)
+
+
 def test_no_bundle_key_when_not_declared(tmp_path):
     out, c = built(tmp_path, model_mod(tmp_path, doc()))
     assert "bundle" not in c["weapons"][0]["model"]

@@ -586,28 +586,89 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
               HeroModelSpec.ShaderFor(sp.BundleOf("assets/p/arms.bundle"), "g (Instance)") == "GFMod/m/Pulse");
     }
     {
+        var rules = MaterialRules.Default;
         using var owDoc = System.Text.Json.JsonDocument.Parse(
             "{\"bundles\":[{\"file\":\"a.bundle\",\"prefabs\":{\"hand\":\"h\"}}," +
             "{\"file\":\"b.bundle\",\"prefabs\":{\"hand\":\"h2\",\"teammate\":\"t\"},\"outline_width\":0}," +
-            "{\"file\":\"c.bundle\",\"prefabs\":{\"teammate\":\"t\"},\"outline_width\":0.012}]}");
+            "{\"file\":\"c.bundle\",\"prefabs\":{\"teammate\":\"t\"},\"outline_width\":0.012}," +
+            "{\"file\":\"d.bundle\",\"prefabs\":{\"hand\":\"h\",\"teammate\":\"t\",\"show\":\"s\"},\"outline_width\":{\"teammate\":0.015}}]}");
         var ow = HeroModelSpec.Read(owDoc.RootElement, "/m");
-        Check("从零英雄：描边宽度（技能手缺省原版第一人称 0.004，outline_width 覆盖、0 = 关，第三人称不写不动）",
-              HeroModelSpec.OutlineWidthFor(ow.BundleOf("a.bundle"), "hand") == 0.004f &&
-              HeroModelSpec.OutlineWidthFor(ow.BundleOf("a.bundle"), "teammate") == null &&
-              HeroModelSpec.OutlineWidthFor(ow.BundleOf("b.bundle"), "hand") == 0f &&
-              HeroModelSpec.OutlineWidthFor(ow.BundleOf("b.bundle"), "teammate") == 0f &&
-              HeroModelSpec.OutlineWidthFor(ow.BundleOf("c.bundle"), "show_home") == 0.012f &&
-              HeroModelSpec.OutlineWidthFor(null, "hand") == 0.004f);
-        var toMain = new List<string>();
-        foreach (var (f, t, _) in CharacterMaterials.PropertyMoves) if (t == "_MainTex") toMain.Add(f);
-        Check("换游戏 shader 时搬的同义属性：URP / HDRP Lit 与常见导出名 -> _MainTex / _Color；目标已有值不覆盖",
+        MaterialDecl D(string f) => ow.BundleOf(f).Decl;
+        Check("材质声明：描边（技能手缺省原版第一人称 0.004，一个数对全部角色、{角色: 数} 按角色，0 = 关，第三人称不写不动）",
+              D("a.bundle").OutlineFor("hand", rules) == 0.004f && D("a.bundle").OutlineFor("teammate", rules) == null &&
+              D("b.bundle").OutlineFor("hand", rules) == 0f && D("b.bundle").OutlineFor("teammate", rules) == 0f &&
+              D("c.bundle").OutlineFor("show_home", rules) == 0.012f &&
+              D("d.bundle").OutlineFor("hand", rules) == 0.004f && D("d.bundle").OutlineFor("teammate", rules) == 0.015f &&
+              D("d.bundle").OutlineFor("show", rules) == null && MaterialDecl.Empty.OutlineFor("hand", rules) == 0.004f);
+        Check("材质声明：按角色克隆（同一个包里别的角色取值不同才克隆，共享材质不改）",
+              !D("a.bundle").NeedsClone("hand", new[] { "hand" }, rules) &&
+              !D("b.bundle").NeedsClone("hand", new[] { "hand", "teammate" }, rules) &&              // 两个角色都是 0：改共享的
+              D("d.bundle").NeedsClone("hand", new[] { "hand", "teammate", "show" }, rules) &&
+              D("d.bundle").NeedsClone("teammate", new[] { "hand", "teammate", "show" }, rules) &&
+              MaterialDecl.Empty.NeedsClone("hand", new[] { "hand", "teammate" }, rules));            // 手臂与身体同包：手的 0.004 用克隆
+        using var mpDoc = System.Text.Json.JsonDocument.Parse(
+            "{\"material_props\":{\"*\":{\"_EnableShield\":0,\"_Glossiness\":0.5,\"keywords\":{\"_EMISSION\":false}}," +
+            "\"skin\":{\"_Glossiness\":0.3,\"_Color\":[1,0.5,0.5,1],\"keywords\":{\"_EMISSION\":true},\"render\":\"cutout\"}}," +
+            "\"effect_textures\":\"keep\",\"normalize\":{\"shield_off\":false}}");
+        var mp = MaterialDecl.Read(mpDoc.RootElement);
+        var skin = mp.PropsFor("skin (Instance)");
+        var other = mp.PropsFor("cloth");
+        Check("材质声明：覆盖合并（\"*\" 先、材质名后，同键以材质名为准；克隆 / 实例后缀不影响匹配）",
+              skin.Floats["_Glossiness"] == 0.3f && skin.Floats["_EnableShield"] == 0f && skin.Keywords["_EMISSION"] && skin.Render == "cutout" &&
+              skin.Vectors["_Color"][1] == 0.5f && other.Floats["_Glossiness"] == 0.5f && !other.Keywords["_EMISSION"] && other.Render == null &&
+              mp.PropsFor("skin (GFMod hand)").Render == "cutout" && MaterialDecl.Empty.PropsFor("x") == null &&
+              !mp.UseGameEffectTextures(rules) && !mp.ShieldOffFor(rules) &&
+              MaterialDecl.Empty.UseGameEffectTextures(rules) && MaterialDecl.Empty.ShieldOffFor(rules));
+        var toMain = rules.Moves.FindAll(x => x.To == "_MainTex").ConvertAll(x => x.From);
+        Check("材质规则：同义属性 -> _MainTex / _Color；目标已有值不覆盖",
               toMain.Contains("_BaseMap") && toMain.Contains("_BaseColorMap") && toMain.Contains("_Albedo") &&
-              Array.Exists(CharacterMaterials.PropertyMoves, x => x.From == "_BaseColor" && x.To == "_Color" && !x.Texture) &&
-              CharacterMaterials.ShouldMove(true, false, false, false) &&      // URP Lit：没有 _MainTex -> 搬
-              CharacterMaterials.ShouldMove(true, true, true, false) &&        // 有 _MainTex 但空 -> 搬
-              !CharacterMaterials.ShouldMove(true, true, false, false) &&      // 源 shader 自己的 _MainTex 有贴图 -> 不动
-              !CharacterMaterials.ShouldMove(true, false, false, true) &&      // 前面的同义属性已经填了 -> 不覆盖
-              !CharacterMaterials.ShouldMove(false, false, false, false));
+              rules.Moves.Exists(x => x.From == "_BaseColor" && x.To == "_Color" && !x.Texture) &&
+              MaterialRules.ShouldMove(true, false, false, false) && MaterialRules.ShouldMove(true, true, true, false) &&
+              !MaterialRules.ShouldMove(true, true, false, false) && !MaterialRules.ShouldMove(true, false, false, true) &&
+              !MaterialRules.ShouldMove(false, false, false, false));
+        const string ch = "Lightweight Render Pipeline/M1/Character", scene = "Lightweight Render Pipeline/M1/Scene";
+        Check("材质规则：接了贴图的槽开关键字（只开目标 shader 编进去了的）",
+              string.Join(",", rules.KeywordsForSlots(new[] { "_EmissionMap", "_MetallicGlossMap", "_OcclusionMap", "_BumpMap" }, ch)) ==
+              "_EMISSION,_METALLICSPECGLOSSMAP,_OCCLUSIONMAP" &&
+              rules.KeywordsForSlots(new[] { "_BumpMap" }, "Lightweight Render Pipeline/M1/TempCharacter").Contains("_NORMALMAP") &&
+              rules.KeywordsForSlots(new[] { "_BumpMap" }, "Some/Unknown").Contains("_NORMALMAP"));
+        Check("材质规则：渲染模式（关键字 > _Surface / _AlphaClip > 渲染队列）与落到目标 shader（角色 shader 没有 alpha test：裁剪退成写深度的半透明并警告）",
+              rules.Detect(new[] { "_ALPHATEST_ON" }, 2000, null, null) == MaterialRules.Mode.Cutout &&
+              rules.Detect(new[] { "_ALPHAPREMULTIPLY_ON" }, 2000, null, null) == MaterialRules.Mode.Transparent &&
+              rules.Detect(null, -1, 1f, null) == MaterialRules.Mode.Transparent &&
+              rules.Detect(null, -1, 0f, 1f) == MaterialRules.Mode.Cutout &&
+              rules.Detect(null, 2450, null, null) == MaterialRules.Mode.Cutout && rules.Detect(null, 3000, null, null) == MaterialRules.Mode.Transparent &&
+              rules.Detect(null, 2000, 0f, 0f) == MaterialRules.Mode.Opaque && rules.Detect(null, -1, null, null) == MaterialRules.Mode.Unknown &&
+              rules.Plan(MaterialRules.Mode.Cutout, ch) is ("transparent_cutout", { } w) && w.Contains("alpha test") &&
+              rules.Plan(MaterialRules.Mode.Cutout, scene) == ("alphatest", null) &&
+              rules.Plan(MaterialRules.Mode.Transparent, ch) == ("transparent", null) &&
+              rules.Plan(MaterialRules.Mode.Unknown, ch) == (null, null) &&
+              rules.Modes["transparent"].Queue == 3000 && rules.Modes["transparent"].Floats["_ZWrite"] == 0f &&
+              rules.Modes["transparent_cutout"].Floats["_ZWrite"] == 1f && rules.Modes["alphatest"].Keyword == "_ALPHATEST_ON" &&
+              rules.LooksCutout("Hair_01") && rules.LooksCutout("eyelash") && !rules.LooksCutout("body"));
+        Check("材质规则：效果贴图取游戏原版那张、名字后缀",
+              rules.EffectTextures["_FresnelAniTex"] == "Res/Effects/Res/materials_change/NoiseCaustic03" &&
+              MaterialRules.BaseName("skin (Instance) (Instance)") == "skin" && MaterialRules.BaseName("skin (GFMod hand)") == "skin");
+        using var bmDoc = System.Text.Json.JsonDocument.Parse(
+            "{\"file\":\"g.bundle\",\"prefabs\":{\"1002\":\"p\",\"1002_TPP\":\"q\"},\"shader\":\"Lightweight Render Pipeline/M1/TempCharacter\"," +
+            "\"materials\":{\"glow\":\"Lightweight Render Pipeline/M1/Character\"},\"shaders\":{\"Lightweight Render Pipeline/M1/TempCharacter\":" +
+            "{\"game\":{\"bundle\":\"data468\",\"asset\":\"a.shader\"}}},\"outline_width\":{\"1002\":0.004}}");
+        var bm = BundleMaterials.Read(bmDoc.RootElement);
+        Check("武器 / 怪物资源包的材质：目标 shader（materials 按材质名 > 包的 > 没写时 null = 坏了才换成模板的）、shaders 表、按模板预制体名的描边",
+              bm.TargetFor("glow (Instance)") == "Lightweight Render Pipeline/M1/Character" &&
+              bm.TargetFor("body") == "Lightweight Render Pipeline/M1/TempCharacter" &&
+              BundleMaterials.Empty.TargetFor("body") == null &&
+              bm.SourceOf("Lightweight Render Pipeline/M1/TempCharacter").GameBundle == "data468" && bm.SourceOf("x") == null &&
+              bm.Decl.OutlineFor("1002", rules) == 0.004f && bm.Decl.OutlineFor("1002_TPP", rules) == null &&
+              bm.Decl.NeedsClone("1002", new[] { "1002", "1002_TPP" }, rules));
+        var fs = new MaterialFixState();
+        var retry0 = fs.ShouldRetry(0);
+        fs.Record(2, 10.0);
+        var r1 = fs.ShouldRetry(10.5);
+        var r2 = fs.ShouldRetry(11.0);
+        fs.Record(0, 11.0);
+        Check("材质处理状态：缺 shader 标待修，隔 1 秒后取用时重试，取到后不再重试",
+              !retry0 && !r1 && r2 && !fs.Pending && !fs.ShouldRetry(100) && fs.Attempts == 2);
     }
     {
         var mods = new HashSet<string> { "GFMod/m/Pulse" };

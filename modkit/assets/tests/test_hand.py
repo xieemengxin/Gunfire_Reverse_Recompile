@@ -293,14 +293,24 @@ def test_clip_arm_lengths():
 
 
 def test_property_moves_same_everywhere():
-    """同义属性表三处同值：SDK 核对、加载器、Unity 构建入口。"""
+    """材质规则只有一份（sdk/gfmod_sdk/data/material_rules.json，加载器编进 dll）；Unity 构建入口的同义表与贴图槽关键字与它同值。"""
+    import json
     import re
-    loader = open(os.path.join(MODKIT, "loader", "HeroModel.cs"), encoding="utf-8").read()
+    rules = json.load(open(herocheck.RULES_PATH, encoding="utf-8"))
     unity = open(os.path.join(MODKIT, "unity", "GFModAssets", "Assets", "Editor", "GFModMaterials.cs"), encoding="utf-8").read()
-    py = {(f, t, tex) for f, t, tex in herocheck.PROPERTY_MOVES}
-    cs = {(f, t, tex == "true") for f, t, tex in re.findall(r'\("(_\w+)", "(_\w+)", (true|false)\)', loader)}
-    un = set(re.findall(r'\{ "(_\w+)", "(_\w+)" \}', unity.split("SlotAliases", 1)[1].split("};", 1)[0]))
-    assert py == cs and {(f, t) for f, t, _ in py} == un
+    moves = {(m["from"], m["to"]) for m in rules["property_moves"]}
+    aliases = set(re.findall(r'\{ "(_\w+)", "(_\w+)" \}', unity.split("SlotAliases", 1)[1].split("};", 1)[0]))
+    slot_kw = set(re.findall(r'\{ "(_\w+)", "(_\w+)" \}', unity.split("SlotKeywords", 1)[1].split("};", 1)[0]))
+    assert moves == aliases and slot_kw == set(rules["slot_keywords"].items())
+    assert set(herocheck.PROPERTY_MOVES) == {(m["from"], m["to"], m["texture"]) for m in rules["property_moves"]}
+    csproj = open(os.path.join(MODKIT, "loader", "GFMod.Loader.csproj"), encoding="utf-8").read()
+    assert 'material_rules.json" LogicalName="material_rules.json"' in csproj
+    loader = open(os.path.join(MODKIT, "loader", "HeroModel.cs"), encoding="utf-8").read()
+    assert "PropertyMoves" not in loader                    # 加载器不再另存一份
+    shaders = json.load(open(os.path.join(MODKIT, "sdk", "gfmod_sdk", "data", "game_shaders.json"), encoding="utf-8"))["shaders"]
+    for name, info in rules["shaders"].items():              # 规则里的默认 shader 表与游戏 shader 表同值
+        assert (info["bundle"], info["asset"]) == (shaders[name]["bundle"], shaders[name]["asset"])
+        assert sorted(info["keywords"]) == sorted(shaders[name]["keywords"])
 
 
 @need_bundle
@@ -320,8 +330,14 @@ def test_material_white_notes(tmp_path):
             if a == k:
                 b.update(dict(zip("rgba", v)))
 
+    assert check(lambda t: floats(t, "_EnableShield", 1.0)) == []          # 缺省 normalize.shield_off：加载器写 0，不再提示
+    entry["normalize"] = {"shield_off": False}
     notes = check(lambda t: floats(t, "_EnableShield", 1.0))
     assert len(notes) == 1 and "_EnableShield=1" in notes[0]
+    del entry["normalize"]
+    entry["material_props"] = {"pugilist_fpp": {"_Color": [1, 1, 1, 1]}}
+    assert check(lambda t: color(t, "_Color", (2, 2, 2, 1))) == []         # json 里覆盖了 _Color
+    del entry["material_props"]
     notes = check(lambda t: color(t, "_Color", (2, 2, 2, 1)))
     assert len(notes) == 1 and "HDR" in notes[0]
 

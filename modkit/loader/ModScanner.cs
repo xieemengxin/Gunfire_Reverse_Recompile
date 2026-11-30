@@ -65,6 +65,7 @@ public sealed class ModelSpec
     public string Bundle;                                  // mod 目录内的 Unity 2018.4 资源包；null 表示没有
     public Dictionary<string, string> Animations = new(); // 模板里的动画片段名 -> 资源包里的片段名
     public Dictionary<string, string> Prefabs = new();    // 模板预制体名（如 1002、1002_TPP）-> 资源包里的预制体名
+    public BundleMaterials BundleMaterials = BundleMaterials.Empty;   // 资源包预制体的材质：目标 shader 与声明（ModMaterials）
 }
 
 public sealed class NodePose
@@ -772,6 +773,7 @@ public static class ModScanner
             model.Bundle = Str(bundle, "file");
             if (bundle.TryGetProperty("animations", out var an) && an.ValueKind == JsonValueKind.Object) model.Animations = StrMap(bundle, "animations");
             if (bundle.TryGetProperty("prefabs", out var pf) && pf.ValueKind == JsonValueKind.Object) model.Prefabs = StrMap(bundle, "prefabs");
+            model.BundleMaterials = BundleMaterials.Read(bundle);
         }
 
         return model;

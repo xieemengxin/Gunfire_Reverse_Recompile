@@ -3,6 +3,7 @@
   <ItemGroup><Compile Include="../loader/ModScanner.cs" /><Compile Include="../loader/HeroModel.cs" /><Compile Include="../loader/AwakenModel.cs" /><Compile Include="../loader/LevelProgress.cs" /><Compile Include="../loader/ShotPolicy.cs" /><Compile Include="../loader/LevelBarModel.cs" /><Compile Include="../loader/ActLayers.cs" /><Compile Include="../loader/ModelPaths.cs" /><Compile Include="../loader/MapPaths.cs" /><Compile Include="../loader/BagUiModel.cs" /><Compile Include="../loader/SmithThirdModel.cs" /><Compile Include="../loader/SkillModel.cs" /><Compile Include="../loader/MonsterSkill.cs" /><Compile Include="../devconsole/DevConsolePolicy.cs" /><Compile Include="../devconsole/DevPanelModel.cs" /><Compile Include="../devconsole/Recompiler.cs" /></ItemGroup>
   <ItemGroup><Compile Include="../loader/WorkshopModel.cs" /><Compile Include="../loader/MarketModel.cs" /><Compile Include="../loader/MarketInstaller.cs" /></ItemGroup>
   <ItemGroup><Compile Include="../loader/StateModel.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../loader/MaterialRules.cs" /><EmbeddedResource Include="../sdk/gfmod_sdk/data/material_rules.json" LogicalName="material_rules.json" /></ItemGroup>
   <ItemGroup><Compile Include="../loader/CrosshairModel.cs" /></ItemGroup>
   <ItemGroup><Compile Include="../loader/HitEffectsModel.cs" /></ItemGroup>
   <ItemGroup><Compile Include="../loader/ModUiModel.cs" /></ItemGroup>

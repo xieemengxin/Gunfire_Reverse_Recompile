@@ -87,9 +87,40 @@ def test_scratch_bundle_outline_width_pass_through(tmp_path):
     m["bundles"][1]["outline_width"] = 0.012
     h = build_src(tmp_path, model=m)["heroes"][0]
     assert h["model"]["bundles"][0]["outline_width"] == 0 and h["model"]["bundles"][1]["outline_width"] == 0.012
-    assert B.HERO_FPP_OUTLINE == 0.004          # 加载器 HeroModelSpec.FirstPersonOutlineWidth 同值
-    loader = open(os.path.join(os.path.dirname(__file__), "..", "..", "loader", "HeroModel.cs"), encoding="utf-8").read()
-    assert "FirstPersonOutlineWidth = 0.004f" in loader
+    assert B.HERO_FPP_OUTLINE == 0.004          # 规则 data/material_rules.json（加载器编进 dll，同一份）
+
+
+def test_scratch_bundle_material_decl(tmp_path):
+    m = json.loads(json.dumps(MODEL))
+    m["bundles"][1]["outline_width"] = {"teammate": 0.015, "show": 0}
+    m["bundles"][1]["material_props"] = {"*": {"_EnableShield": 0, "keywords": {"_EMISSION": False}},
+                                         "skin": {"_Glossiness": 0.3, "_Color": [1, 0.9, 0.9, 1], "render": "cutout"}}
+    m["bundles"][1]["effect_textures"] = "keep"
+    m["bundles"][1]["normalize"] = {"shield_off": False}
+    b = build_src(tmp_path, model=m)["heroes"][0]["model"]["bundles"][1]
+    assert b["outline_width"] == {"show": 0, "teammate": 0.015}
+    assert b["material_props"]["skin"] == {"_Color": [1.0, 0.9, 0.9, 1.0], "_Glossiness": 0.3, "render": "cutout"}
+    assert b["material_props"]["*"] == {"_EnableShield": 0, "keywords": {"_EMISSION": False}}
+    assert b["effect_textures"] == "keep" and b["normalize"] == {"shield_off": False}
+    assert "material_props" not in build_src(tmp_path / "again", model=MODEL)["heroes"][0]["model"]["bundles"][1]
+
+
+@pytest.mark.parametrize("field,value,msg", [
+    ("outline_width", {"hand": 0.004}, "不在这个包里"),                       # 包 1 只有 teammate / show
+    ("outline_width", {"teammate": 2}, "outline_width"),
+    ("material_props", {"*": {"_EnableShieldd": 0}}, "没有属性 _EnableShieldd"),
+    ("material_props", {"*": {"_Color": 1}}, "Color 属性"),
+    ("material_props", {"*": {"_MainTex": [1, 1, 1, 1]}}, "Texture"),
+    ("material_props", {"skin": {"render": "cut"}}, "render"),
+    ("material_props", {"skin": {"keywords": {"_EMISSION": 1}}}, "keywords"),
+    ("effect_textures", "none", "effect_textures"),
+    ("normalize", {"shield": True}, "normalize"),
+])
+def test_scratch_bundle_material_decl_errors(tmp_path, field, value, msg):
+    m = json.loads(json.dumps(MODEL))
+    m["bundles"][1][field] = value
+    with pytest.raises(DeclarationError, match=msg):
+        build_src(tmp_path, model=m)
 
 
 @pytest.mark.parametrize("field,value", [("shader", ""), ("shader", 3), ("materials", {"a": ""}), ("materials", ["x"]),

@@ -25,16 +25,18 @@ BINDPOSE_TOLERANCE = 1e-3
 SCALE_TOLERANCE = 0.02          # 手臂骨 / 渲染器的世界缩放、动作里的骨骼缩放与 1 的允许偏差
 CLIP_LENGTH_TOLERANCE = 2e-3    # 动作里手臂骨（肩以下）局部位置与静止姿态的允许偏差（米；骨长不能变）
 
-# 换成游戏角色 shader 时的同义属性（加载器 CharacterMaterials.PropertyMoves、Unity GFModMaterials.SlotAliases 同值，测试核对）：
-# 源 shader 的属性名 -> M1/Character 的属性名，贴图为 True
-PROPERTY_MOVES = (
-    ("_BaseMap", "_MainTex", True), ("_BaseColorMap", "_MainTex", True), ("_MainTexture", "_MainTex", True),
-    ("_Albedo", "_MainTex", True), ("_AlbedoMap", "_MainTex", True), ("_Diffuse", "_MainTex", True),
-    ("_DiffuseMap", "_MainTex", True), ("_BaseTexture", "_MainTex", True),
-    ("_EmissiveColorMap", "_EmissionMap", True), ("_EmissionTex", "_EmissionMap", True),
-    ("_NormalMap", "_BumpMap", True),
-    ("_BaseColor", "_Color", False), ("_EmissiveColor", "_EmissionColor", False),
-)
+# 材质规则只有一份：sdk/gfmod_sdk/data/material_rules.json（加载器编进 dll）。同义属性：源 shader 的属性名 -> M1/Character 的属性名，贴图为 True
+RULES_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "sdk", "gfmod_sdk", "data", "material_rules.json")
+
+
+def _load_rules():
+    import json
+    with open(RULES_PATH, encoding="utf-8") as f:
+        return json.load(f)
+
+
+MATERIAL_RULES = _load_rules()
+PROPERTY_MOVES = tuple((m["from"], m["to"], m["texture"]) for m in MATERIAL_RULES["property_moves"])
 DEFAULT_SHADER = "Lightweight Render Pipeline/M1/Character"
 MOD_SHADER_PREFIX = "GFMod/"
 
@@ -428,11 +430,12 @@ def _texture_mean(b: "_Bundle", sf, te: dict, uvs: List[Tuple[float, float]]) ->
     return [sum(p[i] for p in px) / len(px) / 255.0 for i in range(3)], info
 
 
-def material_value_notes(b: "_Bundle", sf, mt: dict, uvs: List[Tuple[float, float]]) -> List[str]:
+def material_value_notes(b: "_Bundle", sf, mt: dict, uvs: List[Tuple[float, float]], entry: Optional[dict] = None) -> List[str]:
     """换成游戏角色 shader 后会让模型"整体发白"的材质取值（M1/Character 前向 pass 的片元程序，data468 D3D11 反汇编）：
     底色 = _MainTex × _Color；_EnableShield 不为 0 时整个模型叠加 _EdgeColor ×（1 + 边缘）——这一项不看光照，原版只在护盾时开；
     开了 _EMISSION 的加 _EmissionMap × _EmissionColor（没接贴图时是白贴图）。另查底色贴图是不是按线性导入（sRGB 关 -> 颜色发白发灰）、
-    在网格用到的区域里是不是几乎全白。返回提示（中文）。"""
+    在网格用到的区域里是不是几乎全白。entry 是 model.json 的包条目：其中的 material_props 覆盖与 normalize.shield_off（缺省开，加载器会把
+    _EnableShield 写 0）已经处理了的取值不再提示。返回提示（中文）。"""
     out: List[str] = []
     name = mt.get("m_Name", "?")
     sp = mt.get("m_SavedProperties") or {}
@@ -440,19 +443,31 @@ def material_value_notes(b: "_Bundle", sf, mt: dict, uvs: List[Tuple[float, floa
     co = {k: [v.get(c, 0.0) for c in "rgba"] for k, v in (sp.get("m_Colors") or [])}
     tex = {k: v for k, v in (sp.get("m_TexEnvs") or []) if (v.get("m_Texture") or {}).get("m_PathID")}
     kws = str(mt.get("m_ShaderKeywords") or "").split()
-    if abs(fl.get("_EnableShield", 0.0)) > 1e-4:
+    entry = entry or {}
+    props = dict((entry.get("material_props") or {}).get("*") or {}, **((entry.get("material_props") or {}).get(name) or {}))
+    for k, v in props.items():                             # json 里的覆盖以它为准（加载器最后写）
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            fl[k] = v
+        elif isinstance(v, list) and len(v) == 4:
+            co[k] = list(v)
+    for k, on in (props.get("keywords") or {}).items():
+        kws = [x for x in kws if x != k] + ([k] if on else [])
+    shield_off = (entry.get("normalize") or {}).get("shield_off", MATERIAL_RULES["defaults"]["shield_off"])
+    fix = "（也可以不回 Unity：在 model.json 这个包条目的 material_props 里写 {\"%s\": {…}}）" % name
+    if abs(fl.get("_EnableShield", 0.0)) > 1e-4 and not shield_off:
         e = co.get("_EdgeColor", [0, 1.2, 6, 0])
         out.append("材质 %s 的 _EnableShield=%g（护盾边缘光常开）：整个模型叠加 _EdgeColor %s，不受光照影响，看起来是一层发亮的剪影。"
-                   "原版只在护盾时由游戏打开，材质上要是 0" % (name, fl["_EnableShield"], "/".join("%.2f" % x for x in e[:3])))
+                   "原版只在护盾时由游戏打开，材质上要是 0；去掉包条目里的 normalize.shield_off=false（缺省加载器写 0）" % (
+                       name, fl["_EnableShield"], "/".join("%.2f" % x for x in e[:3])))
     c = co.get("_Color")
     if c and max(c[:3]) > 1.0 + 1e-3:
-        out.append("材质 %s 的 _Color=%s 超过 1（HDR）：底色被整体放大，模型发白。底色用贴图表达，_Color 保持 (1,1,1)" % (
-            name, "/".join("%.2f" % x for x in c[:3])))
+        out.append("材质 %s 的 _Color=%s 超过 1（HDR）：底色被整体放大，模型发白。底色用贴图表达，_Color 保持 (1,1,1)%s" % (
+            name, "/".join("%.2f" % x for x in c[:3]), fix))
     em = co.get("_EmissionColor")
     if "_EMISSION" in kws and em and max(em[:3]) > 0.5 and "_EmissionMap" not in tex:
         out.append("材质 %s 开了 _EMISSION、_EmissionColor=%s 却没有自发光贴图：缺省白贴图 × 这个颜色，整个模型自发光。"
-                   "不要自发光就关掉 _EMISSION 或把 _EmissionColor 设成黑色，要局部发光就接 _EmissionMap" % (
-                       name, "/".join("%.2f" % x for x in em[:3])))
+                   "不要自发光就关掉 _EMISSION 或把 _EmissionColor 设成黑色，要局部发光就接 _EmissionMap%s" % (
+                       name, "/".join("%.2f" % x for x in em[:3]), fix))
     if "_MainTex" in tex:
         got = _texture_mean(b, sf, tex["_MainTex"], uvs)
         if got:
@@ -528,7 +543,7 @@ def check_materials(bundle_path: str, prefab_name: str, entry: Optional[dict] = 
                     texs[slot] = False
                 if shader_for(entry, mname).startswith(MOD_SHADER_PREFIX):
                     continue
-                notes.extend(material_value_notes(b, msf, mt, _renderer_uvs(b, csf, o, n)))
+                notes.extend(material_value_notes(b, msf, mt, _renderer_uvs(b, csf, o, n), entry))
                 if texs.get("_MainTex"):
                     continue
                 alias = [f for f, to, tex in PROPERTY_MOVES if tex and to == "_MainTex" and texs.get(f)]

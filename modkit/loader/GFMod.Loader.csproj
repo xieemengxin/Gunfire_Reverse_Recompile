@@ -31,6 +31,10 @@
     <Reference Include="$(Interop)/Sirenix.Serialization.dll" Private="false" />
   </ItemGroup>
   <ItemGroup>
+    <!-- 材质规则只有一份（SDK 的数据文件），编进程序集：MaterialRules.Default -->
+    <EmbeddedResource Include="../sdk/gfmod_sdk/data/material_rules.json" LogicalName="material_rules.json" />
+  </ItemGroup>
+  <ItemGroup>
     <!-- mod 的 C# 插件引用的公共接口：随加载器一起放进 out/plugins/GFMod.Loader/ -->
     <ProjectReference Include="../api/GFMod.Api.csproj" />
   </ItemGroup>
