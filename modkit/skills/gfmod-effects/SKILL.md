@@ -51,6 +51,7 @@ class Bloodlust:
 - 作者代码里的异常一律记 `GFDIAG passive|state logic-error …` 后吞掉。
 - 在技能节点里：`fx.launch / knockback / stun` 在 `Hit` 回调里调（victim 缺省为当前命中的目标），`fx.is_controlled` / `once_per_control` 判"打受控的敌人"，
   `fx.internal_cooldown / chance / refund_charge / advance_recharge` 是觉醒常用的触发控制。
+- 技能期间持续生效（持续回盾 / 持续伤害）：在技能的 `Start` 里 `fx.every_during(skill, 秒, fn)`，技能结束 / 打断 / 死亡自动停，`fn` 返回 False 提前停（docs/passive_and_state.md）。
 
 ## 自检与诊断
 

@@ -16,6 +16,7 @@
 | `invulnerable(skill, time=3.0, full=False, until_skill_end=True)` | 施放者免伤（`full=True` 另免负面状态） | SFS「资源与花费」 |
 | `untargetable(skill_or_hero, time=3.0, until_skill_end=True, drop_aggro=True)` | 不可命中 + 怪物不选，结束补回仇恨 | SFS「资源与花费」 |
 | `is_untargetable(who)` | 是否处在不可命中里 | 同上 |
+| `every_during(skill, seconds, fn, first=None)` | 技能存续期间的周期回调（技能结束 / 打断 / 死亡、`fn` 返回 False 即停） | P&S §1 `fx` |
 | `victim(skill)` | 节点 Hit 回调里当前命中的受击者 | SFS「节点原语」 |
 | `shield(skill_or_hero, amount)` | 回护盾（面板数，夹到上限） | P&S §1 `fx` |
 | `overshield(target, amount, time, source=None, on_expire=None, on_break=None)` | 临时护盾（游戏的过量护盾，到期收回剩余） | P&S §1 `fx` |

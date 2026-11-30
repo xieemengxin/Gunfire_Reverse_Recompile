@@ -79,3 +79,79 @@ def test_brawler_hand_cannon_scales_with_main_weapon(game, finder_mod, tmp_path,
     _fire(oMod, hero, at=0.0, n=1)
     assert out == [(int(round(40000 * 6.0 / 12)), None)]
     M.leave(hero, 'test')
+
+
+# ---- 毁天灭地：升空 + 悬停期间慢慢回护盾（fx.every_during），悬停结束 / 打断即停；"天崩"延长悬停回得更多 ----
+
+class _UltSkill(object):
+    def __init__(self, hero):
+        self.m_Cache = {'Att': 60000}
+        self.m_Update = {}
+        self.m_Base = {'AID': hero.m_ID, 'pfid': 9084}
+        self.m_End = []
+        self._hero = hero
+
+    def GetAttack(self):
+        return self._hero
+
+    def AddEndFunc(self, f):
+        self.m_End.append(f)
+
+    def end(self):
+        for f in self.m_End:
+            f(self)
+        self.m_Base = {}
+
+
+def _ult(game):
+    S = importlib.import_module('gfmod._skill')
+    d = S.find_decl(9084)
+    return d['cls'], d['cls'].__dict__['Aim']
+
+
+def test_cataclysm_air_shield(game, finder_mod, tmp_path, monkeypatch):
+    _boot(game, finder_mod, tmp_path)
+    w = FakeGame()
+    hero = FakeUnit(w, 1, 'hero', sid=540)                    # ShieldMax 5000（面板 50）
+    cls, aim = _ult(game)
+    mod = importlib.import_module(cls.__module__)
+    cfg = mod.FINALE
+    sk = _UltSkill(hero)
+    cls.Start.__func__(cls, sk)
+    w.seconds(1.0)
+    per_sec = 5000 * cfg["air_shield_pct"] / 100.0
+    assert abs(hero.Shield() - per_sec) <= 1                  # 一秒回 12%：600（面板 6）
+    w.seconds(3.4)                                           # 升空 0.4 + 悬停 4 秒 ≈ 回满 53%
+    assert abs(hero.Shield() - per_sec * 4.4) <= 5
+    aim.End.__func__(aim, sk)                                # 悬停结束（超时或左键确认）：俯冲开始，停
+    before = hero.Shield()
+    w.seconds(1.0)
+    assert hero.Shield() == before
+    hero.m_Shield = 0
+    sk2 = _UltSkill(hero)
+    cls.Start.__func__(cls, sk2)
+    w.seconds(0.5)
+    sk2.end()                                                # 被打断 / 死亡：技能对象回收即停
+    got = hero.Shield()
+    w.seconds(1.0)
+    assert got > 0 and hero.Shield() == got
+
+
+def test_cataclysm_air_shield_longer_with_skyfall(game, finder_mod, tmp_path, monkeypatch):
+    # "天崩"把悬停延长（Aim.time 修正）：回盾一直到悬停结束，所以总量更多；这里按悬停时长推进时间，直到 Aim.End
+    _boot(game, finder_mod, tmp_path)
+    w = FakeGame()
+    cls, aim = _ult(game)
+    mod = importlib.import_module(cls.__module__)
+    cfg = mod.FINALE
+    totals = []
+    for hover in (cfg["hover_time"], cfg["hover_time"] + mod.AWK_VAL["skyfall"]["hover"][2]):
+        hero = FakeUnit(w, len(totals) + 1, 'hero', sid=540, attrs={'ShieldMax': 20000})
+        sk = _UltSkill(hero)
+        cls.Start.__func__(cls, sk)
+        w.seconds(cfg["rise_time"] + hover)
+        aim.End.__func__(aim, sk)
+        sk.end()
+        totals.append(hero.Shield())
+    assert totals[1] > totals[0]
+    assert abs(totals[0] / 20000.0 - (cfg["rise_time"] + cfg["hover_time"]) * cfg["air_shield_pct"] / 100.0) < 0.02

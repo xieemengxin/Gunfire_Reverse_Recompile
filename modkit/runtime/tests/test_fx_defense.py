@@ -249,3 +249,51 @@ def test_untargetable_keeps_previous_override(game):
     assert hero.IsNeglectAttack(_Sk(1)) == 'vanilla' and hero.IsNeglectAttack(_Sk(2)) is True and (1, 32) not in w.flags
     w.seconds(1.1)
     assert hero.IsNeglectAttack is prev
+
+
+# ---- 技能存续期间的周期回调（fx.every_during） ----
+
+class _LiveSkill(_Sk):
+    def __init__(self, hero):
+        super(_LiveSkill, self).__init__(1, hero)
+        self.m_Base = {'AID': hero.m_ID, 'pfid': 9084}
+
+    def end(self):                         # 真游戏 CSkill.Destory：先调 EndFunc，再清空 m_Base
+        for f in self.m_End:
+            f(self)
+        self.m_Base = {}
+
+
+def test_every_during_ticks_until_skill_end(game):
+    fx = _fx(game)
+    w = FakeGame()
+    hero = FakeUnit(w, 1, 'hero')
+    sk = _LiveSkill(hero)
+    seen = []
+    fx.every_during(sk, 0.25, lambda s: seen.append(w.GetFrameNum()))
+    w.seconds(1.0)
+    assert len(seen) == 4
+    sk.end()                               # 技能结束 / 被打断
+    w.seconds(1.0)
+    assert len(seen) == 4
+
+
+def test_every_during_stops_on_false_death_and_error(game):
+    fx = _fx(game)
+    w = FakeGame()
+    hero = FakeUnit(w, 1, 'hero')
+    n = []
+    fx.every_during(_LiveSkill(hero), 0.25, lambda s: n.append(1) or len(n) < 2)      # 第二跳返回 False
+    w.seconds(2.0)
+    assert len(n) == 2
+    m = []
+    fx.every_during(_LiveSkill(hero), 0.25, lambda s: m.append(1))
+    w.seconds(0.3)
+    hero.dead = True
+    w.seconds(1.0)
+    assert len(m) == 1
+    hero.dead = False
+    fx.every_during(_LiveSkill(hero), 0.25, lambda s: 1 / 0)           # 作者代码抛异常：记日志后停
+    w.seconds(1.0)
+    with pytest.raises(ValueError):
+        fx.every_during(_LiveSkill(hero), 0, lambda s: None)

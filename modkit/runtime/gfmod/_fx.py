@@ -876,6 +876,62 @@ def is_untargetable(who):
     return bool(d and d['tokens'])
 
 
+# ---- 技能存续期间的周期回调 ----
+g_EveryKey = [0]
+
+
+def every_during(skill, seconds, fn, first=None):
+    """技能存续期间每 seconds 秒调一次 fn(skill)（first 秒后第一次，缺省 = seconds）。下列任一情况就停：技能结束（含被打断；
+    施放者死亡时游戏收掉技能，同样算结束——技能对象的 AddEndFunc，cl_perform/skill.py Destory）、施放者死亡、fn 返回 False、fn 抛异常（记 GFDIAG）。
+    计时走施放者的 Call_Out（游戏的定时器，按逻辑帧）。返回 stop()，可提前手动停。用于"技能期间持续回盾 / 持续伤害"一类效果。"""
+    if not _num(seconds) or not 0.04 <= seconds <= 60:
+        raise ValueError('fx.every_during: seconds must be in [0.04, 60], got %r' % (seconds,))
+    if first is not None and (not _num(first) or not 0 <= first <= 60):
+        raise ValueError('fx.every_during: first must be seconds in [0, 60], got %r' % (first,))
+    if not callable(fn):
+        raise ValueError('fx.every_during: fn must be callable(skill)')
+    oHero = skill.GetAttack() if hasattr(skill, 'GetAttack') else None
+    if oHero is None:
+        return lambda *a: None
+    g_EveryKey[0] += 1
+    sKey = 'gfmod-every-during-%d' % g_EveryKey[0]
+    dState = {'on': True, 'n': 0}
+
+    def stop(*_args):
+        if not dState['on']:
+            return
+        dState['on'] = False
+        try:
+            oHero.Remove_Call_Out(sKey)
+        except Exception:
+            pass
+        _log.write('GFDIAG fx every-during-stop key=%s ticks=%d' % (sKey, dState['n']))
+
+    def Tick():
+        if not dState['on']:
+            return
+        if oHero.IsDead() or not getattr(skill, 'm_Base', None):      # 技能对象已回收（Destory 清空 m_Base）
+            stop()
+            return
+        try:
+            dState['n'] += 1
+            r = fn(skill)
+        except Exception:
+            _log.write('GFDIAG fx every-during-error key=%s\n%s' % (sKey, traceback.format_exc()))
+            stop()
+            return
+        if r is False:
+            stop()
+            return
+        if dState['on']:
+            oHero.Call_Out(Tick, _frames(seconds), sKey)
+
+    oHero.Call_Out(Tick, _frames(seconds if first is None else max(first, 0.04)), sKey)
+    if hasattr(skill, 'AddEndFunc'):
+        skill.AddEndFunc(stop)
+    return stop
+
+
 # ---- 受击者 / 护盾 / 冷却（觉醒等效果常用） ----
 def victim(skill):
     """当前命中的受击者对象（节点 Hit 回调里）；没有时 None。"""

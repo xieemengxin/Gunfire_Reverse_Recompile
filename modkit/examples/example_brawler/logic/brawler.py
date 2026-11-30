@@ -91,6 +91,9 @@ FINALE = {                          # 终结技"毁天灭地"（形态内 Q，�
     "radius": 8.0, "att": 4.0,                                         # 落地冲击半径、伤害倍数
     "knock_distance": 9.0, "knock_lift": 2.5, "stun": 1.5,             # 击飞（向外）与落地后击晕
     "invulnerable": 6.0,                                               # 技能期间免伤、不可命中（敌方攻击判定直接略过你，怪物不选你）；技能结束即移除
+    "air_shield_pct": 12.0, "air_shield_tick": 0.2,                    # 升空 + 悬停期间慢慢回护盾：每秒回护盾上限的这么多 %（每 tick 秒结算一次；取逻辑帧 0.04 秒的整数倍）；
+                                                                       # 俯冲开始即停（俯冲最多 1.2 秒、到点即停，算进去只是多一两跳）。升空 0.4 + 悬停 4 秒 ≈ 回满 53%；
+                                                                       # "天崩"悬停 +1 / 1.5 / 2 秒 → 约 65% / 71% / 77%；被打断、死亡、落地都停
 }
 PASSIVE = {                         # 英雄自带的两个被动（@passive，挂在 @hero(passives=) 上）
     "guard_hit_shield": 20,         # 硬气功：崩拳 / 砸地 / 冲天拳 / 毁天灭地每命中一个敌人，得到这么多临时护盾（面板数；同一次施放对同一个敌人只算一次，
@@ -453,10 +456,22 @@ class Rage:
     pass
 
 
+def _air_shield(skill):
+    """毁天灭地升空 + 悬停期间的一跳回盾（fx.every_during 每 air_shield_tick 秒调一次）；悬停结束后返回 False 停止。"""
+    if skill.m_Cache.get("gf_air_done"):
+        return False
+    hero = skill.GetAttack()
+    per_tick = hero.QueryAttr("ShieldMax") / 100.0 * FINALE["air_shield_pct"] / 100.0 * FINALE["air_shield_tick"]   # 面板数
+    if per_tick > 0:
+        fx.shield(skill, per_tick)
+    return True
+
+
 @skill(sid=9084, icon="assets/icons/skills/9084.png", cooldown=1.0, cost={"rage": "full"},
        name={"SimpleCN": "毁天灭地", "TraditionCN": "毀天滅地", "English": "Cataclysm"},
-       desc={"SimpleCN": "拳意满时可用：腾空而起，悬停选定落点（地面圆圈，左键确认或超时），俯冲砸下，摧毁一大片敌人。空中免伤。",
-             "English": "Needs full Fury: soar up, pick a landing spot (ground ring; LMB to confirm), then dive and smash a wide area. Immune to damage while airborne."})
+       desc={"SimpleCN": "拳意满时可用：腾空而起，悬停选定落点（地面圆圈，左键确认或超时），俯冲砸下，摧毁一大片敌人。空中免伤；升空与悬停期间每秒恢复 12% 护盾上限的护盾。",
+             "English": "Needs full Fury: soar up, pick a landing spot (ground ring; LMB to confirm), then dive and smash a wide area. Immune to damage while airborne; "
+                        "restores 12% of max shield per second while rising and hovering."})
 class Cataclysm:
     m_BaseAttrData = {"Att": 60000}
     m_ForbidRule = 0
@@ -468,6 +483,7 @@ class Cataclysm:
         fx.untargetable(skill, FINALE["invulnerable"] + hover_bonus)       # 不可命中：敌方的子弹 / 近战 / 范围判定略过你，怪物不选你；结束时补回仇恨
         if _lvl(skill, "seething") >= 3:                                  # 怒火中烧满级：保留一部分拳意（花费在 Start 之前已扣到 0）
             resource_add(skill, "rage", AWK_VAL["seething"]["keep"], "seething")
+        fx.every_during(skill, FINALE["air_shield_tick"], _air_shield)    # 升空 + 悬停期间慢慢回护盾（悬停结束 / 打断 / 死亡即停）
 
     class Rise(node.JumpAttack):                       # 受控上升约 14 米（期间免伤）
         toward = "up"
@@ -487,6 +503,10 @@ class Cataclysm:
         view_key = FINALE["view_key"]
         view_height = FINALE["view_height"]
         show = {"start": [{"do": "hand_anim", "state": "UltHover", "fade": 0.1}]}       # 悬停：举拳待落
+
+        @classmethod
+        def End(cls, skill):
+            skill.m_Cache["gf_air_done"] = True        # 悬停结束（超时或左键确认）：开始俯冲，空中回盾到此为止
 
     class Dive(node.JumpAttack):                       # 朝落点俯冲，碰到地面即停
         toward = "mark"

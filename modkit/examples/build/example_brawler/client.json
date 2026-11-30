@@ -469,8 +469,8 @@
         "English": "Cataclysm"
       },
       "desc": {
-        "SimpleCN": "拳意满时可用：腾空而起，悬停选定落点（地面圆圈，左键确认或超时），俯冲砸下，摧毁一大片敌人。空中免伤。",
-        "English": "Needs full Fury: soar up, pick a landing spot (ground ring; LMB to confirm), then dive and smash a wide area. Immune to damage while airborne."
+        "SimpleCN": "拳意满时可用：腾空而起，悬停选定落点（地面圆圈，左键确认或超时），俯冲砸下，摧毁一大片敌人。空中免伤；升空与悬停期间每秒恢复 12% 护盾上限的护盾。",
+        "English": "Needs full Fury: soar up, pick a landing spot (ground ring; LMB to confirm), then dive and smash a wide area. Immune to damage while airborne; restores 12% of max shield per second while rising and hovering."
       },
       "icon": "assets/icons/skills/9084.png",
       "cooldown": 1.0,

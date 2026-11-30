@@ -109,6 +109,8 @@ class Bloodlust:
   - 示例拳师：硬气功的护盾都是 `source="iron_shirt"`；金钟罩（有这个来源的护盾时 `take_damage` 减伤、到期时 `on_expire` 把剩余的一半转拳意）、铁布衫满级（`on_break` 冲击波）、余烬（`@every(1.0)` 查 `overshield_left == 0` 就补一份）。
 - `fx.is_controlled(who)`：受击者此刻是否处在本平台的控制里（`fx.launch` 浮空中 / `fx.knockback` 位移或落地硬直 / `fx.stun`，含"落地后再晕"排上的）：返回种类或 None。原版的禁锢 / 冰冻不算。
 - `fx.untargetable(skill_or_hero, time, until_skill_end=True, drop_aggro=True)`：不可命中 + 怪物不选（见 `skill_from_scratch.md` "资源"一节下的说明）。
+- `fx.every_during(skill, seconds, fn, first=None)`：技能存续期间的周期回调——每 `seconds` 秒调一次 `fn(skill)`（施放者的 `Call_Out`，按逻辑帧：秒数取 0.04 的整数倍才精确），
+  技能结束（含被打断；施放者死亡时游戏收掉技能，同样算）、施放者死亡、`fn` 返回 `False` 或抛异常时停止；返回 `stop()`。例：拳师毁天灭地升空 + 悬停期间每 0.2 秒回护盾上限的 2.4%，悬停结束返回 False。
 
 ## 2. 事件词表
 
