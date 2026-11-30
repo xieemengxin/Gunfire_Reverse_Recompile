@@ -24,7 +24,7 @@ description: 给 GFMod 的 mod 写 C# 插件时使用——mod.json 的 csharp �
 ```bash
 gfmod new mymod --csharp                         # mod.json 写 csharp 段；plugin/MymodPlugin.csproj + Plugin.cs；logic/plugin_skill.py（node.Custom 示例）
 gfmod sdk-refs ~/gfmod-refs --game "<游戏目录>"   # 编译用引用（GFMod.Api、BepInEx 核心、本机 interop；只给编译用，不分发）
-dotnet build mymod/plugin -p:GFModRefs=$HOME/gfmod-refs     # 产物 -> mymod/csharp/MymodPlugin.dll
+dotnet build mymod/plugin -p:GFModRefs=$HOME/gfmod-refs     # 产物 -> mymod/csharp/MymodPlugin.dll（gfmod build 只复制现成的 dll；dll 比插件源码旧会警告“先 dotnet build”）
 gfmod csharp-check mymod/csharp/MymodPlugin.dll  # 被裁剪方法检查（ERROR 必抛；WARN 要实机核对）
 gfmod csharp-check --obfuscation mymod/csharp/MymodPlugin.dll   # 混淆检测：市场不收混淆的插件（gfmod pack 命中即失败，build 只警告）
 gfmod build mymod -o /tmp/out && gfmod install /tmp/out/mymod "<游戏目录>"

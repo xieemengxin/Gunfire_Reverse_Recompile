@@ -1633,6 +1633,10 @@ def build(src_dir, out_dir, compile_file=None, hero_check=_default_hero_check, s
     csharp.check_custom_nodes(mid, cs_spec, decls)         # node.Custom 的名字都要登记在 csharp.nodes
     if cs_spec:
         assets = sorted(set(assets) | set("%s/%s" % (csharp.DIR, a) for a in cs_spec["assemblies"]))
+        stale = csharp.stale_assemblies(src_dir, cs_spec["assemblies"])
+        if stale:          # gfmod build 只复制现成的 dll：源码比 dll 新说明插件没重新编译，装进去的是旧产物
+            _warn("C# 插件的程序集比插件工程源码旧（先 dotnet build 再 gfmod build）：\n" + "\n".join(
+                "  csharp/%s 早于 %s" % (a, src) for a, src in stale))
         found = csharp.obfuscation_hits(os.path.join(src_dir, csharp.DIR), cs_spec["assemblies"])
         if found:          # 构建只警告（本地开发可以用）；gfmod pack 会拒绝（市场不收混淆的插件）
             _warn("C# 插件疑似混淆，gfmod pack 会拒绝打包：\n" + csharp.obfuscation_report(found))

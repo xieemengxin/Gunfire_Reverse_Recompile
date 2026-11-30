@@ -207,7 +207,7 @@ sealed class OrbitNode : ICustomNode { void Start(INodeContext n); void Update(I
 ```bash
 gfmod new mymod --csharp                    # 另生成 plugin/MymodPlugin.csproj + Plugin.cs、logic/plugin_skill.py（node.Custom 示例），mod.json 写 csharp 段
 gfmod sdk-refs ~/gfmod-refs --game <游戏目录>  # 收集编译用引用：GFMod.Api、BepInEx 核心、本机 interop（只给编译用，不分发）
-dotnet build mymod/plugin -p:GFModRefs=$HOME/gfmod-refs   # 产物直接输出到 mymod/csharp/
+dotnet build mymod/plugin -p:GFModRefs=$HOME/gfmod-refs   # 产物直接输出到 mymod/csharp/（gfmod build 不编译插件，只复制；csharp/*.dll 比插件工程源码旧时警告）
 gfmod build mymod -o /tmp/out               # 复制 csharp/*.dll、校验 csharp 段与节点名单、拒绝与平台同名的程序集
 gfmod pack /tmp/out/mymod -o /tmp/market    # 带上 csharp/*.dll，has_csharp
 gfmod csharp-check mymod/csharp/MymodPlugin.dll   # 被裁剪方法检查（需要 modkit/dev 下的 dump.cs 与 interop）

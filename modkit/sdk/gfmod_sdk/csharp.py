@@ -116,6 +116,38 @@ def obfuscation_hits(cs_dir, assemblies):
     return out
 
 
+SOURCE_EXT = (".cs", ".csproj", ".props", ".targets")
+_SKIP_DIRS = {"obj", "bin", "build", DIR, ".git", ".vs", "node_modules"}
+
+
+def stale_assemblies(src_dir, assemblies):
+    """csharp/*.dll 比 mod 目录里的插件工程源码（*.cs / *.csproj / *.props / *.targets，跳过 obj、bin、build、csharp）旧的列表：[(程序集, 最新的源文件相对路径)]。
+    gfmod build 只复制现成的 dll，不会替你编译——源码改了没重新 dotnet build，装进去的就是旧插件。"""
+    newest, newest_path = 0.0, None
+    for root, dirs, files in os.walk(src_dir):
+        dirs[:] = [d for d in dirs if d not in _SKIP_DIRS and not d.startswith(".")]
+        for f in files:
+            if f.endswith(SOURCE_EXT):
+                p = os.path.join(root, f)
+                try:
+                    m = os.path.getmtime(p)
+                except OSError:
+                    continue
+                if m > newest:
+                    newest, newest_path = m, p
+    if newest_path is None:
+        return []
+    out = []
+    for a in assemblies:
+        dll = os.path.join(src_dir, DIR, a)
+        try:
+            if os.path.getmtime(dll) < newest:
+                out.append((a, os.path.relpath(newest_path, src_dir).replace(os.sep, "/")))
+        except OSError:
+            continue
+    return out
+
+
 def obfuscation_report(found):
     lines = []
     for a, hits in found:

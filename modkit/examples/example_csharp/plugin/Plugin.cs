@@ -106,7 +106,7 @@ sealed class HitMarkers : IBehaviour
         var go = OrbVisual.Make("hit-marker", color, 0.35f);
         go.transform.position = at;
         plugin.Ctx.Objects.Track(go);              // 卸载时没淡完的也一起销毁
-        Object.Destroy(go, Life + 0.2f);           // 兜底：不依赖 Update
+        UnityEngine.Object.Destroy(go, Life + 0.2f);           // 兜底：不依赖 Update
         live.Add((go, Time.time));
     }
 

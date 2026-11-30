@@ -5,6 +5,7 @@ import json
 import os
 import re
 import shutil
+import time
 import zipfile
 
 import pytest
@@ -235,3 +236,20 @@ def test_custom_node_declaration_errors(tmp_path):
     p.write_text('from gfmod import node, skill\n@skill(sid=9873, key="Z", cooldown=1.0, name={"SimpleCN": "s"})\nclass S:\n    class A(node.Timer):\n        time = 1.0\n        def CustomEvent(cls, skill, data):\n            pass\n', encoding="utf-8")
     with pytest.raises(DeclarationError, match="CustomEvent"):
         read_declarations(str(p))
+
+
+def test_build_warns_when_dll_older_than_plugin_sources(tmp_path, capsys):
+    src, name = make(tmp_path, extra_files={"plugin/Plug.cs": b"class A {}", "plugin/Plug.csproj": b"<Project/>", "plugin/obj/x.cs": b"//"})
+    dll = src / "csharp" / (name + ".dll")
+    now = time.time()
+    os.utime(str(src / "plugin" / "Plug.cs"), (now, now))
+    os.utime(str(src / "plugin" / "Plug.csproj"), (now - 100, now - 100))
+    os.utime(str(src / "plugin" / "obj" / "x.cs"), (now - 200, now - 200))
+    os.utime(str(dll), (now - 50, now - 50))
+    assert csharp.stale_assemblies(str(src), [name + ".dll"]) == [(name + ".dll", "plugin/Plug.cs")]
+    B.build(str(src), str(tmp_path / "out"), compile_file=fake_compile, hero_check=None, shader_check=None)
+    err = capsys.readouterr().err
+    assert "比插件工程源码旧" in err and "plugin/Plug.cs" in err
+    os.utime(str(dll), (now + 10, now + 10))           # 重新编过：不再警告；obj/ 里的生成文件不算源码
+    os.utime(str(src / "plugin" / "obj" / "x.cs"), (now + 100, now + 100))
+    assert csharp.stale_assemblies(str(src), [name + ".dll"]) == []
