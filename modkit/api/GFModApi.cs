@@ -219,7 +219,10 @@ public interface ICustomNode
 {
     void Start(INodeContext node);
     void Update(INodeContext node, float dt);
-    /// <summary>why：timeout（到时）/ finish（自己 Finish）/ halt（技能被打断）/ skill-end / unload。</summary>
+    /// <summary>
+    ///     why：timeout（到时）/ finish（自己 Finish）/ halt（技能被打断）/ skill-end / skill-gone（所属施放已收尾）/ orphan（超过载体时长还没结束）/
+    ///     level（换关）/ war-end（离开战斗、回大厅）/ unload（插件停用、卸载、重载）。无论哪种原因，End 之后平台都会销毁 Root 与 Own 登记的对象。
+    /// </summary>
     void End(INodeContext node, string why);
 }
 
@@ -251,6 +254,14 @@ public interface INodeContext
     T Arg<T>(string name, T fallback);
     /// <summary>平台为这个节点建的空 GameObject（在施放者位置），节点结束时销毁：把表现挂在它下面。</summary>
     GameObject Root { get; }
+
+    /// <summary>
+    ///     登记一个由本节点负责销毁的对象（GameObject、组件、材质……），返回它本身。节点结束时（任何原因：到时、Finish、打断、所属施放被顶掉、换关、
+    ///     回大厅、插件停用）平台销毁 Root 与全部登记的对象，不依赖父子关系——中途 SetParent 离开 Root 的也不会留下。
+    ///     节点自己提前销毁的对象不用取消登记（已销毁的跳过）；节点已经结束后再登记的对象立即销毁。
+    /// </summary>
+    T Own<T>(T obj) where T : UnityEngine.Object;
+
     IModLog Log { get; }
 
     /// <summary>本节点还能上报几次命中（max_hits 减去已上报的；客户端先拦，逻辑层再按同一上限核对）。</summary>

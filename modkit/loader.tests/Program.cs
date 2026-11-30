@@ -1474,6 +1474,7 @@ failures += ChargeTimelineTests.Run();
 failures += UiTests.Run();
 failures += CsharpTests.Run(NewRoot);
 failures += OrderOverlapTests.Run(NewRoot);
+failures += NodeObjectsTests.Run();
 
 // ---- 结算页：结束在 mod 幕时的文字（ActLayers.SettleText）----
 {

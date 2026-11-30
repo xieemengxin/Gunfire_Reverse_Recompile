@@ -146,7 +146,7 @@ sealed class OrbitNode : ICustomNode { void Start(INodeContext n); void Update(I
 | 载体 | `TimerCartoon`（`LOGIC_BASE['Custom']`），`EnableShow(time × 100, 1)` | `TimerCartoon`，本机施放 `EnableCtrl(skill, time × 100, 1)` + `SetEnableManualEnd()` + `ShootEnd = false`；别人的 `EnableShow` |
 | 节点号 | 同其它原语：第 i 个节点 `m_SID = i`、节点号 `i << 8`（`_skillspec.node_id`） | 同一规则（`SkillMath.NodeId`），所以两层同号 |
 | 参数 | `cls._gf_fixed`（平台参数）+ `cls.args(skill)`（插件参数） | `client.json` 节点的 `params`（含 `custom: "<mod>:<名字>"`）与 `args`，插件 `node.Arg(名字, 缺省)` —— SDK 一次生成，测试核对两层逐项相同 |
-| 生命期 | Timer 到时或客户端报 Over 时 `End`（之后的节点照常按 `when` 建） | 节点开始时建插件实例与 `node.Root`（空 GameObject，节点结束时销毁）；每帧 `Update`；`End(why)`：`timeout` / `finish` / `halt` / `interrupted` / `skill-end` / `war-end` / `unload` |
+| 生命期 | Timer 到时或客户端报 Over 时 `End`（之后的节点照常按 `when` 建） | 节点开始时建插件实例与 `node.Root`（空 GameObject，节点结束时销毁）；每帧 `Update`；`End(why)`：`timeout` / `finish` / `halt` / `interrupted` / `skill-end` / `skill-gone` / `orphan` / `level` / `war-end` / `lobby` / `unload`；之后平台销毁 `Root` 与 `node.Own` 登记的对象 |
 | 提前结束 | 认客户端的 Over（`TimerCartoon.IsOver`） | `node.Finish()` 把 `ShootEnd` 置真 → `IsOverCtrl` 报 Over（与 Timer `confirm` 同一机制） |
 | 命中 | 收到上报后核对（下），每个受击者 `m_Update['CurVID'] = 受击者` 后调节点自己的 `Hit`（命中计数、`after_hit`、声明式 damage 都照常） | 插件 `node.ReportHit(点, 半径, tag)` / `ReportHitObject(对象号, 点, tag)`：只有本机施放才发，客户端先按 `max_hits` 拦 |
 
@@ -166,8 +166,14 @@ sealed class OrbitNode : ICustomNode { void Start(INodeContext n); void Update(I
 同一受击者 ≤ `per_victim` 次。tag 与上报点在 `Hit` 里可读：`skill.m_Cache['_gfmod']['custom_hit']`。
 **不能信客户端的部分**（作弊的客户端可以在范围内乱报）由这些上限约束，与原版"客户端校验"类节点（射线、冲刺）的信任模型相同。
 
-**节点的生命期**：`Root` 及其下全部子物体在节点结束时销毁（日志 `node-end … destroyed=<个数>`）；节点按全局列表每帧推进，所属施放已收尾、或过了载体时长 0.5 秒还没收到结束回调的节点直接结束
-（`why=skill-gone / orphan`）——实机第一轮：武器连发时新的一次施放复用同一个技能对象，旧施放的节点收不到结束回调，光球留在地图上。
+**节点的生命期与对象回收**：节点建的表现对象一律 `node.Own(obj)` 登记（返回对象本身），节点**无论怎么结束**（到时 `timeout`、`finish`、打断 `halt`、`skill-end`、
+所属施放已收尾 `skill-gone`、过了载体时长 0.5 秒还没收到结束回调 `orphan`、换关 `level`、离开战斗 / 回大厅 `war-end` / `lobby`、插件停用 / 卸载 / 重载 `unload`）
+平台都在调完 `End` 后销毁 `Root` 与全部登记对象——**不依赖父子关系**，中途 `SetParent` 离开 `Root` 的也不会留下；节点自己提前销毁的不用取消登记；结束后再登记的当场销毁。
+结束后隔两帧核对一次再写日志 `node-end … why= tree=<结束那一刻 Root 下的物体数，含 Root> owned=<登记数> destroyed=<这次销毁的个数> leaked=<核对时还活着的，应为 0>`，
+`leaked>0` 时另记 `node-leak … leaked-names=[…]` 并再销毁一次。`tree` 只说明结束那一刻 Root 下还剩什么（当帧被插件 Destroy 的还算在里面，更早销毁的不算），**不能拿来判断漏没漏**——看 `leaked`。
+插件停用时只结束那个 mod 的节点；换关、回大厅结束全部（日志 `node-abort why= mod= nodes=`）。
+比节点活得久的对象（例如命中后还要淡出的光点）不登记给节点：用 `ctx.Objects.Track` 托管（卸载时销毁），寿命另用 `Object.Destroy(go, 秒)` 兜底，不要只靠 `Update` 到时销毁。
+实机记录：第一轮武器连发复用同一个技能对象，旧施放的节点收不到结束回调，光球留在地图上（已改为全局推进 + `skill-gone / orphan`）。
 
 限制：`node.Custom` 不能用在怪物技能（`host="monster"`：没有施放者客户端）；`CustomEvent` 只能写在 `node.Custom` 节点里；插件没注册 / 已卸载时客户端只剩载体 Timer
 （`GFDIAG csharp node-missing`），逻辑层照常到时结束。
@@ -267,7 +273,7 @@ interop 程序集是 Il2CppInterop 从**使用者本机的游戏**生成的（Be
 | `error mod= plugin= where=…` | 经平台分发的回调里的异常 |
 | `event level= war-start=` / `event war-end` / `event lobby` / `event game-ready` | 平台事件 |
 | `send mod= msg <频道> bytes= words=` / `recv mod= channel= obj= local= handlers=` / `send-skip … 不在局内` / `msg-bad` | 通道（客户端） |
-| `node-start name= sid= node= local= time= max_hits=` / `node-hit name= object= point= caster= tag=` / `node-end … why= reported= destroyed=` / `node-missing name=` | 自定义节点（客户端） |
+| `node-start name= sid= node= local= time= max_hits=` / `node-hit name= object= point= caster= tag=` / `node-end … why= reported= tree= owned= destroyed= leaked=`（结束后两帧写）/ `node-leak … leaked-names=` / `node-abort why= mod= nodes=` / `node-late-own` / `behaviour-update … first=1`（托管组件的 Update 确实在跑）/ `behaviour-died` / `node-missing name=` | 自定义节点（客户端） |
 | `unloaded mod= why= errors= injected=` / `reload mod= ok` / `reload … refused: …` | 停用与重载 |
 | 逻辑层 `runtime.log`：`send mod= channel=` / `msg-nohandler` / `node-start` / `hit sid= node= object=<号>[ rejected=原因] … candidates= dealt= total= point= self= nearest=` / `hit-stale` / `hit-cap` / `hit-reject … reason=range` / `node-event-*` / `logic-error` | 逻辑层通道与命中核对 |
 

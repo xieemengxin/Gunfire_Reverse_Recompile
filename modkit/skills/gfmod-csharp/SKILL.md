@@ -47,7 +47,7 @@ class Orbit(node.Custom("orbit_shot", count=3, turns=2)):   # 名字登记在 cs
 
 ```csharp
 ctx.Nodes.Register("orbit_shot", () => new OrbitNode());     // ICustomNode：Start / Update(dt) / End(why)
-// 节点里：node.Arg("turns", 2)、node.CasterPosition、node.AimDirection、node.Root（节点结束时销毁）、
+// 节点里：node.Arg("turns", 2)、node.CasterPosition、node.AimDirection、node.Root（节点结束时销毁）、node.Own(go)（节点建的对象都登记：任何原因结束都销毁，不靠父子关系）、
 //        node.OverlapObjects(点, r)（碰到的对象号，已去掉自己）+ node.ReportHitObject(对象号, 点, "tag")（优先）、node.ReportHit(点, r)、node.Finish()
 ```
 
@@ -83,5 +83,5 @@ def on_stats(ev): ev.reply({"ok": True})          # <- ctx.Logic.Send("stats", j
 
 ## 排查
 
-`GFDIAG csharp …`：`mod-loaded` / `mod-failed` / `PATCHFAIL` / `inject` / `error … where=` / `node-start` / `node-end why=` / `send` / `recv`；逻辑层 `hit … dealt=` / `hit-stale` / `hit-reject`。
+`GFDIAG csharp …`：`mod-loaded` / `mod-failed` / `PATCHFAIL` / `inject` / `error … where=` / `node-start` / `node-end why= owned= destroyed= leaked=`（leaked 应为 0）/ `node-leak` / `node-abort` / `behaviour-update` / `behaviour-died` / `send` / `recv`；逻辑层 `hit … dealt=` / `hit-stale` / `hit-reject`。
 总表在 [csharp_plugins.md](../../docs/csharp_plugins.md) §10，实机最可能出问题的地方在 §13。

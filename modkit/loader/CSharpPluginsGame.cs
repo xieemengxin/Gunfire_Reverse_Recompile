@@ -78,6 +78,7 @@ static class CsharpHost
     {
         if (Host == null) return;
         var first = !inWar;
+        if (!first) CustomNodeRun.AbortAll(null, "level");      // 换关：上一关还在跑的节点连同对象一起清掉
         inWar = true;
         level = first ? 1 : level + 1;
         Diag("level-" + level, $"event level={level} war-start={first} ({where})", 40);
@@ -124,6 +125,7 @@ static class CsharpHost
             if (lobby && !wasLobby)
             {
                 Diag("lobby", "event lobby", 20);
+                CustomNodeRun.AbortAll(null, "lobby");      // 兜底：回大厅时还有节点没结束（正常已在 war-end 清掉）
                 foreach (var s in All()) s.Ev.Fire("Lobby", e => e.RaiseLobby());
             }
 
@@ -491,9 +493,17 @@ sealed class BehaviourHandle : IBehaviourHandle
     public GameObject GameObject { get; }
     public bool Alive => !dead && GameObject != null;
 
+    bool firstUpdate;
+
     public void Call(string what, Action<IBehaviour> f)
     {
         if (dead || Faults >= 10) return;
+        if (!firstUpdate && what == "Update")
+        {
+            firstUpdate = true;      // 证明代理组件的 Update 真的在跑（插件靠它做淡出 / 回收的，不跑就会留东西）
+            CsharpHost.Diag($"behaviour-update-{ctx.ModId}-{Behaviour.GetType().Name}", $"behaviour-update mod={ctx.ModId} plugin={ctx.PluginId} type={Behaviour.GetType().Name} first=1", 10);
+        }
+
         try { f(Behaviour); Faults = 0; }
         catch (Exception e)
         {
@@ -508,6 +518,7 @@ sealed class BehaviourHandle : IBehaviourHandle
     {
         if (dead) return;
         dead = true;
+        CsharpHost.Diag($"behaviour-died-{ctx.ModId}-{Behaviour.GetType().Name}", $"behaviour-died mod={ctx.ModId} plugin={ctx.PluginId} type={Behaviour.GetType().Name} loaded={ctx.Loaded}（宿主物体被销毁或插件撤销：之后不再有 Update）", 10);
         Call("OnDestroy", b => b.OnDestroy());
         owner.Remove(this);
     }
@@ -743,6 +754,10 @@ sealed class CustomNodeRun : INodeContext
     float t0;
     public bool FinishRequested, Ended;
 
+    // 节点负责销毁的对象：Root + Own 登记的（不靠父子关系）；结束后隔 NodeReaper.SweepFrames 帧核对一次，再写 node-end
+    readonly NodeObjects<UnityEngine.Object> objects = new(o => o != null, o => UnityEngine.Object.Destroy(o));
+    static readonly List<(CustomNodeRun Run, int Frame, string Line)> sweeps = new();
+
     CustomNodeRun(SkillRun run, SkillNodeRow row, int key, int chain, string full, PluginContext ctx, float duration)
     {
         this.run = run;
@@ -823,32 +838,75 @@ sealed class CustomNodeRun : INodeContext
         Call("Update", () => impl.Update(this, dt));
     }
 
+    /// <summary>
+    ///     结束节点（任何原因都走这里）：先调插件的 End，再销毁 Root 与 Own 登记的全部对象；node-end 日志隔两帧核对过后再写（leaked = 销毁后仍存活的对象数，应为 0）。
+    ///     tree = 结束那一刻 Root 下的物体数（含 Root；当帧被插件 Destroy 的还算在里面，之前帧销毁的不算——它只说明 Root 下还剩什么，不代表漏没漏）。
+    /// </summary>
     public void End(string why)
     {
         if (Ended) return;
         Ended = true;
         live.Remove(this);
         Call("End", () => impl.End(this, why));
+        var tree = 0;
         var destroyed = 0;
         try
         {
-            // 节点的 Root 连同下面的全部子物体一起销毁（插件挂在 Root 下的表现都随节点结束）
-            if (Root != null)
-            {
-                destroyed = 1 + Root.GetComponentsInChildren<Transform>(true).Length - 1;
-                UnityEngine.Object.Destroy(Root);
-            }
+            if (Root != null) tree = Root.GetComponentsInChildren<Transform>(true).Length;
+            destroyed = objects.Close(Root);
         }
-        catch { }
+        catch (Exception e) { CsharpHost.Diag("node-destroy", $"node-destroy-failed name={Name}: {e.Message}", 5); }
+
         Root = null;
-        CsharpHost.Diag($"node-end-{Name}", $"node-end name={Name} sid={run.Row.Sid} node={row.Index} why={why} reported={reported} elapsed={Elapsed:0.00} destroyed={destroyed}", 60);
+        sweeps.Add((this, Time.frameCount,
+            $"node-end name={Name} mod={ModId} sid={run.Row.Sid} node={row.Index} why={why} reported={reported} elapsed={Elapsed:0.00} tree={tree} owned={objects.Owned} destroyed={destroyed}"));
     }
 
-    /// <summary>插件卸载（ctx）或离开战斗（ctx = null）：结束还在跑的节点。</summary>
+    /// <summary>结束后隔几帧核对：Root 与登记对象都应已销毁；还活着的逐个再销毁一次并写出名字。</summary>
+    static void Sweep()
+    {
+        if (sweeps.Count == 0) return;
+        var now = Time.frameCount;
+        for (var i = sweeps.Count - 1; i >= 0; i--)
+        {
+            var (r, frame, line) = sweeps[i];
+            if (!NodeReaper.SweepDue(frame, now)) continue;
+            sweeps.RemoveAt(i);
+            List<UnityEngine.Object> leaked;
+            try { leaked = r.objects.Leaked(); }
+            catch { leaked = new List<UnityEngine.Object>(); }
+            var names = new List<string>();
+            foreach (var o in leaked)
+            {
+                try
+                {
+                    names.Add(o.name);
+                    UnityEngine.Object.DestroyImmediate(o);
+                }
+                catch { }
+            }
+
+            var late = r.objects.LateOwned > 0 ? $" late-owned={r.objects.LateOwned}" : "";
+            var text = line + $" leaked={leaked.Count}{late}" + (names.Count > 0 ? $" leaked-names=[{string.Join(",", names)}]" : "");
+            CsharpHost.Diag(leaked.Count > 0 ? $"node-leak-{r.Name}" : $"node-end-{r.Name}", text, leaked.Count > 0 ? 50 : 60);
+        }
+    }
+
+    /// <summary>
+    ///     批量结束：插件停用 / 卸载 / 重载（ctx = 那个插件，结束这个 mod 的全部节点）、换关与回大厅（ctx = null，全部）。
+    ///     结束即销毁 Root 与登记对象；之后的核对照常进行。
+    /// </summary>
     public static void AbortAll(PluginContext ctx, string why)
     {
+        var n = 0;
         foreach (var r in live.ToList())
-            if (ctx == null || r.ctx == ctx) r.End(why);
+            if (NodeReaper.InScope(r.ModId, ctx?.ModId))
+            {
+                r.End(why);
+                n++;
+            }
+
+        if (n > 0) CsharpHost.Diag("node-abort-" + why, $"node-abort why={why} mod={ctx?.ModId ?? "*"} nodes={n}", 20);
     }
 
     /// <summary>
@@ -859,10 +917,12 @@ sealed class CustomNodeRun : INodeContext
     {
         foreach (var r in live.ToList())
         {
-            if (r.run.Finished) { r.End("skill-gone"); continue; }
-            if (r.Elapsed > r.Duration + 0.5f) { r.End("orphan"); continue; }
+            var why = NodeReaper.Decide(r.run.Finished, r.Elapsed, r.Duration);
+            if (why != null) { r.End(why); continue; }
             r.Tick(dt);
         }
+
+        Sweep();
     }
 
     public string Name { get; }
@@ -890,6 +950,15 @@ sealed class CustomNodeRun : INodeContext
     public double Charge => run.Charge;
     public string ArgsJson { get; }
     public GameObject Root { get; private set; }
+
+    public T Own<T>(T obj) where T : UnityEngine.Object
+    {
+        if (obj == null) return obj;
+        objects.Own(obj);
+        if (objects.Closed) CsharpHost.Diag("node-late-own-" + Name, $"node-late-own name={Name} object={obj.name}（节点已结束，登记的对象当场销毁）", 5);
+        return obj;
+    }
+
     public IModLog Log => ctx.Log;
     public int MaxHits => row.Num.TryGetValue("max_hits", out var v) ? (int)v : 8;
     public int HitsLeft => Math.Max(0, MaxHits - reported);

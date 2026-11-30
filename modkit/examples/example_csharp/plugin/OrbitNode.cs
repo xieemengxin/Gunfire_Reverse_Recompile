@@ -40,9 +40,10 @@ sealed class OrbitNode : ICustomNode
         color = OrbitPlugin.Instance?.ParseColor() ?? Color.cyan;
         for (var i = 0; i < count; i++)
         {
-            var go = OrbVisual.Make("orb", color, 0.32f);
+            // node.Own：登记为本节点负责销毁——节点无论怎么结束（到时 / Finish / 打断 / 被顶掉 / 换关 / 停用），平台都销毁它，不依赖它还在不在 Root 下面
+            var go = node.Own(OrbVisual.Make("orb", color, 0.32f));
             go.transform.SetParent(node.Root.transform, false);
-            if (OrbitPlugin.Instance?.SpinOrbs.Value == true) go.AddComponent<OrbSpin>();     // 注入的类型：随 Root（节点结束时平台销毁）一起没
+            if (OrbitPlugin.Instance?.SpinOrbs.Value == true) go.AddComponent<OrbSpin>();     // 注入的类型：组件随光球一起销毁
             orbs.Add(new Orb { Go = go, Phase = i * Mathf.PI * 2f / count });
         }
 
@@ -105,12 +106,11 @@ sealed class OrbitNode : ICustomNode
 
     public void End(INodeContext node, string why)
     {
-        foreach (var o in orbs)          // 光球都在 node.Root 下面、平台随 Root 一起销毁；这里再显式销毁一次（脱离过 Root 的也不留下）
-            if (!o.Gone && o.Go != null) Object.Destroy(o.Go);
+        // 光球都经 node.Own 登记，End 之后平台统一销毁（node-end 日志的 owned / destroyed / leaked），这里不用再管
         var plugin = OrbitPlugin.Instance;
         if (plugin != null) plugin.Hits += hits;
         if (node.IsLocal && plugin != null) plugin.Ctx.Logic.Send("stats", $"{{\"sid\":{node.SkillSid},\"hits\":{hits},\"why\":\"{why}\"}}");
-        orbs.Clear();       // 光球都在 node.Root 下面，平台随 Root 一起销毁
+        orbs.Clear();
     }
 }
 

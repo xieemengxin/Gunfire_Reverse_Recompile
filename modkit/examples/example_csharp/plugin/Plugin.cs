@@ -80,18 +80,33 @@ public class OrbSpin : MonoBehaviour
     }
 }
 
-/// <summary>平台托管组件（IBehaviour，经 ctx.Objects.Attach 挂在一个托管 GameObject 上）：命中点的小光点，0.6 秒淡出后销毁。</summary>
+/// <summary>
+///     平台托管组件（IBehaviour，经 ctx.Objects.Attach 挂在一个托管 GameObject 上）：命中点的小光点，0.6 秒内放大后销毁。
+///     光点比节点活得久（节点结束后还在淡出），所以不登记给节点；寿命有两道保证：Update 到时销毁，另有 Unity 的延时销毁兜底（Update 不跑也会没）。
+/// </summary>
 sealed class HitMarkers : IBehaviour
 {
+    const float Life = 0.6f;
     readonly System.Collections.Generic.List<(GameObject Go, float Born)> live = new();
+    bool staleWarned;
+
+    public int Live => live.Count;
 
     public void Spawn(Vector3 at, Color color)
     {
         var plugin = OrbitPlugin.Instance;
         if (plugin == null || !plugin.ShowMarkers.Value) return;
+        var stale = live.FindAll(m => m.Go != null && Time.time - m.Born > Life * 3f).Count;
+        if (stale > 0 && !staleWarned)
+        {
+            staleWarned = true;       // 到时没销毁：说明 Update 没在跑（看 GFDIAG csharp behaviour-update / behaviour-died）
+            plugin.Ctx.Log.Warning($"{stale} 个命中光点超时还在（托管组件的 Update 没在跑？），靠延时销毁兜底");
+        }
+
         var go = OrbVisual.Make("hit-marker", color, 0.35f);
         go.transform.position = at;
         plugin.Ctx.Objects.Track(go);              // 卸载时没淡完的也一起销毁
+        Object.Destroy(go, Life + 0.2f);           // 兜底：不依赖 Update
         live.Add((go, Time.time));
     }
 
@@ -101,7 +116,7 @@ sealed class HitMarkers : IBehaviour
         {
             var (go, born) = live[i];
             var age = Time.time - born;
-            if (go == null || age > 0.6f)
+            if (go == null || age > Life)
             {
                 if (go != null) OrbitPlugin.Instance?.Ctx.Objects.Destroy(go);
                 live.RemoveAt(i);

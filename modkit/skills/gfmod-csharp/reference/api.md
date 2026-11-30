@@ -42,6 +42,7 @@
 | `Duration / Elapsed / Charge` | 时长（= `time`）、已过时间、蓄力比例 |
 | `ArgsJson`、`Arg<T>(name, fallback)` | `node.Custom(...)` 的参数 |
 | `Root`、`Log` | 节点结束时销毁的空 GameObject |
+| `Own(obj)` | 登记由本节点负责销毁的对象（返回它本身）；节点任何原因结束都销毁 Root 与全部登记对象，不依赖父子关系；日志 `node-end … owned= destroyed= leaked=` |
 | `HitsLeft`、`ReportHit(point, radius, tag)`、`ReportHitObject(objectId, point, tag)` | 上报命中（只有本机施放） |
 | `SendToLogic(json)` | → 节点类的 `CustomEvent(cls, skill, data)` |
 | `Finish()` | 提前结束（本机施放） |

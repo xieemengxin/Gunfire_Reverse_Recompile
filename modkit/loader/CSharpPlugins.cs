@@ -437,6 +437,100 @@ public static class CustomNodes
     public static int Count => map.Count;
 }
 
+/// <summary>
+///     一个自定义节点负责销毁的对象（纯逻辑，游戏里 T = UnityEngine.Object，测试里随便什么引用类型）：Root + 节点 Own 登记的对象。
+///     Close 一次性销毁仍存活的全部对象并关上登记（之后再登记的立即销毁）；过几帧 Leaked 再数一遍还活着的（Unity 的 Destroy 在帧末才生效）。
+/// </summary>
+public sealed class NodeObjects<T> where T : class
+{
+    readonly List<T> owned = new();
+    readonly Func<T, bool> alive;
+    readonly Action<T> destroy;
+    List<T> closed;
+
+    public NodeObjects(Func<T, bool> alive, Action<T> destroy)
+    {
+        this.alive = alive;
+        this.destroy = destroy;
+    }
+
+    public bool Closed => closed != null;
+    /// <summary>登记过的个数（不含 Root；重复登记算一次）。</summary>
+    public int Owned => owned.Count;
+    /// <summary>节点结束后才登记、当场销毁的个数。</summary>
+    public int LateOwned { get; private set; }
+
+    public T Own(T obj)
+    {
+        if (obj == null || !alive(obj)) return obj;
+        if (Closed)
+        {
+            LateOwned++;
+            Safe(obj);
+            closed.Add(obj);
+            return obj;
+        }
+
+        if (!owned.Contains(obj)) owned.Add(obj);
+        return obj;
+    }
+
+    /// <summary>销毁 root 与仍存活的登记对象；返回这次销毁的个数（root 算一个；登记对象若就是 root 不重复算）。</summary>
+    public int Close(T root)
+    {
+        if (Closed) return 0;
+        closed = new List<T>();
+        var n = 0;
+        foreach (var o in owned)
+        {
+            if (o == null || ReferenceEquals(o, root) || !alive(o)) continue;
+            Safe(o);
+            closed.Add(o);
+            n++;
+        }
+
+        if (root != null && alive(root))
+        {
+            Safe(root);
+            closed.Add(root);
+            n++;
+        }
+
+        return n;
+    }
+
+    /// <summary>Close 时销毁过的对象里现在还活着的（Destroy 失败、或被别处复活 / 引用着的原生对象没走）。</summary>
+    public List<T> Leaked() => closed == null ? new List<T>() : closed.Where(o => o != null && alive(o)).ToList();
+
+    void Safe(T o)
+    {
+        try { destroy(o); }
+        catch { }
+    }
+}
+
+/// <summary>自定义节点的结束判定（纯逻辑）：每帧推进前看要不要直接结束、结束后过几帧核对有没有漏掉的对象、按 mod 过滤的批量结束。</summary>
+public static class NodeReaper
+{
+    /// <summary>超过载体时长多久还没收到结束回调就算孤儿（秒）。</summary>
+    public const float OrphanGrace = 0.5f;
+    /// <summary>结束后隔几帧核对对象是否都已销毁（Unity 的 Destroy 在当帧末尾生效）。</summary>
+    public const int SweepFrames = 2;
+
+    /// <summary>null = 继续推进；否则是结束原因。所属施放已收尾 -> skill-gone；过了时长 + 宽限 -> orphan。</summary>
+    public static string Decide(bool runFinished, float elapsed, float duration)
+    {
+        if (runFinished) return "skill-gone";
+        if (elapsed > duration + OrphanGrace) return "orphan";
+        return null;
+    }
+
+    /// <summary>批量结束时这个节点在不在范围里：modId 为 null = 全部（换关 / 回大厅），否则只结束那个 mod 的（插件停用 / 卸载 / 重载）。</summary>
+    public static bool InScope(string nodeMod, string scopeMod) => scopeMod == null || string.Equals(nodeMod, scopeMod, StringComparison.Ordinal);
+
+    public static bool SweepDue(int endFrame, int nowFrame) => nowFrame - endFrame >= SweepFrames;
+}
+
 public enum ModPluginState { NotLoaded, Loaded, Unloaded, Failed }
 
 /// <summary>一个 mod 的全部插件：自己的加载上下文、程序集、插件类的上下文。</summary>
