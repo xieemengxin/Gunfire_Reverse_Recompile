@@ -97,7 +97,7 @@ class Sturdy:
 
 **换成用户提供的模型**：完整流程（身体改绑、手臂规格、构建描述、核对、装机判据、完成标准）与常见问题（发白、第一人称描边粗、持枪手变细、变身时手伸太远）在 [reference/replace_model.md](reference/replace_model.md)。
 
-**自定义骨架能力正在分阶段实现**：阶段 0 映射 / 校准和阶段 1 自动改绑已实现（只离线通过，未实机）。用 `gfmod build-model <源目录> -o <空输出模型目录> --career <Career>`；唯一规格在 `sdk/gfmod_sdk/data/skeleton_spec.json`，支持一张 map 分 fpp / tpp。输出仍是模板骨架，保留作者骨架的 retarget 尚未交付。格式 / 描述 / 检查见 [custom_skeleton.md](../../docs/custom_skeleton.md)；`@hero.model` 指向生成目录，不把源段直接交给普通 `gfmod build`。
+**自定义骨架能力正在分阶段实现**：阶段 0 映射 / 校准、阶段 1 自动改绑和阶段 2 TPP 保留作者骨架已实现（只离线通过，未实机）。用 `gfmod build-model <源目录> -o <空输出模型目录> --career <Career>`；唯一规格在 `sdk/gfmod_sdk/data/skeleton_spec.json`，支持一张 map 分 fpp / tpp。FPP rebind 输出模板骨架，TPP retarget 保留作者骨架并在构建期转换动作 / 生成挂点；FPP 运行时 retarget 尚未交付。格式 / 描述 / 检查见 [custom_skeleton.md](../../docs/custom_skeleton.md)；`@hero.model` 指向生成目录，不把源段直接交给普通 `gfmod build`。
 
 ## 动作从哪来
 

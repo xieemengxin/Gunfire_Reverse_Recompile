@@ -122,14 +122,17 @@ class Probe:
     assert not {"skeleton", "fpp", "tpp"} & set(hero["model"])
 
 
-def run(out, blender):
+def run(out, blender, tpp_mode="rebind", feet="none"):
     for view, total, target_count in (("fpp", 132, 68), ("tpp", 389, 61)):
         case = out / view; case.mkdir()
         source = case / "source"
         doc = baseline(source)
         data, mapping, original = fixture(view, total)
         doc.update(skeleton={"source": "source.fbx", "preset": "auto", "map": mapping}, fpp={"mode": "template"}, tpp={"mode": "template"})
-        doc[view] = {"mode": "rebind", "build": "build.json"}
+        doc[view] = {"mode": tpp_mode if view == "tpp" else "rebind", "build": "build.json"}
+        if view == "tpp":
+            doc[view]["feet"] = feet
+            target_count = total if tpp_mode == "retarget" else target_count
         if view == "fpp":
             data["materials"][1]["shader"] = "GFMod/example_brawler/GauntletPulse"
             shutil.copyfile(MODKIT / "examples" / "example_brawler" / "tools" / "shaders" / "GauntletPulse.shader", source / "pulse.shader")
@@ -170,6 +173,9 @@ def run(out, blender):
             world = hc.world_matrices(pf["root"])
             after = np.array([glb.mat_apply_point(world[m["node"]], v) for m in pf["smrs"] for v in m["mesh"]["positions"]])
             assert .8 < (after[:, 1].max() - after[:, 1].min()) / (before[:, 1].max() - before[:, 1].min()) < 1.2
+            if tpp_mode == "retarget":
+                assert len(pf["skeleton_contract"]["author_nodes"]) == total
+                assert all(p.rsplit("/", 1)[-1].startswith("gfmod:") for s in pf["smrs"] for p in s["bones"])
         published_probe(case / "built", case)
         heromodel.write(case / "result.json", dict(result, source_bones=total, target_bones=target_count, sdk_build=True))
         print(view, "PASSED", flush=True)
@@ -179,11 +185,13 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--out", required=True)
     p.add_argument("--blender")
+    p.add_argument("--tpp-mode", choices=("rebind", "retarget"), default="rebind")
+    p.add_argument("--feet", choices=("none", "plant"), default="none")
     args = p.parse_args()
     out = Path(args.out).resolve()
     if out.exists() and any(out.iterdir()):
         p.error("输出目录必须为空")
     out.mkdir(parents=True, exist_ok=True)
     os.environ["GFMOD_STRICT_FEATURES"] = "1"
-    run(out, find_blender(args.blender))
+    run(out, find_blender(args.blender), args.tpp_mode, args.feet)
     print("ALL SKELETON PIPELINES PASSED")

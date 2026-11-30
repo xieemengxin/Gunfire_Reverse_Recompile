@@ -133,6 +133,16 @@ def test_prepare_override_rules_and_unknown_paths():
         ha.prepare_override(bad, targets, "x", tpl)
 
 
+def test_retarget_author_override_keeps_non_biped_translation_and_scale():
+    path = "All_Root/gfmod:Hips/gfmod:Chest/cloth"
+    clip = ha.clip_from_samples("idle", 30, [{path: [0, 0, 0, 0, 0, 0, 1, 1, 1, 1]},
+                                            {path: [.1, .2, .3, 0, 0, 0, 1, 1.2, 1, 1]}])
+    result, report = ha.prepare_override(clip, [path], "renamed", None, preserve_transforms=True)
+    assert result.name == "renamed" and report["preserve_transforms"] is True
+    assert {c.kind for c in result.curves} == {"position", "rotation", "scale"}
+    assert animclip.sample_curve(next(c for c in result.curves if c.kind == "scale"), result.stop_time) == pytest.approx([1.2, 1, 1])
+
+
 def test_check_override_loop_and_drift():
     body = _body()
     ok = ha.clip_from_samples("ok", 30.0, _frames(spine_deg=lambda t: 10 * math.sin(2 * math.pi * t)))

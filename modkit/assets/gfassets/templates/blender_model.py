@@ -215,7 +215,15 @@ def inspect(request):
         for i in range(max(1, round(duration * fps)) + 1):
             f = f0 + min(i / fps, duration) * fps_in
             scene.frame_set(math_floor(f), subframe=f - math_floor(f))
-            frames.append({paths[pb.name]: trs(rigid(CI @ arm.matrix_world @ pb.matrix @ C)) for pb in arm.pose.bones})
+            row = {}
+            for pb in arm.pose.bones:
+                matrix = CI @ arm.matrix_world @ pb.matrix @ C
+                value = trs(rigid(matrix))
+                if request.get("preserve_animation_trs"):
+                    matrix = matrix @ raw_world[pb.name].inverted() @ world[pb.name]
+                    value["matrix"] = [matrix[r][c] for r in range(4) for c in range(4)]
+                row[paths[pb.name]] = value
+            frames.append(row)
         actions[name] = {"fps": fps, "length": (len(frames) - 1) / fps, "frames": frames}
     baked = [paths[name] for name, matrix in raw_world.items() if any(abs(v - 1) > 1e-5 for v in matrix.to_scale())]
     save(request["output"], {"format": 1, "nodes": nodes, "meshes": meshes, "materials": list(materials.values()), "actions": actions,

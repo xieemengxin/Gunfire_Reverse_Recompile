@@ -414,7 +414,8 @@ def fold_root(clip: animclip.Clip, q: Sequence[float], t: Sequence[float], rest:
 
 
 def write_clips(tpl: Template, body: dict, outdir: str, prefix: str, roles: Optional[Sequence[str]] = None,
-                overrides: Optional[Dict[str, Tuple[animclip.Clip, str]]] = None) -> dict:
+                overrides: Optional[Dict[str, Tuple[animclip.Clip, str]]] = None,
+                compiled: Optional[Dict[str, animclip.Clip]] = None, preserve_overrides=False) -> dict:
     """按角色把模板 clip 转好、对齐站位、写成 <prefix>_<角色>_<键>.anim；返回清单（也写到 outdir/manifest.json）。
 
     overrides：{"<键>" 或 "<角色>.<键>": (作者的 clip, 来源)}（herobody_anim 读入）。覆盖的键用作者的 clip（过 check_override），
@@ -439,7 +440,7 @@ def write_clips(tpl: Template, body: dict, outdir: str, prefix: str, roles: Opti
             if ov is not None:
                 from . import herobody_anim as _ha
                 oclip, osrc = overrides[ov]
-                clip, rep = _ha.prepare_override(oclip, targets, "%s_%s_%s" % (prefix, role, key), src)
+                clip, rep = _ha.prepare_override(oclip, targets, "%s_%s_%s" % (prefix, role, key), src, preserve_transforms=preserve_overrides)
                 errs, stats = _ha.check_override(body, clip, bool(int(clip.settings.get("m_LoopTime", 0))))
                 if errs:
                     raise ValueError("%s（%s）没通过检查：\n  %s" % (ov, osrc, "\n  ".join(errs)))
@@ -450,6 +451,15 @@ def write_clips(tpl: Template, body: dict, outdir: str, prefix: str, roles: Opti
                 continue
             if src is None:
                 man["missing"].append({"role": role, "key": key, "source": src_name})
+                continue
+            if compiled is not None:
+                from . import herobody_anim as _ha
+                clip = copy.deepcopy(compiled[key])
+                clip.name = "%s_%s_%s" % (prefix, role, key)
+                errs, stats = _ha.check_override(body, clip, bool(int(clip.settings.get("m_LoopTime", 0))))
+                if errs:
+                    raise ValueError("%s 重定向结果没通过检查:\n  %s" % (key, "\n  ".join(errs)))
+                conv[key] = (clip, {"retarget": True, "checks": stats}, src_name)
                 continue
             conv[key] = convert_clip(src, targets, k, "%s_%s_%s" % (prefix, role, key)) + (src_name,)
         if spec["ref"] not in conv:

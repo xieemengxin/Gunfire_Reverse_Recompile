@@ -122,6 +122,46 @@ def test_negative_cases(basic):
     assert hc.check_body_prefab(BASIC, "teammate", "pugilist_nope")
 
 
+def test_center_is_required_but_its_transform_name_is_not_a_game_restriction(basic):
+    pf = copy.deepcopy(basic["teammate"])
+    ac = hc._comp(pf["root"], "AnimCtrl")
+    ac["refs"]["Center"] = None
+    assert any("AnimCtrl.Center 为空" in e for e in hc.check_prefab_data(pf, "teammate", "x"))
+    chest = hc.find_by_name(pf["root"], "Bip001 Spine1")
+    ac["refs"]["Center"] = chest["path"]
+    assert hc.check_prefab_data(pf, "teammate", "x") == []
+    ac["refs"]["Center"] = "LookRoot"
+    assert hc.check_prefab_data(pf, "teammate", "x") == []
+    ac["refs"]["Center"] = "not_in_prefab"
+    assert any("Center 不在预制体" in e for e in hc.check_prefab_data(pf, "teammate", "x"))
+
+
+def test_retarget_contract_detects_broken_hierarchy_rest_socket_and_center(basic):
+    pf = copy.deepcopy(basic["teammate"])
+    hand = hc.find_by_name(pf["root"], "Bip001 R Hand")
+    chest = hc.find_by_name(pf["root"], "Bip001 Spine1")
+    prop = hc.find_by_name(pf["root"], "Bip001 Prop1")
+    author = dict(copy.deepcopy(hand["local"]), name=hand["name"], path=hand["path"])
+    socket = dict(copy.deepcopy(prop["local"]), name=prop["name"], parent=hand["path"])
+    pf["skeleton_contract"] = {"format": 1, "mode": "retarget", "author_nodes": [author], "center": chest["name"], "sockets": [socket]}
+    assert hc.check_prefab_data(pf, "teammate", "x") == []
+
+    def corrupt(mutator, message):
+        changed = copy.deepcopy(pf)
+        mutator(changed)
+        assert any(message in e for e in hc.check_prefab_data(changed, "teammate", "x"))
+
+    corrupt(lambda p: p["skeleton_contract"]["author_nodes"][0].__setitem__("name", "missing_author"), "缺作者骨")
+    corrupt(lambda p: p["skeleton_contract"]["author_nodes"][0].__setitem__("path", "wrong/parent/hand"), "层级与构建契约")
+    corrupt(lambda p: p["nodes"][hand["path"]]["local"].__setitem__("scale", [1.1, 1, 1]), "静止变换与构建契约")
+    corrupt(lambda p: p["nodes"][hand["path"]]["components"].append({"type": "CapsuleCollider"}), "上不能有 CapsuleCollider")
+    corrupt(lambda p: p["skeleton_contract"]["sockets"][0].__setitem__("name", "missing_socket"), "缺构建期挂点")
+    corrupt(lambda p: p["skeleton_contract"]["sockets"][0].__setitem__("parent", "wrong"), "父节点")
+    corrupt(lambda p: p["nodes"][prop["path"]]["local"].__setitem__("position", [1, 2, 3]), "位置与构建契约")
+    corrupt(lambda p: p["nodes"][prop["path"]]["local"].__setitem__("rotation", herobody.qaxis([1, 0, 0], 30)), "朝向与模板校准契约")
+    corrupt(lambda p: hc._comp(p["root"], "AnimCtrl")["refs"].__setitem__("Center", "LookRoot"), "没有指向构建契约的胸部")
+
+
 # ---------------------------------------------------------------- clip 转换
 def _curve(path, attr, vals, t=(0.0, 1.0)):
     comps = [[animclip.Key(t[0], v, 0.5, 0.5), animclip.Key(t[1], v * 2, 0.5, 0.5)] for v in vals]

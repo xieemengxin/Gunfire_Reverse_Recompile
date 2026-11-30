@@ -1881,5 +1881,60 @@
     "rightThumbMetacarpal": "r_thumb1",
     "rightThumbProximal": "r_thumb2",
     "rightThumbDistal": "r_thumb3"
+  },
+  "tpp": {
+    "root": "All_Root",
+    "center": "Bip001 Spine1",
+    "sockets": {
+      "Bip001": {
+        "role": "hips",
+        "kind": "follow"
+      },
+      "Bip001 Prop1": {
+        "role": "r_hand",
+        "kind": "grip"
+      },
+      "Bip001 Prop2": {
+        "role": "l_hand",
+        "kind": "grip"
+      },
+      "Bip001 Head": {
+        "role": "head",
+        "kind": "follow"
+      },
+      "Bip001 Spine1": {
+        "role": "chest",
+        "kind": "follow"
+      },
+      "Bip001 Spine": {
+        "role": "spine",
+        "kind": "follow"
+      },
+      "Bip001 Pelvis": {
+        "role": "hips",
+        "kind": "follow"
+      },
+      "Bip001 Footsteps": {
+        "role": "hips",
+        "kind": "ground"
+      },
+      "Bip001 L Foot": {
+        "role": "l_foot",
+        "kind": "follow"
+      },
+      "Bip001 R Foot": {
+        "role": "r_foot",
+        "kind": "follow"
+      },
+      "Bip001 L Toe0": {
+        "role": "l_toes",
+        "kind": "follow"
+      },
+      "Bip001 R Toe0": {
+        "role": "r_toes",
+        "kind": "follow"
+      }
+    },
+    "namespace": "gfmod:"
   }
 }

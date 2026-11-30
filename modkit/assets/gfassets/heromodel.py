@@ -73,18 +73,23 @@ def prepare(snapshot, template_nodes, config, view):
             local = rebind.sample_pose(source, target, drivers, row, root[0], hips, scale) if hips else rebind.retarget_rotations(source, target, drivers, row)
             frames.append(handskel.world_matrices(target.nodes, local))
         actions[name] = dict(action, frames=frames)
-    materials = copy.deepcopy(snapshot["materials"])
-    for mat in materials:
-        mat.setdefault("shader", SH.DEFAULT_SHADER)
-        shader = mat["shader"]
-        if not isinstance(shader, str) or not shader or (not shader.startswith(SH.MOD_PREFIX) and SH.game_shader(shader) is None):
-            raise rebind.RebindError("materials.%s.shader 不是游戏 shader 或注册的 mod shader" % mat["name"])
+    materials = normalize_materials(snapshot["materials"])
     result = {"format": 1, "fps": 60 if view == "fpp" else 30, "nodes": target.nodes, "meshes": meshes,
               "materials": materials, "actions": actions}
     report = {"view": view, "source_bones": sm["bones"], "target_bones": tm["bones"], "scale": scale,
               "mapping": sm, "meshes": reports, "actions": list(actions), "extra_bones_preserved": False,
               "normalized": snapshot.get("normalized", {})}
     return result, report
+
+
+def normalize_materials(materials):
+    materials = copy.deepcopy(materials)
+    for mat in materials:
+        mat.setdefault("shader", SH.DEFAULT_SHADER)
+        shader = mat["shader"]
+        if not isinstance(shader, str) or not shader or (not shader.startswith(SH.MOD_PREFIX) and SH.game_shader(shader) is None):
+            raise rebind.RebindError("materials.%s.shader 不是游戏 shader 或注册的 mod shader" % mat["name"])
+    return materials
 
 
 def blender_run(blender, mode, request, work):
@@ -270,6 +275,11 @@ def write_body(data, name, hero_sid, work):
     work = Path(work)
     paths = [n["path"] for n in data["nodes"]]
     index = {p: i for i, p in enumerate(paths)}
+    palette = paths
+    if data.get("preserve_skeleton"):
+        used = {p for m in data["meshes"] for row in m["weights"] for p, weight in row if weight > 0}
+        palette = [p for p in paths if p in used]
+    palette_index = {p: i for i, p in enumerate(palette)}
     bones = [{"name": n["name"], "parent": index[n["parent"]] if n["parent"] else -1,
               "pos": n["position"], "rot": n["rotation"], "scale": n["scale"]} for n in data["nodes"]]
     position, normal, uv, bone_index, bone_weight = [], [], [], [], []
@@ -280,7 +290,7 @@ def write_body(data, name, hero_sid, work):
         base = len(position) // 3
         for v, n, t, weights in zip(mesh["positions"], mesh["normals"], mesh["uv0"], mesh["weights"]):
             position.extend(v); normal.extend(n); uv.extend(t)
-            bone_index.extend([index[p] for p, _ in weights] + [0] * (4 - len(weights)))
+            bone_index.extend([palette_index[p] for p, _ in weights] + [0] * (4 - len(weights)))
             bone_weight.extend([w for _, w in weights] + [0.0] * (4 - len(weights)))
         for material, sub in zip(mesh["materials"], mesh["submeshes"]):
             if material not in mats:
@@ -292,15 +302,18 @@ def write_body(data, name, hero_sid, work):
         for sub in subs:
             f.write(struct.pack("<%di" % len(sub), *sub))
     world = handskel.world_matrices(data["nodes"])
-    hip = next(n for n in data["nodes"] if n["name"] == "Bip001")
+    hip = next(n for n in data["nodes"] if n["path"] == data["motion_root"]) if data.get("motion_root") else next(n for n in data["nodes"] if n["name"] == "Bip001")
     for mat in materials:
         mat["textures"] = [{"slot": slot, "file": file} for slot, file in mat.get("textures", {}).items()]
         for kind in ("floats", "colors"):
             mat[kind] = [{"name": k, "value": v} for k, v in mat.get(kind, {}).items()]
-    body = {"format": 1, "name": name, "variant": "rebind", "heroSid": hero_sid, "bones": bones,
+    body = {"format": 1, "name": name, "variant": "retarget" if data.get("preserve_skeleton") else "rebind", "heroSid": hero_sid, "bones": bones,
             "pelvis_height": world[hip["path"]][7], "materials": materials,
             "mesh": {"file": "mesh.bin", "name": name + "_body", "vertexCount": len(position) // 3,
-                     "indexCounts": [len(s) for s in subs], "bones": [n["name"] for n in data["nodes"]], "rootBone": "Bip001"}}
+                     "indexCounts": [len(s) for s in subs], "bones": [data["nodes"][index[p]]["name"] for p in palette], "rootBone": hip["name"]}}
+    if data.get("preserve_skeleton"):
+        body.update(height=data["height"], motion_root=data["motion_root"], centerBone=data["contract"]["center"])
+        write(work / "skeleton_contract.json", data["contract"])
     if data.get("shader_sources"):
         body["shader_sources"] = data["shader_sources"]
     write(work / "body.json", body)
@@ -342,7 +355,7 @@ def unity_build(view, work, name, output, bundle):
 
 
 def build_model(model_dir, output, name=None, career=None, hero_sid=0, blender=None, prepare_only=False):
-    from . import export_hand, herobody, herobody_anim, humanoid, pbr
+    from . import bodyretarget, export_hand, herobody, herobody_anim, humanoid, pbr
     model_dir, output = Path(model_dir).resolve(), Path(output).resolve()
     doc = read(model_dir / "model.json")
     if doc.get("format") != 1 or doc.get("kind") != "hero":
@@ -359,15 +372,15 @@ def build_model(model_dir, output, name=None, career=None, hero_sid=0, blender=N
     if not views:
         raise rebind.RebindError("至少一个视图需声明 mode=rebind")
     for view in views:
-        if config[view]["mode"] != "rebind":
+        if config[view]["mode"] != "rebind" and not (view == "tpp" and config[view]["mode"] == "retarget"):
             raise rebind.RebindError("%s.mode=%s 尚未实现" % (view, config[view]["mode"]))
         if view == "fpp":
             unavailable = set(doc.get("fpp", {})) & {"ik", "offsets", "retarget_states"}
             if unavailable:
                 raise rebind.RebindError("fpp.%s 是运行时 retarget 参数，当前 rebind 不使用它" % sorted(unavailable)[0])
-        elif config["tpp"]["feet"] != "none":
+        elif config["tpp"]["feet"] != "none" and config["tpp"]["mode"] != "retarget":
             raise rebind.RebindError("tpp.feet=%s 尚未实现" % config["tpp"]["feet"])
-    if "anim" in config["skeleton"]["extra_bones"].values():
+    if "anim" in config["skeleton"]["extra_bones"].values() and any(config[v]["mode"] == "rebind" for v in views):
         raise rebind.RebindError("skeleton.extra_bones 的 anim 需要保留作者骨架；rebind 会合并额外骨权重，不能保留它的动画")
     blender = herobody_anim.find_blender(blender)
     output.mkdir(parents=True, exist_ok=True)
@@ -405,7 +418,8 @@ def build_model(model_dir, output, name=None, career=None, hero_sid=0, blender=N
         snapshot_path = stage / "source_snapshot.json"
         blender_run(blender, "inspect", {"source": str(model_dir / config[view].get("source", config["skeleton"]["source"])),
                                         "output": str(snapshot_path), "output_dir": str(stage), "model_dir": str(model_dir),
-                                        "actions": takes, "fps": 60 if view == "fpp" else 30, "declared_materials": declared is not None}, stage)
+                                        "actions": takes, "fps": 60 if view == "fpp" else 30, "declared_materials": declared is not None,
+                                        "preserve_animation_trs": config[view]["mode"] == "retarget"}, stage)
         snapshot = read(snapshot_path)
         native = humanoid.read(model_dir / config[view].get("source", config["skeleton"]["source"]),
                                skelmap.declaration.map_for_view(config["skeleton"]["map"], view))
@@ -415,7 +429,12 @@ def build_model(model_dir, output, name=None, career=None, hero_sid=0, blender=N
             materials = copy.deepcopy(declared.get("materials", [declared["material"]] if "material" in declared else []))
             _copy_material_files(materials, (model_dir / config[view]["build"]).parent, stage, declared.get("shader_sources", []))
             snapshot["materials"] = materials
-        data, report = prepare(snapshot, template_nodes, config, view)
+        profile = None
+        if view == "tpp" and config[view]["mode"] == "retarget":
+            data, report, profile = bodyretarget.prepare(snapshot, template_nodes, config)
+            data["materials"] = normalize_materials(data["materials"])
+        else:
+            data, report = prepare(snapshot, template_nodes, config, view)
         if declared and declared.get("shader_sources"):
             data["shader_sources"] = [Path(f).name for f in declared["shader_sources"]]
         reports.append(report)
@@ -437,6 +456,8 @@ def build_model(model_dir, output, name=None, career=None, hero_sid=0, blender=N
             body = write_body(data, name, hero_sid, stage)
             write(stage / "layout.json", {"layout": tpl.layout()})
             overrides = {}
+            if profile is not None:
+                overrides = profile.author_actions(snapshot["actions"])
             for key, action in data["actions"].items():
                 frames = []
                 for row in action["frames"]:
@@ -450,7 +471,13 @@ def build_model(model_dir, output, name=None, career=None, hero_sid=0, blender=N
                         local[n["path"]] = [m[3], m[7], m[11]] + matrix_quaternion(rotation_matrix)
                     frames.append(local)
                 overrides[key] = (herobody_anim.clip_from_samples(key, data["fps"], frames), "source:" + key)
-            herobody.write_clips(tpl, body, str(stage / "clips"), prefix=name, overrides=overrides)
+            compiled = None
+            if profile is not None:
+                compiled = {key: profile.compile_clip(tpl.clips[pattern.format(m=tpl.model)], config["tpp"]["feet"])
+                            for key, pattern in herobody.CLIP_KEYS.items() if pattern.format(m=tpl.model) in tpl.clips}
+                report["clips"] = profile.clip_reports
+            herobody.write_clips(tpl, body, str(stage / "clips"), prefix=name, overrides=overrides,
+                                compiled=compiled, preserve_overrides=profile is not None)
             pbr.convert_desc(str(stage / "body.json"))
             prefabs = {r: name + "_" + r for r in herobody.ROLE_PREFABS}
             built_description = read(stage / "body.json")

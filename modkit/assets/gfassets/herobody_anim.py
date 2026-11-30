@@ -8,6 +8,7 @@
 键与角色见 CLIP_KEYS / ROLE_SPECS，含义见 KEY_INFO（clip_keys.json 由 `herobody start` 写出）。
 覆盖的 clip 与转换的 clip 走同一条路：只保留旋转（+ Bip001 / Prop1 / Prop2 / All_Root 的位置）、循环等设置照模板的这个键、
 最后叠上该角色的站位修正（All_Root）。所以作者给的动作一律"未做站位修正"：All_Root 不动就行。
+TPP 自定义骨架 retarget 调用 preserve_transforms=True，保留作者的全部 Transform 位置 / 旋转 / 缩放，路径与 motion_root 来自构建器。
 没给的键照旧用转换的。覆盖的 clip 要过 check_override：曲线路径都在骨架里、循环 clip 首末帧一致、Bip001 不带位移（原地动作）。
 """
 from __future__ import annotations
@@ -47,6 +48,7 @@ KEY_INFO: Dict[str, str] = {
 
 LOOP_ROT_TOL_DEG = 2.0     # 循环 clip 首末帧：任一骨局部旋转差上限（度；模板自己的站立循环约 1.5°）
 LOOP_POS_TOL = 0.01        # 循环 clip 首末帧：Bip001 位置差上限（米）
+LOOP_SCALE_TOL = 1e-3      # 自定义骨架保留作者缩放曲线，也必须检查循环接缝
 LOOP_DRIFT = 0.10          # 循环 clip：Bip001 水平净位移上限（米）——游戏自己移动角色，clip 要原地
 LOOP_RANGE = 1.0           # 循环 clip：Bip001 离第 0 帧的水平距离上限（米）
 ONESHOT_RANGE = 3.0        # 一次性 clip（倒地、失败等）：同上
@@ -122,12 +124,14 @@ def _continuous(qs: Sequence[Sequence[float]]) -> List[List[float]]:
 
 
 def clip_from_samples(name: str, fps: float, frames: Sequence[Dict[str, Sequence[float]]]) -> animclip.Clip:
-    """逐帧的骨骼局部变换 {路径: [px,py,pz,qx,qy,qz,qw]}（Unity 局部，相对父骨）-> Clip（每根骨位置 + 旋转曲线）。"""
+    """逐帧局部变换 {路径: [位置3, 四元数4, 可选缩放3]} -> Clip；Unity 空间，相对父骨。"""
     ts = [i / fps for i in range(len(frames))]
     clip = animclip.Clip(name=name, legacy=False, sample_rate=fps, start_time=0.0, stop_time=ts[-1])
     for path in frames[0]:
         clip.curves.append(_vector_curve(path, animclip.ATTR_POSITION, ts, [f[path][:3] for f in frames]))
         clip.curves.append(_vector_curve(path, animclip.ATTR_ROTATION, ts, _continuous([f[path][3:7] for f in frames])))
+        if len(frames[0][path]) >= 10:
+            clip.curves.append(_vector_curve(path, animclip.ATTR_SCALE, ts, [f[path][7:10] for f in frames]))
     return clip
 
 
@@ -228,7 +232,7 @@ def merge(*sources: Dict[str, Tuple[animclip.Clip, str]]) -> Dict[str, Tuple[ani
 
 
 # ---------------------------------------------------------------- 处理与检查
-def prepare_override(clip: animclip.Clip, targets: Sequence[str], name: str, template_clip: Optional[animclip.Clip]
+def prepare_override(clip: animclip.Clip, targets: Sequence[str], name: str, template_clip: Optional[animclip.Clip], preserve_transforms=False
                      ) -> Tuple[animclip.Clip, dict]:
     """作者的 clip -> 与转换 clip 同规则的 clip（只搬旋转；骨骼已经是我们的比例，k = 1）。循环等设置照模板的这个键。
     曲线路径不在骨架里时抛 ValueError（多半是路径前缀不对：路径要相对 Animator 节点，从 All_Root 开始）。"""
@@ -241,7 +245,13 @@ def prepare_override(clip: animclip.Clip, targets: Sequence[str], name: str, tem
                         start_time=clip.start_time, stop_time=clip.stop_time, settings=dict(clip.settings),
                         curves=list(clip.curves))
     euler = euler_to_rotation(src)
-    out, rep = hb.convert_clip(src, targets, 1.0, name)
+    if preserve_transforms:
+        out = src
+        out.name = name
+        out.curves = [c for c in src.curves if c.type_id == animclip.TYPE_TRANSFORM and c.kind in ("position", "rotation", "scale")]
+        rep = {"preserve_transforms": True, "dropped": {"非 Transform 曲线": len(src.curves) - len(out.curves)}}
+    else:
+        out, rep = hb.convert_clip(src, targets, 1.0, name)
     notes = []
     if euler:
         notes.append("%d 条欧拉曲线换成了四元数" % euler)
@@ -269,7 +279,7 @@ def check_override(body: dict, clip: animclip.Clip, loop: bool) -> Tuple[List[st
     """覆盖 clip 的检查（站位修正之前）。返回 (错误, 数值)。"""
     errs: List[str] = []
     tree, base = hb.body_tree(body, {"pos": [0, 0, 0], "rot": [0, 0, 0, 1]})
-    hip_path = base + "/" + hb.ROOT_NAME + "/" + hb.HIP_NAME
+    hip_path = base + "/" + body.get("motion_root", hb.ROOT_NAME + "/" + hb.HIP_NAME)
     n = max(2, int(round(clip.length * 30)) + 1)
     ts = [clip.start_time + clip.length * i / (n - 1) for i in range(n)]
     hips = [ _hc.world_matrices(tree, hb._sample(clip, t), base)[hip_path] for t in ts]
@@ -297,6 +307,14 @@ def check_override(body: dict, clip: animclip.Clip, loop: bool) -> Tuple[List[st
             errs.append("循环 clip 首末帧不一致：%s 的旋转差 %.1f°（上限 %.1f°），循环接缝会跳" % (where, worst, LOOP_ROT_TOL_DEG))
         if dpos > LOOP_POS_TOL:
             errs.append("循环 clip 首末帧不一致：Bip001 位置差 %.3f m（上限 %.2f m）" % (dpos, LOOP_POS_TOL))
+        if "motion_root" in body:
+            for c in clip.curves:
+                if c.kind not in ("position", "scale"):
+                    continue
+                delta = max(abs(a - b) for a, b in zip(animclip.sample_curve(c, clip.start_time), animclip.sample_curve(c, clip.stop_time)))
+                limit = LOOP_POS_TOL if c.kind == "position" else LOOP_SCALE_TOL
+                if delta > limit:
+                    errs.append("循环 clip 首末帧不一致：%s 的 %s 差 %.4g（上限 %.4g）" % (c.path, c.kind, delta, limit))
     return errs, stats
 
 

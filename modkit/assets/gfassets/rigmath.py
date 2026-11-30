@@ -54,3 +54,20 @@ def matrix_quaternion(M: Sequence[float]) -> List[float]:
     return qnorm(q)
 
 
+def decompose_trs(m):
+    """保持作者动画的位置 / 旋转 / 缩放；剪切不能伪装成缩放丢掉。"""
+    s = [math.sqrt(sum(m[r * 4 + c] ** 2 for r in range(3))) for c in range(3)]
+    if min(s) <= 1e-12:
+        raise ValueError("动画变换含零缩放")
+    from .glb import mat_det3
+    if mat_det3(m) < 0:
+        s[0] = -s[0]
+    r = list(m)
+    for i in range(3):
+        for j in range(3):
+            r[i * 4 + j] /= s[j]
+    if any(abs(sum(r[i * 4 + a] * r[i * 4 + b] for i in range(3))) > 1e-5 for a, b in ((0, 1), (0, 2), (1, 2))):
+        raise ValueError("动画含无法烘焙成单个 Transform 的剪切")
+    return {"position": [m[3], m[7], m[11]], "rotation": matrix_quaternion(r), "scale": s}
+
+

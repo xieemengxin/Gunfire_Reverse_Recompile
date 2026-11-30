@@ -8,11 +8,11 @@
 |---|---|---|
 | 0 | 语义映射、声明解析、静止偏移 / 等比缩放、解析 IK、离线骨架图 | 已实现；纯离线，无实机项目 |
 | 1 | 作者模型 / 动作自动改绑到现有模板格式 | 已实现，工具链离线验证；未进游戏 |
-| 2 | 第三人称保留作者骨架，构建期转换 29 个 clip 键并生成挂点 | 未实现 |
+| 2 | 第三人称保留作者骨架，构建期转换 29 个 clip 键并生成挂点 | 已实现，工具链离线验证；未进游戏 |
 | 3 | 第一人称拦截 ChangeHandSkin、运行时重定向与两段 IK、武器动作预览 | 未实现 |
 | 4 | 按实机证据处理大包围盒、手掌贴合、弹簧等 | 未实现，按需 |
 
-**源目录与运行时模型目录分开。** `gfmod build-model` 读取带骨架声明的源目录，生成不含源段的运行时模型目录；`@hero(model=...)` 指向生成目录，之后照常 `gfmod build`。普通 `gfmod build` 不启动 Blender / Unity，不把未转换的源声明当成已构建资源。阶段 0–1 没有新增 client.json 字段、加载器代码或游戏逻辑接口，因此没有提升加载器 / API 版本。
+**源目录与运行时模型目录分开。** `gfmod build-model` 读取带骨架声明的源目录，生成不含源段的运行时模型目录；`@hero(model=...)` 指向生成目录，之后照常 `gfmod build`。普通 `gfmod build` 不启动 Blender / Unity，不把未转换的源声明当成已构建资源。阶段 0–2 没有新增 client.json 字段、加载器代码或游戏逻辑接口，因此没有提升加载器 / API 版本。
 
 后续模式统一：`template` = 原有模板格式；`rebind` = 自动改绑后输出模板骨；`retarget` = 保留作者骨并转换模板动作（TPP 构建期、FPP 运行时）。未交付的管线不得通过静默降级冒充实现。
 
@@ -106,8 +106,8 @@ modkit/sdk/gfmod build-model <源模型目录> -o <空目录> --career <Career> 
 - 源格式：FBX、blend、glTF / GLB、VRM。Blender 以 `--factory-startup --disable-autoexec --python-exit-code 1` 运行，不保存源文件。
 - `skeleton.source` 是共用源文件；分开的手 / 身体可用 `fpp.source`、`tpp.source` 指定，仍只维护一张 map。单元格可为字符串、null 或 `{fpp: ..., tpp: ...}`；没指定某视图时走该视图的自动识别。
 - VRM 0 / 1 `humanBones`、Unity `.fbx.meta` 的 `humanDescription.human` 先于名字预设。VRM 1 拇指的 Metacarpal / Proximal / Distal 对应 thumb1 / 2 / 3。
-- 目前可用 `template`、`rebind`；`retarget` 尚未交付，明确报错。FPP `scale` 是整体缩放；`little` 的 ring / rest 将模板缺失的小指权重并到无名指 / 手掌。`ik`、`offsets`、`retarget_states`、`feet=plant` 尚不用于 rebind，写了就报错，不接受后忽略。
-- rebind 会合并额外骨，`extra_bones=anim` 不能保留，明确报错；保留额外骨与作者骨架属于后续 retarget 阶段。
+- 目前 FPP 可用 `template`、`rebind`，TPP 另支持 `retarget`（见第 7 节）；FPP `retarget` 尚未交付，明确报错。FPP `scale` 是整体缩放；`little` 的 ring / rest 将模板缺失的小指权重并到无名指 / 手掌。`ik`、`offsets`、`retarget_states`、`feet=plant` 不用于 rebind，写了就报错，不接受后忽略。
+- rebind 会合并额外骨，`extra_bones=anim` 不能保留，明确报错；保留额外骨与作者骨架请用 TPP retarget。
 
 ### 6.1 模型、动作与材质描述
 
@@ -138,3 +138,41 @@ python3 modkit/assets/tests/run_skeleton_pipeline.py --out <空目录>
 只用仓库自有网格，随机化骨名并扩展至 FPP 132 / TPP 389 骨，经过真实 Blender / Unity 2018.4 输出 68 / 61 骨格式；检查两材质子网格、自带 shader 单次注册、TPP 身高、骨表不含未用骨，最后真实 `gfmod build`。生成英雄仍用自己的 SID / Career / Shape，不顶替原版 ID。
 
 这是平台夹具验收，不是用户目标模型的接入效果；测试图、原始素材图和实机图必须标明来源。阶段 1 尚未进游戏，实机判据仍见第 5 节。
+
+
+## 7. 阶段 2：第三人称完整作者骨架
+
+源声明仍用一张骨骼映射，只把第三人称模式换成：
+
+```json
+"tpp": {"mode": "retarget", "template": "110", "sockets": "auto", "feet": "none"}
+```
+
+- `bodyretarget.py` 负责纯数学转换，仍经 `gfmod build-model` 编排；Unity 身体构建器只读转换结果。第三人称没有新增加载器补丁、client.json 字段或接口，不提升加载器 / API 版本。
+- 保留作者全部骨节点、父子关系、静止变换、网格、子网格和权重，不合并扭转骨 / 衣服骨。作者节点加统一 `gfmod:` 命名空间，避免与游戏按名查找的挂点抢名字。renderer 的骨索引只含实际有权重的骨，未用节点仍在骨架中。
+- 110 的 29 个动作键以 30 fps 采样，映射骨的世界旋转经过语义双轴静止校准后换回作者局部轴；骨盆轨迹按骨盆到脚趾的高度比缩放。额外骨在借用动作中不写曲线，保持作者静止局部姿态并跟随父骨。
+- 作者 Action 名为键或 `角色.键` 时照旧覆盖。完整作者 Transform 位置 / 旋转 / 缩放（包括额外骨）保留；零缩放和无法用单个 Transform 表示的剪切报错。覆盖动作仍检查路径、原地位移和循环首尾；自定义骨架的所有位置 / 缩放曲线也查循环接缝。
+- 借用的原版 110 部分循环本身有 24–30° 首末帧差，构建器在最后 0.1 秒平滑闭合，再做 IK；**不替作者的覆盖动作自动抹掉接缝检查**。
+- `feet=plant` 启用双腿两段 IK，脚踝目标为缩放后的模板轨迹，加上随骨盆旋转的作者 / 模板静止腿形差，不拉伸骨长。静止差不能固定在世界坐标里，否则转身时腿会被撑开；专项测试检查全身偏航前后的解算等变性。比例不同的骨架不保证每帧可达：超出时取最近可达点；报告逐 clip 的 `ik_samples`、`ik_unreachable`、`ik_max_error`（实际解算脚踝与目标的距离，米）。它是减少滑步的可选项，不是“脚必定钉地”的保证；`feet=none` 不做腿 IK。
+
+### 7.1 挂点与包检查
+
+唯一挂点表在 `skeleton_spec.json.tpp`。构建期生成 `All_Root` 父节点、`Bip001`、Prop1 / Prop2、Head、Spine / Spine1 / Pelvis、Footsteps 以及双侧 Foot / Toe0 空节点；后三组供既有站位核对复用。`TeamIcon` 由 Unity 构建器放在预制体根下，`AnimCtrl.Center` 显式引用胸部挂点。
+
+武器挂点位置取模板 Prop 相对手腕的偏移，按掌长比缩放；没有中指根时保留模板偏移并在源映射报告中可见，不以臂长代替掌长。挂点世界旋转匹配模板，以免作者的骨轴让枪歪转。骨架名不是英雄 / 武器 SID，不涉及顶替原版 ID。
+
+包内附只供离线检查的 `gfmod_skeleton_contract` TextAsset：作者节点和静止变换、挂点的父骨 / 校准变换、胸部引用。`herocheck_body` 独立核对既有游戏结构和这份构建契约，能抓到作者骨丢失、层级变更、静止变换变更、挂点缺失 / 错父级 / 错轴、骨上的 CapsuleCollider、Center 空引用或错误引用。旧格式没有契约时仍按游戏真实要求检查；Center 名字任意，但引用不能空。
+
+身高来自作者网格，供 TeamIcon / 根碰撞器 / 构建期 renderer 包围盒使用；运行时裁剪掉的包围盒 API 不调用。五种角色的站位继续复用 `herobody.write_clips`，不另写一套。材质照旧由 PBR / ModMaterials 处理。
+
+### 7.2 离线预览与验收
+
+```bash
+python3 modkit/assets/tests/run_skeleton_pipeline.py --out <空目录> --tpp-mode retarget --feet plant
+PYTHONPATH=modkit/assets python3 -m gfassets.posepreview <包> <前缀> -o <联系表.png> --title "repository fixture / offline only"
+PYTHONPATH=modkit/assets python3 -m gfassets.posepreview <包> <前缀> -o <持枪联系表.png> --weapon 1202 --title "repository fixture / offline only"
+```
+
+端到端用仓库自有 389 骨夹具，真实 Blender → Unity → herocheck → 普通 gfmod build，骨数保持 389，同时回归 FPP rebind。`posepreview` 从**实际包**解码 clip、bindpose、骨索引、材质，CPU FK / 蒙皮，无需 GPU；持枪预览按 TPP 第一个子节点规则挂到 Prop1，保留武器预制体变换。光照是 matpreview 的近似模型，不含游戏阴影、描边、法线贴图，不能当实机图。
+
+**未实机验证**。本阶段没有新运行时诊断行，实机须看既有 `GFDIAG hero-scratch res-hit-*`、`GFDIAG mat owner=hero:<号> role=... missing=0`，没有挂点 / Center 空引用、PATCHFAIL、res-miss；用户检查五种展示站位、队友站跑 / 倒地爬行 / 救援、主副武器 / 双持挂载、标记与观战。离线契约通过不能代替这些画面验收。第一人称保留作者骨架仍待阶段 3。

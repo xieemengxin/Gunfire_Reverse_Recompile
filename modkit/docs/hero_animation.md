@@ -318,6 +318,6 @@ python3 -m gfassets.herobody clips --body <spec>/body.json -o <spec>/clips --ani
   - 外部动作不做数值抽查，只做通用检查。
 - 身体：
   - 只能覆盖现有的 29 个键，不能加新状态、新层（开火后坐、换弹、跳跃、近战攻击层都没有）；
-  - 骨骼缩放、骨长变化会被丢掉；
+  - 模板 / rebind 管线只保留旋转和允许的根位移，骨骼缩放、骨长变化会被丢掉；`gfmod build-model` 的 TPP retarget 则保留作者动作的全部 Transform TRS（包括额外骨），仍检查循环接缝，见 [custom_skeleton.md](custom_skeleton.md) §7；
   - clip 事件不保留；
-  - 身体网格的外部来源走 Y Bot 改绑那条路（`bl_ybot_rebind.py`），不在本文范围。
+  - 身体网格的外部来源可用通用 `gfmod build-model`（rebind 或 TPP retarget）；旧 Y Bot 改绑脚本仍见对应示例说明。

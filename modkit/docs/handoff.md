@@ -53,10 +53,11 @@
   - 开火时段收缩、恢复时闪一下、空仓时闪红；
   - 超宽屏下会整体按比例缩小（3440×1440 约缩到 0.87）。
   - 验证前要用户执行 `deploy.sh --loader modkit/examples/example_brawler`（会带上用户本地的模型）。
-- **完全自定义骨骼**：调研见 `modkit/docs/research/custom_skeleton.md`；已做**阶段 0 基础库、阶段 1 构建期自动改绑**，状态与入口见 `modkit/docs/custom_skeleton.md`。尚未做阶段 2 保留作者 TPP 骨架和阶段 3 FPP 运行时，不能声称整个目标已完成。
+- **完全自定义骨骼**：调研见 `modkit/docs/research/custom_skeleton.md`；已做**阶段 0 基础库、阶段 1 构建期自动改绑、阶段 2 TPP 保留作者骨架**，状态与入口见 `modkit/docs/custom_skeleton.md`。尚未做阶段 3 FPP 运行时，不能声称整个目标已完成。
   - 新增唯一规格 `skeleton_spec.json`、SDK 源声明解析、`gfassets.skelmap`（七类预设 / 自动识别 / 显式与原生映射 / 链条与歧义检查）、`retarget`（双轴静止偏移 / 两段 IK）；四元数纯运算从 herobody 抽到 rigmath 共用。
   - `gfmod build-model` 输出模板格式：FPP 68 骨、TPP 61 节点且保留作者段长；支持原生人形映射、分视图 map、缩放烘焙、多材质、自带 shader。普通 `gfmod build` 只接生成目录；无 client.json / 加载器接口新增，无版本提升。
   - 阶段 1 端到端 `assets/tests/run_skeleton_pipeline.py` 用自有网格随机骨名、132 / 389 骨，真实 Blender / Unity 打包后普通 gfmod build；只离线，没启停游戏。测试图不能代表用户目标模型或实机效果。
+  - 阶段 2 `tpp.mode=retarget` 由 bodyretarget 构建期转换 29 个键，保留 389 骨和额外骨，生成挂点 / 包内离线契约；实际 Blender / Unity / gfmod build 通过。可选腿 IK 有不可达帧，残差按 clip 如实报告；不能说完全贴地。CPU posepreview 从实际包蒙皮并支持挂原版 TPP 武器。没有新增第三人称加载器代码，未进游戏。
   - 实际 101 骨架快照冒烟发现末端 Nub 的负缩放（如 Toe0Nub / Finger0Nub），已保留完整 TRS 并报告待烘焙项，不把合法模板误判成坏输入。
   - 阶段 0 干净副本完整验收：runtime 1976、SDK 1218、assets 200、maps 88 通过，无跳过；全部示例构建、41 / 15 个 pyc 编译、loader 构建和 loader.tests 通过。maps 的 cooking / 烘焙工具在测试机 `G:\gfmod_build` 下运行；没有启动游戏。
   - **结论**：可以做到任意骨架。
@@ -74,7 +75,7 @@
     - 3 第一人称运行时重定向：10–15 人日
     - 4 打磨：3–6 人日
   - 需要实机确认的事项见第 11 节。
-  - 顺带发现：`hero_from_scratch.md` 第 9 节"握持表按字符串键查"不准确（主武器按 `HeroWeaponConfig[武器 SID]` 匹配）；`AnimCtrl.Center` 为空会每帧空引用，`herocheck_body` 应该报错。
+  - 主武器握持说明已改正为按 `HeroWeaponConfig[武器 SID]` 匹配；`herocheck_body` 已要求 `AnimCtrl.Center` 非空且在预制体内（名字不是游戏限制），新 retarget 包另核对胸部挂点引用。
 - **试玩包**：`modkit/dev/build/release/` 里是 `0cec960ba` 版本，有满屏色块 bug。打光与字体都已实机确认，可以重打（pips 准星已合入，实机看过后再打）。打包规则：
   - 不含开发控制台；
   - 不含古寺（素材授权不明）；
