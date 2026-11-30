@@ -37,7 +37,17 @@ def main(argv=None) -> int:
     ph.add_argument("--index", default=paths.INDEX_PATH)
     ph.add_argument("--cache", default=paths.CACHE_DIR, help="本地缓存目录（整包拷贝到这里再处理）")
 
+    pu = sub.add_parser("ui-sprites", help="导出游戏界面精灵清单（mod 自定义界面的 game:<名字> 依据），可选导出预览图")
+    pu.add_argument("-o", "--output", default=None, help="清单文件（默认 modkit/sdk/gfmod_sdk/data/game_sprites.json）")
+    pu.add_argument("--preview", default=None, help="同时把每张精灵导出成 PNG + index.html 预览页到这个目录（不入库）")
+    pu.add_argument("--index", default=paths.INDEX_PATH)
+    pu.add_argument("--cache", default=paths.CACHE_DIR, help="本地缓存目录（整包拷贝到这里再处理）")
+
     a = ap.parse_args(argv)
+    if a.cmd == "ui-sprites":
+        from . import uisprites
+
+        return uisprites.main(a.output or uisprites.DEFAULT_OUT, a.preview, a.index, a.cache)
     if a.cmd == "index":
         from . import index
 
