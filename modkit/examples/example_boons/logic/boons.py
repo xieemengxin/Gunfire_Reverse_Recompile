@@ -237,11 +237,11 @@ def refresh_hud(hero):
 @ui.screen(id="pick", esc_close=False)
 class Pick:
     defaults = {"title": {"SimpleCN": "秘纹抉择", "English": "Sigil Choice"}}
-    layout = ui.window(title="{title}", size=[1320, 780], close_button=False, children=[
+    layout = ui.window(title="{title}", size=[1320, 740], close_button=False, children=[
         ui.text(text="{subtitle}", anchor="top", size=[0, 40], font_size=26, color="dim", align="center"),
-        ui.row(id="cards", anchor="center", pos=[0, 6], size=[0, 520], spacing=40, justify="center", children=[
+        ui.row(id="cards", anchor="center", pos=[0, 6], size=[0, 480], spacing=40, justify="center", children=[
             ui.repeat(items="cards", template=ui.card(title="{name}", desc="{desc}", icon="{icon}", badge="{badge}", color="{color}",
-                                                      size=[360, 500], on_click="choose")),
+                                                      size=[360, 460], on_click="choose")),
         ]),
         ui.button(id="reroll", text="{reroll_text}", enabled="{can_reroll}", on_click="reroll", anchor="bottom", size=[300, 64]),
     ])

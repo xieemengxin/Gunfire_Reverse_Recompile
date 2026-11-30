@@ -8,7 +8,7 @@
 | `loader/` | BepInEx 插件：发现 mod、算指纹、往客户端表加行、把引导代码送进逻辑层 |
 | `runtime/` | 游戏解释器里运行的 Python 包 `gfmod`：模块查找器、注册表、写表、每局钩子、联机握手 |
 | `sdk/` | 打包工具 `gfmod new / build / install / export` |
-| `examples/` | 示例 mod（`example_patch` 改原版武器、`example_stage` 怪物与关卡、`example_brawler` 从零的英雄与 `@skill`、`example_ricochet` 从零的武器技能与武器、`example_ember` 被动与状态、`example_brute` 全新种类的怪物与怪物 AI） |
+| `examples/` | 示例 mod（`example_patch` 改原版武器、`example_stage` 怪物与关卡、`example_brawler` 从零的英雄与 `@skill`、`example_ricochet` 从零的武器技能与武器、`example_ember` 被动与状态、`example_brute` 全新种类的怪物与怪物 AI、`example_boons` 自定义界面（三选一强化）） |
 | `probe/` | 一次性探针插件（确认游戏侧事实用） |
 | `dev/` | 远程部署/启动脚本 `win.sh`、demo 打包、BepInEx 补丁 |
 | `docs/` | 武器表清单、demo 测试说明 |
@@ -265,6 +265,30 @@ class Pugilist:
   `@on(..., cooldown=4, cooldown_group="g")` 同组处理器共用内置冷却。数值单位：属性的 `add` 是内部单位（生命 / 护盾 / 护甲 = 面板 ×100），效果函数是面板数。
 - 示例 `modkit/examples/example_ember`（三个被动用 `gfmod.grant` 授予所有英雄）；事件词表、两层登记点与依据、单位、生命周期、实机日志判据见 `modkit/docs/passive_and_state.md`。
   自检：`modkit/skills/gfmod-effects/scripts/` 的 `check_effects.py`、`grant_passive.py`、`add_state.py`。
+
+## mod 自定义界面（`gfmod.ui`）
+
+```python
+from gfmod import ui
+
+@ui.screen(id="pick", esc_close=False)
+class Pick:
+    layout = ui.window(title="选择", size=[1200, 700], children=[
+        ui.row(size=[0, 480], spacing=30, justify="center", children=[
+            ui.repeat(items="cards", template=ui.card(title="{name}", desc="{desc}", icon="{icon}", color="{color}", on_click="choose"))]),
+    ])
+
+    def choose(cls, ev):
+        ev.close()                                      # ev.item：被点的那一项；ev.player：发事件的玩家
+
+ui.open(hero, Pick, {"cards": [...]})                   # 只给这名玩家开；ui.update / ui.close
+```
+
+- 控件：window / panel / row / column / grid / scroll / tabs / text / image / button / checkbox / toggle / radio / slider / input / dropdown / progress / icon / card / countdown / repeat；
+  数据绑定 `"{键}"`、多语言文本、模态（遮罩 + 屏蔽输入）与 HUD（不拦鼠标、悬停提示）、Esc 与键盘 / 手柄导航。
+- 资源：`game:<名字>`（游戏精灵清单 `sdk/gfmod_sdk/data/game_sprites.json`，构建期核对）、`mod:<路径>.png`（随产物）。
+- 通道：界面数据经 `GS2CMonsterActionSM` 分片下发，点击经原版 C2S 包 `C2GSClientEvent`（类型 71）回到主机的逻辑层，联机下每个玩家各自操作。
+- 示例 `modkit/examples/example_boons`（三选一强化）；规范与诊断 `modkit/docs/mod_ui.md`；skill `gfmod-ui`。创意工坊的启用 / 禁用勾选框与它共用同一个控件。
 
 ## 初始武器（基础武器 `fundamental=True`）与带铭刻（`inscribable=True`）
 

@@ -85,7 +85,7 @@ ui.close(hero, Pick)
 | `progress` | `value`、`max`、`color`、`bg`、`fill_src`、`text`、`fill_dir` | 进度条 |
 | `icon` | `src`、`badge`、`badge_color`、`frame`、`color`、`on_click` | 图标 + 角标 |
 | `card` | `title`、`desc`、`icon`、`badge`、`color`（边框色，稀有度用）、`frame`、`selected`、`enabled`、`on_click` | 多选一卡片（原版 `bg_weaponitem_frame` 白框染色，悬停 `frame_selected` 角框） |
-| `countdown` | `seconds`、`format`（`{s}` 秒、`{mm}:{ss}`）、`on_end`、`font_size`、`color` | 倒计时，到 0 发 `on_end` |
+| `countdown` | `seconds`、`format`（`$s` 剩余整秒、`$mm:$ss` 分秒、`$t` 一位小数——不用花括号，花括号是数据绑定）、`on_end`、`font_size`、`color` | 倒计时，到 0 发 `on_end`（更新数据时 `seconds` 不变就不重置） |
 | `spacer` | — | 排列里占位 |
 | `repeat` | `items`、`template` | 按数据列表展开（见 §2） |
 
@@ -113,4 +113,87 @@ ui.close(hero, Pick)
 - 出错：渲染任一步抛异常 → 整个界面的根物体销毁、输入屏蔽弹出，记 `GFDIAG ui render-error screen=… <异常>`，并给逻辑层发 `__error` 事件（逻辑层把它记为已关闭）；不会留下拦截鼠标的对象。
   作者回调里的异常记 `GFDIAG ui logic-error`（带 traceback）后吞掉。
 
-（API 参考、诊断与实机判据见后文各节。）
+## 6. API 参考
+
+### `@ui.screen(id, modal=True, dim=None, esc_close=True, close_on_death=True, layer=0)`
+- `id`：小写字母 / 数字 / 下划线（≤ 32），mod 内唯一；运行时全名 `<mod id>.<id>`（`ui.open` 可写类、`"<id>"`（不重名时）或全名）。
+- `dim`：遮罩不透明度，模态缺省 0.6、HUD 0；`layer` 0–9：同时开着多个界面时的上下层（大的在上）。HUD（`modal=False`）的 `esc_close` 恒为 False。
+- 类体：`layout = ui.<控件>(…)`（必填）、`defaults = {…}`（可选，静态缺省数据，与 `ui.open` 的 data 浅合并）、事件方法 `def 名字(cls, ev)`、可选 `on_close(cls, ev)`。
+
+### 运行时（逻辑层，主机）
+| 函数 | 说明 |
+|---|---|
+| `ui.open(英雄, 界面, data=None)` | 给这名玩家打开（已开着就整体换成新数据、换新令牌）；返回令牌。data 只能含 str / 数 / bool / None / list / dict |
+| `ui.update(英雄, 界面, 增量)` | 浅合并进当前数据并下发增量；没打开返回 False |
+| `ui.close(英雄, 界面=None)` | 关一个 / 全部（不调 `on_close`——那是玩家或平台关掉时的回调） |
+| `ui.is_open(英雄, 界面)` / `ui.data_of(英雄, 界面)` | 查询（数据是逻辑层保存的那份） |
+
+`英雄` 可以是游戏对象或 `Unit`（`ctx.owner`）。事件回调参数 `ev`：`player`、`hero`、`screen`、`event`、`widget`、`index`、`item`、`value`、`data`、`why`、`update(…)`、`close()`。
+同一玩家的事件按到达顺序处理；令牌不符（界面已关 / 重开过）的事件丢弃。
+
+### client.json 的 `"ui"`（SDK 产出，加载器读）
+`{"screens": [{"id", "modal", "dim", "esc_close", "close_on_death", "layer", "layout", "defaults", "hash"}], "sprites": {"game:…": {"atlas", "name", "w", "h", "border"}}, "images": {"mod:…": {"path", "w", "h"}}}`。
+`layout` 是规范化的控件树（每个节点 `type` + 给出的参数，与 `_uispec.check_widget` 的输出一致）；`sprites` 另含平台缺省皮肤（`ui.DEFAULT_SPRITES`）。
+
+## 7. 实现
+
+| 层 | 文件 | 内容 |
+|---|---|---|
+| 规格（两份逐字相同） | `runtime/gfmod/_uispec.py` = `sdk/gfmod_sdk/uispec.py` | 控件与参数表、校验与规范化、事件 / 引用收集、布局哈希、15 位打包 |
+| SDK | `sdk/gfmod_sdk/ui.py` | `@ui.screen` 的静态求值、事件方法核对、`game:` / `mod:` 字面量核对与登记 |
+| 运行时 | `runtime/gfmod/_ui.py`、`ui.py` | 登记（`ui_screen` 声明种类，进全有或全无的一轮）、按玩家状态、分片下发、包 `cl_cnetwar.C2GSClientEvent` 与 `CWarrior.Die` |
+| 加载器 | `loader/ModUiModel.cs`（纯逻辑，`loader.tests/UiTests.cs`）、`ModUi.cs`、`ModUiWidgets.cs` | 分片收齐、绑定、布局；渲染、输入、提示、导航；精灵取用与原版风格控件（创意工坊的勾选框共用） |
+
+- 加载器收消息：`LaunchTriggerPatch`（`OCAni.SetTrigger` 前缀）里 `gfmod:ui:` 开头的转给 `ModUi.OnTrigger`；不新增补丁目标。
+- 渲染：全部界面在一个覆盖层 Canvas（`gfmod_ui`，sortingOrder 200，在创意工坊 250 之下），参考分辨率 1920×1080；节点一律锚在父节点左上角，坐标由 `UiLayout` 算好（y 向下）。
+- 游戏精灵经 `DYResourceManager.LoadSubSpriteInAtlas("<图集路径>/<名字>")` 取（先找已加载的同名精灵），mod 图片读文件 `Sprite.Create(…, border)`。
+- 发事件：`s2cnetwar.C2GSClientEvent(71, Il2CppSystem.Collections.Generic.List<int>)`。滑条在松手时发、输入框在回车时发（轮询，不挂委托）。
+- 裁剪方法：`SpriteState` 的构造函数与 `CanvasGroup.interactable` 在游戏里被裁剪（`loader.tests` 的 StrippedCheck 查出），改为取现成的 `spriteState` 改字段、HUD 只用 `blocksRaycasts`。
+
+## 8. 游戏精灵清单的生成与查看
+
+- 生成（游戏更新后）：`python3 modkit/assets/gfassets.py ui-sprites`（要先有资源索引 `gfassets.py index`）→ `modkit/sdk/gfmod_sdk/data/game_sprites.json`（入库）。
+  收录：container 在 `res/atlas/` 下的 SpriteAtlas 里打包的全部精灵（多半在依赖包里，按 PPtr 解析），跳过表情（`emoji`）与烘了文字的美术字（`arttext`）。同名精灵可能在多个图集，`game:<图集>/<名字>` 指定。
+- 预览：`gfassets.py ui-sprites --preview <目录>` 另导出每张 PNG 与 `index.html`（按图集分组，金框 = 有九宫格边距）。
+- 搜索：`modkit/skills/gfmod-ui/scripts/list_sprites.py <关键字> [--slice] [--atlas common]`。
+- 运行时诊断用的另一份清单（当前已加载的 Image，含节点路径）：创意工坊打开时写的 `workshop_sprites_<时间>.txt`（workshop_ui.md）。
+
+## 9. 离线预览
+
+`modkit/skills/gfmod-ui/scripts/preview_screen.py <产物里的 mod 目录> <界面 id> [--data 数据.json] [--sprites 预览目录] [-o 输出.html]`：
+按与加载器相同的绑定与布局规则（Python 里的同一套算法）把界面画成 1920×1080 的 HTML，浏览器打开即可看版面、文字换行与数据绑定是否正确。观感（字体、原版精灵的九宫格）以游戏里为准。
+
+## 10. 诊断
+
+客户端（`LogOutput.log`，ASCII 关键字 `GFDIAG ui`）：
+
+| 关键字 | 含义 / 判读 |
+|---|---|
+| `defs screens=[…]` | 第一次收到界面消息时，从各 mod 的 client.json 读到的界面 |
+| `open screen= token= modal=` / `close screen= why=` | 打开 / 关闭（`why`：`logic` 逻辑层关、`esc` / `button` 玩家关、`hero-ctrl` 换关、`war-end` 离开战斗、`reopen`） |
+| `send screen= event= widget= index= bytes= words=` | 点击等事件已经发出（单机 / 联机都是 C2GSClientEvent 类型 71）；逻辑层没有对应的 `GFDIAG ui event` 说明包没到 / 被丢 |
+| `layout-mismatch screen= logic= client=` | 逻辑代码与 client.json 不是同一次构建（重装 mod） |
+| `render-error screen= …` | 渲染异常（附堆栈）：整屏已销毁、输入屏蔽已弹出，并给逻辑层发了 `__error` |
+| `sprite-unknown ref=` / `image-unknown ref=` | 数据里的引用没在 client.json 登记（源码里没有这个字面量）→ 不取、不触发资源缺失 |
+| `sprite-null <图集>/<名字>` / `sprite-error` | 登记过但游戏取不到（图集包没加载成功）；会同时有原版的资源缺失日志 |
+| `buffered obj=` | 本机英雄号还没对上时到的消息（缓存 5 秒后重放） |
+| `msg-bad` / `update-stale` / `open-unknown` | 消息格式坏 / 更新的令牌对不上 / 界面不在任何 client.json |
+
+逻辑层（`runtime.log`）：`register screen= modal= hash= events=`、`open … bytes= chunks=`、`update`、`close … why=`、`close-all`、`event hero= screen= event= widget= index= value=`、
+`event-stale`（令牌不符）、`event-unknown`（布局里没有这个事件名）、`event-bad`（解不开）、`client-error`（客户端渲染出错）、`logic-error`（作者回调异常 + traceback）。
+
+## 11. 实机最可能出问题的点与判据
+
+1. **事件到不了逻辑层**：客户端有 `send`，`runtime.log` 没有 `event` → `s2cnetwar.C2GSClientEvent` 在这个版本里的打包与 `DN_C2GSClientEvent` 的读法不一致，或游戏在别处过滤了类型。先看 `event-bad`（读到了但解不开 = 值被截断，确认 2 字节读法）。
+2. **界面消息收不到**：逻辑层有 `open … chunks=`，客户端没有 `open` → `GS2CMonsterActionSM` 对英雄对象没走到 `OCAni.SetTrigger`（形态 / 资源条同一路径，正常应当可以），或 Trigger 名超长被截（看 `msg-bad`）。
+3. **开局 / 换关后 HUD 不见**：`enter_level` 时客户端还没有英雄对象 → 有 `buffered` 说明消息到了但本机英雄号未定（5 秒内会重放）；没有就是客户端丢了这个对象的消息，改成稍后再开。
+4. **原版精灵取不到 / 观感不对**：`sprite-null`；或九宫格边距不合适（换 `mode="simple"` 或别的精灵）。
+5. **模态界面关不掉 / 鼠标被锁**：看 `close why=` 与 `ModalInput`（Esc 被 `esc_close=False` 吞掉是设计如此）；任何异常路径都会 `SyncInput` 弹出屏蔽。
+6. **联机**：未实测。判据：客机点卡片时主机 `runtime.log` 有 `event hero=<客机英雄号>`，客机 `LogOutput.log` 有 `open`，主机自己不弹客机的界面。
+
+## 12. 没做的
+
+- 运行时动态构造布局（只支持构建期的静态布局 + 数据；需要变化的部分用 `repeat` / `visible` / 绑定做）。
+- 手柄的摇杆导航（只有方向键 / Tab / 手柄 A、B 键）；输入框用的是 UGUI 旧版 InputField + 游戏的 Font（中文输入取决于该字体）。
+- 打开界面时暂停战斗（不暂停；示例在清房间后弹出）。
+- 图集（mod 自带图集）：mod 图片一张一个 PNG。

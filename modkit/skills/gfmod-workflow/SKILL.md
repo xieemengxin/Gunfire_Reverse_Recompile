@@ -90,6 +90,7 @@ gfmod run modkit/skills/gfmod-monster/scripts/spawn_monster.py -- 40101 count=3 
 | 被动 `@passive`、状态 `@state`、`gfmod.fx` 效果函数 | `gfmod-effects` |
 | 怪物（全新种类）、怪物技能与 AI | `gfmod-monster` |
 | 关卡、地图、幕 | `gfmod-level` |
+| mod 自己的界面（多选一、商店、HUD …） | `gfmod-ui` |
 | 日志关键字、故障排查、截图诊断 | `gfmod-debug` |
 | 改平台本身（加载器 / 运行时 / SDK） | `gfmod-platform-dev` |
 
