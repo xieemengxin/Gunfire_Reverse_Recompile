@@ -25,6 +25,9 @@ static class Bootstrap
         {
             ["runtime_dir"] = Path.Combine(Plugin.PluginDir, "runtime"),
             ["fingerprint"] = Plugin.Scan.Fingerprint,
+            // 联机握手标记（runtime/gfmod/_netcheck.py）带上平台：两端加载器 / 运行时不同时能说清"对方的 GFMod 加载器是 x，本机是 y"
+            ["loader_version"] = Plugin.Scan.Platform?.Loader ?? LoaderCompat.Version,
+            ["runtime_hash"] = Plugin.Scan.Platform?.Runtime ?? "",
             ["report_path"] = ReportPath,
             ["mods"] = Plugin.Scan.Mods.Select(m => new Dictionary<string, object>
             {

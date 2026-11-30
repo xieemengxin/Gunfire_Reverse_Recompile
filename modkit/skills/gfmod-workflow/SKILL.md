@@ -36,9 +36,11 @@ gfmod install /tmp/out/mymod "<游戏目录>"   # 复制到 <游戏目录>/BepIn
 ```
 
 `mod.json` 字段（`id` 必须匹配 `^[a-z][a-z0-9_]*$`）：`id`、`name`、`version`、`author`、`description`、`homepage`（http(s)://）、`preview`（缺省 `preview.png`）、`requires`（依赖的 mod id）、`load_after` / `load_before`（只影响加载顺序，目标未安装时忽略）、`conflicts`（同时启用时整套不启用）、
-`csharp`（可选：mod 自带的 C# 插件 `{"assemblies": [...], "nodes": [...], "min_loader": "0.2.0"}`，程序集放 `csharp/`，见 `gfmod-csharp`）、
-`language_fallback`（可选：本 mod 文本的通用回退语言列表，缺省 `["English", "SimpleCN"]`）。
-详见 [workshop_ui.md「mod.json 元数据」](../../docs/workshop_ui.md)。分发的是构建产物；联机按产物文件内容算指纹，双方的包必须一致（`optional` 资源包除外）。
+`csharp`（可选：mod 自带的 C# 插件 `{"assemblies": [...], "nodes": [...]}`，程序集放 `csharp/`，见 `gfmod-csharp`）、
+`language_fallback`（可选：本 mod 文本的通用回退语言列表，缺省 `["English", "SimpleCN"]`）、
+`min_loader`（可选，一般不写：`gfmod build` 按 mod 实际用到的功能查功能表 `sdk/gfmod_sdk/data/loader_features.json` 推算需要的最低加载器，写进产物 `mod.json` 顶层，构建末行打印"需要加载器: ≥ x.y"；写得更高用写的，写低了构建失败并列出是哪些功能要求的）。
+加载器低于 `min_loader` 时这个 mod 显示"需要加载器 ≥ x.y"、只剔出它与依赖它的 mod。详见 [workshop_ui.md「mod.json 元数据」](../../docs/workshop_ui.md)、[workshop_api.md「版本与兼容」](../../docs/workshop_api.md)。
+分发的是构建产物；联机按产物文件内容 + 双方的加载器版本与运行时哈希算指纹，双方的包与 GFMod 版本都必须一致（`optional` 资源包除外；平台不同时提示"对方的 GFMod 加载器是 x，本机是 y"）。
 
 选号：先看 [reference/ids.md](reference/ids.md)（号段总表），再用 `scripts/list_ids.py` 查占用、找空号。
 

@@ -33,7 +33,7 @@ mod 除了 Python 逻辑与资源，还可以带 C# 插件程序集（`BepInEx/m
 
 ## 2. 接口（`GFMod.Api`）
 
-单独的小程序集，只有接口与特性（`modkit/api/GFModApi.cs`），版本 `ApiInfo.Version`；只做向后兼容的新增。插件编译时引用它（`Private=false`，不随 mod 携带——加载器拒绝与平台同名的程序集）。
+单独的小程序集，只有接口与特性（`modkit/api/GFModApi.cs`），版本 `ApiInfo.Version`（= 程序集版本，来源 `sdk/gfmod_sdk/data/loader_features.json` 的 `api_version`，当前 1.1；`static readonly`，插件里读到的是运行时实际加载的那一份，不会被内联成编译时的值）；只做向后兼容的新增，**新增成员必须递增 `api_version` 与 `loader_version` 并登记进功能表**（`gfmod-platform-dev`「版本与功能表」）。插件编译时引用它（`Private=false`，不随 mod 携带——加载器拒绝与平台同名的程序集）。
 
 ```csharp
 [GFModPlugin("example_csharp", "orbit", "0.1.0")]        // 必须：mod id（必须是所在 mod 的 id）、插件 id、版本
@@ -47,6 +47,7 @@ public sealed class OrbitPlugin : IGFModPlugin
 | `IGFModContext` | 说明 |
 |---|---|
 | `ModId` `ModVersion` `ModDir` `PluginId` `PluginVersion` | 身份与 mod 目录 |
+| `LoaderVersion` | 运行它的 GFMod 加载器版本（如 `"0.3.0"`；接口 1.1 起）。低于 mod 的 `min_loader` 的加载器根本不加载这个 mod，插件一般不用自己判断 |
 | `Log` | `Info / Warning / Error / Debug`，带 `[<mod id>/<插件 id>]` 前缀，经加载器的日志源进 `LogOutput.log`；`Error` 同时进创意工坊该 mod 详情的"插件最近的错误" |
 | `Harmony` | 按插件隔离的实例（id `gfmod.plugin.<mod id>.<插件 id>`），卸载时 `UnpatchSelf`。插件自己 `new Harmony(id)` 的**不会**被自动撤销 |
 | `PatchAll()` / `PatchClass(type)` | 本程序集的 `[HarmonyPatch]` 类**逐类**安装：某类失败只丢掉它自己，记 `PATCHFAIL <类>: <原因>（mod … 插件 …）`（与平台同一策略），返回失败类数 |
@@ -76,7 +77,7 @@ public sealed class OrbitPlugin : IGFModPlugin
 1. **发现**（`ModScanner.ReadMod`）：读 `mod.json` 的 `csharp` 段，核对 `csharp/`（§4）。这一步不合规（`csharp/` 多文件、与平台同名、没有 `csharp` 段却有 dll…）属于扫描阶段的解析失败：
    **只剔出这个 mod 与依赖它的 mod**，其它照常加载（`GFDIAG scan skip`，工坊状态"解析失败"，见 [workshop_ui.md](workshop_ui.md)「单个 mod 出错」）。下面第 4 步（加载 / `OnLoad`）失败仍是整套回滚。
 2. **自动信任**：带 C# 插件的 mod 与其它 mod 一样缺省加载，不需要使用者确认（§6）；禁用照常在创意工坊里勾掉。
-3. **校验与排序**：与其它 mod 一起（`ModResolver`）；跨 mod 程序集同名、加载器版本低于 `min_loader` 在这里报。
+3. **校验与排序**：与其它 mod 一起（`ModResolver`）；跨 mod 程序集同名在这里报（整套不启用）。加载器版本低于 `min_loader` 在扫描阶段按 mod 查（`LoaderCompat`），只剔出这个 mod 与依赖它的（状态"需要加载器 ≥ x.y"）。
 4. **加载**（`Plugin.Load`，扫描之后、写 session / 打平台补丁之前，`CsharpHost.LoadAll`）：按依赖顺序，每个 mod：建加载上下文 → 按 `assemblies` 顺序从字节加载
    （`LoadFromStream`，不锁文件；同名 `.pdb` 在时一起载）→ 取类型（取不到 = 引用缺失，报出前三条加载异常）→ 找插件类、核对规则 → 逐个 `new` 并 `OnLoad` →
    核对 `csharp.nodes` 都已注册 → 查本程序集有没有类型已注入 il2cpp（插件直接调 `ClassInjector` 也能查到）。
@@ -102,7 +103,7 @@ public sealed class OrbitPlugin : IGFModPlugin
 
 ```
 BepInEx/mods/<id>/
-  mod.json            "csharp": {"assemblies": ["MyModPlugin.dll"], "nodes": ["orbit_shot"], "min_loader": "0.2.0"}
+  mod.json            "csharp": {"assemblies": ["MyModPlugin.dll"], "nodes": ["orbit_shot"]}      （min_loader 由 gfmod build 推算，写进顶层与 csharp 段）
   csharp/MyModPlugin.dll
   client.json  logic/*.pyc  assets/ …
 ```
@@ -113,7 +114,7 @@ BepInEx/mods/<id>/
   `mscorlib`、`netstandard`、`Newtonsoft.Json`、`Sirenix*`、`TMPro`、`DOTween` 等（`CsharpRules.Reserved`，SDK `csharp.RESERVED_*` 同值），以及本机 `BepInEx/core`、`BepInEx/interop`、加载器目录里实际有的名字。
   跨 mod 的程序集名也必须唯一（建议带 mod id 前缀）。
 - `nodes`：插件注册的自定义节点名（`^[a-z][a-z0-9_]*$`，不带 mod 前缀）；SDK 核对 `@skill` 里 `node.Custom` 用的名字都在这里，加载器核对 `OnLoad` 之后都已注册。
-- `min_loader`：缺省 `0.2.0`（支持 C# 插件的第一个加载器版本，`CsharpRules.LoaderVersion`）。
+- `min_loader`：**不用写**。`gfmod build` 按功能表推算：插件编译时引用的 `GFMod.Api` 版本（程序集引用的版本：1.0 → 0.2.0、1.1 → 0.3.0）、用到的接口成员（`Own` / `ObjectIdOf` / `OverlapObjects` / `ObjectContact` / `LoaderVersion` → 0.3.0，防止旧版本号编出的程序集用了新成员）、`node.Custom`（0.3.0）等，写进产物 `mod.json` 顶层的 `min_loader`，并把 `csharp.min_loader` 写成同一个值（0.2.0 的加载器只认这一处）。源 `mod.json` 里写了（顶层或 `csharp.min_loader`）且比推算的低就构建失败并列出原因；写得更高用写的。有 `csharp` 段的 mod 至少 0.2.0（`CsharpRules.MinCsharpLoader`）。
 - **依赖**：插件可以引用 `GFMod.Api`、BepInEx 核心、Harmony、interop 程序集（都从默认上下文解析到平台 / BepInEx 的那一份），以及它 `requires`（传递闭包）里的 mod 的插件程序集
   （按名字解析到那个 mod 已加载的那一份）；不在依赖里的 mod 的程序集看不到（加载失败，报"类型取不到"）。
 - **指纹**：指纹本来就按 mod 目录下全部文件的内容算（`ModScanner.Fingerprint`），程序集自然在内：联机双方的 dll 必须逐字节一致。
@@ -189,7 +190,7 @@ sealed class OrbitNode : ICustomNode { void Start(INodeContext n); void Update(I
 - **自动信任**（用户决定）：带 C# 插件的 mod 缺省直接加载，没有"待确认"状态与确认按钮。早期版本写进 `mods_enabled.json` 的 `csharp_trusted` 读到时忽略、不报错，保存时去掉。
   加载日志 `GFDIAG csharp load mod=… assemblies=[…]`。
 - **市场**：压缩包白名单只放行 `<id>/csharp/<文件>.dll`（不能有子目录；别处的 `.dll` 仍拒绝），`gfmod pack` 同一规则；`ModVersion` 增加 `has_csharp`（`gfmod pack` 自动填），
-  含 C# 的版本 `min_loader` 至少是 `csharp.min_loader`。市场详情里标"含 C# 插件"（有服务端审核状态时一并显示，只做显示），安装与其它 mod 一样点一次，客户端不弹额外的警告。
+  `ModVersion.min_loader` 与 `gfmod build` 写进 `mod.json` 的是同一个值（功能表推算）。市场详情里标"含 C# 插件"（有服务端审核状态时一并显示，只做显示），安装与其它 mod 一样点一次，客户端不弹额外的警告。
 - **混淆的插件不允许上传**：`gfmod pack` 对 `csharp/*.dll` 做混淆检测，命中任何一条规则就拒绝打包（报出程序集与规则）；`gfmod build` 只警告（本地开发照常能用）；
   `gfmod csharp-check --obfuscation <dll>` 单独检查。规则是一份数据 `sdk/gfmod_sdk/data/csharp_obfuscation_rules.json`（检测代码 `obfuscation.py` + 纯标准库的元数据读取 `dotnet_meta.py`），
   市场服务端审核复用同一份，另做杀毒扫描（`workshop_api.md`「C# 插件的审核」）。规则：混淆器标记（ConfusedBy / Dotfuscator / SmartAssembly / Babel / Eazfuscator / Crypto Obfuscator / Agile.NET …）、

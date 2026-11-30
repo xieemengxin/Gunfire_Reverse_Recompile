@@ -8,13 +8,14 @@
 |---|---|
 | `[GFModPlugin(modId, pluginId, version)]` | 必须；`modId` = 所在 mod 的 id |
 | `IGFModPlugin` | `OnLoad(IGFModContext ctx)`、`OnUnload()` |
-| `ApiInfo.Version` | 接口版本（`"1.0"`） |
+| `ApiInfo.Version` | 接口版本（当前 `"1.1"`；`static readonly`，读的是运行时实际加载的 `GFMod.Api`） |
 
 ## `IGFModContext`
 
 | 成员 | 卸载时 |
 |---|---|
 | `ModId / ModVersion / ModDir / PluginId / PluginVersion / GameReady` | — |
+| `LoaderVersion`（加载器版本，如 `"0.3.0"`；接口 1.1 起） | — |
 | `Log`（`IModLog`：`Info / Warning / Error(msg[, ex]) / Debug`） | — |
 | `Harmony`（id `gfmod.plugin.<mod>.<插件>`）、`PatchAll()`、`PatchClass(Type)` | `UnpatchSelf` |
 | `Config`（BepInEx `ConfigFile`，`BepInEx/config/gfmod.<mod>.<插件>.cfg`） | 保存 |

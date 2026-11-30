@@ -73,7 +73,9 @@ def test_build_copies_assemblies_and_writes_contract(tmp_path):
     out = tmp_path / "out" / "cs_demo"
     assert (out / "csharp" / (name + ".dll")).read_bytes() == (src / "csharp" / (name + ".dll")).read_bytes()
     meta = json.loads((out / "mod.json").read_text(encoding="utf-8"))
-    assert meta["csharp"] == {"assemblies": [name + ".dll"], "nodes": ["orbit"], "min_loader": csharp.MIN_LOADER}
+    # node.Custom 需要 0.3.0 的加载器（功能表）：顶层 min_loader 与旧写法 csharp.min_loader 同值（0.2.0 的加载器只认后者）
+    assert meta["min_loader"] == "0.3.0" and meta["gfmod"] == 1
+    assert meta["csharp"] == {"assemblies": [name + ".dll"], "nodes": ["orbit"], "min_loader": "0.3.0"}
     node = json.loads((out / "client.json").read_text(encoding="utf-8"))["skills"][0]["nodes"][0]
     assert node["kind"] == "Custom" and node["params"]["custom"] == "cs_demo:orbit" and node["args"] == {"turns": 2, "speed": 14.0}
     assert node["params"]["max_hits"] == 4 and node["params"]["time"] == 2.0 and node["params"]["per_victim"] == 1
@@ -150,7 +152,7 @@ def test_pack_allows_only_csharp_dlls(tmp_path):
     zpath, v = market.pack(str(built), str(tmp_path / "market"))
     with zipfile.ZipFile(zpath) as z:
         assert "cs_demo/csharp/%s.dll" % name in z.namelist()
-    assert v["has_csharp"] is True and v["min_loader"] == csharp.MIN_LOADER
+    assert v["has_csharp"] is True and v["min_loader"] == "0.3.0"          # 与 gfmod build 写进 mod.json 的同一个值
     (built / "assets").mkdir()
     (built / "assets" / "x.dll").write_bytes(b"MZ")
     with pytest.raises(BuildError, match="x.dll"):
@@ -162,7 +164,7 @@ def test_new_csharp_template(tmp_path):
     target = tmp_path / "mymod"
     assert cli.main(["new", "my_mod", "--dir", str(target), "--csharp"]) == 0
     meta = json.loads((target / "mod.json").read_text(encoding="utf-8"))
-    assert meta["csharp"] == {"assemblies": ["MyModPlugin.dll"], "nodes": ["strike"], "min_loader": csharp.MIN_LOADER}
+    assert meta["csharp"] == {"assemblies": ["MyModPlugin.dll"], "nodes": ["strike"]}       # min_loader 由 gfmod build 推算，模板不写
     proj = (target / "plugin" / "MyModPlugin.csproj").read_text(encoding="utf-8")
     assert "<OutputPath>../csharp/</OutputPath>" in proj and 'Private="false"' in proj and "--" not in proj.split("<!--", 1)[1].split("-->", 1)[0]
     cs = (target / "plugin" / "Plugin.cs").read_text(encoding="utf-8")

@@ -141,6 +141,7 @@ def cmd_build(args):
         print("关卡 id: %s" % ", ".join(str(s) for s in levels))
     if game_maps:
         print("地图号: %s" % ", ".join(str(s) for s in game_maps))
+    print("需要加载器: ≥ %s（功能表推算，写进产物 mod.json 的 min_loader）" % meta.get("min_loader"))
     if getattr(args, "preview_materials", False):
         try:
             for f in preview_materials(os.path.join(out, meta["id"]), client, os.path.join(out, "preview", meta["id"])):

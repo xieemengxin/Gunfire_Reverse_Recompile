@@ -1,5 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <!-- 版本号的唯一来源（sdk/gfmod_sdk/data/loader_features.json）：生成 LoaderVersionInfo -->
+  <Import Project="GFModVersion.props" />
   <PropertyGroup>
+    <GFModGenerateVersion>true</GFModGenerateVersion>
+    <Version>$(GFModLoaderVersion)</Version>
     <TargetFramework>net6.0</TargetFramework>
     <AssemblyName>GFMod.Loader</AssemblyName>
     <RootNamespace>GFMod.Loader</RootNamespace>

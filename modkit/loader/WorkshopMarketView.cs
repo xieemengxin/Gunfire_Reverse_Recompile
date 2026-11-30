@@ -201,11 +201,12 @@ static class WorkshopMarketView
         messageColor = WorkshopView.Dim;
         Redraw();
         var (q, t, s, p) = (query, tag, Sorts[sortIdx], page);
+        var gv = Workshop.GameVersion();          // 主线程取（Unity 接口），后台请求只用字符串
         Task.Run(async () =>
         {
             try
             {
-                var r = await c.ListAsync(q, t, s, p, PageSize, null, Workshop.LoaderVersion);
+                var r = await c.ListAsync(q, t, s, p, PageSize, string.IsNullOrEmpty(gv) ? null : gv, Workshop.LoaderVersion);
                 Workshop.PostMain(() =>
                 {
                     if (seq != requestSeq) return;
@@ -530,7 +531,7 @@ static class WorkshopMarketView
         {
             var item = it;
             var selected = item.Id == selectedId;
-            var ev = MarketLogic.Evaluate(item.Id, item.Latest, installed, Workshop.LoaderVersion);
+            var ev = MarketLogic.Evaluate(item.Id, item.Latest, installed, Workshop.LoaderVersion, Workshop.GameVersion());
             var row = WorkshopView.Slice(UiKit.NewImage(listContent, "card_" + item.Id, null, selected ? new Color(0.25f, 0.21f, 0.10f, 1f) : new Color(0.12f, 0.14f, 0.20f, 1f), new Vector2(628, RowH - 6), Vector2.zero), WorkshopView.BaseSprite());
             row.raycastTarget = true;
             var rt = row.rectTransform;
@@ -565,7 +566,7 @@ static class WorkshopMarketView
 
         var d = detail != null && detail.Summary.Id == item.Id ? detail : null;
         var latest = (d?.Summary.Latest) ?? item.Latest;
-        var ev = MarketLogic.Evaluate(item.Id, latest, installed, Workshop.LoaderVersion);
+        var ev = MarketLogic.Evaluate(item.Id, latest, installed, Workshop.LoaderVersion, Workshop.GameVersion());
         string Hex(Color c) => "#" + ColorUtility.ToHtmlStringRGB(c);
         var sb = new StringBuilder();
         sb.Append($"<size=44><color={Hex(WorkshopView.Gold)}>{WorkshopView.Esc(Pick(item.Name, item.Id))}</color></size>\n");

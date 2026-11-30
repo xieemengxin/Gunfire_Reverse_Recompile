@@ -1,5 +1,7 @@
-# 联机握手：各端在出战数据里带上 mod 指纹，主机在创建战斗前比对。
-# 不一致就不创建战斗，并通过游戏自带的提示与端间 RPC 告诉各方差在哪。
+# 联机握手：各端在出战数据里带上 mod 指纹与平台版本，主机在创建战斗前比对。
+# 指纹 = 加载器版本 + 运行时 pyc 哈希（平台前缀，loader/LoaderCompat.cs PlatformStamp）+ 实际加载的 mod 的文件内容（ModScanner.Fingerprint）。
+# 握手标记 {'fp', 'mods', 'loader', 'runtime'}：mod 相同、加载器或运行时不同的两端也不放进同一局（通道 71/72、节点数据键、消息前缀随平台版本变过）。
+# 不一致就不创建战斗，并通过游戏自带的提示与端间 RPC 告诉各方差在哪（"对方的 GFMod 加载器是 x，本机是 y"）。
 import importlib
 import traceback
 
@@ -7,32 +9,46 @@ from . import _hooks
 
 KEY = 'GFMod'
 
-g_Local = {'fp': '', 'mods': []}
+g_Local = {'fp': '', 'mods': [], 'loader': '', 'runtime': ''}
 
 
 class ModMismatch(Exception):
     pass
 
 
-def configure(fingerprint, mods):
+def configure(fingerprint, mods, loader='', runtime=''):
     g_Local['fp'] = fingerprint or ''
     g_Local['mods'] = sorted('%s@%s' % (dMod['id'], dMod['version']) for dMod in mods)
+    g_Local['loader'] = loader or ''
+    g_Local['runtime'] = runtime or ''
 
 
 def local_tag():
-    return {'fp': g_Local['fp'], 'mods': list(g_Local['mods'])}
+    return {'fp': g_Local['fp'], 'mods': list(g_Local['mods']), 'loader': g_Local['loader'], 'runtime': g_Local['runtime']}
+
+
+def _short(s):
+    return (s or '')[:12] or '-'
 
 
 def describe(tag):
     # 对方的标记与本机的差异 -> 一句话；一致返回 None
     if not isinstance(tag, dict):
         return '对方未安装 GFMod / peer has no GFMod'
-    if tag.get('fp') == g_Local['fp']:
+    sLoader = tag.get('loader') or ''
+    sRuntime = tag.get('runtime') or ''
+    if tag.get('fp') == g_Local['fp'] and sLoader == g_Local['loader'] and sRuntime == g_Local['runtime']:
         return None
+    lParts = []
+    if sLoader != g_Local['loader']:
+        lParts.append('对方的 GFMod 加载器是 %s，本机是 %s / peer GFMod loader %s, local %s' % (
+            sLoader or '旧版本（握手不带版本号）', g_Local['loader'] or '?', sLoader or 'old (no version)', g_Local['loader'] or '?'))
+    elif sRuntime != g_Local['runtime']:
+        lParts.append('对方的 GFMod 运行时是 %s，本机是 %s（加载器同为 %s，运行时文件不同）/ peer GFMod runtime %s, local %s' % (
+            _short(sRuntime), _short(g_Local['runtime']), sLoader, _short(sRuntime), _short(g_Local['runtime'])))
     lTheirs = list(tag.get('mods') or [])
     lMissing = [s for s in g_Local['mods'] if s not in lTheirs]
     lExtra = [s for s in lTheirs if s not in g_Local['mods']]
-    lParts = []
     if lMissing:
         lParts.append('对方缺少 / peer lacks: ' + ', '.join(lMissing))
     if lExtra:

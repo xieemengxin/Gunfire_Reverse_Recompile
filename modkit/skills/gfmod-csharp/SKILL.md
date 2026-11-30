@@ -30,7 +30,7 @@ gfmod csharp-check --obfuscation mymod/csharp/MymodPlugin.dll   # 混淆检测�
 gfmod build mymod -o /tmp/out && gfmod install /tmp/out/mymod "<游戏目录>"
 ```
 
-`mod.json`：`"csharp": {"assemblies": ["MymodPlugin.dll"], "nodes": ["strike"], "min_loader": "0.2.0"}`。
+`mod.json`：`"csharp": {"assemblies": ["MymodPlugin.dll"], "nodes": ["strike"]}`。`min_loader` 不用写：`gfmod build` 按插件引用的 `GFMod.Api` 版本与用到的接口、`node.Custom` 等推算（功能表），写进产物 `mod.json` 顶层与 `csharp` 段；写了比推算的低会构建失败。
 带 C# 插件的 mod **自动信任**、缺省直接加载（不需要确认）；创意工坊列表里标 `[C#]`，详情里有程序集、节点与插件最近的错误。
 **不要混淆插件**：`gfmod pack` 对 `csharp/*.dll` 做混淆检测（规则 `modkit/sdk/gfmod_sdk/data/csharp_obfuscation_rules.json`，市场服务端审核同一份，另加杀毒扫描），命中即拒绝打包。
 

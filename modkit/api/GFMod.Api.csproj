@@ -1,5 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- mod 的 C# 插件编译时引用的公共接口（docs/csharp_plugins.md）。随加载器分发（out/plugins/GFMod.Loader/GFMod.Api.dll），版本号见 ApiInfo.Version。 -->
+  <!-- mod 的 C# 插件编译时引用的公共接口（docs/csharp_plugins.md）。随加载器分发（out/plugins/GFMod.Loader/GFMod.Api.dll）。
+       版本 = sdk/gfmod_sdk/data/loader_features.json 的 api_version（GFModVersion.props 读），运行时 ApiInfo.Version 读程序集版本；插件引用的版本决定它需要的最低加载器（SDK 功能表的 api 段）。 -->
+  <Import Project="../loader/GFModVersion.props" />
   <PropertyGroup>
     <TargetFramework>net6.0</TargetFramework>
     <AssemblyName>GFMod.Api</AssemblyName>
@@ -9,7 +11,7 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>CS1591</NoWarn>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
-    <Version>1.0.0</Version>
+    <Version>$(GFModApiVersion)</Version>
     <Core>../dev/dist/BepInEx-Unity.IL2CPP-win-x64/BepInEx/core</Core>
     <Interop>../dev/interop</Interop>
   </PropertyGroup>

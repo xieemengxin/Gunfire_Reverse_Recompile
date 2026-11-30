@@ -63,8 +63,8 @@ SDK：`gfmod pack` / `gfmod market-index` / `gfmod market-serve`（`sdk/gfmod_sd
 | `download` | string | zip 的 URL（可相对） |
 | `size` | integer | zip 字节数；客户端用它做进度条与大小核对 |
 | `sha256` | string | zip 的 sha256（小写十六进制，64 位）。**缺失或长度不对 = 客户端拒绝安装** |
-| `min_loader` | string | 需要的最低加载器版本；缺省不限 |
-| `game_versions` | string[] | 适用的游戏版本；空 = 不限 |
+| `min_loader` | string | 需要的最低加载器版本；缺省不限。`gfmod pack` 取产物 `mod.json` 顶层的 `min_loader`（`gfmod build` 按功能表推算，见下「版本与兼容」），与已安装 mod 的检查同一个判断（`LoaderCompat.Check`） |
+| `game_versions` | string[] | 适用的游戏版本；空 = 不限。客户端拿本机的 `UnityEngine.Application.version` 比（列表请求也带上 `game` 参数）；取不到就不比较 |
 | `requires` | `[{"id", "version"?}]` | 依赖（`version` = 最低版本）；也接受纯字符串 id |
 | `conflicts` | string[] | mod.json 的 `conflicts`（`gfmod pack` 自动填）：与这些 mod 不能同时启用；下载前与已装且启用的 mod 双向比对（已装 mod 的 `conflicts` 也算）。缺省空 |
 | `declares` | `{种类: [编号]}` | 它注册的**全部编号**，**下载前**判断注册冲突用；见下 |
@@ -92,7 +92,7 @@ demo/mod.json  demo/client.json  demo/logic/*.pyc  demo/assets/...  demo/preview
 
 ## 客户端安装流程与校验
 
-1. **检查**（不联网也能做）：`min_loader`、`game_versions`、`requires`（依赖已装且版本够；依赖在市场上则提示一并安装，计划里依赖在前）、**注册冲突**（见下）。
+1. **检查**（不联网也能做）：`min_loader`（`LoaderCompat.Check`，与扫描已安装的 mod 同一个判断）、`game_versions`（本机游戏版本）、`requires`（依赖已装且版本够；依赖在市场上则提示一并安装，计划里依赖在前）、**注册冲突**（见下）。
 2. **下载**到 `BepInEx/gfmod/tmp/<随机>/pack.zip`：进度条、可取消、超时 20 秒（连接 / 响应头）、大小上限（`size` 与 256 MB 取小）。
 3. **校验**：文件大小 = `size`；sha256 = `sha256`。
 4. **条目检查**（`ZipSafety.Check`）：拒绝绝对路径 / 盘符 / `..` / 空段 / 非法字符 / 符号链接条目 / 大小写不同的重复路径 / 禁用扩展名 / 根目录不符；限制条目数与总大小。
@@ -110,6 +110,21 @@ demo/mod.json  demo/client.json  demo/logic/*.pyc  demo/assets/...  demo/preview
 * `heroes` 的 SID 必须在 mod 区间 500–999，`maps` 的地图号必须在 8000000–8999999，区间外按"游戏已占用 / 区间不符"报冲突；调用方还可以传入游戏已占用的编号表（种类 -> 集合），命中同样报冲突。
 * 有冲突时默认不让装，说明冲突项；允许"仍然安装但保持禁用"（装好后把它写进 `mods_enabled.json` 的禁用列表）。
 * 状态优先级：加载器版本过低 > 游戏版本不符 > 依赖缺失 > 注册冲突 > 可更新 / 已安装 / 未安装。
+
+## 版本与兼容
+
+* **版本号单一来源**：`sdk/gfmod_sdk/data/loader_features.json`（`loader_version` / `api_version` / `structure`）。加载器与 `GFMod.Api` 编译时由 `loader/GFModVersion.props` 从它生成
+  （`LoaderVersionInfo`：`[BepInPlugin]` 版本、`CsharpRules.LoaderVersion`、`Workshop.LoaderVersion`、User-Agent、`ctx.LoaderVersion`；`GFMod.Api` 的程序集版本 = `ApiInfo.Version`），别处不另写。当前：加载器 **0.3.0**、接口 **1.1**、结构版本 **1**。
+* **功能表**（同一份文件的 `features`）：某个功能从哪个加载器版本起才有——client.json 的键 / 取值、mod.json 的键、逻辑层用到的 `gfmod` 接口、C# 插件引用的 `GFMod.Api` 版本与成员。
+  `gfmod build` 按 mod **实际用到的**功能算出需要的最低版本，写进产物 `mod.json` 顶层的 `min_loader`（与结构版本 `"gfmod": 1`）；作者在源 `mod.json` 写得更高用作者的，写得比算出的低就报错并列出是哪些功能要求的。
+  带 C# 插件的 mod 同时把 `csharp.min_loader` 写成同一个值（0.2.0 的加载器只认它）。`gfmod pack` 取同一个值（`features.for_build_dir`）。
+* **加载器检查所有 mod**（`LoaderCompat.Require`，扫描阶段，先于解析 client.json）：顶层 `min_loader` 与 `csharp.min_loader` 取高（有 `csharp` 段至少 0.2.0）高于本加载器、或结构版本 `gfmod` 高于本加载器支持的 →
+  该 mod 状态"需要加载器 ≥ x.y"（`ModStatus.LoaderTooOld`，结构版本太新而不知道版本时"需要更新的加载器"），按单个 mod 出错的隔离规则只剔出它与依赖它的 mod（[workshop_ui.md](workshop_ui.md)「单个 mod 出错」），创意工坊详情里写原因。
+  版本字段格式不对（不是点分数字）是解析失败。市场的 `MarketLogic.Evaluate` / `PlanInstall` 用同一个 `LoaderCompat.Check`。
+* **联机**：指纹（`ScanResult.Fingerprint`，session.json 的 `fingerprint`）第二行是平台前缀 `platform loader=<加载器版本> runtime=<运行时哈希>`
+  （运行时哈希 = `runtime/**/*.pyc` 去掉 12 字节头后的内容 + `bootstrap.b64`，`PlatformStamp`）；session.json 另有 `loader_version` / `runtime_hash`，逻辑层握手标记是 `{"fp", "mods", "loader", "runtime"}`（`runtime/gfmod/_netcheck.py`）。
+  mod 相同、加载器或运行时不同的两端**拒绝进局**，原因写清楚："对方的 GFMod 加载器是 x，本机是 y"（旧版本的对端握手不带版本号："对方的 GFMod 加载器是 旧版本（握手不带版本号）"）/"对方的 GFMod 运行时是 …，本机是 …"。
+  市场的单个 mod 指纹（`ModVersion.fingerprint`）不带平台前缀——它是"装好后的文件内容"。`ModScanner.Protocol` 是指纹算法的版本，只在算法变时递增。
 
 ## 服务端实现者须知
 

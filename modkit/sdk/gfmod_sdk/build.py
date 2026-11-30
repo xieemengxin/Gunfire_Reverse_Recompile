@@ -13,6 +13,7 @@ from . import modmeta
 from . import materials as MAT
 from . import csharp
 from . import effects
+from . import features
 from . import shaders as SH
 from . import skillspec as S
 from . import ui as uimod
@@ -1631,6 +1632,25 @@ def _collect_models(src_dir, decls):
     return sorted(out), generated
 
 
+def _min_loader(meta, final_meta, client, sources, src_dir, cs_spec):
+    """按功能表推算这个 mod 需要的最低加载器（client.json 的键 / 取值、mod.json 的键、逻辑层用到的 gfmod 接口、C# 插件引用的 GFMod.Api 版本与成员）；
+    作者在 mod.json 写得更高用作者的，写低了报错并列出要求更高版本的功能。client.json 有没登记进功能表的字段时：
+    GFMOD_STRICT_FEATURES=1（SDK 测试）报错，否则警告并按本 SDK 对应的加载器版本算。"""
+    dlls = [os.path.join(src_dir, csharp.DIR, a) for a in cs_spec["assemblies"]] if cs_spec else []
+    api_ver, members = features.api_refs(dlls)
+    need, reasons, bad = features.required(final_meta, client, features.logic_names([full for full, _ in sources]), api_ver, members)
+    if bad:
+        msg = ("client.json 里有没登记进加载器功能表（gfmod_sdk/data/loader_features.json）的字段 / 取值——平台新增字段要递增 loader_version 并登记：\n"
+               + "\n".join("  " + b for b in bad[:20]))
+        if features.strict():
+            raise BuildError(msg)
+        _warn(msg + "\n（按本 SDK 对应的加载器 %s 计）" % features.loader_version())
+    final = features.check_declared(meta, need, reasons)
+    if features.version_key(final) > features.version_key(features.loader_version()):
+        _warn("mod.json 的 min_loader %s 高于本 SDK 对应的加载器 %s：现有的加载器都不会加载这个 mod" % (final, features.loader_version()))
+    return final
+
+
 def build(src_dir, out_dir, compile_file=None, hero_check=_default_hero_check, shader_check=_default_shader_check):
     """hero_check：英雄的资源包离线核对（缺省用 gfassets.herocheck；测试可换成桩，None 表示不核对）。
     shader_check：英雄模型注册的 mod shader 的匹配检查（缺省读包比对 gfmod_sdk.shaders 的接口；None 表示不查）。"""
@@ -1679,7 +1699,6 @@ def build(src_dir, out_dir, compile_file=None, hero_check=_default_hero_check, s
     if cs_spec:
         final_meta["csharp"] = {"assemblies": cs_spec["assemblies"], "nodes": cs_spec["nodes"], "min_loader": cs_spec["min_loader"]}
     final_meta["modules"] = modules
-    final_meta["gfmod"] = 1
     client = {
         "patches": [
             {"sid": d["sid"], "name": d["name"], "desc": d["desc"],
@@ -1733,6 +1752,11 @@ def build(src_dir, out_dir, compile_file=None, hero_check=_default_hero_check, s
     if map_products:                       # 没有地图的 mod 的 client.json 保持不变
         client["maps"] = [map_products[k]["client"] for k in sorted(map_products)]
 
+    # 需要的最低加载器（功能表 data/loader_features.json）：按实际用到的功能推算，写进产物 mod.json 顶层的 min_loader 与结构版本 gfmod
+    final_meta["min_loader"] = _min_loader(meta, final_meta, client, sources, src_dir, cs_spec)
+    final_meta["gfmod"] = features.structure()
+    if cs_spec:
+        final_meta["csharp"]["min_loader"] = final_meta["min_loader"]     # 旧加载器（0.2.0）只认 csharp.min_loader：同值，让它们也拒绝
     for note in modmeta.lang_notes(final_meta, client):     # 文本缺常用语言：只提示，不报错
         print("提示：" + note)
 

@@ -326,7 +326,7 @@ static class WorkshopView
         builtFor = (File.Exists(Path.Combine(Plugin.StateDir, "report.json")) ? "r" : "-") + (Workshop.RuntimeError(out _) ?? "");
         SetText(summary, Workshop.IsZh ? snap.SummaryLine() : $"{snap.Total} mods, {snap.EnabledCount} enabled");
         fingerprintFull = snap.Fingerprint ?? "";
-        SetText(fingerprint, Tr("指纹（联机一致性）  ", "Fingerprint  ") + (fingerprintFull.Length == 0 ? Tr("（无）", "(none)") : fingerprintFull.Substring(0, Math.Min(16, fingerprintFull.Length)) + Tr("…（点击复制完整值）", "... (click to copy)")));
+        SetText(fingerprint, $"GFMod {Workshop.LoaderVersion}   " + Tr("指纹（联机一致性）  ", "Fingerprint  ") + (fingerprintFull.Length == 0 ? Tr("（无）", "(none)") : fingerprintFull.Substring(0, Math.Min(16, fingerprintFull.Length)) + Tr("…（点击复制完整值）", "... (click to copy)")));
 
         DrawList(snap);
         DrawDetail(snap);
@@ -367,7 +367,7 @@ static class WorkshopView
             L(rt, "order", entry.Index > 0 ? entry.Index.ToString() : "-", 22f, Dim, -256f, 0f, 30f, 36f);
             L(rt, "name", entry.Meta.DisplayName(Workshop.Lang()) + (entry.Info?.Csharp != null ? "  <color=#ff9a3c>[C#]</color>" : "") + (PatchOverlap.HasHigh(entry.Id, PatchOverlap.Current) ? " <color=#ff5a5a>[!]</color>" : ""), 28f, Text, -222f, 14f, 360f, 40f, true, 76f);   // 带 C# 插件的醒目标记
             L(rt, "sub", $"v{entry.Meta.Version}   {entry.Meta.Author}".TrimEnd(), 22f, Dim, -222f, -32f, 360f, 28f);
-            R(rt, "status", StatusText.Label(entry.Status, Workshop.IsZh) + (entry.PendingChange ? "*" : ""), 22f, StatusColor(entry.Status), 290f, 18f, 150f, 34f, true);
+            R(rt, "status", StatusText.Label(entry, Workshop.IsZh) + (entry.PendingChange ? "*" : ""), 22f, StatusColor(entry.Status), 290f, 18f, 150f, 34f, true);
             if (entry.PendingChange)
                 R(rt, "pending", entry.PendingWillLoad ? Tr("重启后启用", "on after restart") : Tr("重启后停用", "off after restart"), 19f, Warn, 290f, -20f, 150f, 28f);
         }
@@ -409,7 +409,7 @@ static class WorkshopView
         if (!string.IsNullOrEmpty(e.Meta.Author)) sb.Append($"<color={Hex(Dim)}>{Tr("作者", "author")}  </color>{Esc(e.Meta.Author)}\n");
         if (!string.IsNullOrEmpty(e.Meta.Homepage)) sb.Append($"<color={Hex(Dim)}>{Tr("主页", "homepage")}  </color>{Esc(e.Meta.Homepage)}\n");
         if (e.Folder.Length > 0 && e.Folder != e.Id) sb.Append($"<color={Hex(Dim)}>{Tr("目录", "folder")}  </color>{Esc(e.Folder)}\n");
-        sb.Append($"<color={Hex(Dim)}>{Tr("状态", "status")}  </color><color={Hex(StatusColor(e.Status))}>{StatusText.Label(e.Status, Workshop.IsZh)}</color>");
+        sb.Append($"<color={Hex(Dim)}>{Tr("状态", "status")}  </color><color={Hex(StatusColor(e.Status))}>{StatusText.Label(e, Workshop.IsZh)}</color>");
         if (e.PendingChange) sb.Append($"    <color={Hex(Warn)}>{(e.PendingWillLoad ? Tr("重启后将加载", "will load after restart") : Tr("重启后将不再加载", "will not load after restart"))}</color>");
         sb.Append('\n');
         if (e.Index > 0) sb.Append($"<color={Hex(Dim)}>{Tr("加载顺序", "load order")}  </color>#{e.Index}\n");
@@ -421,7 +421,7 @@ static class WorkshopView
             foreach (var dep in e.Meta.Requires)
             {
                 var d = snap.Entries.FirstOrDefault(x => x.Id == dep);
-                var st = d == null ? Tr("未安装", "not installed") : StatusText.Label(d.Status, Workshop.IsZh);
+                var st = d == null ? Tr("未安装", "not installed") : StatusText.Label(d, Workshop.IsZh);
                 sb.Append($"  {Esc(dep)}   <color={Hex(d == null || d.Status != ModStatus.Enabled ? Bad : Good)}>{st}</color>\n");
             }
         }
@@ -472,7 +472,9 @@ static class WorkshopView
         {
             sb.Append($"\n<color={Hex(Bad)}>{Tr("原因", "Reason")}</color>\n");
             sb.Append($"{Esc(StatusText.Describe(e, Workshop.IsZh))}\n");
-            if (e.Skipped)
+            if (e.Status == ModStatus.LoaderTooOld)
+                sb.Append($"<color={Hex(Dim)}>{Tr($"本机 GFMod 加载器是 {Workshop.LoaderVersion}：更新加载器后重启即可加载它；其它 mod 照常生效。", $"This GFMod loader is {Workshop.LoaderVersion}: update the loader and restart; other mods load normally.")}</color>\n");
+            else if (e.Skipped)
                 sb.Append($"<color={Hex(Dim)}>{Tr("只有它（与依赖它的 mod）不加载，其它 mod 照常生效；取消勾选会按目录名禁用它，下次启动不再解析。", "Only this mod (and mods requiring it) is skipped; others load normally. Unticking disables it by folder name.")}</color>\n");
         }
 

@@ -23,11 +23,12 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
+from . import features
 from .errors import BuildError
 
 ALLOWED_EXT = {".json", ".pyc", ".bundle", ".png", ".jpg", ".jpeg", ".txt", ".md", ".fls", ".gfmesh", ".wav", ".ogg", ".mp3", ".bank", ".ttf", ".otf"}
-PROTOCOL = 1                      # 与 ModScanner.Protocol 同值：指纹的开头行
-DEFAULT_MIN_LOADER = "0.1.0"
+PROTOCOL = 1                      # 与 ModScanner.Protocol 同值：指纹的开头行（单个 mod 的内容指纹，不带平台前缀）
+# ModVersion.min_loader 不再写死缺省值：取产物 mod.json 的 min_loader（gfmod build 按功能表 data/loader_features.json 推算，features.for_build_dir）
 TAGS = [  # 标签 id -> 显示名（declares 的种类自动映射成标签）
     ("weapons", {"SimpleCN": "武器", "English": "Weapons"}), ("skills", {"SimpleCN": "技能", "English": "Skills"}),
     ("heroes", {"SimpleCN": "英雄", "English": "Heroes"}), ("monsters", {"SimpleCN": "怪物", "English": "Monsters"}),
@@ -176,11 +177,8 @@ def pack(mod_dir, out_dir, now=None):
         f.write(data)
     declares = declares_of(client)
     has_csharp = any(csharp_dll(rel) for rel, _ in mod_files(mod_dir))
-    min_loader = meta.get("min_loader") or DEFAULT_MIN_LOADER
-    if has_csharp:
-        cs_min = (meta.get("csharp") or {}).get("min_loader") or "0.2.0"
-        if _version_key(cs_min) > _version_key(min_loader):
-            min_loader = cs_min                    # 含 C# 插件的 mod 需要支持插件的加载器
+    # 与 gfmod build 同一个值：产物 mod.json 顶层的 min_loader（功能表推算）；旧 SDK 打的产物没有它时按产物重新推算（features.for_build_dir）
+    min_loader = features.for_build_dir(mod_dir)
     version = {
         "version": ver,
         "download": "files/%s/%s/%s-%s.zip" % (mid, ver, mid, ver),

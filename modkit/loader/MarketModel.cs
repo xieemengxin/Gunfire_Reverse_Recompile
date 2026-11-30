@@ -406,10 +406,10 @@ public static class MarketLogic
         var ev = new MarketEvaluation();
         var self = installed.FirstOrDefault(m => m.Id == id);
         if (latest == null) { ev.Status = self != null ? MarketStatus.Installed : MarketStatus.NotInstalled; return ev; }
-        if (!string.IsNullOrEmpty(latest.MinLoader) && MarketRules.CompareVersions(loaderVersion, latest.MinLoader) < 0)
+        if (LoaderCompat.Check(latest.MinLoader, 0, loaderVersion) is LoaderNeed need)      // 与扫描已安装的 mod 同一个判断（LoaderCompat）
         {
             ev.Status = MarketStatus.LoaderTooOld;
-            ev.Note = $"需要加载器 {latest.MinLoader} 或更高（当前 {loaderVersion}）";
+            ev.Note = need.Why;
             return ev;
         }
 
@@ -466,8 +466,8 @@ public static class MarketLogic
 
         string Visit(string depId, MarketVersion v, bool isDep)
         {
-            if (!string.IsNullOrEmpty(v.MinLoader) && MarketRules.CompareVersions(loaderVersion, v.MinLoader) < 0)
-                return $"{depId} 需要加载器 {v.MinLoader} 或更高（当前 {loaderVersion}）";
+            if (LoaderCompat.Check(v.MinLoader, 0, loaderVersion) is LoaderNeed need)
+                return $"{depId} {need.Why}";
             foreach (var dep in v.Requires)
             {
                 var have = installed.FirstOrDefault(m => m.Id == dep.Id);

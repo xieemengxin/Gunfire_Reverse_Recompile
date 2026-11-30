@@ -495,7 +495,7 @@ def _boot(session):
         return _result(session)
     _registry.set_loaded_mods(lLoaded)
     _registry.set_mod_dirs(session['mods'])
-    _netcheck.configure(session.get('fingerprint'), session['mods'])
+    _netcheck.configure(session.get('fingerprint'), session['mods'], session.get('loader_version'), session.get('runtime_hash'))
     try:
         _registry.apply()
         _hooks.install_game_hooks()

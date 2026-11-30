@@ -15,8 +15,18 @@ namespace GFMod.Api;
 
 public static class ApiInfo
 {
-    /// <summary>接口版本。mod.json 的 csharp.min_loader 比较的是加载器版本；接口只做向后兼容的新增。</summary>
-    public const string Version = "1.0";
+    /// <summary>
+    ///     接口版本（"主.次"）= 实际加载的 GFMod.Api 程序集的版本（来源 sdk/gfmod_sdk/data/loader_features.json 的 api_version）。
+    ///     static readonly 而不是 const：插件编译时不会内联成编译那一刻的值，运行时读到的是平台实际提供的那一份。
+    ///     插件编译时引用的接口版本决定它需要的最低加载器（gfmod build 按功能表推算 mod.json 的 min_loader）；接口只做向后兼容的新增。
+    /// </summary>
+    public static readonly string Version = ReadVersion();
+
+    static string ReadVersion()
+    {
+        var v = typeof(ApiInfo).Assembly.GetName().Version;
+        return v == null ? "0.0" : $"{v.Major}.{v.Minor}";
+    }
 }
 
 /// <summary>插件向 GFMod 注册自己的身份。没有这个特性的类不会被当作插件；mod id 与所在 mod 不符时整套 mod 不启用。</summary>
@@ -53,6 +63,9 @@ public interface IGFModContext
     string ModDir { get; }
     string PluginId { get; }
     string PluginVersion { get; }
+
+    /// <summary>运行这个插件的 GFMod 加载器版本（如 "0.3.0"；接口 1.1 起）。mod 需要的最低加载器由 gfmod build 写进 mod.json 的 min_loader，低于它的加载器根本不会加载这个 mod。</summary>
+    string LoaderVersion { get; }
 
     /// <summary>带 [&lt;mod id&gt;/&lt;插件 id&gt;] 前缀的日志（经加载器的日志源进 LogOutput.log）。</summary>
     IModLog Log { get; }

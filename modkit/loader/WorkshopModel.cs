@@ -19,7 +19,8 @@ public enum ModStatus
     DependencyDisabled, // 它依赖的 mod 被禁用了
     Conflict,           // 与其它 mod 冲突（SID / id 重复、依赖成环…）
     ParseError,         // 扫描阶段解析失败（mod.json / client.json 读不了、必填字段缺失、旧写法…）：只剔出它与依赖它的 mod
-    DependencyBroken,   // 它依赖的 mod 在扫描阶段被剔出（解析失败）
+    DependencyBroken,   // 它依赖的 mod 在扫描阶段被剔出（解析失败 / 需要更新的加载器）
+    LoaderTooOld,       // mod.json 的 min_loader 高于本加载器（或结构版本 gfmod 太新）："需要加载器 ≥ x.y"，同样只剔出它与依赖它的 mod
 }
 
 /// <summary>mod.json 里供界面显示的元数据。name / description 可以是字符串，也可以是 {语言: 文本}（字符串记在键 "" 下）。</summary>
@@ -162,7 +163,8 @@ public static class ModResolver
                         if (res.Status[mod.Id] != ModStatus.DependencyBroken)
                         {
                             res.Status[mod.Id] = ModStatus.DependencyBroken;
-                            res.Message[mod.Id] = $"依赖的 '{dep}' 未加载（{StatusText.Label(bad.Status, true)}）：{bad.Error}";
+                            var badLabel = bad.Status == ModStatus.LoaderTooOld ? new LoaderNeed { Need = bad.NeedLoader ?? "" }.Label(true) : StatusText.Label(bad.Status, true);
+                            res.Message[mod.Id] = $"依赖的 '{dep}' 未加载（{badLabel}）：{bad.Error}";
                             changed = true;
                         }
 
@@ -601,6 +603,7 @@ public sealed class WorkshopEntry
     public int Index;                 // 加载顺序（从 1 起）；不参与加载的为 0
     public ModStatus Status;
     public string Message = "";
+    public string NeedLoader = "";    // LoaderTooOld：需要的加载器版本
     public bool UserEnabled;          // 配置里是否启用（与 Status 不同：依赖被禁用时它自己仍是"启用"）
     public bool PendingChange;        // 与本次启动时相比，下次启动后"是否加载"会变
     public bool PendingWillLoad;
@@ -636,12 +639,19 @@ public static class StatusText
         ModStatus.Conflict => zh ? "与其它 mod 冲突" : "Conflict",
         ModStatus.ParseError => zh ? "解析失败" : "Parse error",
         ModStatus.DependencyBroken => zh ? "依赖未加载" : "Dependency not loaded",
+        ModStatus.LoaderTooOld => zh ? "需要更新加载器" : "Needs newer loader",
         _ => "?",
     };
 
-    /// <summary>详情 / 日志里的完整状态："解析失败：&lt;原因&gt;"；其它状态与 Label 相同（原因另列）。</summary>
+    /// <summary>列表里的状态：需要更新加载器的写出版本（"需要加载器 ≥ 0.4.0"），其它同 Label。</summary>
+    public static string Label(WorkshopEntry e, bool zh) =>
+        e.Status == ModStatus.LoaderTooOld ? new LoaderNeed { Need = e.NeedLoader ?? "" }.Label(zh) : Label(e.Status, zh);
+
+    /// <summary>详情 / 日志里的完整状态："解析失败：&lt;原因&gt;"、"需要加载器 ≥ x.y：&lt;原因&gt;"；其它状态与 Label 相同（原因另列）。</summary>
     public static string Describe(WorkshopEntry e, bool zh) =>
-        e.Status == ModStatus.ParseError && !string.IsNullOrEmpty(e.Message) ? $"{Label(e.Status, zh)}{(zh ? "：" : ": ")}{e.Message}" : Label(e.Status, zh);
+        (e.Status == ModStatus.ParseError || e.Status == ModStatus.LoaderTooOld) && !string.IsNullOrEmpty(e.Message)
+            ? $"{Label(e, zh)}{(zh ? "：" : ": ")}{e.Message}"
+            : Label(e, zh);
 
     /// <summary>不加载的原因要不要列出来（详情页的"原因"一节）。</summary>
     public static bool HasReason(ModStatus s) => s != ModStatus.Enabled && s != ModStatus.Disabled;
@@ -705,6 +715,7 @@ public static class WorkshopBuilder
                 Folder = sk.Folder,
                 Status = sk.Status,
                 Message = sk.Error ?? "",
+                NeedLoader = sk.NeedLoader ?? "",
                 UserEnabled = !(nowDisabled != null && (nowDisabled.Contains(sk.Folder) || nowDisabled.Contains(sk.Id))),
             });
         }

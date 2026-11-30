@@ -1613,6 +1613,7 @@ failures += CsharpTests.Run(NewRoot);
 failures += OrderOverlapTests.Run(NewRoot);
 failures += NodeObjectsTests.Run();
 failures += LangTests.Run(NewRoot);
+failures += VersionTests.Run(NewRoot);
 
 // ---- 结算页：结束在 mod 幕时的文字（ActLayers.SettleText）----
 {

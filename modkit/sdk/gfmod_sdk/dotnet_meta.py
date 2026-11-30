@@ -242,6 +242,35 @@ class Metadata(object):
             out.append((ns + "." + name) if ns else name)
         return out
 
+    def assembly_refs(self):
+        """引用的程序集：[(简单名, (主, 次, 生成, 修订))]。"""
+        return [(self.string(r[6]), (r[0], r[1], r[2], r[3])) for r in self.rows("AssemblyRef")]
+
+    def _typeref_assembly(self, index, depth=0):
+        """TypeRef 第 index 行（0 起）所在的程序集名（嵌套类型沿外层走）；不是程序集引用返回 None。"""
+        rows = self.rows("TypeRef")
+        if index < 0 or index >= len(rows) or depth > 16:
+            return None
+        table, i = self.decode_coded("ResolutionScope", rows[index][0])
+        if table == 0x23 and 0 < i <= len(self.rows("AssemblyRef")):
+            return self.string(self.rows("AssemblyRef")[i - 1][6])
+        if table == 0x01:
+            return self._typeref_assembly(i - 1, depth + 1)
+        return None
+
+    def member_refs_of(self, assembly):
+        """引用了某个程序集的哪些类型与成员：{"命名空间.类型", "命名空间.类型::成员"}（成员来自 MemberRef，父是那个程序集的 TypeRef）。"""
+        names = self.typeref_full_names()
+        out = set()
+        for i in range(len(names)):
+            if self._typeref_assembly(i) == assembly:
+                out.add(names[i])
+        for row in self.rows("MemberRef"):
+            table, i = self.decode_coded("MemberRefParent", row[0])
+            if table == 0x01 and 0 < i <= len(names) and self._typeref_assembly(i - 1) == assembly:
+                out.add("%s::%s" % (names[i - 1], self.string(row[1])))
+        return out
+
     def methods_of_type(self, index):
         """TypeDef 第 index 行（0 起）的方法行号范围（0 起，左闭右开）。"""
         tds = self.rows("TypeDef")

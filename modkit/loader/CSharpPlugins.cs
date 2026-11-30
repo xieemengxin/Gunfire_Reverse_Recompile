@@ -31,8 +31,9 @@ public sealed class CsharpSpec
 public static class CsharpRules
 {
     public const string DirName = "csharp";
-    /// <summary>加载器版本（与 Plugin 的 [BepInPlugin]、Workshop.LoaderVersion 同值）。C# 插件从 0.2.0 起支持。</summary>
-    public const string LoaderVersion = "0.2.0";
+    /// <summary>加载器版本：唯一来源 sdk/gfmod_sdk/data/loader_features.json，编译时生成（LoaderVersionInfo，loader/GFModVersion.props）；[BepInPlugin]、Workshop.LoaderVersion、ctx.LoaderVersion 同值。</summary>
+    public const string LoaderVersion = LoaderVersionInfo.Loader;
+    /// <summary>支持 C# 插件的第一个加载器版本：带 csharp 段的 mod 至少要求它（SDK csharp.MIN_LOADER 同值）。</summary>
     public const string MinCsharpLoader = "0.2.0";
 
     static readonly Regex AsmRe = new(@"^[A-Za-z0-9][A-Za-z0-9_.\-]*\.dll$");
@@ -134,7 +135,7 @@ public static class CsharpRules
         return Convert.ToHexString(sha.ComputeHash(Encoding.UTF8.GetBytes(sb.ToString()))).ToLowerInvariant();
     }
 
-    /// <summary>整套校验（ModScanner.Validate 调）：加载器版本够不够、跨 mod 的程序集同名。</summary>
+    /// <summary>整套校验（ModScanner.Validate 调）：跨 mod 的程序集同名。加载器版本够不够在扫描阶段按 mod 查（LoaderCompat，不够只剔出这个 mod）。</summary>
     public static string Validate(List<ModInfo> mods)
     {
         var owner = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -142,9 +143,6 @@ public static class CsharpRules
         {
             var spec = mod.Csharp;
             if (spec == null) continue;
-            var need = string.IsNullOrEmpty(spec.MinLoader) ? MinCsharpLoader : spec.MinLoader;
-            if (MarketRules.CompareVersions(LoaderVersion, need) < 0)
-                return $"mod '{mod.Id}' 的 C# 插件需要加载器 {need} 或更高（当前 {LoaderVersion}）";
             foreach (var simple in spec.AssemblyNames.Values)
             {
                 if (owner.TryGetValue(simple, out var other))
@@ -267,6 +265,7 @@ public sealed class PluginContext : IGFModContext
     public string ModDir => Owner.Mod.Dir;
     public string PluginId { get; }
     public string PluginVersion { get; }
+    public string LoaderVersion => CsharpRules.LoaderVersion;
     public IModLog Log => PLog;
     public string HarmonyId => $"gfmod.plugin.{ModId}.{PluginId}";
     bool patchedAny;

@@ -31,7 +31,8 @@ python3 modkit/skills/gfmod-debug/scripts/grep_diag.py LogOutput.log -k skill -k
 |---|---|---|
 | `report.json` 没出现 | `LogOutput.log` 末尾 | 游戏还没过登录；引导代码没送进去；没装任何 mod（逻辑层运行时随 mod 加载） |
 | `ok=false` | `stage` 与 `error` 的最后几行 | 号被占用 / 越界、参数不合法（`boot ok=False` 下一行是 traceback）；逻辑层 import / apply 阶段任一 mod 失败整套不启用 |
-| 某个 mod 没加载、其它照常 | `LogOutput.log` 的 `GFDIAG scan skip folder= id= status= reason=`；创意工坊里它的状态与原因 | 扫描阶段只剔出它（与依赖它的，状态"依赖未加载"）：`status=ParseError` = mod.json / client.json 坏、必填字段缺失（原因形如 `mod '<目录>': client.json modes[2].enter 缺失`）、旧写法、C# 段不合规。在工坊里勾掉即按目录名禁用，下次启动不再解析 |
+| 某个 mod 没加载、其它照常 | `LogOutput.log` 的 `GFDIAG scan skip folder= id= status= [need=] reason=`；创意工坊里它的状态与原因 | 扫描阶段只剔出它（与依赖它的，状态"依赖未加载"）：`status=ParseError` = mod.json / client.json 坏、必填字段缺失（原因形如 `mod '<目录>': client.json modes[2].enter 缺失`）、旧写法、C# 段不合规、版本字段格式不对；`status=LoaderTooOld need=x.y` = mod 的 `min_loader`（或结构版本 `gfmod`）高于本机加载器，更新加载器。在工坊里勾掉即按目录名禁用，下次启动不再解析 |
+| 联机进不了局，提示 "GFMod: mod 不一致" | 提示原文（主机本地 + 各端 RPC）；两端 `LogOutput.log` 的 `GFDIAG version loader= api= structure= runtime=` 与 `指纹` 行 | "对方的 GFMod 加载器是 x，本机是 y" / "对方的 GFMod 运行时是 …" = 两端平台不同（指纹带加载器版本与运行时哈希），装同一版加载器；"对方缺少 / 多出" = mod 集合不同；"mod 文件内容不同" = 同名同版本但文件不同 |
 | 位移 / 跳跃被拉回出生点、技能飞高被打断 | 逻辑层 `runtime.log` 的 `GFDIAG move reject … safe=False … top=`、`bounds-skip`、`bounds-restore` | 位移出了逻辑层的"安全盒"（盒顶 = 区域最高碰撞体的顶，自建地图缺省多留 30 米，`map.json` 的 `bounds` 可调，见 `gfmod-level`）；技能的受控位移期间平台已跳过检查，结束时盒外才拉回；`reject` 且同时刻没有 `bounds-skip` = 位移不在窗口里（写了 `bounds_check=True` 或不是位移节点） |
 | `PATCHFAIL <类>: …` | 那一行 | 补丁目标在这个版本里不存在、有重载没写参数类型（平台问题，见 `gfmod-platform-dev`）；只丢掉这一个补丁类 |
 | `[Error] … 已被游戏占用` | 那一行 | 号与游戏冲突（武器 / 英雄 / 状态等）：换空号（`list_ids.py --free`） |
@@ -71,7 +72,8 @@ python3 modkit/skills/gfmod-debug/scripts/grep_diag.py LogOutput.log -k skill -k
 | 自定义幕（结算显示） | `GFDIAG act-settle label / schedule / label=missing`（替换了什么、来源） | [act_tables.md](../../docs/act_tables.md)「结算界面显示 mod 幕名」 |
 | mod 自定义界面 | `GFDIAG ui …`（客户端 `defs / open / close why= / send / layout-mismatch / render-error / sprite-unknown / sprite-null / buffered / force-close / logic-silent`；逻辑层 `register / open / event / event-stale / logic-error on_error=`） | [mod_ui.md](../../docs/mod_ui.md)「诊断」 |
 | 创意工坊 | `GFDIAG workshop …`（`init … skipped=`、`mod id= folder= status= msg=`） | [workshop_ui.md](../../docs/workshop_ui.md)「诊断」 |
-| 扫描 / 单个 mod 出错 | `GFDIAG scan skip folder= id= status=ParseError reason=`（加载器，警告级：只剔出这个 mod 与依赖它的） | [workshop_ui.md](../../docs/workshop_ui.md)「单个 mod 出错」 |
+| 扫描 / 单个 mod 出错 | `GFDIAG scan skip folder= id= status=ParseError 或 LoaderTooOld [need=] reason=`（加载器，警告级：只剔出这个 mod 与依赖它的） | [workshop_ui.md](../../docs/workshop_ui.md)「单个 mod 出错」 |
+| 版本 / 联机握手 | 加载器启动时 `GFDIAG version loader= api= structure= runtime=`；市场 `GFDIAG workshop game-version '…'`；逻辑层拒绝进局的提示（`_netcheck`） | [workshop_api.md](../../docs/workshop_api.md)「版本与兼容」 |
 | C# 插件 | `GFDIAG csharp …`：`load / mod-loaded / mod-failed / plugin-loaded / patch / PATCHFAIL … （mod … 插件 …）/ inject / bepinplugin / error … where= / event … / send / recv / node-start / node-end why= owned= destroyed= leaked= / node-leak / node-abort / behaviour-update / behaviour-died / node-missing / unloaded / reload`；逻辑层 `GFDIAG csharp hit … dealt= / hit-stale / hit-cap / hit-reject / msg-nohandler / logic-error` | [csharp_plugins.md](../../docs/csharp_plugins.md) §10、§13 |
 | 开发控制台 | `console: <名字> ok|error`（runtime.log） | [dev_console.md](../../docs/dev_console.md)「实机判据」 |
 

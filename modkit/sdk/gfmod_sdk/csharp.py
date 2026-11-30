@@ -286,7 +286,7 @@ def new_plugin(target, mod_id):
     path = os.path.join(target, "mod.json")
     with open(path, encoding="utf-8") as f:
         meta = json.load(f)
-    meta["csharp"] = {"assemblies": [asm + ".dll"], "nodes": [node], "min_loader": MIN_LOADER}
+    meta["csharp"] = {"assemblies": [asm + ".dll"], "nodes": [node]}     # min_loader 不写：gfmod build 按功能表推算（插件引用的 GFMod.Api 版本、用到的接口）
     with open(path, "w", encoding="utf-8") as f:
         json.dump(meta, f, ensure_ascii=False, indent=2)
         f.write("\n")

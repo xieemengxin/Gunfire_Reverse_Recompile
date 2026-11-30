@@ -14,7 +14,6 @@
   "requires": [],
   "csharp": {
     "assemblies": ["ExampleCsharp.dll"],
-    "nodes": ["orbit_shot"],
-    "min_loader": "0.2.0"
+    "nodes": ["orbit_shot"]
   }
 }

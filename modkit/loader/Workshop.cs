@@ -20,7 +20,18 @@ public static class Workshop
     public static KeyCode Hotkey = KeyCode.None;
     /// <summary>市场服务器地址（配置 Workshop.ServerUrl；空 = 未配置，市场页给出配置方法）。只允许 https:// 与本机开发的 http://127.0.0.1 / localhost。</summary>
     public static string ServerUrl = "";
-    public static string LoaderVersion = CsharpRules.LoaderVersion;   // 与 Plugin 的 [BepInPlugin] 版本保持一致（用于 User-Agent 与 min_loader 比较）
+    public static string LoaderVersion = CsharpRules.LoaderVersion;   // 与 Plugin 的 [BepInPlugin] 版本同一来源（LoaderVersionInfo；用于 User-Agent 与 min_loader 比较）
+    static string gameVersion;
+
+    /// <summary>游戏版本（UnityEngine.Application.version）：市场按 ModVersion.game_versions 判"游戏版本不符"、列表请求的 game 参数。取不到为空（不比较）。只在主线程调。</summary>
+    public static string GameVersion()
+    {
+        if (gameVersion != null) return gameVersion;
+        try { gameVersion = Application.version ?? ""; }
+        catch (Exception e) { gameVersion = ""; Diag($"game-version-failed {e.Message}"); }
+        Diag($"game-version '{gameVersion}'");
+        return gameVersion;
+    }
     static readonly System.Collections.Concurrent.ConcurrentQueue<Action> MainQueue = new();
 
     /// <summary>后台线程把结果交回主线程（Tick 里执行）。</summary>

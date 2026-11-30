@@ -265,6 +265,7 @@ public sealed class ModInfo
     public string Dir;
     public string Folder => Path.GetFileName((Dir ?? "").TrimEnd('/', '\\'));   // mods/ 下的目录名（禁用集按 id 或目录名认）
     public bool Parsed = true;           // false：按目录名被禁用、没有解析（只有 mod.json 的元数据，没有内容；不参与加载与校验）
+    public string MinLoader = "";        // mod.json 要求的最低加载器（顶层 min_loader 与 csharp.min_loader 取高；LoaderCompat）
     public ModMeta Meta;                 // mod.json 的展示元数据（创意工坊界面用）
     public List<string> Requires = new();
     public List<string> LoadAfter = new();        // mod.json load_after：只影响加载顺序（不是依赖），目标未安装 / 未启用时忽略
@@ -295,7 +296,8 @@ public sealed class ModInfo
 }
 
 /// <summary>
-///     扫描阶段被剔出加载集合的 mod（docs/workshop_ui.md「单个 mod 出错」）：解析失败（mod.json / client.json 读不了、必填字段缺失、已删除的旧写法、C# 段不合规）。
+///     扫描阶段被剔出加载集合的 mod（docs/workshop_ui.md「单个 mod 出错」）：解析失败（mod.json / client.json 读不了、必填字段缺失、已删除的旧写法、C# 段不合规），
+///     或需要更新的加载器（mod.json 的 min_loader 高于本加载器、结构版本 gfmod 太新；LoaderCompat）。
 ///     只剔出它自己和依赖它的 mod，其它 mod 照常加载；它不进 ScanResult.All / Mods、不参与校验与指纹。
 /// </summary>
 public sealed class SkippedMod
@@ -304,23 +306,25 @@ public sealed class SkippedMod
     public string Id;                   // mod.json 读得到 id 时是它，否则是目录名
     public string Dir;
     public ModMeta Meta;                // 展示用（mod.json 无法解析时 Meta.Error 有原因）
-    public ModStatus Status;            // ParseError
+    public ModStatus Status;            // ParseError / LoaderTooOld
     public string Error;                // 原因（"mod '<目录>': …"）
+    public string NeedLoader = "";      // LoaderTooOld：需要的加载器版本（只知道结构版本太新时为空）
 }
 
 public sealed class ScanResult
 {
     public List<ModInfo> Mods = new();   // 已按依赖排序
     public List<ModInfo> All = new();    // 读到的全部 mod（含被禁用的、依赖缺失的），按 id 排；不含 Skipped
-    public List<SkippedMod> Skipped = new();   // 扫描阶段被剔出的（解析失败）：只剔出它和依赖它的 mod
-    public string Fingerprint = "";
+    public List<SkippedMod> Skipped = new();   // 扫描阶段被剔出的（解析失败 / 需要更新的加载器）：只剔出它和依赖它的 mod
+    public PlatformStamp Platform;             // 进指纹的平台前缀（加载器版本 + 运行时哈希）；离线测试可为 null
+    public string Fingerprint = "";            // 联机指纹：平台前缀 + 实际加载的 mod 的文件内容（ModScanner.Fingerprint）
     public string Error;                 // 非空表示整套 mod 不启用（校验冲突、依赖缺失 / 成环、C# 插件加载失败…；扫描阶段的单个 mod 出错不置位）
     public bool Ok => Error == null;
 }
 
 public static class ModScanner
 {
-    public const int Protocol = 1;
+    public const int Protocol = 1;   // 指纹算法的版本（SDK market.PROTOCOL 同值，市场的单个 mod 指纹也用它）；平台（加载器 / 运行时）不同由指纹里的 PlatformStamp 区分，不靠递增它
     // 号段与偏移引用 Spec.g.cs（platform_spec.json 的 ranges / offsets；权威来源 SDK build.py）
     public const int HeroShapeOffset = Spec.Offsets.HeroShape, HeroShapeMin = Spec.Ranges.HeroShapeMin, HeroShapeMax = Spec.Ranges.HeroShapeMax,
                      HeroCareerMin = Spec.Ranges.HeroCareerMin;      // 从零的英雄
@@ -334,11 +338,12 @@ public static class ModScanner
     /// <summary>
     ///     disabled：使用者在创意工坊里禁用的 mod（BepInEx/gfmod/mods_enabled.json；按 id 或 mods/ 下的目录名认）。
     ///     先按目录名（与 mod.json 的 id）查禁用集：被禁用的 mod 不解析（ModInfo.Unparsed，坏 mod 也能在工坊里禁用），连同依赖它们的 mod 仍在 All 里（列表显示），但不进 Mods、不参与校验与指纹。
-    ///     解析失败的 mod 进 Skipped（状态 ParseError），只剔出它与依赖它的 mod（DependencyBroken），其它照常加载，指纹按实际加载的集合算。
+    ///     解析失败的 mod 进 Skipped（状态 ParseError），需要更新加载器的进 Skipped（状态 LoaderTooOld），只剔出它与依赖它的 mod（DependencyBroken），其它照常加载，指纹按实际加载的集合算。
+    ///     platform：联机指纹的平台前缀（Plugin.Load 传本机的加载器版本与运行时哈希）；null = 不带（离线测试、市场的单个 mod 指纹）。
     /// </summary>
-    public static ScanResult Scan(string modsDir, ISet<string> disabled = null)
+    public static ScanResult Scan(string modsDir, ISet<string> disabled = null, PlatformStamp platform = null)
     {
-        var result = new ScanResult();
+        var result = new ScanResult { Platform = platform };
         if (!Directory.Exists(modsDir)) return result;
         disabled ??= new HashSet<string>(StringComparer.Ordinal);
 
@@ -358,6 +363,13 @@ public static class ModScanner
             {
                 mods.Add(ReadMod(dir));
             }
+            catch (LoaderTooOldException e)
+            {
+                result.Skipped.Add(new SkippedMod
+                {
+                    Folder = folder, Id = meta.Error == null ? meta.Id : folder, Dir = dir, Meta = meta, Status = ModStatus.LoaderTooOld, Error = e.Message, NeedLoader = e.Need.Need,
+                });
+            }
             catch (Exception e)
             {
                 result.Skipped.Add(new SkippedMod
@@ -374,7 +386,7 @@ public static class ModScanner
         if (result.Error != null) return result;
 
         result.Mods = res.Order;
-        result.Fingerprint = result.Mods.Count == 0 ? "" : Fingerprint(result.Mods);
+        result.Fingerprint = result.Mods.Count == 0 ? "" : Fingerprint(result.Mods, platform);
         return result;
     }
 
@@ -420,6 +432,9 @@ public static class ModScanner
         ModMeta.Fill(mod.Meta, root);
         mod.Id = Str(root, "id") ?? throw new InvalidDataException($"mod '{folder}': mod.json id 缺失");
         mod.Version = Str(root, "version") ?? throw new InvalidDataException($"mod '{folder}': mod.json version 缺失");
+        // 版本要求先查（顶层 min_loader / csharp.min_loader / 结构版本 gfmod）：太新的 mod 的 client.json 这个加载器可能读不懂，不往下解析
+        LoaderCompat.Require(root, folder);
+        mod.MinLoader = LoaderCompat.MinLoaderOf(root);
         mod.Name = mod.Meta.DisplayName("SimpleCN");
         mod.Requires = StrList(root, "requires", "mod.json");
         mod.LoadAfter = StrList(root, "load_after", "mod.json");
@@ -1124,10 +1139,15 @@ public static class ModScanner
         return null;
     }
 
-    public static string Fingerprint(IEnumerable<ModInfo> mods)
+    /// <summary>
+    ///     指纹：第一行 "gfmod:&lt;Protocol&gt;"（指纹算法的版本；市场的单个 mod 指纹与 SDK market.fingerprint 同一算法，只在算法变时递增），
+    ///     platform 非空时第二行是平台前缀 "platform loader=&lt;加载器版本&gt; runtime=&lt;运行时哈希&gt;"（联机指纹：平台不同就不同），之后是每个 mod 的 id@版本 与全部文件的哈希。
+    /// </summary>
+    public static string Fingerprint(IEnumerable<ModInfo> mods, PlatformStamp platform = null)
     {
         var sb = new StringBuilder();
         sb.Append("gfmod:").Append(Protocol).Append('\n');
+        if (platform != null) sb.Append(platform.Line).Append('\n');
         using var sha = SHA256.Create();
         foreach (var mod in mods.OrderBy(m => m.Id, StringComparer.Ordinal))
         {

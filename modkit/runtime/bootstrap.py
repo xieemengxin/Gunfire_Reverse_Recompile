@@ -1,7 +1,7 @@
 # 引导代码：由插件经游戏自带的 exec 通道送入，只执行一次。
 # 它跑在一个函数体内的 exec 里，所以写成平铺的语句，不定义互相引用的函数。
 # 插件事先写好 <游戏目录>/BepInEx/gfmod/session.json：
-#   {"runtime_dir": ..., "mods": [{"id","version","dir"}], "fingerprint": ..., "report_path": ...}
+#   {"runtime_dir": ..., "mods": [{"id","version","dir"}], "fingerprint": ..., "report_path": ..., "loader_version": ..., "runtime_hash": ...}
 import json as _json
 import marshal as _marshal
 import os as _os

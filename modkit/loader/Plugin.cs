@@ -42,9 +42,11 @@ public class Plugin : BasePlugin
 
         CsharpHost.CollectReserved();          // 本机 BepInEx/core 与 interop 的程序集名：mod 的 C# 程序集不能与它们同名
         var disabledSet = Workshop.LoadDisabled(StateDir);
-        Scan = ModScanner.Scan(Path.Combine(Paths.BepInExRootPath, "mods"), disabledSet);   // 创意工坊里禁用的 mod 不加载（mods_enabled.json）；带 C# 插件的 mod 自动信任
-        foreach (var sk in Scan.Skipped)     // 扫描阶段被剔出的单个 mod（解析失败）：只剔出它与依赖它的，其它照常加载
-            L.LogWarning($"GFDIAG scan skip folder={sk.Folder} id={sk.Id} status={sk.Status} reason={sk.Error.Replace("\r", "").Replace("\n", " | ")}");
+        var platform = PlatformStamp.Of(PluginDir);       // 联机指纹的平台前缀：加载器版本 + 运行时 pyc 的哈希（两端平台不同 = 指纹不同，逻辑层握手拒绝进局）
+        L.LogMessage($"GFDIAG version loader={platform.Loader} api={GFMod.Api.ApiInfo.Version} structure={LoaderCompat.Structure} runtime={platform.Runtime}");
+        Scan = ModScanner.Scan(Path.Combine(Paths.BepInExRootPath, "mods"), disabledSet, platform);   // 创意工坊里禁用的 mod 不加载（mods_enabled.json）；带 C# 插件的 mod 自动信任
+        foreach (var sk in Scan.Skipped)     // 扫描阶段被剔出的单个 mod（解析失败 / 需要更新的加载器）：只剔出它与依赖它的，其它照常加载
+            L.LogWarning($"GFDIAG scan skip folder={sk.Folder} id={sk.Id} status={sk.Status}{(sk.NeedLoader.Length > 0 ? " need=" + sk.NeedLoader : "")} reason={sk.Error.Replace("\r", "").Replace("\n", " | ")}");
         Workshop.Init(Config);
         AddComponent<WorkshopTicker>();
         if (!Scan.Ok)

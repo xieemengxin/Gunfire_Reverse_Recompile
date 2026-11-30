@@ -18,7 +18,7 @@ def make_built(tmp_path, mid="demo", version="1.0.0", client=None, extra=None, m
     m = {"id": mid, "name": {"SimpleCN": "演示 " + mid, "English": "Demo " + mid}, "version": version, "author": "me", "description": {"English": "short " + mid}, "requires": [], "modules": ["m"], "gfmod": 1}
     m.update(meta or {})
     (d / "mod.json").write_text(json.dumps(m), encoding="utf-8")
-    (d / "client.json").write_text(json.dumps(client if client is not None else {"weapons": [{"sid": 1901, "base": 1002, "name": {"English": "g"}}], "acts": [{"id": "trial"}]}), encoding="utf-8")
+    (d / "client.json").write_text(json.dumps(client if client is not None else {"weapons": [{"sid": 1901, "template": 1002, "name": {"English": "g"}}], "acts": [{"id": "trial"}]}), encoding="utf-8")
     (d / "logic" / "m.pyc").write_bytes(b"\x00pyc")
     for rel, data in (extra or {}).items():
         p = d / rel
@@ -35,7 +35,7 @@ def test_pack_layout_and_version_fields(tmp_path):
         names = sorted(z.namelist())
     assert names == ["demo/client.json", "demo/logic/m.pyc", "demo/mod.json", "demo/preview.png"]
     assert v["size"] == len(open(zpath, "rb").read()) and v["sha256"] == hashlib.sha256(open(zpath, "rb").read()).hexdigest()
-    assert v["declares"] == {"acts": ["trial"], "weapons": ["1901"]} and v["min_loader"] == "0.1.0" and v["requires"] == []
+    assert v["declares"] == {"acts": ["trial"], "weapons": ["1901"]} and v["min_loader"] == "0.2.0" and v["requires"] == []
     assert len(v["fingerprint"]) == 64 and v["download"] == "files/demo/1.0.0/demo-1.0.0.zip"
     assert (out / "thumbs" / "demo.png").read_bytes() == b"PNG"
     meta = json.loads((out / "files/demo/demo.meta.json").read_text(encoding="utf-8"))

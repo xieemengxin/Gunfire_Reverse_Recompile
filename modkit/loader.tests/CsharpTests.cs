@@ -153,7 +153,8 @@ static class CsharpTests
             var root = newRoot();
             Mod(root, "csplug", plug, extraJson: ",\"min_loader\":\"9.0\"");
             var r = ModScanner.Scan(root);
-            Check("min_loader 高于加载器 -> 整套不启用", !r.Ok && r.Error.Contains("9.0"), r.Error);
+            Check("csharp.min_loader 高于加载器 -> 这个 mod 需要更新加载器（只剔出它）", r.Ok && r.Mods.Count == 0 && r.Skipped.Count == 1 && r.Skipped[0].Status == ModStatus.LoaderTooOld &&
+                  r.Skipped[0].NeedLoader == "9.0" && r.Skipped[0].Error.Contains("需要加载器 ≥ 9.0"), r.Skipped.FirstOrDefault()?.Error);
             var root2 = newRoot();
             Mod(root2, "csplug", plug);
             Mod(root2, "other", plug);

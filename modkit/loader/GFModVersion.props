@@ -1,0 +1,39 @@
+<Project>
+  <!--
+    版本号的唯一来源：sdk/gfmod_sdk/data/loader_features.json（loader_version / api_version / structure；SDK 的功能表也在这份文件里）。
+    * 加载器、loader.tests 设 GFModGenerateVersion=true：编译前生成 $(IntermediateOutputPath)GFModVersion.g.cs（GFMod.Loader.LoaderVersionInfo 的三个常量），
+      [BepInPlugin] 版本、CsharpRules.LoaderVersion、Workshop.LoaderVersion、联机指纹里的加载器版本都取它。
+    * GFMod.Api 的程序集版本取 api_version（ApiInfo.Version 在运行时读程序集版本，不是编译期常量）。
+    递增规则见 modkit/skills/gfmod-platform-dev/SKILL.md「版本与功能表」。
+  -->
+  <PropertyGroup>
+    <GFModFeatureFile>$(MSBuildThisFileDirectory)../sdk/gfmod_sdk/data/loader_features.json</GFModFeatureFile>
+    <GFModFeatureText>$([System.IO.File]::ReadAllText($(GFModFeatureFile)))</GFModFeatureText>
+    <GFModLoaderVersion>$([System.Text.RegularExpressions.Regex]::Match($(GFModFeatureText), '"loader_version"\s*:\s*"([0-9]+(\.[0-9]+)*)"').Groups[1].Value)</GFModLoaderVersion>
+    <GFModApiVersion>$([System.Text.RegularExpressions.Regex]::Match($(GFModFeatureText), '"api_version"\s*:\s*"([0-9]+(\.[0-9]+)*)"').Groups[1].Value)</GFModApiVersion>
+    <GFModStructure>$([System.Text.RegularExpressions.Regex]::Match($(GFModFeatureText), '"structure"\s*:\s*([0-9]+)').Groups[1].Value)</GFModStructure>
+  </PropertyGroup>
+
+  <Target Name="GFModVersionSource" BeforeTargets="CoreCompile" Condition="'$(GFModGenerateVersion)' == 'true'">
+    <Error Condition="'$(GFModLoaderVersion)' == '' Or '$(GFModApiVersion)' == '' Or '$(GFModStructure)' == ''"
+           Text="读不到 $(GFModFeatureFile) 里的 loader_version / api_version / structure" />
+    <PropertyGroup>
+      <GFModVersionFile>$(IntermediateOutputPath)GFModVersion.g.cs</GFModVersionFile>
+    </PropertyGroup>
+    <ItemGroup>
+      <GFModVersionLine Include="// 由 loader/GFModVersion.props 从 sdk/gfmod_sdk/data/loader_features.json 生成，不要手改。" />
+      <GFModVersionLine Include="namespace GFMod.Loader%3B" />
+      <GFModVersionLine Include="public static class LoaderVersionInfo" />
+      <GFModVersionLine Include="{" />
+      <GFModVersionLine Include="    public const string Loader = &quot;$(GFModLoaderVersion)&quot;%3B" />
+      <GFModVersionLine Include="    public const string Api = &quot;$(GFModApiVersion)&quot;%3B" />
+      <GFModVersionLine Include="    public const int Structure = $(GFModStructure)%3B" />
+      <GFModVersionLine Include="}" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(GFModVersionFile)" Lines="@(GFModVersionLine)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <Compile Include="$(GFModVersionFile)" />
+      <FileWrites Include="$(GFModVersionFile)" />
+    </ItemGroup>
+  </Target>
+</Project>

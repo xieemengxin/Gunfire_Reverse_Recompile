@@ -45,7 +45,19 @@ description: 修改 GFMod 平台本身时使用（不是写 mod）——改加�
 12. 游戏会把客户端报错上传官方（日志里 `upload error info success!!`）：不要让平台在正常流程里刷异常。
 13. **mod 的 C# 插件**（`loader/CSharpPlugins*.cs`）：不改 BepInEx；每个 mod 一个**不可回收**的加载上下文（可回收的上下文不能封送委托，`ClassInjector` 与 Il2CppInterop 的原生补丁都要封送）；
     插件的 `OnLoad` 在 `Plugin.Load` 里调——同样受"初始化期不碰游戏表"约束，读表的事放 `GameReady`；插件加载失败按全有或全无回滚；`GFMod.Api` 是对外接口，只加不改。
-    加载器版本 `CsharpRules.LoaderVersion`（= `[BepInPlugin]` 版本 = `Workshop.LoaderVersion`）；保留程序集名两处同值（`CsharpRules` / SDK `csharp.RESERVED_*`，测试核对）。
+    保留程序集名两处同值（`CsharpRules` / SDK `csharp.RESERVED_*`，测试核对）。
+14. **版本只在一处定义、新增功能必须递增版本**（下一节）。
+
+## 版本与功能表
+
+- **唯一来源**：`sdk/gfmod_sdk/data/loader_features.json` 的 `loader_version` / `api_version` / `structure`。加载器与 `loader.tests` 编译时由 `loader/GFModVersion.props` 生成 `LoaderVersionInfo`
+  （`[BepInPlugin]`、`CsharpRules.LoaderVersion`、`Workshop.LoaderVersion`、`ctx.LoaderVersion`、联机指纹都取它），`GFMod.Api` 的程序集版本取 `api_version`（`ApiInfo.Version` 是 `static readonly`，读程序集版本）。别处不另写版本号（SDK `test_loader_features.py` 查源码）。
+- **新增 `GFMod.Api` 接口、client.json 字段 / 取值（节点种类、表现步骤、准星样式、形态 forbid…）、mod.json 键、逻辑层 `gfmod` 接口 => 必须递增 `loader_version`**（新增接口同时递增 `api_version` 并在 `api` 里登记），
+  在 `features` 里登记 `since = 新版本`（client.json 新字段还要加进 `client.keys` / `maps` / `values`），再把新版本与 `features.table_digest()` 加进 `sdk/tests/test_loader_features.py` 的 `SNAPSHOTS`。
+  守门：SDK 测试设 `GFMOD_STRICT_FEATURES=1`，每次测试构建出的 client.json 有没登记的路径 / 取值就失败；`test_snapshot_bumps_with_table` 在表变了而版本没变时失败；
+  `loader.tests` 的 `VersionTests` 核对功能表的节点种类 / 步骤 / 准星样式 / forbid 与 `SkillMath.Kinds / Steps`、`CrosshairModel`、`ModeLogic.ClientForbid` 一致、生成的版本与功能表一致。
+- `gfmod build` 据此推算每个 mod 的 `min_loader`（`features.required`）；加载器对所有 mod 查 `min_loader` 与结构版本 `gfmod`（`LoaderCompat`），不满足只剔出那个 mod（状态"需要加载器 ≥ x.y"）。
+  改了 client.json 的结构、旧加载器读不懂时递增 `structure`。联机指纹带加载器版本与运行时 pyc 哈希（`PlatformStamp`），`ModScanner.Protocol` 只在指纹算法本身变时递增（市场的单个 mod 指纹也用它）。
 
 ## 单一数据源（`platform_spec.json` → `Spec.g.cs`）
 
