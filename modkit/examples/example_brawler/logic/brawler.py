@@ -2,7 +2,7 @@
 # 形态内禁用武器（开火、换枪、开镜、装填、投掷都不交给原版），按键改为：
 #   右键 = 崩拳（按住蓄力、松开冲拳：冲刺命中第一个敌人即停 -> 拳击把面前的敌人沿出拳方向打飞；空中出拳更快更远，没打中时带着动量继续飞）
 #   Shift = 冲天拳（挑飞面前的敌人、自己快速升空到同高并短暂滞空，0.15 秒后可接崩拳 / 砸地 / 手炮）；冷却中时 Shift 交还原版冲刺
-#   E = 砸地（按住瞄准：落点处向前铺开的宽扇形指示器（含脚下近身圈）跟准星、最远 25 米；松开后弧线突进扑向落点，落地冲击 + 击退 + 击晕；轻点砸向前方一半距离）
+#   E = 砸地（按住瞄准：落点处向前铺开的宽扇形指示器（含脚下近身圈）跟准星、最远 25 米；松开后弧线突进扑向落点，落地冲击：敌人原地被短暂挑起、落地后击晕（不击退）；轻点砸向前方一半距离）
 #   左键 = 手炮（霰弹：准星周围圆形散布 12 发，每发各自判定与结算伤害，远处衰减；每发曳光、命中火花与命中声；4 发充能、逐发恢复，最小间隔 0.33 秒；不阻塞其它技能）
 #   Q = 毁天灭地（拳意满时：升空约 14 米 -> 悬停选点 4 秒（俯视、倒计时条，左键砸落、右键切视角）-> 俯冲砸下；整个技能期间免伤且不可命中、怪物不选你）
 #   拳意：只在拳法形态内、按造成的伤害与击杀增长，死亡清零；技能栏上方显示，满时提示"就绪"
@@ -78,7 +78,9 @@ SLAM = {                            # 砸地（形态内 E）：按住瞄准（�
     "dive_speed": 45.0, "dive_time": 0.6,                         # 扑向落点：速度（米/秒）、最长时间（到点即停；25 米约 0.55 秒）
     "length": 9.5, "angle": 150.0, "near": 1.8, "height": 3.0,    # 冲击范围（cone）：从落点向前铺开的扇形（长度、全角）+ 落点周围 near 米的近身圈（身后两侧也算）
     "att": 1.4,                                                   # 伤害倍数
-    "knock_distance": 7.0, "knock_time": 0.35, "knock_lift": 1.1, # 命中的敌人被向前上方击退
+    "launch_height": 1.2, "launch_time": 0.5,                     # 命中的敌人原地被短暂、低矮地挑起（不做水平位移）：高 1.2 米、滞空 0.5 秒——
+                                                                  # 约原来击退上抛（1.1 米）的高度，仍在崩拳的打击范围里（空中出拳可接、浮空加成照算）；
+                                                                  # 比冲天拳的挑飞（6 米 / 1.6 秒）短得多，砸地是"震起 + 晕"而不是"打上天"
     "stun": 0.9,                                                  # 落地后眩晕（秒；定身 + 头顶转圈的星星，Boss / 免控不吃）
     "shake_amp": 8.0,
 }
@@ -102,7 +104,7 @@ PASSIVE = {                         # 英雄自带的两个被动（@passive，�
     "guard_shield": 40,             # ↑ 那种触发给的临时护盾（面板数）
     "guard_time": 4.0,              # 临时护盾持续（秒）：到期收回没被打掉的部分（游戏的"过量护盾"：护盾上限与当前护盾同加，受伤先扣它）
     "guard_cooldown": 3.0,          # "guard_on" 那种触发的内置冷却（秒）
-    "press_bonus": 30,              # 乘势：对处在击飞（冲天拳）/ 击退（崩拳、砸地、终结技）/ 击晕（砸地、终结技）中的敌人，造成的伤害 +这么多 %
+    "press_bonus": 30,              # 乘势：对处在击飞（冲天拳、砸地）/ 击退（崩拳、终结技）/ 击晕（砸地、终结技）中的敌人，造成的伤害 +这么多 %
 }
 SKYWARD = {                         # 冲天拳（形态内 Shift）：挑飞面前的敌人，自己快速升空并短暂滞空，可接崩拳 / 砸地 / 手炮
     "cooldown": 8.0,
@@ -314,8 +316,8 @@ class CollapsingFist:
        aim={"max_range": SLAM["max_range"], "shape": "cone", "near": SLAM["near"], "radius": SLAM["length"], "angle": SLAM["angle"],
             "tap": SLAM["tap"], "tap_time": SLAM["tap_time"], "move_scale": SLAM["move_scale"]},
        name={"SimpleCN": "砸地", "TraditionCN": "砸地", "English": "Ground Slam"},
-       desc={"SimpleCN": "按住瞄准落点，松开后跃起扑向落点、砸地：落点周围与前方扇形内的敌人受到伤害，被向前上方击退并击晕。轻点直接砸向前方。",
-             "English": "Hold to aim, release to leap at the spot and slam: enemies around the landing point and in the wide cone ahead are hit, knocked up and forward, and stunned. Tap to slam straight ahead."})
+       desc={"SimpleCN": "按住瞄准落点，松开后跃起扑向落点、砸地：落点周围与前方扇形内的敌人受到伤害，被原地短暂震起，落地后眩晕。轻点直接砸向前方。",
+             "English": "Hold to aim, release to leap at the spot and slam: enemies around the landing point and in the wide cone ahead are hit, briefly bounced up in place, and stunned on landing. Tap to slam straight ahead."})
 class GroundSlam:
     m_BaseAttrData = {"Att": 50000}
     m_ForbidRule = 0                                   # 突进期间不加禁止规则
@@ -352,9 +354,8 @@ class GroundSlam:
         def Hit(cls, skill):
             cl_action.PerformDamage(skill, {"Att": _att(skill, skill.m_Cache["Att"] * SLAM["att"])})
             _on_hit(skill, 9082)
-            fx.knockback(skill, dir=cls.direction(skill), distance=SLAM["knock_distance"], time=SLAM["knock_time"],
-                         stun=0.1, lift=SLAM["knock_lift"])
-            fx.stun(skill, time=SLAM["stun"] + (_v("earth_split", "stun", skill) or 0.0))   # 先被打飞，落地后再晕（等击退结束）；裂地加时
+            fx.launch(skill, height=SLAM["launch_height"], time=SLAM["launch_time"])        # 原地短暂挑起（受控状态 launch：乘势 / 连环劲 / 引爆照认）
+            fx.stun(skill, time=SLAM["stun"] + (_v("earth_split", "stun", skill) or 0.0))   # 落地后再晕（fx.stun 缺省等浮空结束）；裂地加时
 
     class Recover(node.Timer):                         # 收招
         time = 0.25

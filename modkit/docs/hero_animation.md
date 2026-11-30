@@ -151,7 +151,7 @@ build_arms.sh --mesh <网格.fbx> [--build <描述.json>]            # 只换网
 | Uppercut | 0.45 | 否 | FormIdle | 冲天拳 9083 `Uppercut` 节点 `start`（同一时刻判定挑飞），之后 0.18 s 升空 | 0.12 拳在低位 → 0.24 勾到最高（snap），保持到 0.30，0.45 回待机 |
 | SlamRaise | 0.25 | 否 | SlamHold | 砸地 9082 `hold`（按住瞄准） | 0.25 双拳举过头顶 |
 | SlamHold | 0.6 | 是 | — | 瞄准与扑向落点期间 | 举拳颤动，首末帧一致 |
-| SlamLand | 0.35 | 否 | FormIdle | 砸地 `Impact` 节点 `start`（落地当刻判定伤害、击退） | 0.09 双拳砸到底（落地帧），保持到 0.20，0.35 回待机 |
+| SlamLand | 0.35 | 否 | FormIdle | 砸地 `Impact` 节点 `start`（落地当刻判定伤害、挑起） | 0.09 双拳砸到底（落地帧），保持到 0.20，0.35 回待机 |
 | UltRise | 0.5 | 否 | UltHover | 毁天灭地 9084 `Rise` 节点 `start`（升空约 0.4 s） | 0.5 拳套收到右上蓄势 |
 | UltHover | 1.0 | 是 | — | `Aim` 节点（悬停选点，最长 4 s） | 举拳待落，起伏，首末帧一致 |
 | UltDive | 0.4 | 是 | — | `Dive` 节点（俯冲，到地即停） | 双拳朝下，颤动，首末帧一致 |

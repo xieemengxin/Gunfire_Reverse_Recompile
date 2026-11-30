@@ -173,8 +173,8 @@
         "English": "Ground Slam"
       },
       "desc": {
-        "SimpleCN": "按住瞄准落点，松开后跃起扑向落点、砸地：落点周围与前方扇形内的敌人受到伤害，被向前上方击退并击晕。轻点直接砸向前方。",
-        "English": "Hold to aim, release to leap at the spot and slam: enemies around the landing point and in the wide cone ahead are hit, knocked up and forward, and stunned. Tap to slam straight ahead."
+        "SimpleCN": "按住瞄准落点，松开后跃起扑向落点、砸地：落点周围与前方扇形内的敌人受到伤害，被原地短暂震起，落地后眩晕。轻点直接砸向前方。",
+        "English": "Hold to aim, release to leap at the spot and slam: enemies around the landing point and in the wide cone ahead are hit, briefly bounced up in place, and stunned on landing. Tap to slam straight ahead."
       },
       "icon": "assets/icons/skills/9082.png",
       "cooldown": 7.0,

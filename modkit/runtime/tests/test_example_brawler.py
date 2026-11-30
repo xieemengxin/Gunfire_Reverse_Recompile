@@ -155,3 +155,32 @@ def test_cataclysm_air_shield_longer_with_skyfall(game, finder_mod, tmp_path, mo
         totals.append(hero.Shield())
     assert totals[1] > totals[0]
     assert abs(totals[0] / 20000.0 - (cfg["rise_time"] + cfg["hover_time"]) * cfg["air_shield_pct"] / 100.0) < 0.02
+
+
+# ---- 砸地：不击退，原地短暂挑起 + 落地后眩晕（裂地加时） ----
+
+def test_ground_slam_launches_in_place_then_stuns(game, finder_mod, tmp_path, monkeypatch):
+    from test_skill import FakeGame as SkillGame, FakeMonster, FakeSkill, module
+    _boot(game, finder_mod, tmp_path)
+    S = importlib.import_module('gfmod._skill')
+    mod = importlib.import_module(S.find_decl(9082)['cls'].__module__)
+    fx = importlib.import_module('gfmod._fx')
+    snet = importlib.import_module('cl_snetwar')
+    for lvl in (0, 3):
+        monkeypatch.setattr(mod, 'awaken_level', lambda skill, sid, _l=lvl: _l if sid == mod.AWK["earth_split"] else 0)
+        g = SkillGame()
+        m = FakeMonster(5, pos=(3.0, 0.0, 0.0))
+        g.objects[5] = m
+        skill = FakeSkill(game=g)
+        skill.m_Update['CurVID'] = 5
+        del snet.g_Sent[:]
+        module(game, 9082).CCartoon2.Hit(skill)            # Impact
+        assert m.pushes == []                              # 没有水平位移（不再 fx.knockback）
+        h, t = mod.SLAM["launch_height"], mod.SLAM["launch_time"]
+        assert ('ActionSM', 5, 1, 'gfmod:launch:%.2f:%.2f' % (h, t), 0.0) in snet.g_Sent     # 原地短暂挑起（客户端演出浮空）
+        assert fx.is_controlled(m) in ('launch', 'stun')   # 受控：乘势 / 连环劲 / 引爆照认
+        fn, wait = m.timers['gfmod_stun_start']            # 落地后再晕：等浮空结束
+        assert wait >= fx._frames(t)
+        fn()
+        stun = mod.SLAM["stun"] + (mod.AWK_VAL["earth_split"]["stun"][2] if lvl == 3 else 0.0)
+        assert m.timers['gfmod_stun_end'][1] == fx._frames(stun)      # 裂地 3 级 +0.9 秒

@@ -89,7 +89,7 @@ class Pugilist:
 Timer 另有 `progress`（屏幕中下方倒计时条）、`view`（`normal` / `topdown`：俯视——主相机渲染前（`Camera.onPreCull`）挪到落点正上方偏后看向落点，渲染后（`onPostRender`）还原，游戏自己的第一人称镜头与准星射线不受影响）、`view_key`（节点期间切换俯视 / 第一人称，这一下不交给原版）、`view_height`（16 米）。
 悬停（`hover`）的保活改为绕极小的圈：半径 = `HeroMoveNet.minMoveDis` × 0.6、周期 0.5 秒，一周回到原处，看上去不动，但每半圈位移就超过阈值、客户端发一包。日志 `skill hover keepalive minMoveDis=… orbit-radius=…`。施放结束时 `skill finish … rise=<施放期间最高点比起点高多少>`。
 
-**砸地的实现**（示例 9082）：`JumpAttack(toward="mark", lift=1.3, time=0.15, stop_on_hit=False)` 短促弧线起跳 → `JumpAttack(toward="mark", speed=32, time≤0.6)` 直扑落点（到点即停，碰到地面 / 敌人即停）→ `DirectPos(shape="sector", center="self", facing="dash")` 落地瞬间扇形冲击 → `fx.knockback(dir=节点方向, lift=…)` 向前上方击退。全程是受控突进（不受重力）。
+**砸地的实现**（示例 9082）：`JumpAttack(toward="mark", lift=1.3, time=0.15, stop_on_hit=False)` 短促弧线起跳 → `JumpAttack(toward="mark", speed=32, time≤0.6)` 直扑落点（到点即停，碰到地面 / 敌人即停）→ `DirectPos(shape="sector", center="self", facing="dash")` 落地瞬间扇形冲击 → `fx.launch(height=1.2, time=0.5)` 原地短暂挑起（不做水平位移）→ `fx.stun` 落地后眩晕（缺省等浮空结束）。全程是受控突进（不受重力）。
 逻辑层位移校验的依据（`cl_movectrl/clientctrl.py` 的 `CDashStatus`）：冲刺包要求这次施放的 `ActNum` 已登记冲刺检查（JumpAttack 的 `InitTraceClient` 里 `AddDashCtrlCheck`，否则 `no dash data` 拉回）；`UpSpeed`（= finalSpeed，我们固定 1）非零时不查冲刺时长（否则 `dashtime`）；每段位移 `MoveTo` 到客户端位置、偏差超过容差才 `endfail`；**不查速度**。
 `crt_jumpattack.HitTargetClient` 里的 `cartooncheck.CheckDataWinkPos` 只过滤 `Ray` 里的受击者（离英雄太远的命中丢掉），不会 Halt 技能。冲刺状态提前退出而节点还没 Over 时 `ExitDashCheck` 会 `Halt('ServerStop')`。
 两段 JumpAttack 共用这次施放的 `ActNum`：后一段的检查进 `m_DashCache`，下一个冲刺包取出替换，状态不中断时不会触发 `ExitDashCheck`。
