@@ -36,6 +36,9 @@ maps/room/
 | `boxes` | `[{name, area, kind, mode, center:[x,y,z], size:[x,y,z], rotation:[x,y,z]}]`：盒子碰撞体。`mode`：`BLOCK`（缺省，进 `Area<N>` 预制体，层 0）、`AIRWALL`（进 `AirWall` 预制体，层 24，不画）、`IMPENETRABLE`；`kind`：`floor/wall/cover`，只决定颜色；`rotation` 是 Unity 欧拉角（度）；`nav:false` 让它不参与导航；`render:false` 不生成占位渲染器（视觉由 `visuals` 提供；`meshes` 项同样支持） |
 | `scene` | 可选。`colors:{floor,wall,cover}`、`light_color`、`light_intensity`、`ambient_sky/equator/ground`、`ambient_intensity`、`fog_color/fog_start/fog_end`。缺省取原版 1230111 的光照与雾 |
 | `client` | 可选。`{scene, assets}` 改包的路径 |
+| `bounds` | 可选。逻辑层安全盒的余量 `{margin, bottom_margin, top_margin, top}`，见下文「逻辑层的场景边界（安全盒）与 `bounds`」 |
+
+顶层键只有 `gfmaps/build_map.py` 的 `MAP_KEYS` 一份（还有 `format`，以及早期允许、现在不读的 `levelinfo`）：`gfmod build` 按它拒收不认识的键，`platform_spec.json` 也从它导出；新增键只改那里。
 
 ### 网格碰撞与烘焙导航（`nav.mode = "bake"`）
 

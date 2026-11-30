@@ -69,7 +69,7 @@ def load_map_source(map_dir):
         raise BuildError("%s 必须是 JSON 对象" % path)
     if desc.get("format", MAP_FORMAT) != MAP_FORMAT:
         raise BuildError("%s 的 format 必须是 %d" % (path, MAP_FORMAT))
-    unknown = sorted(set(desc) - {"format", "name", "like", "areas", "walkable", "boxes", "meshes", "visuals", "materials", "nav", "prebuilt", "scene", "client", "levelinfo"})
+    unknown = sorted(set(desc) - set(build_map.MAP_KEYS))       # 键表只有 gfmaps 一份（build_map.MAP_KEYS）
     if unknown:
         raise BuildError("%s 里有不认识的键: %s" % (path, ", ".join(unknown)))
     try:

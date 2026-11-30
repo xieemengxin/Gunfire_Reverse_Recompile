@@ -138,3 +138,18 @@ def test_visuals_and_materials_keys_are_accepted(tmp_path):
     b_, _ = do_build(tmp_path / "b", files())
     pn = lambda o: json.loads((o / "maps/8000101/map.json").read_text(encoding="utf-8"))["pack"]
     assert pn(a) == pn(b_)                  # render / visuals / materials 不进逻辑层，包指纹相同
+
+
+def test_bounds_key_is_accepted_and_changes_the_safe_box(tmp_path):
+    """map.json 的 bounds（逻辑层安全盒的余量，docs/map_format.md）经 gfmod build 生效：以前 SDK 的键白名单漏了它，整张图被拒。"""
+    from gfmaps.build_map import MAP_KEYS
+    assert "bounds" in MAP_KEYS
+    a, _ = do_build(tmp_path / "a", files(**{"maps/room/map.json": map_json(bounds={"top_margin": 50})}))
+    b_, _ = do_build(tmp_path / "b", files())
+    pn = lambda o: json.loads((o / "maps/8000101/map.json").read_text(encoding="utf-8"))["pack"]
+    assert pn(a) != pn(b_)                  # 盒顶写进 pxsc，逻辑层包随之变化
+    assert "bounds" in err(tmp_path / "c", files(**{"maps/room/map.json": map_json(bounds={"top_margin": 5, "top": 40})}))
+
+
+def test_unknown_map_key_is_rejected(tmp_path):
+    assert "不认识的键: boundz" in err(tmp_path, files(**{"maps/room/map.json": map_json(boundz={})}))

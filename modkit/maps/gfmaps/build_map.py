@@ -254,6 +254,18 @@ def parse_bounds(b):
     return out
 
 
+# map.json 顶层的全部键（唯一的一份：SDK gfmod_sdk.mapbuild.load_map_source 按它拒收不认识的键，规格导出 platform_spec.json 也取它）。
+# 新增键只改这里；maps/tests/test_map_keys.py 核对 MapSpec 读到的每个键都在表里。
+MAP_KEYS = (
+    'format', 'name', 'like',                   # SDK：格式版本、显示名、客户端各表克隆哪张原版地图
+    'areas', 'walkable', 'boxes', 'meshes',     # MapSpec：区域、可行走矩形、盒子 / 网格碰撞
+    'nav', 'prebuilt', 'bounds',                # MapSpec：寻路生成方式、预构建文件目录、逻辑层安全盒（parse_bounds）
+    'visuals', 'materials', 'scene',            # Unity 场景生成（GFModMapGen.cs / gfmaps.visual）：渲染网格、材质、光照与雾
+    'client',                                   # SDK：Unity 工具打出的场景包 / 资源包路径
+    'levelinfo',                                # 早期版本允许的键，现在不读（保留以免已有 map.json 被拒）
+)
+
+
 class MapSpec:
     def __init__(self, d, base_dir=None):
         if not isinstance(d, dict):
