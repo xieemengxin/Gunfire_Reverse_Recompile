@@ -71,7 +71,7 @@ class Pugilist:
 |---|---|---|---|
 | `WinkPos` 冲刺 | `distance`\*（必填，0.5–30 米）、`speed`\*（20）、`radius`\*（1.2）、`shape`（`sphere` / `line`）、`target`（`enemy` / `all`）、`stop_on_hit`（False：True 时撞到第一个敌人就停在它面前）、`up_speed`（0）、`acceleration`（1）、`decrease`（2） | `(0, speed, [radius], [], dashshape, acceleration, decrease, targettype, hitOver, False, upSpeed)`：读客户端的 `End`，登记冲刺校验 `DashCtrlCheck`，沿路径的 `Ray` 每个受击者调一次 `Hit` | `(skill, 自身 + 准星水平方向 × distance, 0, speed, [radius], [], shape, acc, dec, target, hitOver, False, upSpeed, False, 0)` |
 | `DirectPos` 球形检测 | `radius`\*（3）、`center`（`self` / `front`）、`offset`\*（0，`front` 时在准星水平方向前方多远）、`target`、`pierce_static`（False） | `([radius], attshape=SPHERE, targettype, pierceStatic, explosion=False, multipleExplode=False)`：读 `Start / End / Ray` | `(skill, 球心, 球心 + 方向, [radius], SPHERE, target, pierce, False, EXT_NONE, False, 0)`，当场检测、当场结束 |
-| `Timer` 计时 | `time`（必填，秒）、`times`（1）、`hover`（False）、`mark`（0）、`mark_range`（30）、`confirm`（`none`） | `(time × 100, times)`，不等客户端数据；客户端报 `Over` 时提前结束（`TimerCartoon.IsOver` 认客户端的 `Over`） | `(skill, time × 100, times)`；`hover`：节点期间本机重力置 0，每帧把速度设成缓慢下沉 0.6 米/秒（结束还原 `ReturnCurrentGravity()` 读到的值；下沉是保活，见下）；`mark`：落点圈（落点指示器的圆形，见下）；`confirm`：`SetEnableManualEnd()` + `ShootEnd = false`，按下确认键时 `ShootEnd = true`，`IsOverCtrl` 随即报 `Over` |
+| `Timer` 计时 | `time`（必填，秒）、`times`（1）、`hover`（False）、`mark`（0）、`mark_range`（30）、`mark_line`（True，可选：不写不进产物）、`confirm`（`none`） | `(time × 100, times)`，不等客户端数据；客户端报 `Over` 时提前结束（`TimerCartoon.IsOver` 认客户端的 `Over`） | `(skill, time × 100, times)`；`hover`：节点期间本机重力置 0，每帧把速度设成缓慢下沉 0.6 米/秒（结束还原 `ReturnCurrentGravity()` 读到的值；下沉是保活，见下）；`mark`：落点圈（落点指示器的圆形，见下）；`confirm`：`SetEnableManualEnd()` + `ShootEnd = false`，按下确认键时 `ShootEnd = true`，`IsOverCtrl` 随即报 `Over` |
 | `JumpAttack` 三维冲刺 | `toward`（`aim` / `up` / `down` / `mark`）、`lift`（0：在地面上起冲时方向 = 水平朝目标 + 向上 × lift，人在空中不加）、`speed`\*（30）、`time`\*（0.5 秒；朝 `mark` 且不加 lift 时到点即停：距离 / 速度 + 0.06 秒）、`radius`（0.6）、`stop_on_hit`（True） | `(0, 0, time × 100, 最短时长, speed, 1)`：读客户端的 `Direction`，登记冲刺检查（finalSpeed 非零 → 不限时长）；客户端报 `End` 后 `Final = End` | `(skill, 方向, 0, 0, time × 100, 最短时长, speed, 1, radius, stop_on_hit, 0.9, 1.4, False)`：不受重力；碰到敌人 / 地形（stop_on_hit）且过了最短时长（0.05 秒；不停时 = 总时长）或到时间结束。原版 1341 天袭冲锋同一个节点 |
 | `RayCast` 瞬发射线 | `distance`\*（60 米）、`radius`（0）、`pierce`（1：能命中几个目标；两层在它用完时停——客户端 `UpdateCheckRay` 里 `m_pierce == 0` 直接跳出命中循环，逻辑层 `HitTargetClient` 要求 `Pierce > 0` 才处理 `Ray`，所以 0 = 永远打不中，实机出过）、`target` | `(pierce, distance, 500, targettype=, effect=0, radius=, flyover=0, passid=0)`：读客户端的 `Start / End / Ray`；命中敌人调 `Hit`，打到地形是 `HitStatic` | `(skill, 镜头中心, 镜头中心, 准星点, pierce, distance, 500, target, null, 0, null, 0, radius, 0, 0, CRT_EXTCHECK_ONE_DISTANCE)`：命中扫描，第一帧打完（原版 1331 是同一个节点但用飞行速度） |
 
@@ -80,8 +80,11 @@ class Pugilist:
 **落点指示器**（通用，只在施放者自己的客户端）：两种来源共用一套（加载器 `AimIndicator`）。
 - 技能的 `aim`：`@skill(aim={"max_range": 15, "shape": "sector" | "circle", "radius": 5, "angle": 140, "tap": 0.5, "tap_time": 0.2})`。有它时按住键瞄准（不论 `hold`），地面显示范围、跟准星，人物照常移动；松开释放。按住不到 `tap_time` 秒 = 轻点：落点取准星水平方向 `max_range × tap` 处。
 - Timer 的 `mark > 0`（悬停选点）：节点期间显示圆形，节点结束时定下。
+- **指向线**：缺省在落点区域之外再画一条从自己指向落点的线。`aim={"line": False}` / Timer 的 `mark_line = False` 只画落点区域（示例砸地、毁天灭地都关了）。
+  `mark_line` 是可选的节点参数（`_skillspec.OPTIONAL_NODE_PARAMS`）：不写就不进 client.json，已有 mod 的产物不变，加载器按"没写 = 画"处理（`SkillMath.MarkLine`）。
+  日志 `skill aim preview … line=False` / `skill aim mark … line=False`。（同时修了一个旧问题：落点圈沿用上一次技能瞄准的 cone 形状——先放过砸地，毁天灭地的落点圈会被画成扇形；现在 `BeginMark` 先复位形状。）
 - 落点：镜头中心射线打地面（`Physics.Raycast`，掩码同游戏的落地检测 `0xC1000001`），离自己水平超过最远距离时拉回，指向天空时取准星水平方向最远处，再从上方向下打一条射线贴地。
-- 画法：圆形用原版落点预制体 `Res/Effects/Prefabs/common/landing_point`（`ObjectPoolManager.CreatePersistGameObject`，按 2 × 半径缩放，蓝色地面填充）；扇形 / 环扇用自己的网格画同样风格的蓝色半透明填充，形状与命中区域一致；再用 LineRenderer 画精确的边界（圆或朝向扇形）与从自己指向落点的线（着色器 `Sprites/Default`，退到 `UI/Default` / `Unlit/Color`）。取不到预制体时只有线。
+- 画法：圆形用原版落点预制体 `Res/Effects/Prefabs/common/landing_point`（`ObjectPoolManager.CreatePersistGameObject`，按 2 × 半径缩放，蓝色地面填充）；扇形 / 环扇用自己的网格画同样风格的蓝色半透明填充，形状与命中区域一致；再用 LineRenderer 画精确的边界（圆或朝向扇形）与从自己指向落点的线（`line` 为 False 时不画；着色器 `Sprites/Default`，退到 `UI/Default` / `Unlit/Color`）。取不到预制体时只有线。
 - 落点交给 `SkillRun.MarkPoint`，`JumpAttack(toward="mark")` 朝它冲刺（三层都校验：技能有 `aim`，或前面有 `mark > 0` 的 Timer）。`DirectPos(facing="dash")` 朝本次最近一次 JumpAttack 的水平方向（冲击扇形、击退都沿它）。
 
 `WinkPos` 另有 `pitch`（False）：人在空中时沿准星方向（含俯仰）冲刺（示例崩拳：冲天拳挑起敌人后在空中接崩拳）。
@@ -180,6 +183,30 @@ class Shot(node.RayCast):
 - 日志 `skill path-safety mask=0x… airwall-colliders=N layers=[…]`、`skill dash clamp … want= safe= by=<碰撞体(层)>`。
 
 **受控位移期间忽略移动输入**：`WinkPos` / `JumpAttack` / `JumpCrash` 节点进行期间调游戏的 `CActionBase.ForbidOp(skill, 禁移动=True, 禁转向=False)`（把本次施放的 ActNum 放进 `CharacterMotionManager.clientForbidMove`，Idle / Move / Jump 状态与吸附速度在 `IsForbidMove()` 时把移动方向当 0；视角照常），节点结束、技能结束（含打断 / 超时）都解除。实机按 S 后撤会把冲刺抵消掉一大截。动量阶段不禁（那是自由飞行）。每个位移节点结束时日志 `skill move result sid=… node=… kind=… want=<期望米数> actual=<起止位置的距离> reason=full|hit|clamp:<挡住的碰撞体>|short(blocked-or-interrupted)`，以及 `skill move-input off/on … why=`。
+
+**仪表量（`@skill(gauges=)`）**：技能的一个"随状态变化的数"，客户端按住期间本机预测着显示（形态准星的 `value` / `progress`，不走网络），逻辑层结算时按**同一条曲线**算出同一个数。
+
+```python
+@skill(sid=9082, …, aim={…}, gauges={"slam_mult": {"from": "height", "curve": [[0.0, 1.0], [5.0, 1.5]]}})
+class GroundSlam:
+    class Impact(node.DirectPos):
+        @classmethod
+        def Hit(cls, skill):
+            cl_action.PerformDamage(skill, {"Att": int(skill.m_Cache["Att"] * 1.4 * cls.gauge(skill, "slam_mult"))})   # 或 gfmod.gauge(skill, "slam_mult")
+```
+
+| 项 | 规则 |
+|---|---|
+| 名字 | 小写字母开头的小写字母 / 数字 / 下划线（1–24 个字符）；每个技能最多 4 个 |
+| `from` | `height`：施放者离地高度（米）；`charge`：蓄力比例 0..1（逻辑层 = `gfmod.charge(skill)`，客户端 = 按住时长 / 蓄满时长） |
+| `curve` | 2–8 个 `[x, y]` 点，x 严格递增；输入按折线插值，**两端之外取端点的 y**（封顶 / 保底）。`_skillspec.curve_value` 与加载器 `GaugeMath.Curve` 同一公式，两边测试用同一张表 |
+
+**离地高度怎么量（两层同一量法、同一组常量）**：从脚下往上 `GROUND_PROBE_UP = 0.2` 米处竖直向下找地面，最远 `GROUND_PROBE_MAX = 25` 米，高度 = 找到的距离 − 0.2，找不到按最远算（24.8 米，曲线封顶）。
+逻辑层用 `cl_action.GetGroundPos(skill, pos)`（`Scene_GroundDistance(Scene, (x, y + 0.2, z), 25, PXMASK_GROUNDBLK)`，`ac_pfative.py:7836`，偏移与最远距离正是这组数）；
+客户端用 `Physics.Raycast`，掩码 `0xC1000001`（游戏的落地检测；客户端 `SkillBolt.CArgBase.GetGroundPos` 0x181318de0 用的同一个掩码），起点是 `CharacterMotionManager.HeroTran`（`SuperCharacterController` 的根在脚底）。
+**逻辑层什么时候量**：技能放出的那一刻（`Action` 开头、作者的 `Start` 之前，即客户端松开按键、技能发出的时刻）量一次，存进这次施放的缓存，整次施放都用它——之后的起跳、突进、落地都不改变它。
+这样地面上放恰好是曲线的起点，而按住瞄准时准星上显示的数就是松手后结算的数（两层的差只在位置同步的延迟：下落中松手，逻辑层的位置晚几十毫秒）。没在放出时量过（怪物 / 武器技能、测试直接调节点）就在第一次读时量。
+日志：客户端松手时 `skill gauge-predict sid=9082 at=release slam_mult=1.420(height=4.20)`，逻辑层 `skill logic gauge-input sid=9082 height=4.25 pos=(…) values=slam_mult=1.425`、结算时 `skill logic gauge sid=9082 name=slam_mult from=height input=4.25 value=1.425`——两行对照就能看出两层是否一致。
 
 **按住期间减速**：`@skill(hold_move_scale=0.45)`（按住蓄力）或 `aim={"move_scale": 0.45}`（按住瞄准；两个都写时取 aim 的），1 = 不减速。用游戏自己的移速入口 `HMMJS.SetSpeed`（游戏的"专注"减速同样是 `SetSpeed(倍数 × 基础速度)`），基础速度每次现取 `PlayerProp.Speed / 100`（`PlayerPropChange` 写进 `SetSpeed` 的同一个值），恢复时不会写回过期的值；按住期间属性变了就每帧补回。任何退出路径都恢复：松开释放、取消、换绑（换形态 / 换英雄 / 新的一局），以及绑定不再处于按住状态（死亡、打断等，每帧检查）。逻辑层普通 MOVE 不校验速度。日志 `skill slow on sid=… scale=… base=… speed=…` / `skill slow off … why=release|cancel|rebind|reset|not-holding`。
 
@@ -481,7 +508,37 @@ class FistStance:
 | `hit` / `hit_color` | True / `"auto"` | 命中时中心点闪光放大 + 四个斜向命中角标；`auto` = 原版命中准星颜色 |
 | `empty` / `warn_color` | `"both"` / `"#FF5040"` | 没有充能时按键的反馈：`shake` 左右抖动、`flash` 变警示色、`both`、`none` |
 
-颜色写 `"#RRGGBB"` 或 `"#RRGGBBAA"`。显示：外圈分段**只表示可用的整发**——前 `left` 段亮、其余暗，每开一枪整整暗掉一段；恢复进度单独画成外圈内侧一条更细、更暗的弧，
+颜色写 `"#RRGGBB"` 或 `"#RRGGBBAA"`。
+
+**按技能状态切换**：`crosshair` 也可以写成 `{"default": 上面这种圆环, "while": {"<SID>:aim" | "<SID>:charge": {...}}}`——常驻的是 `default`；按住某个技能时换上对应的那一项，松开 / 取消（含死亡、开界面导致的取消）即回到常驻的。
+`<SID>:aim` = 有 `aim=` 的技能按住瞄准，`<SID>:charge` = `hold=True` 的技能按住蓄力；SID 必须绑在这个形态的 `keys` 里。旧的单个圆环写法照旧（输出不变）。
+
+```python
+crosshair={"default": {"style": "ring", "skill": 9091, "segments": "charges"},
+           "while": {"9082:aim": {"style": "value", "value": "slam_mult", "format": "{:.0f}", "scale": 100, "ticks": 5, "color": "#FF8A2A", "full_color": "#FFE2A0"},
+                     "9081:charge": {"style": "progress", "color": "#FF8A2A", "full_color": "#FFE2A0"}}}
+```
+
+| 参数 | 缺省 | 含义 |
+|---|---|---|
+| `style` | 必填 | `value`：中心上方一个数 + 下方左右对称的箭头；`progress`：按蓄力比例填充的进度环 |
+| `value` | value 必填 / progress 可选 | 显示的数：**这个技能的仪表量**（`@skill(gauges=)` 的名字，见「仪表量」）。客户端每帧按同一条曲线现算（本机预测，不走网络）；progress 写了就在环上方显示这个数 |
+| `format` / `scale` | `"{:.0f}"` / 1 | 数的格式（Python 写法：只能一个 `{}` / `{:.Nf}`（N 0–3）/ `{:d}`，前后可带文字，≤ 24 个字符；舍入同 Python 的五成双）；显示前乘的倍数（1.5 倍显示成 150：`scale=100`） |
+| `font_size` | 34（progress 26） | 数的字号（1080p 像素）。字体用游戏的美术字 `Art_font SDF`，取不到用正文字体 |
+| `ticks` | 5 | value：每边几个箭头（0–8；0 = 不画）。点亮规则见下 |
+| `size` / `thickness` | 30 / 3 | progress：进度环的半径 / 线宽（比常驻圆环大一圈，套在外面） |
+| `base` | `"dim"` | 这期间常驻圆环：`dim` 变淡（不透明度 0.35，手炮的发数仍看得见）/ `keep` 照常 / `hide` 隐藏 |
+| `color` / `full_color` | `"auto"` / `"#FFF2C8"` | 平时的颜色（`auto` = 原版准星颜色）/ 到顶时的颜色 |
+| `empty_color` / `outline` / `outline_color` | `"#FFFFFF38"` / 1 / `"#000000A0"` | 没点亮的箭头 / 进度环底槽；描边 |
+
+- **到顶**：value 的数到了仪表量曲线的最大值、progress 蓄满。刚到顶时闪一下（value：数放大 22% 并泛白、箭头发光；progress：一圈光向外扩散），随后保持 `full_color` 并缓慢脉动；掉下来再到顶会再闪（`CrosshairCue`）。
+- **箭头的点亮**：t = 数在仪表量曲线取值范围里的位置（0..1），每边 n 个由内向外，第 i 个的亮度 = clamp(t × n − i)——连续变化、不跳；t = 0 全暗、t = 1 全亮。示例砸地 1.0 → 1.5 倍、每边 5 个：每 0.1 倍点亮一个。
+- **不闪**：进形态时把每一项的图层都建好（不激活），每帧按 `SkillInput.Holding()`（此刻按住中的技能与蓄力比例，与松手时发出去的比例同一个算法）选一项（`CrosshairModel.Select`），只切换激活与常驻圆环外层 `CanvasGroup` 的 alpha，不重建；
+  没有"一个都不显示"的帧（常驻圆环最多变淡）。显隐（死亡、开着界面、鼠标没锁定、俯视镜头、原版此刻在隐藏准星）对整个准星生效，与以前相同。
+- 校验：SDK 逐项校验、补缺省（`extract._crosshair_state`），构建时再跨声明核对本 mod 的技能有没有那个阶段、`value` 是不是它的仪表量（`build._check_crosshair_states`）；加载器载入时同一套规则再查一遍（`CrosshairModel.Check`，含别的 mod 的技能）。
+- 画法（原创，不用贴图资源）：数是 TMP 文字 + 偏移的黑色投影 + 背后一块柔光（运行时生成的柔边圆角矩形）；每个箭头是两条短杠（运行时生成的圆角杠贴图）在尖端相接、尖朝外，底下一层描边、外面一层柔光；进度环沿用圆环贴图与 `Radial360` 填充。
+
+显示：外圈分段**只表示可用的整发**——前 `left` 段亮、其余暗，每开一枪整整暗掉一段；恢复进度单独画成外圈内侧一条更细、更暗的弧，
 位置在"下一个将被点亮的那一段"，从 0 填到 1，满了就消失并点亮那一段（短暂提亮）；满仓时不显示。打空时外圈全暗、中心点也变暗。
 （实机第一轮之前恢复进度画在外段本身上：上一格已恢复七成时再开一枪，看起来像"只少了 1/4"。）显示只看剩几格与进度，不依赖每格恢复时间的具体数值。
 
@@ -521,7 +578,10 @@ class FistStance:
 - `crosshair segments n=4 max=4 synced=4 row=4 sid=9091`（分段数变化时重建）、`crosshair max-charges synced=5 row=4 …`（同步值与技能行不一致，以同步值为准）；
 - `crosshair charge sid=9091 left=3/4 next=0.25 per=0.80s was=4/4`：每次可用格数变化；
 - `crosshair visible=false reason=panel|cursor|dead|topdown|vanilla-hide|vanilla-canvas-off|vanilla-canvas-inactive mode=fist` / `visible=true`：显隐变化；
-- `crosshair fire sid=…`、`crosshair empty sid=… feedback=both`、`crosshair hit sid=… src=node0|pellets`；`crosshair off mode=fist why=…`。
+- `crosshair fire sid=…`、`crosshair empty sid=… feedback=both`、`crosshair hit sid=… src=node0|pellets`；`crosshair off mode=fist why=…`；
+- 按技能状态切换：`crosshair state built key=9082:aim style=value value=slam_mult ticks=5 base=dim …`（`value=…(missing)` = 那个技能没有这个仪表量）、`crosshair digits font=Art_font SDF|fallback`；
+  `crosshair state enter key=9082:aim style=value base=dim mode=fist`、`crosshair state full key=9082:aim style=value t=1.00 value=1.500 input=5.31`（到顶）、
+  `crosshair state leave key=9082:aim why=release|other-hold|off last=1.420 input=4.20 t=0.84`（离开时的最后一个数，与 `skill gauge-predict` / 逻辑层 `gauge-input` 对照）。
 
 ## 平台效果：击退（`gfmod.fx.knockback`）
 

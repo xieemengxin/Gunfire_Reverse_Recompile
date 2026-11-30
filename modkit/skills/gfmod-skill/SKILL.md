@@ -1,6 +1,6 @@
 ---
 name: gfmod-skill
-description: 给 GFMod 从零写主动技能时使用——@skill 的节点原语（WinkPos / DirectPos / RayCast / JumpAttack / JumpCrash / Timer / Projectile）、表现步骤 show（hand_anim、weapon_anim、effect、sound、camera_shake、fov、telegraph…）、落点指示器 aim、hold 蓄力 / charges 充能 / blocking 与打断、category 归类与秘卷加成、节点 damage 伤害写法、参数修正管线；形态 @mode（按键覆盖、crosshair 形态准星）与资源条 @resource。
+description: 给 GFMod 从零写主动技能时使用——@skill 的节点原语（WinkPos / DirectPos / RayCast / JumpAttack / JumpCrash / Timer / Projectile）、表现步骤 show（hand_anim、weapon_anim、effect、sound、camera_shake、fov、telegraph…）、落点指示器 aim（含不画指向线）、hold 蓄力 / charges 充能 / blocking 与打断、仪表量 gauges（离地高度 / 蓄力 -> 倍数，两层同一条曲线）、category 归类与秘卷加成、节点 damage 伤害写法、参数修正管线；形态 @mode（按键覆盖、crosshair 形态准星与按技能状态切换的倍率 / 蓄力进度显示）与资源条 @resource。
 ---
 
 # 主动技能、形态、资源
@@ -55,7 +55,10 @@ class CollapsingFist:
 
 - `hold=True, charge_time=秒`：按住蓄力、松开释放；`hold_move_scale` 按住期间移速倍率。`show` 可写 `hold` 时间线（只能用 `hand_anim` / `fov`）。
 - `aim={"max_range": 15, "shape": "sector" | "circle", "radius": 5, "angle": 140, "tap": 0.5, "tap_time": 0.2, "move_scale": …}`：按住瞄准、松开释放，落点交给 `JumpAttack(toward="mark")`；
-  Timer 的 `mark > 0` 是悬停选点。
+  Timer 的 `mark > 0` 是悬停选点。`aim={"line": False}` / Timer 的 `mark_line = False`：只画落点区域，不画从自己指向落点的线（缺省画）。
+- `gauges={"名字": {"from": "height" | "charge", "curve": [[x, y], …]}}`：仪表量——输入按折线插值、两端封顶。逻辑层结算用 `cls.gauge(skill, "名字")` / `gfmod.gauge(skill, …)`
+  （`height` = 技能放出那一刻的离地高度，`cl_action.GetGroundPos` 量；`charge` = 蓄力比例），客户端按同一条曲线现算、给形态准星显示。
+  例：砸地 `{"slam_mult": {"from": "height", "curve": [[0, 1.0], [5, 1.5]]}}` = 地面 1 倍、离地 5 米及以上 1.5 倍。细节：skill_from_scratch.md「仪表量」。
 - `charges=N, interval=秒`：充能（`MaxCover` / `UseInterval`），技能栏右下角显示格数，可以连发。
 - `blocking=True | False | 秒数`（缺省 True：放完前阻塞别的 mod 技能）、`cancel_by=[SID…]`：两层同一规则（客户端按下时判，逻辑层 `CanUse` 复核）。
 - `cost={"rage": "full" | 数}`：花费 `@resource`。
@@ -85,7 +88,9 @@ from gfmod import mode, resource
       forbid=["fire", "reload", "switch_weapon", "aim", "weapon_skill", "grenade", "drop_weapon"],
       keys={"Mouse0": 9091, "Mouse1": 9081, "LeftShift": {"skill": 9083, "fallback": "vanilla"}, "E": 9082},
       show={"enter": [{"do": "weapon_down", "time": 0.15}], "exit": [{"do": "weapon_up", "time": 0.25}]},
-      crosshair={"style": "ring", "skill": 9091, "segments": "charges"})     # 形态准星：按充能格数分段的圆环
+      crosshair={"default": {"style": "ring", "skill": 9091, "segments": "charges"},     # 形态准星：常驻按充能格数分段的圆环
+                 "while": {"9082:aim": {"style": "value", "value": "slam_mult", "scale": 100, "ticks": 5},   # 按住砸地瞄准：倍率数字 + 对称箭头
+                           "9081:charge": {"style": "progress"}}})                                         # 按住崩拳蓄力：进度环，蓄满闪一下
 class FistStance:
     pass
 
@@ -96,6 +101,8 @@ class Rage:
 
 - 形态内按键可占原版键 `Mouse0 / Mouse1 / E / Q / LeftShift / F / R`；`fallback="vanilla"` 技能不可用时交还原版，`"swallow"` 吃掉。退出键 F 遇到可交互对象时照常交互。
 - 挂上：`@hero(modes=["fist"], keys={"E": 9090, "Q": None})`（形态外的按键覆盖，`None` = 只吃掉原版键）。死亡 / 换关自动退出形态。
+- 形态准星：只写一个圆环 `crosshair={"style": "ring", …}` 也行（旧写法）。`while` 的键是 `"<SID>:aim"`（有 aim 的技能按住瞄准）/ `"<SID>:charge"`（hold 技能按住蓄力），
+  松开 / 取消即回到 `default`；`value` 读这个技能的仪表量；`base`（`dim` / `keep` / `hide`）是这期间常驻圆环怎么显示；`format` 用 Python 写法（`{:.0f}`）。
 - 读写：`gfmod.mode_of(who)`、`gfmod.resource_value(who, id)`、`gfmod.resource_add(who, id, n)`。
 - 细节：skill_from_scratch.md「形态与按键覆盖」「形态准星」「资源与花费」。
 
