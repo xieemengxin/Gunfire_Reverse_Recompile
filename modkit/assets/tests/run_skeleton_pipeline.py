@@ -169,6 +169,10 @@ def run(out, blender, tpp_mode="rebind", feet="none", fpp_mode="rebind", native_
         pf = hc.read_prefab(str(case / "built" / ("pipeline_%s_%s.bundle" % (view, "hand" if view == "fpp" else "body"))),
                             "pipeline_%s_%s" % (view, "hand" if view == "fpp" else "teammate"))
         if view == "fpp":
+            clips = {c.name: c for c in pf["animators"][0]["controller"]["clips"]}
+            for state, loop in (("Hidden", True), ("Idle", True), ("Fire", False)):
+                clip = clips["pipeline_fpp_hand_" + state]
+                assert bool(clip.settings["m_LoopTime"]) == loop, (state, clip.settings)
             if native_states:
                 params = pf["animators"][0]["controller"]["params"]
                 assert all(params[n]["type"] == 9 for n in doc[view]["retarget_states"])

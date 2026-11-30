@@ -251,3 +251,9 @@ dotnet run --project modkit/loader.tests/loader.tests.csproj -- hand-rig-poses <
 回归：`run_skeleton_pipeline.py --empty-slots`，retarget 另加 `--fpp-mode retarget --tpp-mode retarget --native-states`。夹具左手空槽中的材质在右手真实使用，防止测试仅靠源导出器提前删除槽来假通过；实际 Unity 包仍须保留左手两个非空子网格和自带 shader。
 
 该修复的干净副本验收：runtime 1976、SDK 1224、assets 274、maps 88，无跳过；41 / 15 个 pyc、10 个示例、加载器构建及完整 loader.tests 通过。空槽夹具实际 Blender / Unity 的 rebind 和 retarget 两条路径均通过。仍未实机，本修复不新增运行时行为或日志；实机看既有 hand-rig / mat 判据。
+
+## 10. 技能手循环标志必须核对实际包
+
+Unity 2018.4 同进程创建 AnimationClip、设置 loopTime 后，编辑器资源的 isLooping 为 true，打出的包却可能仍是 false，不能用构建日志的 loop=True 作证。隔离对照中，新建 clip 与 ForceImport 的实际包都不循环；另一次进程载入的已存 clip 可以循环。保存后 Resources.UnloadAsset，再用 AssetDatabase.LoadAssetAtPath 重读的新建 clip，其实际包 isLooping 才为 true。此现象已用同一 Unity 版本直接加载包内 controller 的 animationClips 核对，不是离线解码猜测。
+
+技能手构建器在创建 controller 之前统一保存、卸载、重读自己新建的 clip；不轮询、不重试、不影响作者已存在的依赖。端到端夹具另断言实际包 Hidden / Idle 的 m_LoopTime 为真、Fire 为假，rebind / retarget 都必须通过。作者的 SlamDive 还须检查 0.3–0.4 秒、首末姿态闭合和 Hold / Land 接缝；编辑器循环标志本身不能替代这些检查。此为构建期修复，不增加加载器接口或版本。

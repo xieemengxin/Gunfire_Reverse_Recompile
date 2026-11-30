@@ -312,6 +312,17 @@ public static class GFModHeroHandBuild
             manifest.Append("  {\"state\": \"" + name + "\", \"clip\": \"" + nc.name + "\", \"length\": " + nc.length.ToString("R", CultureInfo.InvariantCulture) + ", \"loop\": " + (loop ? "true" : "false") + "},\n");
         }
 
+        // Unity 2018.4 新建 clip 的编辑器 loopTime 已更新，但同进程打包仍会用旧的非循环运行时缓存。
+        // 对照实验：ForceImport 无效；保存、卸载再读后，实际包的 isLooping 才与声明一致。
+        // 此时 controller 尚未引用 clip，由构建器统一释放这批临时对象，不卸载已有依赖。
+        AssetDatabase.SaveAssets();
+        foreach (var name in made.Keys.ToArray())
+        {
+            var path = AssetDatabase.GetAssetPath(made[name]);
+            Resources.UnloadAsset(made[name]);
+            made[name] = AssetDatabase.LoadAssetAtPath<AnimationClip>(path);
+        }
+
         // ---------------- AnimatorController
         var ctrl = AnimatorController.CreateAnimatorControllerAtPath(gen + prefabName + ".controller");
         object parameters;
