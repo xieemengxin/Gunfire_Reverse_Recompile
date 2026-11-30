@@ -7,6 +7,8 @@ description: 修改 GFMod 平台本身时使用（不是写 mod）——改加�
 
 写 mod 的规范在其它 `gfmod-*` skill；这里是给改平台的人。路径相对 `modkit/skills/gfmod-platform-dev/`。
 
+**先读 [reference/engineering.md](reference/engineering.md)（开发与调研准则：不过度防御、先复用 / 单一数据源 / 统一模型、结构与改动范围、根因与证据、验证与如实汇报、调研产出）和 [交接文档](../../docs/handoff.md)。**
+
 ## 仓库结构（`modkit/`）
 
 | 目录 | 内容 |
