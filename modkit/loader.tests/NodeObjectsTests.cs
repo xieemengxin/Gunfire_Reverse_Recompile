@@ -76,6 +76,18 @@ static class NodeObjectsTests
         Check("换关 / 回大厅：全部节点在范围内", NodeReaper.InScope("a", null) && NodeReaper.InScope("b", null));
         Check("插件停用：只结束这个 mod 的节点", NodeReaper.InScope("a", "a") && !NodeReaper.InScope("b", "a"));
         Check("结束后隔两帧才核对", !NodeReaper.SweepDue(100, 101) && NodeReaper.SweepDue(100, 102));
+
+        // Finish：ShootEnd 挂在技能对象上，连发时新旧施放共用——旧节点不能置位
+        Check("Finish：当前施放、技能对象上只有自己 -> 置 ShootEnd（载体与逻辑层一起结束）",
+            NodeReaper.Finish(true, false, false, true, 0) == NodeReaper.FinishMode.Carrier);
+        Check("Finish：所属施放已被新的施放顶掉 -> 只结束自己的客户端节点",
+            NodeReaper.Finish(true, false, false, false, 0) == NodeReaper.FinishMode.LocalOnly);
+        Check("Finish：同一技能对象上还有别的节点在跑 -> 只结束自己（不连带结束别人的载体）",
+            NodeReaper.Finish(true, false, false, true, 1) == NodeReaper.FinishMode.LocalOnly);
+        Check("Finish：别人施放的、已结束的、已经 Finish 过的 -> 忽略",
+            NodeReaper.Finish(false, false, false, true, 0) == NodeReaper.FinishMode.Ignore
+            && NodeReaper.Finish(true, true, false, true, 0) == NodeReaper.FinishMode.Ignore
+            && NodeReaper.Finish(true, false, true, true, 0) == NodeReaper.FinishMode.Ignore);
         return failures;
     }
 }

@@ -529,6 +529,20 @@ public static class NodeReaper
     public static bool InScope(string nodeMod, string scopeMod) => scopeMod == null || string.Equals(nodeMod, scopeMod, StringComparison.Ordinal);
 
     public static bool SweepDue(int endFrame, int nowFrame) => nowFrame - endFrame >= SweepFrames;
+
+    public enum FinishMode { Ignore, Carrier, LocalOnly }
+
+    /// <summary>
+    ///     插件 Finish 怎么结束：载体的提前结束标记 ShootEnd 挂在技能对象上、同一技能对象上的手动结束载体都看它。
+    ///     武器连发时新旧两次施放共用同一个技能对象——旧节点置位会让新节点的载体提前结束。所以只有这个节点所属的施放仍是技能对象的当前施放、
+    ///     且同一技能对象上没有别的还在跑的自定义节点时才置位（Carrier：载体报 Over，逻辑层同号节点跟着结束）；否则只结束自己的客户端节点
+    ///     （LocalOnly：载体与逻辑层节点到时自然结束，客户端不再上报）。两种都当场结束客户端节点。
+    /// </summary>
+    public static FinishMode Finish(bool isLocal, bool ended, bool finishRequested, bool runIsCurrent, int otherLiveOnSkill)
+    {
+        if (!isLocal || ended || finishRequested) return FinishMode.Ignore;
+        return runIsCurrent && otherLiveOnSkill == 0 ? FinishMode.Carrier : FinishMode.LocalOnly;
+    }
 }
 
 public enum ModPluginState { NotLoaded, Loaded, Unloaded, Failed }

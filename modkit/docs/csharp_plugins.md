@@ -147,7 +147,7 @@ sealed class OrbitNode : ICustomNode { void Start(INodeContext n); void Update(I
 | 节点号 | 同其它原语：第 i 个节点 `m_SID = i`、节点号 `i << 8`（`_skillspec.node_id`） | 同一规则（`SkillMath.NodeId`），所以两层同号 |
 | 参数 | `cls._gf_fixed`（平台参数）+ `cls.args(skill)`（插件参数） | `client.json` 节点的 `params`（含 `custom: "<mod>:<名字>"`）与 `args`，插件 `node.Arg(名字, 缺省)` —— SDK 一次生成，测试核对两层逐项相同 |
 | 生命期 | Timer 到时或客户端报 Over 时 `End`（之后的节点照常按 `when` 建） | 节点开始时建插件实例与 `node.Root`（空 GameObject，节点结束时销毁）；每帧 `Update`；`End(why)`：`timeout` / `finish` / `halt` / `interrupted` / `skill-end` / `skill-gone` / `orphan` / `level` / `war-end` / `lobby` / `unload`；之后平台销毁 `Root` 与 `node.Own` 登记的对象 |
-| 提前结束 | 认客户端的 Over（`TimerCartoon.IsOver`） | `node.Finish()` 把 `ShootEnd` 置真 → `IsOverCtrl` 报 Over（与 Timer `confirm` 同一机制） |
+| 提前结束 | 认客户端的 Over（`TimerCartoon.IsOver`） | `node.Finish()` 把 `ShootEnd` 置真 → `IsOverCtrl` 报 Over（与 Timer `confirm` 同一机制）。`ShootEnd` 挂在技能对象上：只有所属施放仍是技能对象的当前施放、且同一技能对象上没有别的节点在跑时才置位；武器连发时旧施放的节点 `Finish` 只结束自己的客户端节点（`node-finish-local`），不连带结束新施放的载体，它的载体与逻辑层节点到时结束。客户端节点在这次 `Update` 返回后结束 |
 | 命中 | 收到上报后核对（下），每个受击者 `m_Update['CurVID'] = 受击者` 后调节点自己的 `Hit`（命中计数、`after_hit`、声明式 damage 都照常） | 插件 `node.ReportHit(点, 半径, tag)` / `ReportHitObject(对象号, 点, tag)`：只有本机施放才发，客户端先按 `max_hits` 拦 |
 
 客户端能拿到的上下文（`INodeContext`）：技能号、节点序号、链号（`per_trajectory`）、是否本机施放、施放者对象号与实时位置（`CArgBase.CrtArgSelfPos`）、

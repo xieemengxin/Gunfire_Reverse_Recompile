@@ -836,6 +836,7 @@ sealed class CustomNodeRun : INodeContext
     {
         if (Ended) return;
         Call("Update", () => impl.Update(this, dt));
+        if (FinishRequested) End("finish");
     }
 
     /// <summary>
@@ -917,6 +918,7 @@ sealed class CustomNodeRun : INodeContext
     {
         foreach (var r in live.ToList())
         {
+            if (r.FinishRequested) { r.End("finish"); continue; }      // 在 Update 之外调的 Finish
             var why = NodeReaper.Decide(r.run.Finished, r.Elapsed, r.Duration);
             if (why != null) { r.End(why); continue; }
             r.Tick(dt);
@@ -1020,10 +1022,29 @@ sealed class CustomNodeRun : INodeContext
 
     public void Finish()
     {
-        if (!IsLocal || Ended || FinishRequested) return;
+        var current = ModSkills.IsCurrent(run);
+        var others = 0;
+        try
+        {
+            var ptr = run.Skill.Pointer;
+            foreach (var r in live)
+                if (!ReferenceEquals(r, this) && !r.Ended && r.run.Skill != null && r.run.Skill.Pointer == ptr) others++;
+        }
+        catch { }
+
+        var mode = NodeReaper.Finish(IsLocal, Ended, FinishRequested, current, others);
+        if (mode == NodeReaper.FinishMode.Ignore) return;
         FinishRequested = true;
-        try { run.Skill.ShootEnd = true; }       // 载体 Timer 设了 SetEnableManualEnd：IsOverCtrl 看到 ShootEnd 就报 Over，逻辑层同号节点跟着结束
-        catch (Exception e) { ctx.Fault($"node {Name}.Finish", e); }
+        if (mode == NodeReaper.FinishMode.Carrier)
+        {
+            // 载体 Timer 设了 SetEnableManualEnd：IsOverCtrl 看到技能对象的 ShootEnd 就报 Over，逻辑层同号节点跟着结束
+            try { run.Skill.ShootEnd = true; }
+            catch (Exception e) { ctx.Fault($"node {Name}.Finish", e); }
+        }
+        else
+            CsharpHost.Diag("node-finish-local-" + Name, $"node-finish-local name={Name} sid={SkillSid} current={current} others={others}（技能对象已被新的施放占用：不置 ShootEnd，免得结束别人的载体；只结束本节点，载体到时结束）", 20);
+
+        // 客户端节点在这次 Update 返回后结束（不在插件自己的 Update 里回调 End）；载体之后的结束回调对已结束的节点不再起作用
     }
 
     public int ObjectIdOf(Collider collider)

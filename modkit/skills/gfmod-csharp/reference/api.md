@@ -45,7 +45,7 @@
 | `Own(obj)` | 登记由本节点负责销毁的对象（返回它本身）；节点任何原因结束都销毁 Root 与全部登记对象，不依赖父子关系；日志 `node-end … owned= destroyed= leaked=` |
 | `HitsLeft`、`ReportHit(point, radius, tag)`、`ReportHitObject(objectId, point, tag)` | 上报命中（只有本机施放） |
 | `SendToLogic(json)` | → 节点类的 `CustomEvent(cls, skill, data)` |
-| `Finish()` | 提前结束（本机施放） |
+| `Finish()` | 提前结束（本机施放）；所属施放已被连发的新施放顶掉时只结束自己的客户端节点（`node-finish-local`） |
 | `OverlapCreatures(center, radius)` | 活物层的碰撞体（客户端碰撞判定） |
 | `ObjectIdOf(collider)`、`OverlapObjects(center, radius)` -> `ObjectContact{ObjectId, Collider, Point}` | 碰撞体 -> 对象号（与逻辑层同号）；球里碰到的对象（去掉施放者自己）。**上报命中优先 `OverlapObjects` + `ReportHitObject`** |
 

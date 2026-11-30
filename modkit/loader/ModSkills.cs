@@ -35,6 +35,13 @@ static class ModSkills
     static readonly Dictionary<IntPtr, SkillRun> runs = new();
     static bool registered;
 
+    /// <summary>run 是否仍是它的技能对象的当前施放（武器连发复用技能对象时，新的施放会顶掉旧的）。</summary>
+    public static bool IsCurrent(SkillRun run)
+    {
+        try { return run != null && run.Skill != null && runs.TryGetValue(run.Skill.Pointer, out var cur) && ReferenceEquals(cur, run); }
+        catch { return false; }
+    }
+
     public static Dictionary<int, SkillRow> Rows
     {
         get
