@@ -122,12 +122,19 @@ class Probe:
     assert not {"skeleton", "fpp", "tpp"} & set(hero["model"])
 
 
-def run(out, blender, tpp_mode="rebind", feet="none", fpp_mode="rebind", native_states=False):
+def run(out, blender, tpp_mode="rebind", feet="none", fpp_mode="rebind", native_states=False, empty_slots=False):
     for view, total, target_count in (("fpp", 132, 68), ("tpp", 389, 61)):
         case = out / view; case.mkdir()
         source = case / "source"
         doc = baseline(source)
         data, mapping, original = fixture(view, total)
+        if view == 'fpp' and empty_slots:
+            left=next(m for m in data['meshes'] if m['name'].endswith('_L'))
+            right=next(m for m in data['meshes'] if m['name'].endswith('_R'))
+            left['materials'].insert(1,'source_aux');left['submeshes'].insert(1,[])
+            tri=right['submeshes'][0];cut=len(tri)//6*3
+            right['submeshes']=[tri[:cut],tri[cut:]];right['materials']=['skin','source_aux']
+            data['materials'].append({'name':'source_aux','textures':{},'colors':{'_Color':[.25,.25,.25,1]}})
         doc.update(skeleton={"source": "source.fbx", "preset": "auto", "map": mapping}, fpp={"mode": "template"}, tpp={"mode": "template"})
         doc[view] = {"mode": tpp_mode if view == "tpp" else fpp_mode, "build": "build.json"}
         if view == "tpp":
@@ -156,6 +163,8 @@ def run(out, blender, tpp_mode="rebind", feet="none", fpp_mode="rebind", native_
         heromodel.blender_run(blender, "export", {"data": str(case / "source_data.json"), "output": str(source / "source.fbx")}, case)
         result = heromodel.build_model(source, case / "built", name="pipeline_" + view, career=540, hero_sid=599, blender=blender)
         report = heromodel.read(case / "built" / "build_report.json")["views"][0]
+        if view == "fpp" and empty_slots:
+            assert report["empty_submeshes"] == [{"mesh": "hero_fpp_540_A_L", "removed": [1]}]
         assert report["source_bones"] == total and report["target_bones"] == target_count
         pf = hc.read_prefab(str(case / "built" / ("pipeline_%s_%s.bundle" % (view, "hand" if view == "fpp" else "body"))),
                             "pipeline_%s_%s" % (view, "hand" if view == "fpp" else "teammate"))
@@ -191,6 +200,7 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--out", required=True)
     p.add_argument("--blender")
+    p.add_argument("--empty-slots", action="store_true")
     p.add_argument("--native-states", action="store_true")
     p.add_argument("--fpp-mode", choices=("rebind", "retarget"), default="rebind")
     p.add_argument("--tpp-mode", choices=("rebind", "retarget"), default="rebind")
@@ -201,5 +211,5 @@ if __name__ == "__main__":
         p.error("输出目录必须为空")
     out.mkdir(parents=True, exist_ok=True)
     os.environ["GFMOD_STRICT_FEATURES"] = "1"
-    run(out, find_blender(args.blender), args.tpp_mode, args.feet, args.fpp_mode, args.native_states)
+    run(out, find_blender(args.blender), args.tpp_mode, args.feet, args.fpp_mode, args.native_states, args.empty_slots)
     print("ALL SKELETON PIPELINES PASSED")

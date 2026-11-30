@@ -12,7 +12,7 @@ import struct
 import subprocess
 import tempfile
 
-from . import glb, handskel, paths, rebind, skelmap
+from . import glb, handskel, paths, rebind, skelmap, submeshes
 from .rigmath import matrix_quaternion
 from gfmod_sdk import shaders as SH
 
@@ -428,6 +428,7 @@ def build_model(model_dir, output, name=None, career=None, hero_sid=0, blender=N
                                         "actions": takes, "fps": 60 if view == "fpp" else 30, "declared_materials": declared is not None,
                                         "preserve_animation_trs": config[view]["mode"] == "retarget"}, stage)
         snapshot = read(snapshot_path)
+        removed_submeshes = submeshes.drop_empty(snapshot["meshes"], declared["renderers"] if view == "fpp" and declared else ())
         native = humanoid.read(model_dir / config[view].get("source", config["skeleton"]["source"]),
                                skelmap.declaration.map_for_view(config["skeleton"]["map"], view))
         if native:
@@ -447,6 +448,7 @@ def build_model(model_dir, output, name=None, career=None, hero_sid=0, blender=N
             data, report = prepare(snapshot, template_nodes, config, view)
         if declared and declared.get("shader_sources"):
             data["shader_sources"] = [Path(f).name for f in declared["shader_sources"]]
+        report["empty_submeshes"] = removed_submeshes
         reports.append(report)
         if view == "fpp":
             imported = []

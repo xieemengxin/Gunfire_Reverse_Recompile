@@ -122,6 +122,7 @@ modkit/skills/gfmod-platform-dev/scripts/verify_all.sh     # 上面这些 + skil
 
 ### 自定义第一人称骨架验收补充
 
+- 源空材质槽回归另加 `--empty-slots`：Unity 会丢空 FBX 子网格，入口必须同步作者的 renderer 材质覆盖数组，不降断言或在素材里塞假三角形。
 - FPP 保留骨架：`run_skeleton_pipeline.py --fpp-mode retarget --native-states`，再以实际包跑 `gfassets.handrig_preview` 的 13 样本武器，并把 parity.json 送到 loader.tests 的 `hand-rig-poses`。新 hand_rig 声明在包条目，不按同文件最后一个 body 条目取 hand 拥有者。
 - 共享反例须覆盖骨盆平移、不同臂长的扭转骨 IK 摆动 / 锚定、手骨空间旋转带动指骨、A pose 挂点轴、膝盖方向；不能只看腕或脚踝残差。原版姿态有突变 / 反向超伸时如实对照，不夹平数据蒙混。
 - 进入 / 离局的源码接线守门不等于 Unity 生命周期验证。实际三入口、双持显隐、材质、包围盒和跨局仍由用户实机验收。

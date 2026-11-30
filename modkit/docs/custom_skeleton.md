@@ -242,3 +242,12 @@ dotnet run --project modkit/loader.tests/loader.tests.csproj -- hand-rig-poses <
 实际 Blender / Unity / SDK 链路保留 FPP 132 / TPP 389 骨，原版四状态参数和条件过渡已从实际包核对。13 把武器 / 双侧共 121 个手动作 clip、8571 帧姿态、484 个几何抽样；C# 对同一实际包输入输出的 484 组 / 132 节点对照通过，最大位置差 3.09e-14 m、轴差 6.92e-14。手腕最大残差 3.16e-16 m，抽样未发现潜在剔除或可见近裁面切割。仍需关注的数值：盒外最大 0.890 m（盒外不等于剔除）、指尖最大差 0.0474 m；固定肘面与原版反向超伸的肘点最大差 0.132 m。最大局部单帧转角约 100.94°，已对照确认原模板 1603_skill 同帧约 100.94°，不是重定向额外翻转；不夹平原版动作去让数值好看。24 个材质等非手 clip 单独列出。
 
 **尚未实机验证。** 平台测试不依赖用户第三方素材，测试图不代表目标模型；最终的作者模型大小 / 姿态 / 包围盒仍要各自预览和实机验收。
+
+
+## 9. 源空材质槽与 Unity FBX
+
+源模型可保留空子网格 / 材质槽，Unity 导入 FBX 时会丢掉它们。入口 `submeshes.drop_empty` 在转换前保序去掉空槽，并同步该网格的每个 renderer 材质覆盖数组；非空子网格、顶点、UV、权重和材质对应关系不变，单材质合并语义不变。数量不一致或没有三角形仍报错，不用缺省材质掩盖。`build_report.views[].empty_submeshes` 记录移除的源索引。
+
+回归：`run_skeleton_pipeline.py --empty-slots`，retarget 另加 `--fpp-mode retarget --tpp-mode retarget --native-states`。夹具左手空槽中的材质在右手真实使用，防止测试仅靠源导出器提前删除槽来假通过；实际 Unity 包仍须保留左手两个非空子网格和自带 shader。
+
+该修复的干净副本验收：runtime 1976、SDK 1224、assets 274、maps 88，无跳过；41 / 15 个 pyc、10 个示例、加载器构建及完整 loader.tests 通过。空槽夹具实际 Blender / Unity 的 rebind 和 retarget 两条路径均通过。仍未实机，本修复不新增运行时行为或日志；实机看既有 hand-rig / mat 判据。
