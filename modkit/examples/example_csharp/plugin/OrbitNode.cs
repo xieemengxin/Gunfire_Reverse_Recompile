@@ -71,13 +71,16 @@ sealed class OrbitNode : ICustomNode
 
             if (!node.IsLocal || node.HitsLeft <= 0) continue;
             var pos = o.Go.transform.position;
-            if ((launched || !o.OrbitHit) && node.OverlapCreatures(pos, hitR).Length > 0)
-            {
-                node.ReportHit(pos, hitR, launched ? "shot" : "orbit");     // 逻辑层在这里按游戏取目标找敌人、核对后调节点类的 Hit
-                hits++;
-                if (launched) Pop(o, true, node);
-                else o.OrbitHit = true;                                     // 环绕阶段每颗只报一次
-            }
+            if (!launched && o.OrbitHit) continue;                           // 环绕阶段每颗只报一次
+            // 碰到的对象按对象号上报（OverlapObjects 已去掉施放者自己——实机：飞出时先碰到自己的碰撞体，按点上报的命中在逻辑层找不到敌人）；
+            // 不一定是敌人（队友、可破坏物），逻辑层按号核对，不是怪物的不结算
+            var contacts = node.OverlapObjects(pos, hitR);
+            if (contacts.Count == 0) continue;
+            var c = contacts[0];
+            node.ReportHitObject(c.ObjectId, c.Point, launched ? "shot" : "orbit");
+            hits++;
+            if (launched) Pop(o, true, node);
+            else o.OrbitHit = true;
         }
 
         if (launched && orbs.TrueForAll(o => o.Gone)) node.Finish();       // 全部消失：提前结束（逻辑层同号节点跟着结束）
@@ -102,6 +105,8 @@ sealed class OrbitNode : ICustomNode
 
     public void End(INodeContext node, string why)
     {
+        foreach (var o in orbs)          // 光球都在 node.Root 下面、平台随 Root 一起销毁；这里再显式销毁一次（脱离过 Root 的也不留下）
+            if (!o.Gone && o.Go != null) Object.Destroy(o.Go);
         var plugin = OrbitPlugin.Instance;
         if (plugin != null) plugin.Hits += hits;
         if (node.IsLocal && plugin != null) plugin.Ctx.Logic.Send("stats", $"{{\"sid\":{node.SkillSid},\"hits\":{hits},\"why\":\"{why}\"}}");

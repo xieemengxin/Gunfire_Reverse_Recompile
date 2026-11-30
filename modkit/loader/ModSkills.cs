@@ -1123,7 +1123,6 @@ sealed partial class SkillRun
     public void Tick(float now)
     {
         if (FireLike && !Finished) FireTick(now);
-        if (!Finished) CustomTick();
         if (hovering && Ctrl && !Finished)
         {
             // 保活：绕极小的圈（半径按 HeroMoveNet.minMoveDis 取，一周回到原处），客户端每半圈就够一次"位移超过 minMoveDis"，持续发移动包；看上去不动

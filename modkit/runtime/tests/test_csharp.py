@@ -124,6 +124,28 @@ def test_reported_hits_are_checked_then_dealt(game):
     assert skill.m_Cache['_gfmod']['hits'][0] == 3                             # 走的是节点自己的 Hit：命中计数照常（after_hit 等规则一致）
 
 
+def test_object_reports_checked_by_id_not_physics(game):
+    # 按对象号上报：直接按号取对象核对（实机：物理球查询在客户端报的点取不到目标，candidates=0）；负坐标、小数经 15 位打包往返不变
+    C = importlib.import_module('gfmod._csharp')
+    hits, _ = declare_custom(game, params={'time': 2.0, 'max_hits': 10, 'max_range': 20.0, 'per_victim': 1})
+    apply(game)
+    far = FakeMonster(iID=31, pos=(-30.0, 0.0, 0.0))
+    dead = FakeMonster(iID=32, pos=(-3.0, 0.0, 0.0), dead=True)
+    ok = FakeMonster(iID=33, pos=(-4.25, 1.5, -2.75))
+    g, hero = world(far, dead, ok)
+    mate = FakeHero(iID=34, pos=(1.0, 0.0, 0.0), game=g)
+    g.objects[34] = mate
+    oMod, skill = started(game, g)
+    base = {'k': 'hit', 'm': 'alpha', 's': 9601, 'n': 0}
+    for vid in (31, 32, 34, 99, 7):
+        C.handle_event(hero, hit_words(dict(base, p=[-4.25, 1.5, -2.75], o=vid)))
+    assert hits == []                                   # 超出 max_range / 死了 / 不是怪物 / 不存在 / 自己
+    words = hit_words(dict(base, p=[-4.25, 1.5, -2.75], o=33, g='shot'))
+    assert json.loads(importlib.import_module('gfmod._uispec').unpack_event_bytes(words).decode('utf-8'))['p'] == [-4.25, 1.5, -2.75]
+    C.handle_event(hero, words)
+    assert [v for _, v, _ in hits] == [33]
+
+
 def test_stale_wrong_player_and_wrong_mod_are_ignored(game):
     C = importlib.import_module('gfmod._csharp')
     hits, events = declare_custom(game)

@@ -258,9 +258,11 @@ def node_hit(oHero, dMsg):
         return 0
     iObj = dMsg.get('o')
     if iObj is not None:
-        lNear = _cast.targets_in(oHero, dVals['max_range'] + 0.5)
-        lVictims = [o for o in lNear if getattr(o, 'm_ID', None) == iObj]
-        sHow = 'object'
+        # 按对象号：直接按号取对象核对（活着、是怪物、离施放者不超过 max_range），不再走一遍物理查询（实机：物理球查询对客户端报的点取不到目标）
+        oV = _object(oHero, iObj)
+        sWhy = _victim_problem(oHero, oV, dVals['max_range'] + 0.5)
+        lVictims = [oV] if sWhy is None else []
+        sHow = 'object=%s%s' % (iObj, '' if sWhy is None else ' rejected=' + sWhy)
     else:
         try:
             fR = float(dMsg.get('r', 0))
@@ -294,12 +296,56 @@ def node_hit(oHero, dMsg):
                 oSkill.m_Update.pop('CurVID', None)
             else:
                 oSkill.m_Update['CurVID'] = oOld
-    diag('hit-%s-%s' % (cls._gf_sid, cls.m_SID), 'hit sid=%s node=%s hero=%s %s candidates=%d dealt=%d total=%d/%s tag=%s'
-         % (cls._gf_sid, cls.m_SID, iHero, sHow, len(lVictims), iDone, dState['hits'], dVals['max_hits'], dMsg.get('g')), 60)
+    diag('hit-%s-%s' % (cls._gf_sid, cls.m_SID), 'hit sid=%s node=%s hero=%s %s candidates=%d dealt=%d total=%d/%s tag=%s point=%s self=%s nearest=%s'
+         % (cls._gf_sid, cls.m_SID, iHero, sHow, len(lVictims), iDone, dState['hits'], dVals['max_hits'], dMsg.get('g'),
+            _fmt(vPoint), _fmt(vSelf), _nearest(oHero, vPoint, dVals['max_range'] + 0.5)), 60)
     return iDone
 
 
 _MISSING = object()
+
+
+def _fmt(v):
+    return '(%s)' % ','.join('%.2f' % float(x) for x in v) if v else '-'
+
+
+def _object(oHero, iObj):
+    try:
+        oGame = getattr(oHero, 'm_Game', None)
+        return oGame.GetObject(int(iObj)) if oGame is not None else None
+    except Exception:
+        return None
+
+
+def _victim_problem(oHero, oV, fRange):
+    """按对象号上报的受击者能不能结算：None = 可以，否则是原因。"""
+    if oV is None:
+        return 'no-such-object'
+    if oV is oHero:
+        return 'self'
+    D = _game('cl_commondefines')
+    if not getattr(oV, 'm_FightType', 0) & D.WARRIOR_MONSTER:
+        return 'not-monster'
+    try:
+        if oV.IsDead():
+            return 'dead'
+        if _dist(tuple(oV.GetPos()), tuple(oHero.GetPos())) > fRange:
+            return 'out-of-range'
+    except Exception:
+        return 'no-position'
+    return None
+
+
+def _nearest(oHero, vPoint, fRange):
+    """诊断：施放者 max_range 内离上报点最近的敌人（对象号 / 距离 / 位置）。"""
+    try:
+        lNear = _cast.targets_in(oHero, fRange)
+    except Exception as e:
+        return 'error:%s' % e
+    if not lNear or vPoint is None:
+        return 'none'
+    o = min(lNear, key=lambda x: _dist(tuple(x.GetPos()), vPoint))
+    return '%s@%.2f%s' % (getattr(o, 'm_ID', '?'), _dist(tuple(o.GetPos()), vPoint), _fmt(tuple(o.GetPos())))
 
 
 def node_event(oHero, dMsg):

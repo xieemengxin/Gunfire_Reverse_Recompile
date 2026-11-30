@@ -152,13 +152,22 @@ sealed class OrbitNode : ICustomNode { void Start(INodeContext n); void Update(I
 
 客户端能拿到的上下文（`INodeContext`）：技能号、节点序号、链号（`per_trajectory`）、是否本机施放、施放者对象号与实时位置（`CArgBase.CrtArgSelfPos`）、
 节点开始时的瞄准（本机：镜头中心射线起点 / 方向 / 命中点，`CArgBase.GetCameraCenterPosition / GetSceneCenterPosition`；别人：施放者位置与 `AttTran.forward`）、
-时长与已过时间、蓄力比例、参数、`Root`、日志、`HitsLeft`、`OverlapCreatures(点, 半径)`（`Physics.OverlapSphere`，掩码 = 游戏射线掩码 `0xC0111811` 去掉场景层，即活物层）。
+时长与已过时间、蓄力比例、参数、`Root`、日志、`HitsLeft`、`OverlapCreatures(点, 半径)`（`Physics.OverlapSphere`，掩码 = 游戏射线掩码 `0xC0111811` 去掉场景层，即活物层）、
+`ObjectIdOf(碰撞体)`（碰撞体 -> 对象号，与逻辑层同一个号：游戏射线命中认人的同一条路 `SkillFunction.GetGameObjectByCollider` + `GetRaycastID`，IDA `RayCastCartoon.UpdateCheckRay`）、
+`OverlapObjects(点, 半径)`（球里碰到的对象，按号去重、**去掉施放者自己**）。
+
+**上报命中优先用对象号**（`OverlapObjects` + `ReportHitObject`）：逻辑层直接按号取对象核对（活着、是怪物、离施放者不超过 `max_range`），不再做物理查询。
+实机第一轮：示例按点上报（`ReportHit(点, 0.7)`），逻辑层 `candidates=0`——光球飞出时先碰到施放者自己的碰撞体就报了，那个点周围没有敌人；按号上报并排除自己后两层认的是同一个目标。
+按点上报（`ReportHit`）仍可用：逻辑层在点周围 `min(r, hit_radius)` 内做物理球查询（`_cast.targets_in`）。日志带上报点、施放者位置与最近的敌人（`point= self= nearest=<号>@<距离>`），点不对时一眼能看出来。
 
 **命中上报与核对**：客户端 → `C2GSClientEvent(72, …)`，内容 `{"k":"hit","m":mod,"s":技能,"n":节点,"p":[x,y,z],"r":半径,"o":对象号?,"g":tag?}`。逻辑层（权威）：
 节点实例还活着且属于**发包的那名玩家**（游戏按连接认人）、mod 相符；本实例已结算次数 < `max_hits`；命中点离施放者 ≤ `max_range`；
 按点上报的在点周围 `min(r, hit_radius)` 内按游戏的取目标找敌人（`_cast.targets_in`，同 `fx.area`），按对象号上报的要求它是施放者 `max_range` 内的敌人；
 同一受击者 ≤ `per_victim` 次。tag 与上报点在 `Hit` 里可读：`skill.m_Cache['_gfmod']['custom_hit']`。
 **不能信客户端的部分**（作弊的客户端可以在范围内乱报）由这些上限约束，与原版"客户端校验"类节点（射线、冲刺）的信任模型相同。
+
+**节点的生命期**：`Root` 及其下全部子物体在节点结束时销毁（日志 `node-end … destroyed=<个数>`）；节点按全局列表每帧推进，所属施放已收尾、或过了载体时长 0.5 秒还没收到结束回调的节点直接结束
+（`why=skill-gone / orphan`）——实机第一轮：武器连发时新的一次施放复用同一个技能对象，旧施放的节点收不到结束回调，光球留在地图上。
 
 限制：`node.Custom` 不能用在怪物技能（`host="monster"`：没有施放者客户端）；`CustomEvent` 只能写在 `node.Custom` 节点里；插件没注册 / 已卸载时客户端只剩载体 Timer
 （`GFDIAG csharp node-missing`），逻辑层照常到时结束。
@@ -258,9 +267,9 @@ interop 程序集是 Il2CppInterop 从**使用者本机的游戏**生成的（Be
 | `error mod= plugin= where=…` | 经平台分发的回调里的异常 |
 | `event level= war-start=` / `event war-end` / `event lobby` / `event game-ready` | 平台事件 |
 | `send mod= msg <频道> bytes= words=` / `recv mod= channel= obj= local= handlers=` / `send-skip … 不在局内` / `msg-bad` | 通道（客户端） |
-| `node-start name= sid= node= local= time= max_hits=` / `node-end … why= reported=` / `node-missing name=` | 自定义节点（客户端） |
+| `node-start name= sid= node= local= time= max_hits=` / `node-hit name= object= point= caster= tag=` / `node-end … why= reported= destroyed=` / `node-missing name=` | 自定义节点（客户端） |
 | `unloaded mod= why= errors= injected=` / `reload mod= ok` / `reload … refused: …` | 停用与重载 |
-| 逻辑层 `runtime.log`：`send mod= channel=` / `msg-nohandler` / `node-start` / `hit sid= node= … candidates= dealt= total=` / `hit-stale` / `hit-cap` / `hit-reject … reason=range` / `node-event-*` / `logic-error` | 逻辑层通道与命中核对 |
+| 逻辑层 `runtime.log`：`send mod= channel=` / `msg-nohandler` / `node-start` / `hit sid= node= object=<号>[ rejected=原因] … candidates= dealt= total= point= self= nearest=` / `hit-stale` / `hit-cap` / `hit-reject … reason=range` / `node-event-*` / `logic-error` | 逻辑层通道与命中核对 |
 
 ## 11. 示例 `example_csharp`
 

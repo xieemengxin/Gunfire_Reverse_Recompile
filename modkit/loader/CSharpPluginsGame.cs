@@ -136,7 +136,7 @@ static class CsharpHost
             if (readySent) s.Ev.Fire("GameReady", e => e.FlushLateReady());
             s.Ev.Fire("Update", e => e.RaiseUpdate(dt));
         }
-        CustomNodeRun.TickOrphans();
+        CustomNodeRun.TickAll(dt);          // 自定义节点按全局列表推进（不依赖所属的 SkillRun 还在不在 ModSkills.runs 里）
         if (now >= nextReloadCheck)
         {
             nextReloadCheck = now + 1f;
@@ -829,9 +829,19 @@ sealed class CustomNodeRun : INodeContext
         Ended = true;
         live.Remove(this);
         Call("End", () => impl.End(this, why));
-        try { if (Root != null) UnityEngine.Object.Destroy(Root); }
+        var destroyed = 0;
+        try
+        {
+            // 节点的 Root 连同下面的全部子物体一起销毁（插件挂在 Root 下的表现都随节点结束）
+            if (Root != null)
+            {
+                destroyed = 1 + Root.GetComponentsInChildren<Transform>(true).Length - 1;
+                UnityEngine.Object.Destroy(Root);
+            }
+        }
         catch { }
-        CsharpHost.Diag($"node-end-{Name}", $"node-end name={Name} sid={run.Row.Sid} node={row.Index} why={why} reported={reported} elapsed={Elapsed:0.00}", 20);
+        Root = null;
+        CsharpHost.Diag($"node-end-{Name}", $"node-end name={Name} sid={run.Row.Sid} node={row.Index} why={why} reported={reported} elapsed={Elapsed:0.00} destroyed={destroyed}", 60);
     }
 
     /// <summary>插件卸载（ctx）或离开战斗（ctx = null）：结束还在跑的节点。</summary>
@@ -841,11 +851,18 @@ sealed class CustomNodeRun : INodeContext
             if (ctx == null || r.ctx == ctx) r.End(why);
     }
 
-    /// <summary>技能对象已经没了、却还挂着的节点（SkillRun 超时收尾会结束它们；这里兜底：超过时长 + 5 秒的直接结束）。</summary>
-    public static void TickOrphans()
+    /// <summary>
+    ///     每帧推进全部节点；兜底：所属的施放已经收尾（Finished）、或过了载体时长 + 0.5 秒还没收到结束回调的节点直接结束。
+    ///     实机：武器连发时新的一次施放复用同一个技能对象（ModSkills.runs 按技能对象记，旧施放被顶掉、不再推进、收不到结束），节点的光球留在地图上。
+    /// </summary>
+    public static void TickAll(float dt)
     {
         foreach (var r in live.ToList())
-            if (r.Elapsed > r.Duration + 5f) r.End("orphan");
+        {
+            if (r.run.Finished) { r.End("skill-gone"); continue; }
+            if (r.Elapsed > r.Duration + 0.5f) { r.End("orphan"); continue; }
+            r.Tick(dt);
+        }
     }
 
     public string Name { get; }
@@ -905,6 +922,7 @@ sealed class CustomNodeRun : INodeContext
     public bool ReportHit(Vector3 point, float radius, string tag = null)
     {
         if (HitsLeft <= 0) return false;
+        CsharpHost.Diag($"node-hit-{Name}", $"node-hit name={Name} sid={SkillSid} point={point} radius={radius:0.00} caster={CasterPosition} tag={tag}", 40);
         var o = new JsonObject { ["k"] = "hit", ["p"] = V3(point), ["r"] = Math.Round(radius, 2) };
         if (!string.IsNullOrEmpty(tag)) o["g"] = tag;
         if (!SendNode(o, "hit")) return false;
@@ -915,6 +933,7 @@ sealed class CustomNodeRun : INodeContext
     public bool ReportHitObject(int objectId, Vector3 point, string tag = null)
     {
         if (HitsLeft <= 0) return false;
+        CsharpHost.Diag($"node-hit-{Name}", $"node-hit name={Name} sid={SkillSid} object={objectId} point={point} caster={CasterObjectId}@{CasterPosition} tag={tag}", 40);
         var o = new JsonObject { ["k"] = "hit", ["p"] = V3(point), ["o"] = objectId };
         if (!string.IsNullOrEmpty(tag)) o["g"] = tag;
         if (!SendNode(o, "hit")) return false;
@@ -936,6 +955,40 @@ sealed class CustomNodeRun : INodeContext
         FinishRequested = true;
         try { run.Skill.ShootEnd = true; }       // 载体 Timer 设了 SetEnableManualEnd：IsOverCtrl 看到 ShootEnd 就报 Over，逻辑层同号节点跟着结束
         catch (Exception e) { ctx.Fault($"node {Name}.Finish", e); }
+    }
+
+    public int ObjectIdOf(Collider collider)
+    {
+        if (collider == null) return 0;
+        try
+        {
+            // 游戏的射线命中认人的同一条路（IDA：RayCastCartoon.UpdateCheckRay -> SkillFunction.GetRaycastID；GetGameObjectByCollider 处理弱点 / 屏障 / 控制器层）
+            var t = SkillFunction.GetGameObjectByCollider(collider);
+            return t == null ? 0 : SkillFunction.GetRaycastID(t, null);
+        }
+        catch (Exception e)
+        {
+            CsharpHost.Diag("objectid-failed", $"node-objectid-failed name={Name}: {e.Message}", 3);
+            return 0;
+        }
+    }
+
+    public IReadOnlyList<ObjectContact> OverlapObjects(Vector3 center, float radius)
+    {
+        var outp = new List<ObjectContact>();
+        var seen = new HashSet<int>();
+        var self = CasterObjectId;
+        foreach (var c in OverlapCreatures(center, radius))
+        {
+            var id = ObjectIdOf(c);
+            if (id == 0 || id == self || !seen.Add(id)) continue;
+            Vector3 p;
+            try { p = c.ClosestPoint(center); }
+            catch { p = c.transform.position; }
+            outp.Add(new ObjectContact { ObjectId = id, Collider = c, Point = p });
+        }
+
+        return outp;
     }
 
     public Collider[] OverlapCreatures(Vector3 center, float radius)
@@ -969,13 +1022,6 @@ sealed partial class SkillRun
         Steps(n.Show, "start", $"node{key}");
         var r = CustomNodeRun.Begin(this, n, key, chain, wait / 100f, t);
         if (r != null) customs[key] = r;
-    }
-
-    void CustomTick()
-    {
-        if (customs.Count == 0) return;
-        var dt = Time.deltaTime;
-        foreach (var r in customs.Values.ToList()) r.Tick(dt);
     }
 
     void CustomNodeEnded(int key)

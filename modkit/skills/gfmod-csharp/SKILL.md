@@ -48,7 +48,7 @@ class Orbit(node.Custom("orbit_shot", count=3, turns=2)):   # 名字登记在 cs
 ```csharp
 ctx.Nodes.Register("orbit_shot", () => new OrbitNode());     // ICustomNode：Start / Update(dt) / End(why)
 // 节点里：node.Arg("turns", 2)、node.CasterPosition、node.AimDirection、node.Root（节点结束时销毁）、
-//        node.OverlapCreatures(点, r)、node.ReportHit(点, r, "tag")、node.ReportHitObject(对象号, 点)、node.Finish()
+//        node.OverlapObjects(点, r)（碰到的对象号，已去掉自己）+ node.ReportHitObject(对象号, 点, "tag")（优先）、node.ReportHit(点, r)、node.Finish()
 ```
 
 - 载体是 **Timer**（两层同号、同时长、times=1）：`time` 到了一定结束；插件 `Finish()` 提前结束（客户端报 Over）。节点号按声明顺序，与其它原语同规则。

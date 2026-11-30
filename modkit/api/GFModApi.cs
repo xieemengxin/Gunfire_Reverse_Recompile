@@ -6,6 +6,7 @@
 //   * 日志用 ctx.Log（带 [<mod id>/<插件 id>] 前缀，写进 LogOutput.log，最近的错误在创意工坊详情里可见）。
 // 这个文件只有接口与特性，不含实现：实现在加载器（loader/CSharpPlugins*.cs）。
 using System;
+using System.Collections.Generic;
 using BepInEx.Configuration;
 using HarmonyLib;
 using UnityEngine;
@@ -272,4 +273,22 @@ public interface INodeContext
 
     /// <summary>以 center 为心、radius 为半径的球里，活物层（怪物等，不含场景层）的碰撞体。用来做客户端的碰撞判定。</summary>
     Collider[] OverlapCreatures(Vector3 center, float radius);
+
+    /// <summary>
+    ///     碰撞体 -> 游戏对象号（与逻辑层的对象号同一个；游戏自己的射线命中就是这样认人的：SkillFunction.GetGameObjectByCollider + GetRaycastID）。认不出来返回 0。
+    /// </summary>
+    int ObjectIdOf(Collider collider);
+
+    /// <summary>
+    ///     球里碰到的对象（按对象号去重，去掉施放者自己与认不出来的；不保证是敌人——逻辑层按对象号核对）。上报命中优先用这个 + ReportHitObject。
+    /// </summary>
+    IReadOnlyList<ObjectContact> OverlapObjects(Vector3 center, float radius);
+}
+
+/// <summary>OverlapObjects 的一项：对象号、碰到的碰撞体、碰撞体上离球心最近的点。</summary>
+public struct ObjectContact
+{
+    public int ObjectId;
+    public Collider Collider;
+    public Vector3 Point;
 }

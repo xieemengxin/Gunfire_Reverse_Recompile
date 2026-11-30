@@ -46,6 +46,7 @@
 | `SendToLogic(json)` | → 节点类的 `CustomEvent(cls, skill, data)` |
 | `Finish()` | 提前结束（本机施放） |
 | `OverlapCreatures(center, radius)` | 活物层的碰撞体（客户端碰撞判定） |
+| `ObjectIdOf(collider)`、`OverlapObjects(center, radius)` -> `ObjectContact{ObjectId, Collider, Point}` | 碰撞体 -> 对象号（与逻辑层同号）；球里碰到的对象（去掉施放者自己）。**上报命中优先 `OverlapObjects` + `ReportHitObject`** |
 
 ## 逻辑层（Python）
 
