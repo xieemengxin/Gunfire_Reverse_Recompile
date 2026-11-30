@@ -55,6 +55,10 @@ public sealed class MaterialRules
     public HashSet<string> VariantKeywords = new(StringComparer.Ordinal), VariantNeverAdd = new(StringComparer.Ordinal), VariantKeep = new(StringComparer.Ordinal);
     public Dictionary<string, string[]> VariantNeedsTexture = new(StringComparer.Ordinal);
     public Dictionary<string, MaterialProps> VariantOnAdd = new(StringComparer.Ordinal);
+    // 着色法线通道（shading_normal）：shader -> tangent / color
+    public Dictionary<string, string> ShadingChannels = new(StringComparer.Ordinal);
+    public float ShadingKeepCos = 0.5f;
+    public string DefaultShadingNormals = "auto";
     public bool DefaultPbr = true;
     public string DefaultLighting = "vanilla";
     public string DefaultLightProbes = "off";
@@ -137,6 +141,10 @@ public sealed class MaterialRules
             rules.VariantNeedsTexture[kv.Name] = kv.Value.EnumerateArray().Select(x => x.GetString()).ToArray();
         foreach (var kv in vr.GetProperty("on_add").EnumerateObject())
             rules.VariantOnAdd[kv.Name] = MaterialProps.Read(kv.Value);
+        var sn = root.GetProperty("shading_normal");
+        foreach (var kv in sn.GetProperty("channels").EnumerateObject()) rules.ShadingChannels[kv.Name] = kv.Value.GetString();
+        rules.ShadingKeepCos = (float)sn.GetProperty("keep_if_mean_cos_above").GetDouble();
+        rules.DefaultShadingNormals = d.GetProperty("shading_normals").GetString();
         rules.DefaultPbr = d.GetProperty("pbr_defaults").GetBoolean();
         rules.DefaultLighting = d.GetProperty("lighting").GetString();
         rules.DefaultLightProbes = d.GetProperty("light_probes").GetString();
@@ -403,6 +411,7 @@ public sealed class MaterialDecl
     public bool? Pbr;                                                              // normalize.pbr_defaults；null = 规则缺省（true）
     public string Lighting;                                                        // normalize.lighting：vanilla / keep；null = 规则缺省（英雄 vanilla，其余 keep）
     public string LightProbes;                                                     // normalize.light_probes：off / keep；null = 规则缺省（off，同原版）
+    public string ShadingNormals;                                                  // normalize.shading_normals：auto / keep；null = 规则缺省（auto）
 
     public static readonly MaterialDecl Empty = new();
 
@@ -430,6 +439,7 @@ public sealed class MaterialDecl
                 d.Pbr = pb.ValueKind == JsonValueKind.True;
             if (nz.TryGetProperty("lighting", out var lt) && lt.ValueKind == JsonValueKind.String) d.Lighting = lt.GetString();
             if (nz.TryGetProperty("light_probes", out var lp) && lp.ValueKind == JsonValueKind.String) d.LightProbes = lp.GetString();
+            if (nz.TryGetProperty("shading_normals", out var sn) && sn.ValueKind == JsonValueKind.String) d.ShadingNormals = sn.GetString();
         }
 
         return d;
@@ -477,6 +487,9 @@ public sealed class MaterialDecl
         var kind = owner == null ? "" : owner.Split(':')[0];
         return rules.DefaultLighting == "vanilla" && rules.LightingVanillaOwners.Contains(kind);
     }
+
+    /// <summary>着色法线写进 shader 读的通道（M1/Character 的切线、TempCharacter 的顶点色）：缺省 auto，keep 不动。</summary>
+    public bool ShadingNormalsAuto(MaterialRules rules) => (ShadingNormals ?? rules.DefaultShadingNormals) == "auto";
 
     /// <summary>渲染器关光照探针（同原版）：owner 是 hero:540 这样的；地图（场景物件）不动。</summary>
     public bool LightProbesOff(MaterialRules rules, string owner)
@@ -655,4 +668,70 @@ public static class MeshDiag
 
         return (nrm.Count, zero / (float)nrm.Count, minL, maxL, outward / (float)nrm.Count, total == 0 ? 0 : agree / (float)total);
     }
+}
+
+/// <summary>
+///     游戏角色 shader 的着色法线（规则 shading_normal）：M1/Character 从切线 xyz 取、TempCharacter 从顶点色 rgb × 2 − 1 取，不是 NORMAL。
+///     原版网格在这些通道里存的是（平滑过的）法线；Unity 的切线与法线垂直、没导入时是缺省值——光照整体错成一层平的亮色。纯逻辑，测试直接调。
+/// </summary>
+public static class ShadingNormals
+{
+    /// <summary>通道向量与法线夹角余弦的平均（向量长度为 0 的按 0 计）；通道为空返回 null。</summary>
+    public static float? MeanCos(IReadOnlyList<(float X, float Y, float Z)> channel, IReadOnlyList<(float X, float Y, float Z)> normals)
+    {
+        if (channel == null || channel.Count == 0 || normals == null || normals.Count == 0) return null;
+        var n = Math.Min(channel.Count, normals.Count);
+        double sum = 0;
+        for (var i = 0; i < n; i++)
+        {
+            var a = channel[i];
+            var b = normals[i];
+            var la = Math.Sqrt(a.X * a.X + a.Y * a.Y + a.Z * a.Z);
+            var lb = Math.Sqrt(b.X * b.X + b.Y * b.Y + b.Z * b.Z);
+            if (la < 1e-6 || lb < 1e-6) continue;
+            sum += (a.X * b.X + a.Y * b.Y + a.Z * b.Z) / (la * lb);
+        }
+
+        return (float)(sum / n);
+    }
+
+    /// <summary>顶点色 -> 向量（rgb × 2 − 1，TempCharacter 的解码）。</summary>
+    public static (float X, float Y, float Z) FromColor(float r, float g, float b) => (r * 2 - 1, g * 2 - 1, b * 2 - 1);
+
+    /// <summary>平滑法线：同一位置（按 1e-5 量化）的顶点法线取平均再归一化；平均为 0 的退回自己的法线。</summary>
+    public static (float X, float Y, float Z)[] Smooth(IReadOnlyList<(float X, float Y, float Z)> pos, IReadOnlyList<(float X, float Y, float Z)> normals)
+    {
+        var n = Math.Min(pos.Count, normals.Count);
+        var acc = new Dictionary<(long, long, long), (double X, double Y, double Z)>();
+        var keys = new (long, long, long)[n];
+        for (var i = 0; i < n; i++)
+        {
+            var k = ((long)Math.Round(pos[i].X * 1e5), (long)Math.Round(pos[i].Y * 1e5), (long)Math.Round(pos[i].Z * 1e5));
+            keys[i] = k;
+            acc.TryGetValue(k, out var s);
+            var v = normals[i];
+            var l = Math.Sqrt(v.X * v.X + v.Y * v.Y + v.Z * v.Z);
+            if (l > 1e-9) s = (s.X + v.X / l, s.Y + v.Y / l, s.Z + v.Z / l);
+            acc[k] = s;
+        }
+
+        var outv = new (float X, float Y, float Z)[n];
+        for (var i = 0; i < n; i++)
+        {
+            var s = acc[keys[i]];
+            var l = Math.Sqrt(s.X * s.X + s.Y * s.Y + s.Z * s.Z);
+            if (l > 1e-6) outv[i] = ((float)(s.X / l), (float)(s.Y / l), (float)(s.Z / l));
+            else
+            {
+                var v = normals[i];
+                var lv = Math.Sqrt(v.X * v.X + v.Y * v.Y + v.Z * v.Z);
+                outv[i] = lv > 1e-9 ? ((float)(v.X / lv), (float)(v.Y / lv), (float)(v.Z / lv)) : (0f, 1f, 0f);
+            }
+        }
+
+        return outv;
+    }
+
+    /// <summary>这个通道要不要重写：没有（null）或平均余弦低于阈值（Unity 切线 ≈ 0、没导入的缺省值）。</summary>
+    public static bool NeedsWrite(float? meanCos, float keepAbove) => meanCos == null || meanCos.Value < keepAbove;
 }

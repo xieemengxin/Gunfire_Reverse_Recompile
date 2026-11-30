@@ -98,9 +98,12 @@ color     = lit + emission + edge * _EnableShield
 - 原版身体打包贴图在网格 UV 处的平均（`101_Body`：R 0.162 存储值 ≈ 金属度 0.02、A 0.519；`103_body`：R 0–0.075、A 0.510–0.557）：
   身体基本非金属、光滑度 ≈ 0.5——和无关键字变体的缺省浮点（`_Metallic` 0、`_Glossiness` 0.5）几乎一样，所以"缺金属光泽贴图"不会让模型整体变亮。
 - 光照档位：14 个原版英雄身体主材质里一半是 `_MainLightIntensity` 0.83 / `_ReflectionRatio` 1.3（101、104、112、113、116、117、118），另一半是 1 / 1；10 个开 `_RECEIVE_SHADOWS_OFF`。
+- **着色法线（顶点程序）**：前向 pass 的光照法线不取 NORMAL。`M1/Character`：TANGENT.xyz 经 `unity_WorldToObject` 变换、归一化成光照法线（主光、球谐、反射），
+  NORMAL 只用于边缘光那一项；`M1/TempCharacter`：COLOR.rgb × 2 − 1；描边（OutLine / HideOutLine）、投影、`M1/Scene` 用 NORMAL。原版英雄网格的切线是平滑过的法线
+  （101 身体与法线的平均余弦 0.805，103 / 110 / 116 是 0.77–0.82），不是 Unity 意义的切线。Unity 导入的切线与法线垂直、没导入时是缺省值——整个模型光照方向错 / 一样，
+  看起来是一层平的亮色。加载器按 `shading_normal` 规则给通道不像法线的网格写平滑法线（网格副本）。
 - **渲染器的光照探针**：原版英雄（身体 / 展示 / 选人 / 队友 / 第一人称手）、武器、怪物的渲染器 `m_LightProbeUsage` 几乎全是 0（Off）；Unity 新建渲染器缺省是 BlendProbes。
-  开着时球谐环境光取场景里烘焙的光照探针，不开取场景环境色。"贴图、UV、材质取值都在原版范围内却整体发白"时，这是和原版唯一剩下的系统性差别，
-  判为最可能的原因（资源普查得出，未实机对照核对；平台缺省关掉，见下）。
+  开着时球谐环境光取场景里烘焙的光照探针，不开取场景环境色。平台照原版关掉（实机核对：只关它不能解决"整体发白"，原因是上一条着色法线）。
   `Renderer.lightProbeUsage` 的 getter 在游戏里被裁剪（读不到），setter 在。
 
 `_EnableShield` 不为 0 时整个模型叠加 `_EdgeColor`（缺省 (0, 1.2, 6) 的 HDR 蓝白），与光照无关，看起来是一层发亮的剪影；原版材质全是 0，护盾时由 `ShowShield` 打开。
@@ -114,6 +117,7 @@ color     = lit + emission + edge * _EnableShield
   有 `_OcclusionMap` 开 `_METALLICSPECGLOSSMAP + _OCCLUSIONMAP`；只有 `_MetallicGlossMap`（Unity Standard / URP 习惯：R 金属、A 光滑）就接到 `_OcclusionMap`、`_OcclusionStrength` 写 0；
   开着 `_EMISSION` 却没有打包贴图就关掉；没有打包贴图时金属度 / 光滑度按材质预设（`profiles`，`normalize.pbr_defaults`）；
 - 英雄的光照档位取 101 那一档（`normalize.lighting`，缺省英雄 `vanilla`）；渲染器关光照探针（`normalize.light_probes`，缺省 `off`，地图不动）；
+- 着色法线：渲染器的材质要的通道（Character 切线、TempCharacter 顶点色）没有或与法线平均余弦 < 0.5 时，复制网格写平滑法线（`normalize.shading_normals`，缺省 `auto`）；
 - 关键字补齐到编进前向 pass 的组合（规则 `variant_rules`，组合表在 `shaders[].variants`）：`M1/Character` 的材质关键字组合只有无、`_EMISSION`、`_RECEIVE_SHADOWS_OFF`、
   `_METALLICSPECGLOSSMAP + _OCCLUSIONMAP`（± `_RECEIVE_SHADOWS_OFF`、± `_EMISSION`）等；`M1/TempCharacter` 只有无、`_EMISSION + _METALLICSPECGLOSSMAP`（± `_OCCLUSIONMAP`）、
   `_EMISSION + _METALLICSPECGLOSSMAP + _NORMALMAP + _OCCLUSIONMAP + _RECEIVE_SHADOWS_OFF` 四种；`_NORMALMAP` 在 `M1/Character` 的前向 pass 里没有编（原版 `101_Body` 开着它也不起作用）；

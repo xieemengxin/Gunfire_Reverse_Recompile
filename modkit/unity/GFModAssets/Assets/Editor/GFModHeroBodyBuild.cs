@@ -208,6 +208,7 @@ public static class GFModHeroBodyBuild
         if (n > 65000) mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
         mesh.vertices = pos;
         mesh.normals = nrm;
+        mesh.tangents = GFModMaterials.ShadingTangents(pos, nrm);     // M1/Character 从切线取光照法线
         mesh.uv = uv;
         mesh.boneWeights = bw;
         mesh.subMeshCount = ms.indexCounts.Length;

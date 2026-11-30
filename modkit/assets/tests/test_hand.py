@@ -241,15 +241,17 @@ def _material_edit(fn):
 
 
 def _no_emission(notes):
-    """示例手臂的材质开着 _EMISSION、接的是 _EmissionMap（角色 shader 不采样它）：这两条提示是示例包本身的，别的用例里滤掉。"""
-    return [n for n in notes if "_EmissionMap" not in n and "开了 _EMISSION 但没有打包贴图" not in n]
+    """示例手臂的材质开着 _EMISSION、接的是 _EmissionMap（角色 shader 不采样它），网格的切线是 Unity 的（不是着色法线）：
+    这三类提示是示例包本身的，别的用例里滤掉。"""
+    return [n for n in notes if "_EmissionMap" not in n and "开了 _EMISSION 但没有打包贴图" not in n and "取光照法线" not in n]
 
 
 @need_bundle
 def test_check_materials_main_texture(tmp_path):
     entry = {"materials": {"pugilist_gauntlet": "GFMod/example_brawler/GauntletPulse"}}
     errs, notes = herocheck.check_materials(EXAMPLE_BUNDLE, "pugilist_hand", entry)
-    assert errs == [] and len(notes) == 2 and _no_emission(notes) == []          # 示例手臂：_EmissionMap 不被采样、_EMISSION 会整体自发光
+    assert errs == [] and len(notes) == 4 and _no_emission(notes) == []          # 示例手臂：_EmissionMap 不被采样、_EMISSION 会整体自发光、两块手臂网格的切线不是着色法线
+    assert sum("取光照法线" in n and "加载器会写一份平滑法线" in n for n in notes) == 2                # 拳套用 mod 自带 shader，不查
 
     def to_basemap(t):
         te = t["m_SavedProperties"]["m_TexEnvs"]
@@ -346,7 +348,7 @@ def test_material_white_notes(tmp_path):
     def check(fn, extra=None, keep_emission=False):
         path = _scratch_bundle(tmp_path, extra or _material_edit(fn))
         notes = herocheck.check_materials(path, "pugilist_hand", entry)[1]
-        return notes if keep_emission else _no_emission(notes)
+        return [n for n in notes if "取光照法线" not in n] if keep_emission else _no_emission(notes)
 
     def floats(t, k, v):
         t["m_SavedProperties"]["m_Floats"] = [(a, v if a == k else b) for a, b in t["m_SavedProperties"]["m_Floats"]]

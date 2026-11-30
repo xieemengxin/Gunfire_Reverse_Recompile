@@ -76,6 +76,33 @@ public static class GFModMaterials
         if (log != null) log("renderers " + root.name + ": light probes off x" + n + " (same as vanilla)");
     }
 
+    /// <summary>
+    ///     M1/Character 的光照法线取切线 xyz（不是 NORMAL；data468 顶点程序反汇编，原版网格的切线是平滑过的法线）。
+    ///     脚本建的网格把同一位置顶点法线的平均写进切线（w = 1）；加载器对不像法线的切线做同样的事（material_rules.json 的 shading_normal）。
+    /// </summary>
+    public static Vector4[] ShadingTangents(Vector3[] pos, Vector3[] nrm)
+    {
+        var acc = new Dictionary<long, Vector3>();
+        var keys = new long[pos.Length];
+        for (var i = 0; i < pos.Length; i++)
+        {
+            long k = ((long)Math.Round(pos[i].x * 1e5) * 73856093L) ^ ((long)Math.Round(pos[i].y * 1e5) * 19349663L) ^ ((long)Math.Round(pos[i].z * 1e5) * 83492791L);
+            keys[i] = k;
+            Vector3 v;
+            acc.TryGetValue(k, out v);
+            acc[k] = v + (i < nrm.Length ? nrm[i].normalized : Vector3.zero);
+        }
+        var t = new Vector4[pos.Length];
+        for (var i = 0; i < pos.Length; i++)
+        {
+            var v = acc[keys[i]];
+            if (v.sqrMagnitude < 1e-12f) v = i < nrm.Length ? nrm[i] : Vector3.up;
+            v.Normalize();
+            t[i] = new Vector4(v.x, v.y, v.z, 1f);
+        }
+        return t;
+    }
+
     /// <summary>色板贴图（身体的简易人偶 / 改绑出来的两色色板）：两边都不超过这个像素数时按点采样、不压缩、不要 mip 导入；其余按普通贴图。</summary>
     public const int PaletteMaxSize = 64;
 

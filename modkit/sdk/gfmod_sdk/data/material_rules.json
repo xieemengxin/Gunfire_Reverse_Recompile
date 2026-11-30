@@ -536,7 +536,8 @@
   "shield_off": true,
   "pbr_defaults": true,
   "lighting": "vanilla",
-  "light_probes": "off"
+  "light_probes": "off",
+  "shading_normals": "auto"
  },
  "lighting_vanilla": {
   "basis": "原版英雄身体主材质（游戏资源包普查，14 个英雄）：一半（101、104、112、113、116、117、118）是 _MainLightIntensity 0.83 / _ReflectionRatio 1.3，另一半是 1 / 1；14 个里 10 个开 _RECEIVE_SHADOWS_OFF（_ReceiveShadows 0）；_Cull 12 个是 2（同 Unity 缺省，不改）。取参考英雄 101 的这一档；_OcclusionStrength / _EmissionColor 只在有打包贴图时起作用（由打包贴图规则管），这里不写",
@@ -783,5 +784,15 @@
   "keep": [
    "_ALPHATEST_ON"
   ]
+ },
+ "shading_normal": {
+  "basis": "游戏角色 shader 的着色法线不取 NORMAL（data468 前向 pass 顶点程序反汇编）：M1/Character 取 TANGENT.xyz（按法线变换后归一化，作光照 / 球谐 / 反射的法线；NORMAL 只用于边缘光），M1/TempCharacter 取 COLOR.rgb × 2 − 1；描边 pass 与 M1/Scene 用 NORMAL。原版英雄网格的切线是一组法线（101 身体 cos(切线, 法线) 平均 0.805，103 / 110 / 116 是 0.77–0.82），不是 Unity 的切线；Unity 导入的切线和法线垂直（cos ≈ 0），没导入切线时整个模型用同一个缺省方向打光——一层平的亮色剪影",
+  "channels": {
+   "Lightweight Render Pipeline/M1/Character": "tangent",
+   "Lightweight Render Pipeline/M1/TempCharacter": "color"
+  },
+  "keep_if_mean_cos_above": 0.5,
+  "mode": "smooth",
+  "mode_basis": "smooth：同一位置的顶点法线取平均（硬边两侧共用一个着色法线，和原版切线与法线有偏差的做法一致，也不会在接缝处断开）"
  }
 }

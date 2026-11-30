@@ -362,6 +362,24 @@
       "what": "怪物模型包的材质归一 normalize 的无打包贴图时按材质预设写金属度 / 光滑度 pbr_defaults"
     },
     {
+      "where": "client",
+      "path": "heroes[].model.bundles[].normalize.shading_normals",
+      "since": "0.4.0",
+      "what": "英雄模型包的材质归一 normalize 的着色法线 shading_normals（auto：网格的切线 / 顶点色不像法线时加载器写平滑法线；keep）"
+    },
+    {
+      "where": "client",
+      "path": "weapons[].model.bundle.normalize.shading_normals",
+      "since": "0.4.0",
+      "what": "武器模型包的材质归一 normalize 的着色法线 shading_normals（auto：网格的切线 / 顶点色不像法线时加载器写平滑法线；keep）"
+    },
+    {
+      "where": "client",
+      "path": "monsters[].model.bundle.normalize.shading_normals",
+      "since": "0.4.0",
+      "what": "怪物模型包的材质归一 normalize 的着色法线 shading_normals（auto：网格的切线 / 顶点色不像法线时加载器写平滑法线；keep）"
+    },
+    {
       "where": "api",
       "path": "GFMod.Api.IGFModContext::get_Camera",
       "since": "0.4.0",
@@ -991,7 +1009,10 @@
       "weapons[].model.bundle.normalize.pbr_defaults",
       "monsters[].model.bundle.normalize.light_probes",
       "monsters[].model.bundle.normalize.lighting",
-      "monsters[].model.bundle.normalize.pbr_defaults"
+      "monsters[].model.bundle.normalize.pbr_defaults",
+      "heroes[].model.bundles[].normalize.shading_normals",
+      "weapons[].model.bundle.normalize.shading_normals",
+      "monsters[].model.bundle.normalize.shading_normals"
     ],
     "values": [
       {

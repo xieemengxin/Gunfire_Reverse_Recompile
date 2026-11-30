@@ -55,6 +55,7 @@ static class ShowHomeDiag
     public static void Dump(string key, int sid, GameObject go, string role)
     {
         if (go == null || !done.Add(key + "/" + sid + "/" + go.GetInstanceID())) return;
+        if (sid >= Spec.Ranges.HeroMin && sid <= Spec.Ranges.HeroMax && (SwapVanillaMaterial || VanillaKeywords)) Safe(() => Experiment(go, role), "mat-exp");   // 只对 mod 英雄做
         var rs = go.GetComponentsInChildren<Renderer>(true);
         HeroScratch.Diag(key, $"hero={sid} model={go.name} active={go.activeInHierarchy} layer={go.layer} renderers={rs.Length}", 8);
         foreach (var r in rs)
@@ -71,6 +72,129 @@ static class ShowHomeDiag
             }
 
             Safe(() => MatEnv(role, r), "mat-env");
+        }
+
+        Safe(() => MatComp(role, go), "mat-comp");
+    }
+
+    // ---------------------------------------------------------------- 对照实验（加载器配置 [Diag]，缺省都关）
+
+    public static bool SwapVanillaMaterial, VanillaKeywords;
+    static Texture2D neutralPacked;
+
+    /// <summary>金属 0、遮蔽 1、自发光遮罩 0、光滑 0.5 的打包贴图（线性，4x4）。</summary>
+    static Texture2D NeutralPacked()
+    {
+        if (neutralPacked != null) return neutralPacked;
+        var t = new Texture2D(4, 4, TextureFormat.RGBA32, false, true) { name = "gfmod_neutral_packed", hideFlags = HideFlags.DontUnloadUnusedAsset };
+        var px = new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<Color>(16);
+        for (var i = 0; i < 16; i++) px[i] = new Color(0f, 1f, 0f, 0.5f);
+        t.SetPixels(px);
+        t.Apply();
+        return neutralPacked = t;
+    }
+
+    static void Experiment(GameObject go, string role)
+    {
+        foreach (var r in go.GetComponentsInChildren<Renderer>(true))
+        {
+            var mats = r.sharedMaterials;
+            for (var i = 0; i < mats.Length; i++)
+            {
+                var m = mats[i];
+                if (m == null || m.shader == null) continue;
+                var van = Vanilla(role, m.shader.name);
+                if (van == null) { Out($"mat-exp role={role} renderer={r.name} material={m.name}: no vanilla material with shader {m.shader.name}"); continue; }
+                if (SwapVanillaMaterial)
+                {
+                    mats[i] = van;
+                    Out($"mat-exp role={role} renderer={r.name} swap_vanilla_material {m.name} -> {van.name}");
+                    continue;
+                }
+
+                var c = UnityEngine.Object.Instantiate<Material>(m);
+                c.name = MaterialRules.BaseName(m.name) + " (GFMod exp)";
+                c.shaderKeywords = van.shaderKeywords;
+                foreach (var slot in new[] { "_OcclusionMap", "_MetallicGlossMap" })
+                    if (c.HasProperty(slot)) c.SetTexture(slot, NeutralPacked());
+                foreach (var f in new[] { "_GlossMapScale", "_OcclusionStrength", "_MainLightIntensity", "_ReflectionRatio", "_ReceiveShadows" })
+                    if (c.HasProperty(f) && van.HasProperty(f)) c.SetFloat(f, van.GetFloat(f));
+                mats[i] = c;
+                Out($"mat-exp role={role} renderer={r.name} vanilla_keywords material={c.name} kw={string.Join(",", (string[])c.shaderKeywords ?? Array.Empty<string>())} packed=metal0/occ1/smooth0.5");
+            }
+
+            r.sharedMaterials = mats;
+        }
+    }
+
+    // ---------------------------------------------------------------- mat-comp：组件树、层、标签、渲染器设置、MaterialPropertyBlock
+
+    /// <summary>MaterialPropertyBlock 没有枚举接口：按这些名字逐个读（光照属性 + 游戏可能按物体写的全局光照 / 描边量），非零的才列。</summary>
+    static readonly string[] BlockProps =
+    {
+        "_Color", "_EmissionColor", "_EdgeColor", "_EnableShield", "_OverlayColor", "_MainLightIntensity", "_ReflectionRatio", "_Glossiness", "_Metallic",
+        "_OutlineColor", "_OutlineWidth", "_MainLightColor", "_MainLightPosition", "_GlobalMainLightRatioOnCharacter", "_FresnelAniRatio", "_DissolveAmount", "_Alpha",
+    };
+
+    static string Comps(GameObject g)
+    {
+        var parts = new List<string>();
+        foreach (var c in g.GetComponents<Component>())
+            parts.Add(c == null ? "null" : c.GetIl2CppType().Name);
+        return string.Join("+", parts);
+    }
+
+    static string Block(Renderer r)
+    {
+        var b = new MaterialPropertyBlock();
+        r.GetPropertyBlock(b);
+        var parts = new List<string>();
+        foreach (var p in BlockProps)
+        {
+            var id = Shader.PropertyToID(p);
+            var v = b.GetVector(id);
+            if (v != Vector4.zero) parts.Add($"{p}={V(v)}");
+            else if (b.GetFloat(id) != 0f) parts.Add($"{p}={F(b.GetFloat(id))}");
+        }
+
+        if (b.GetTexture(Shader.PropertyToID("_MainTex")) is { } t) parts.Add("_MainTex=" + t.name);
+        return parts.Count == 0 ? "empty" : string.Join(",", parts);
+    }
+
+    static void CompTree(string role, string who, Transform t, string path, int depth, ref int n)
+    {
+        if (n++ > 80) return;
+        var g = t.gameObject;
+        var line = $"mat-comp role={role} who={who} node={(path.Length == 0 ? "<root>" : path)} active={g.activeSelf} layer={g.layer} tag={g.tag} comps={Comps(g)}";
+        var r = g.GetComponent<Renderer>();
+        if (r != null)
+            line += $" sorting={r.sortingOrder} enabled={r.enabled} block={Block(r)}";
+        var l = g.GetComponent<Light>();
+        if (l != null) line += $" light={l.type}:{F(l.intensity)}:{C(l.color)}:range={F(l.range)}";
+        Out(line);
+        for (var i = 0; i < t.childCount; i++)
+        {
+            var ch = t.GetChild(i);
+            CompTree(role, who, ch, path.Length == 0 ? ch.name : path + "/" + ch.name, depth + 1, ref n);
+        }
+    }
+
+    /// <summary>我们的实例与原版 101 同角色预制体（只读资源，不实例化）的组件树逐节点列出；场景里正在显示的原版英雄渲染器另列（含 MaterialPropertyBlock）。</summary>
+    static void MatComp(string role, GameObject go)
+    {
+        var n = 0;
+        CompTree(role, "ours", go.transform, "", 0, ref n);
+        var van = GameCoder.Engine.DYResourceManager.Load(VanillaPath(role), Il2CppInterop.Runtime.Il2CppType.Of<GameObject>())?.TryCast<GameObject>();
+        n = 0;
+        if (van != null) CompTree(role, "vanilla_prefab:" + VanillaPath(role), van.transform, "", 0, ref n);
+        var k = 0;
+        foreach (var r in UnityEngine.Object.FindObjectsOfType<Renderer>())
+        {
+            if (r == null || !r.name.StartsWith("hero_body_", StringComparison.Ordinal) || !r.gameObject.activeInHierarchy) continue;
+            if (k++ >= 6) break;
+            var root = r.transform.root;
+            Out($"mat-comp role={role} who=vanilla_in_scene root={root.name} renderer={r.name} layer={r.gameObject.layer} tag={r.gameObject.tag} " +
+                $"sorting={r.sortingOrder} block={Block(r)} root_comps={Comps(root.gameObject)}");
         }
     }
 
@@ -216,8 +340,18 @@ static class ShowHomeDiag
         var tl = new List<int>(triIdx.Length);
         for (var i = 0; i < triIdx.Length; i++) tl.Add(triIdx[i]);
         var ms = MeshDiag.Stats(pl, nl, tl);
+        // 着色法线通道：M1/Character 从切线取、TempCharacter 从顶点色取（与法线的平均余弦；原版 ≈ 0.8，Unity 切线 ≈ 0，none = 网格没有这个通道）
+        var tg = mesh.tangents;
+        var tgl = new List<(float, float, float)>(tg.Length);
+        for (var i = 0; i < tg.Length; i++) tgl.Add((tg[i].x, tg[i].y, tg[i].z));
+        var co = mesh.colors;
+        var col = new List<(float, float, float)>(co.Length);
+        for (var i = 0; i < co.Length; i++) col.Add(ShadingNormals.FromColor(co[i].r, co[i].g, co[i].b));
+        var tcos = ShadingNormals.MeanCos(tgl, nl);
+        var ccos = ShadingNormals.MeanCos(col, nl);
         Out($"mat-mesh role={role} renderer={r.name} mesh={mesh.name} vertices={verts.Length} triangles={triIdx.Length / 3} normals={ms.Normals} zero_normals={F(ms.ZeroFrac)} " +
-            $"normal_len=[{F(ms.MinLen)}..{F(ms.MaxLen)}] outward={F(ms.OutwardFrac)} winding_ok={F(ms.WindingFrac)} tangents={mesh.tangents.Length} " +
+            $"normal_len=[{F(ms.MinLen)}..{F(ms.MaxLen)}] outward={F(ms.OutwardFrac)} winding_ok={F(ms.WindingFrac)} tangents={tg.Length} " +
+            $"tangent_cos={(tcos == null ? "none" : F(tcos.Value))} color_cos={(ccos == null ? "none" : F(ccos.Value))} readable={mesh.isReadable} " +
             $"colors={mesh.colors.Length} uv2={mesh.uv2.Length} bindposes={mesh.bindposes.Length} blendshapes={mesh.blendShapeCount}");
 
         var raw = mesh.uv;

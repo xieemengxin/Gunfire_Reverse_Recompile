@@ -85,8 +85,9 @@ class Sturdy:
 - 材质声明（包条目，hero_from_scratch.md 第 7 节「材质声明」；武器 / 怪物的 `bundle` 同样支持）：`outline_width`（数或 {角色: 数}，缺省技能手 0.004、其余不动）、
   `material_props`（{"*" 或材质名: {属性: 数 / [r,g,b,a], keywords, render}}，属性名按 shader 属性表核对——发白、太亮、要关自发光直接在这里改，不用回 Unity）、
   `effect_textures`（缺省 game：补原版的 `_FresnelAniTex`）、`normalize`（`shield_off` 缺省 true：`_EnableShield` 写 0；`pbr_defaults` 缺省 true：没有打包贴图时金属度 / 光滑度按
-  `material_props` 里的 `profile` 预设；`lighting` 英雄缺省 `vanilla`：光照档位取原版 101；`light_probes` 缺省 `off`：渲染器关光照探针，同原版）。手臂与身体同包时按角色克隆材质。
-  日志 `GFDIAG mat owner=hero:<号> role=<角色> … light_probes_off= profile=[…] normalized=[…] converted=[…]` 每个角色一行汇总（`missing>0` 的副本下次取用时重试）。
+  `material_props` 里的 `profile` 预设；`lighting` 英雄缺省 `vanilla`：光照档位取原版 101；`light_probes` 缺省 `off`：渲染器关光照探针，同原版；`shading_normals` 缺省 `auto`：
+  M1/Character 的光照法线取切线、TempCharacter 取顶点色（不是 NORMAL），网格的这个通道不像法线时加载器写平滑法线——不写就是一层平的亮色）。手臂与身体同包时按角色克隆材质。
+  日志 `GFDIAG mat owner=hero:<号> role=<角色> … light_probes_off= profile=[…] normalized=[…] converted=[…] shading_normals=[…]` 每个角色一行汇总（`missing>0` 的副本下次取用时重试）。
 - **材质只要常规 PBR 贴图（或只给底色）**：游戏角色 shader 只读底色 + 一张打包贴图 `_OcclusionMap`（R 金属、G 遮蔽、B 自发光遮罩、A 光滑），构建脚本先跑
   `python3 -m gfassets.pbr convert <构建描述>` 把金属度 / 粗糙度 / AO / 自发光 / ORM / MRA / MaskMap / Unity 的 `_MetallicGlossMap` 转过去；离线对比图 `gfmod build --preview-materials`。
   来源命名表、预设、缺省值依据见 [reference/replace_model.md「2.1 材质」](reference/replace_model.md)。

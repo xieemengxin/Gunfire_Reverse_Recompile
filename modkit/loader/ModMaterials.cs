@@ -47,6 +47,7 @@ sealed class MaterialResult
     public readonly List<string> Notes = new();
     public readonly List<string> Normalized = new();     // 规范化改了的值：材质.属性:旧->新
     public readonly List<string> Converted = new();      // 通道转换：材质:源->目标
+    public readonly List<string> Shading = new();        // 着色法线：网格:通道(旧余弦->1)
     public float? OutlineWidth;
     public bool Cloned;
 
@@ -57,7 +58,7 @@ sealed class MaterialResult
         return $"shaders=[{string.Join(",", t)}] fixed={Fixed} kept={Kept} missing={Missing} moved={Moved} keywords={Keywords} render={Render} " +
                $"effects={Effects} shield_off={ShieldOff} props={Props} outline={(OutlineWidth == null ? "-" : OutlineWidth.Value.ToString("0.####", CultureInfo.InvariantCulture))}" +
                $"x{Outline} cloned={(Cloned ? "yes" : "no")}x{Clones} no_maintex={NoMainTex} light_probes_off={ProbesOff} profile=[{Join(Profiles)}] " +
-               $"normalized=[{string.Join(",", Normalized)}] converted=[{string.Join(",", Converted)}]";
+               $"normalized=[{string.Join(",", Normalized)}] converted=[{string.Join(",", Converted)}] shading_normals=[{string.Join(",", Shading)}]";
     }
 
     static string Join(Dictionary<string, int> d)
@@ -116,6 +117,14 @@ static class ModMaterials
             {
                 try { r.lightProbeUsage = LightProbeUsage.Off; res.ProbesOff++; }
                 catch (Exception e) { job.Diag("mat-error", $"{job.Owner} role={job.Role} renderer={r.name} light probes: {e.Message}", 3); break; }
+            }
+
+        // 着色法线：M1/Character 从切线、TempCharacter 从顶点色取（shading_normal），网格里没有就写一份平滑法线（网格副本）
+        if (ShadingNormalsEnabled && job.Decl.ShadingNormalsAuto(Rules))
+            foreach (var r in renderers)
+            {
+                try { FixShadingNormals(r, job, res); }
+                catch (Exception e) { job.Diag("mat-error", $"{job.Owner} role={job.Role} renderer={r.name} shading normals: {e.Message}", 5); }
             }
 
         // 按角色的取值：描边
@@ -310,6 +319,100 @@ static class ModMaterials
             m.EnableKeyword(kw);
             res.Keywords++;
         }
+    }
+
+    // ---------------------------------------------------------------- 着色法线（网格通道）
+
+    /// <summary>加载器配置 [Diag] ModShadingNormals（缺省 true）；false 只用于对照实验：不写着色法线。</summary>
+    public static bool ShadingNormalsEnabled = true;
+
+    static readonly Dictionary<IntPtr, Mesh> shadingMeshes = new();
+    const string ShadingSuffix = " (GFMod shading)";
+
+    static List<(float, float, float)> L3(Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<Vector3> a)
+    {
+        var l = new List<(float, float, float)>(a?.Length ?? 0);
+        if (a != null) for (var i = 0; i < a.Length; i++) l.Add((a[i].x, a[i].y, a[i].z));
+        return l;
+    }
+
+    /// <summary>
+    ///     渲染器的材质要的着色法线通道（M1/Character -> 切线，TempCharacter -> 顶点色）不像法线（没有，或平均余弦低于 keep_if_mean_cos_above）时：
+    ///     复制网格、写入平滑法线、换到渲染器上（同一个网格只复制一次）。网格不可读（导入时没开 Read/Write）只记提示。
+    /// </summary>
+    static void FixShadingNormals(Renderer r, MaterialJob job, MaterialResult res)
+    {
+        var need = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var m in r.sharedMaterials)
+            if (m != null && m.shader != null && Rules.ShadingChannels.TryGetValue(m.shader.name, out var ch)) need.Add(ch);
+        if (need.Count == 0) return;
+        var smr = r.TryCast<SkinnedMeshRenderer>();
+        var mf = smr == null ? r.GetComponent<MeshFilter>() : null;
+        var mesh = smr != null ? smr.sharedMesh : mf?.sharedMesh;
+        if (mesh == null || mesh.name.EndsWith(ShadingSuffix, StringComparison.Ordinal)) return;
+        if (shadingMeshes.TryGetValue(mesh.Pointer, out var done) && done != null)
+        {
+            if (smr != null) smr.sharedMesh = done; else mf.sharedMesh = done;
+            res.Shading.Add($"{mesh.name}:cached");
+            return;
+        }
+
+        if (!mesh.isReadable)
+        {
+            res.Notes.Add($"renderer={r.name} mesh={mesh.name}: 网格不可读（导入时没开 Read/Write），写不了着色法线（{string.Join("/", need)}）；" +
+                          "游戏角色 shader 从这个通道取光照法线，模型会是一层平的亮色——重新打包时开 Read/Write，或用平台的 Unity 入口");
+            return;
+        }
+
+        var normals = L3(mesh.normals);
+        if (normals.Count == 0) { res.Notes.Add($"renderer={r.name} mesh={mesh.name}: 网格没有法线，写不了着色法线"); return; }
+        var write = new List<(string Channel, float? Cos)>();
+        foreach (var ch in need)
+        {
+            float? cos;
+            if (ch == "tangent")
+            {
+                var t = mesh.tangents;
+                var l = new List<(float, float, float)>(t?.Length ?? 0);
+                if (t != null) for (var i = 0; i < t.Length; i++) l.Add((t[i].x, t[i].y, t[i].z));
+                cos = ShadingNormals.MeanCos(l, normals);
+            }
+            else
+            {
+                var c = mesh.colors;
+                var l = new List<(float, float, float)>(c?.Length ?? 0);
+                if (c != null) for (var i = 0; i < c.Length; i++) l.Add(ShadingNormals.FromColor(c[i].r, c[i].g, c[i].b));
+                cos = ShadingNormals.MeanCos(l, normals);
+            }
+
+            if (ShadingNormals.NeedsWrite(cos, Rules.ShadingKeepCos)) write.Add((ch, cos));
+        }
+
+        if (write.Count == 0) return;
+        var smooth = ShadingNormals.Smooth(L3(mesh.vertices), normals);
+        var copy = UnityEngine.Object.Instantiate<Mesh>(mesh);
+        copy.name = mesh.name + ShadingSuffix;
+        copy.hideFlags = HideFlags.DontUnloadUnusedAsset;
+        foreach (var (ch, cos) in write)
+        {
+            if (ch == "tangent")
+            {
+                var t = new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<Vector4>(smooth.Length);
+                for (var i = 0; i < smooth.Length; i++) t[i] = new Vector4(smooth[i].X, smooth[i].Y, smooth[i].Z, 1f);
+                copy.tangents = t;
+            }
+            else
+            {
+                var c = new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<Color>(smooth.Length);
+                for (var i = 0; i < smooth.Length; i++) c[i] = new Color(smooth[i].X * 0.5f + 0.5f, smooth[i].Y * 0.5f + 0.5f, smooth[i].Z * 0.5f + 0.5f, 1f);
+                copy.colors = c;
+            }
+
+            res.Shading.Add($"{mesh.name}:{ch}({(cos == null ? "none" : F(cos.Value))}->smooth)");
+        }
+
+        shadingMeshes[mesh.Pointer] = copy;
+        if (smr != null) smr.sharedMesh = copy; else mf.sharedMesh = copy;
     }
 
     // ---------------------------------------------------------------- 角色 shader 的打包贴图、金属度 / 光滑度缺省、光照档位

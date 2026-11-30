@@ -12,6 +12,7 @@
     自发光 = 底色 × B 遮罩 × _EmissionColor.b（_EMISSION）；_EnableShield × _EdgeColor ×（1 + 边缘）。
   - 光照是近似的：大厅 = 一盏 0.2 的方向光 + 暖色主光 + 冷色补光（场景里是点光源，位置读不到，这里当方向光）+ 半球环境光 + 常数环境反射；
     局内 = 白色方向光 1.0 + 环境光。环境光的球谐与反射探针用常数近似，阴影、雾、后处理（泛光、色调映射）都没有，输出直接夹到 [0, 1] 再按 sRGB 编码。
+  - 着色法线同游戏：M1/Character 取切线、TempCharacter 取顶点色（原版网格在这里存平滑过的法线），mod 网格的这个通道不像法线时按加载器同样写平滑法线。
   - 模型取绑定姿势的网格（不播动画），正交投影，前后各一张；法线贴图、描边、溶解不画。
   所以亮度的相对关系（我们 vs 原版）可信，绝对亮度与实机不同。
 """
@@ -279,6 +280,48 @@ def _walk_world(node: dict, parent: np.ndarray):
         yield from _walk_world(c, m)
 
 
+def _renderer_shader(resolve, sf, tree, entry, owner) -> str:
+    """渲染器第一个材质的 shader 名：原版读材质引用的 shader；mod 的包里替身已丢弃，按 model.json 的声明（缺省 M1/Character）。"""
+    mps = tree.get("m_Materials") or []
+    mr = resolve(sf, mps[0]) if mps else None
+    if mr is None:
+        return ""
+    mt = mr[1].read_typetree()
+    if owner == "vanilla":
+        sh = resolve(mr[0], mt.get("m_Shader") or {})
+        try:
+            return sh[1].read_typetree()["m_ParsedForm"]["m_Name"] if sh else ""
+        except Exception:
+            return ""
+    return herocheck.shader_for(entry, mt.get("m_Name", ""))
+
+
+def _shading_normals(h, pos, nrm, shader: str):
+    """游戏角色 shader 的着色法线（规则 shading_normal）：M1/Character 取切线、TempCharacter 取顶点色；通道不像法线时同加载器写平滑法线。"""
+    rules = herocheck.MATERIAL_RULES["shading_normal"]
+    ch = rules["channels"].get(shader)
+    if ch is None:
+        return nrm
+    vec = None
+    if ch == "tangent" and h.m_Tangents:
+        vec = np.array(h.m_Tangents, dtype=np.float32)[:, :3]
+    elif ch == "color" and h.m_Colors:
+        vec = np.array(h.m_Colors, dtype=np.float32)[:, :3] * 2 - 1
+    if vec is not None and len(vec) == len(nrm):
+        cos = herocheck.shading_channel_cos(nrm.tolist(), vec.tolist())
+        if cos is not None and cos >= rules["keep_if_mean_cos_above"]:
+            return vec
+    keys = np.round(pos * 1e5).astype(np.int64)
+    _, inv = np.unique(keys, axis=0, return_inverse=True)
+    inv = inv.reshape(-1)
+    n = nrm / np.maximum(np.linalg.norm(nrm, axis=1, keepdims=True), 1e-9)
+    acc = np.zeros((inv.max() + 1, 3), np.float64)
+    np.add.at(acc, inv, n)
+    sm = acc[inv]
+    ln = np.linalg.norm(sm, axis=1, keepdims=True)
+    return np.where(ln > 1e-6, sm / np.maximum(ln, 1e-9), n).astype(np.float32)
+
+
 def _collect(root, resolve, entry, MeshHandler, renderer_filter=None, owner="hero"):
     P, N, U, T, M, mats = [], [], [], [], [], []
     keep = {"normalize": {"pbr_defaults": False, "lighting": "keep", "shield_off": False}}      # 原版材质原样画
@@ -305,6 +348,7 @@ def _collect(root, resolve, entry, MeshHandler, renderer_filter=None, owner="her
             if len(pos) == 0:
                 continue
             nrm = np.array(h.m_Normals, dtype=np.float32) if h.m_Normals else np.zeros_like(pos)
+            nrm = _shading_normals(h, pos, nrm, _renderer_shader(resolve, csf, tree, entry, owner))
             pos = (pos @ world[:3, :3].T + world[:3, 3]).astype(np.float32)
             nrm = (nrm @ np.linalg.inv(world[:3, :3])).astype(np.float32)
             uv = np.array(h.m_UV0, dtype=np.float32) if h.m_UV0 else np.zeros((len(pos), 2), np.float32)

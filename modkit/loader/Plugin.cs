@@ -29,6 +29,12 @@ public class Plugin : BasePlugin
         L = Log;
         ResMissDiag.HideTip = Config.Bind("Diag", "HideResMissTip", true, "true（缺省）= 不显示大厅顶部\"检测到资源缺失\"提示（是不是真的缺失看日志 GFDIAG res-miss / integrity-warning suppressed，创意工坊状态条也会提示）；false = 恢复原版提示。").Value;
         ResMissDiag.InstallEarly();   // 资源缺失提示的诊断补丁：先于一切其它初始化
+        ModMaterials.ShadingNormalsEnabled = Config.Bind("Diag", "ModShadingNormals", true,
+            "true（缺省）= mod 模型的网格没有游戏角色 shader 要的着色法线（M1/Character 读切线、TempCharacter 读顶点色）时写一份平滑法线；false = 不写，只用于对照实验。").Value;
+        ShowHomeDiag.SwapVanillaMaterial = Config.Bind("Diag", "ShowHomeSwapVanillaMaterial", false,
+            "对照实验：true = 大厅 / 组队展示的 mod 英雄模型整个换成原版 101 同角色的身体材质（贴图会错，光照路径完全原版）。缺省 false。").Value;
+        ShowHomeDiag.VanillaKeywords = Config.Bind("Diag", "ShowHomeVanillaKeywords", false,
+            "对照实验：true = 大厅 / 组队展示的 mod 英雄材质（克隆）套原版 101 的关键字，_OcclusionMap / _MetallicGlossMap 接一张金属 0、遮蔽 1、光滑 0.5 的程序贴图。缺省 false。").Value;
         PluginDir = Path.GetDirectoryName(typeof(Plugin).Assembly.Location);
         StateDir = Path.Combine(Paths.BepInExRootPath, "gfmod");
         Directory.CreateDirectory(StateDir);

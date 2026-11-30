@@ -91,7 +91,7 @@ gfmod export weapon 1002 -o mymod/assets/proto3      # 导出原版外形为模�
 `bundle.shader` / `materials` 写目标游戏 shader（不写：坏掉的换成模板的主 shader，武器是 `M1/TempCharacter`），`outline_width` / `material_props` / `effect_textures` / `normalize`
 同英雄（角色 = 模板预制体名，如 `1002`、`1002_TPP`）。写法：[assets/README.md「model.json 的 bundle」](../../assets/README.md)。日志 `GFDIAG mat owner=weapon:<外形号> role=<预制体> …`。
 贴图同英雄：只给常规 PBR 贴图，打包前 `python3 -m gfassets.pbr convert <构建描述> --shader tempcharacter`（`TempCharacter` 有法线槽），运行时规范化同英雄
-（光照档位缺省不动，`normalize.lighting: "vanilla"` 才取英雄那一档；渲染器关光照探针）。规则与来源表：[gfmod-hero 的 replace_model.md「2.1 材质」](../gfmod-hero/reference/replace_model.md)。
+（光照档位缺省不动，`normalize.lighting: "vanilla"` 才取英雄那一档；渲染器关光照探针；TempCharacter 的光照法线取顶点色 rgb × 2 − 1，网格没有就由加载器写平滑法线）。规则与来源表：[gfmod-hero 的 replace_model.md「2.1 材质」](../gfmod-hero/reference/replace_model.md)。
 
 ## 修改原版武器（不是新增）
 

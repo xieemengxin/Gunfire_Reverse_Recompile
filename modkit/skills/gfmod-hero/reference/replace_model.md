@@ -87,6 +87,7 @@ modkit/examples/example_brawler/tools/build_body.sh --ybot <模型.fbx>
 
 **运行时**（加载器 `ModMaterials`；自己 Unity 工程打的包、旧包也生效）：`_BaseMap` 等改名搬到游戏槽；只有 `_MetallicGlossMap` 时接到 `_OcclusionMap`、`_OcclusionStrength` 写 0；
 开着 `_EMISSION` 却没有打包贴图时关掉；没有打包贴图时 `_Metallic` / `_Glossiness` 按材质预设；英雄的光照档位取原版 101 那一档；渲染器关光照探针（同原版）；`_EnableShield` 写 0；
+网格的着色法线通道（M1/Character 读切线、TempCharacter 读顶点色，不读 NORMAL）没有或不像法线时写一份平滑法线（常见问题 1c）；
 最后把关键字补齐到 shader 编进去的组合（不在表里的组合 Unity 会退到别的变体；例如 `TempCharacter` 的打包贴图要连 `_EMISSION` 一起开，补开的 `_EMISSION` 把 `_EmissionColor` 写黑）。
 分开的金属 / 粗糙 / AO 贴图运行时合并不了（游戏里贴图不可读），要走构建期。
 
@@ -102,7 +103,7 @@ modkit/examples/example_brawler/tools/build_body.sh --ybot <模型.fbx>
 
 **`normalize`**（包条目里写，都可省略）：`shield_off` true（缺省）；`pbr_defaults` true（缺省，按预设写金属度 / 光滑度）；
 `lighting` `vanilla`（英雄缺省：`_MainLightIntensity` 0.83、`_ReflectionRatio` 1.3、`_RECEIVE_SHADOWS_OFF` + `_ReceiveShadows` 0——14 个原版英雄身体有一半是这一档、一半是 1 / 1，取参考英雄 101 的）/ `keep`；
-`light_probes` `off`（缺省，原版英雄 / 武器 / 怪物的渲染器几乎全关）/ `keep`。`material_props` 里写了的属性和关键字，缺省规范化一律不碰。
+`light_probes` `off`（缺省，原版英雄 / 武器 / 怪物的渲染器几乎全关）/ `keep`；`shading_normals` `auto`（缺省）/ `keep`（自己在切线 / 顶点色里烘了着色法线时）。`material_props` 里写了的属性和关键字，缺省规范化一律不碰。
 
 **贴图导入**（平台的 Unity 入口）：底色 / 自发光 sRGB，数据贴图（打包、法线、AO）线性；与原版一致的压缩（DXT1 / DXT5，法线 DXT5nm）、生成 mip、Repeat、双线性。
 只有不超过 64 像素的色板贴图按点采样、不压缩、不要 mip、Clamp（以前身体入口一律按色板导入，2048 的身体贴图成了 RGB24 / Clamp / 无 mip，现已改）。
@@ -118,7 +119,7 @@ PYTHONPATH=modkit/assets python3 -m gfassets.matpreview <包> <预制体名> -o 
 近似程度：着色公式照抄（金属 / 光滑 / 遮蔽 / 自发光 / 护盾边缘、半兰伯特主光、BRDF2 高光、按 `_ReflectionRatio` 的环境反射），光照是近似的（大厅 = 弱方向光 + 暖色主光 + 冷色补光 + 半球环境光，
 局内 = 白色方向光 + 环境光；没有阴影、雾、泛光 / 色调映射），绑定姿势、正交投影、不画法线贴图和描边。看的是相对原版的亮暗，不是实机截图。需要 numpy、UnityPy，并排原版还需要 `gfassets index`。
 
-**诊断**：`GFDIAG mat owner=hero:<号> role=<角色> … light_probes_off=N profile=[skinx1] normalized=[body._Glossiness:0.8->0.45,…] converted=[body:_MetallicGlossMap->_OcclusionMap]`。
+**诊断**：`GFDIAG mat owner=hero:<号> role=<角色> … light_probes_off=N profile=[skinx1] normalized=[body._Glossiness:0.8->0.45,…] converted=[body:_MetallicGlossMap->_OcclusionMap] shading_normals=[body:tangent(none->smooth)]`。
 
 ## 3. 换第一人称手臂
 
@@ -226,19 +227,21 @@ PYTHONPATH=modkit/assets python3 -m gfassets.matpreview <包> <预制体名> -o 
   - `GFDIAG mat-env role=… layer=… light=… camera=… vanilla_in_scene=…`：渲染器的层、场景里的灯、渲染这一层的相机；同场景有原版英雄时再对比一次。
     渲染器的光照探针 / 反射探针 / 接收阴影、环境光设置在游戏里被裁剪了读不到（setter 在，平台照原版写）。
 
-#### 1c. 贴图和 UV 都正常（`mat-sample` 的 avg 不白、distinct 很多）、材质取值也对得上原版，整体还是发白
+#### 1c. 贴图和 UV 都正常（`mat-sample` 的 avg 不白、distinct 很多）、材质取值也对得上原版，整体还是一层平的亮色
 
-- **核实过的**（游戏资源普查，离线）：
-  - **不是金属度 / 光滑度**：没有金属光泽贴图时无关键字变体用 `_Metallic` 0 / `_Glossiness` 0.5；原版身体从打包贴图读，网格 UV 处平均金属度 ≈ 0.02、光滑度 ≈ 0.52——几乎一样。
-  - **不是光照档位**：14 个原版英雄身体有一半是 `_MainLightIntensity` 1 / `_ReflectionRatio` 1（103、110 等），和 mod 材质的缺省一样。
-  - **不是底色太亮**：原版英雄底色贴图在 UV 处的平均亮度（存储值）是 0.39–0.76，多数 ≈ 0.5。
-  - **渲染器的光照探针不同**：原版英雄（身体 / 展示 / 选人 / 队友 / 第一人称手）、武器、怪物的渲染器几乎全是 `m_LightProbeUsage` = 0（Off）；Unity 新建的渲染器缺省是 BlendProbes。
-    开着时环境光取场景里烘焙的光照探针（大厅、选人、组队场景都有），而不是场景环境色——这是剩下唯一的系统性差别，判为最可能的原因（未实机对照）。
-- **平台已改**：加载器给 mod 模型的渲染器关光照探针（`normalize.light_probes`，缺省 `off`，地图不动；日志 `GFDIAG mat … light_probes_off=N`）；
-  平台的 Unity 入口新打的包也关掉（`GFModMaterials.VanillaRenderers`）。英雄的光照档位缺省取原版 101 那一档（`normalize.lighting` = `vanilla`）。
-- **给模型作者的建议**：导出金属度 / 粗糙度（或光滑度）贴图和 AO，平台转成打包贴图（「2.1 材质」）；没有这些贴图时在 `material_props` 里写 `profile`（`skin` / `cloth` / `metal` / `glossy`），
-  或直接写 `_Metallic` / `_Glossiness`。大面积浅色 / 白色的衣物在大厅的暖色点光下本来就亮，先看 `--preview-materials` 的对比图。
-- **判据**：重新装机后 `GFDIAG mat owner=hero:<号> role=show_home … light_probes_off=N`，N 等于该预制体的渲染器数；大厅里和原版英雄并排时亮度相当。
+- **原因：着色法线不在网格的 NORMAL 里。** 游戏角色 shader 的前向 pass 不用 NORMAL 打光（`data468` 顶点程序反汇编，`character_shader_interface.md` 第 2 节「着色法线」）：
+  `M1/Character` 取**切线** xyz（按法线变换、归一化后用于主光 / 球谐 / 反射，NORMAL 只用于边缘光），`M1/TempCharacter` 取**顶点色** rgb × 2 − 1；描边 pass 用 NORMAL。
+  原版英雄网格的切线里存的是平滑过的法线（101 身体 cos(切线, 法线) 平均 0.805，103 / 110 / 116 是 0.77–0.82）。
+  Unity 导入的切线与法线垂直（示例手臂 cos = 0.00），没导入切线时（示例身体、实机日志 `mat-mesh … tangents=0`）整个模型用同一个缺省方向打光——光照没有明暗，一层平的亮色剪影。
+- **排除过的**（游戏资源普查与实机日志）：金属度 / 光滑度（原版打包贴图平均 ≈ 0.02 / 0.52，和无贴图时的 0 / 0.5 一样）、光照档位（14 个原版英雄一半是 1 / 1）、
+  底色亮度（原版 0.39–0.76，多数 ≈ 0.5）、渲染器光照探针（原版几乎全关；平台已照原版关掉，实机关掉后仍然发白）、组件树（原版 `101_Show_Home` 只多两盏子节点点光源，选人 / 组队预制体与我们的组件相同）。
+- **平台已改**：加载器对 mod 模型的每个渲染器，按它的材质 shader 要的通道（M1/Character 切线、TempCharacter 顶点色）检查网格：没有，或与法线的平均余弦低于 0.5，
+  就复制网格、写入平滑法线（同一位置的顶点法线取平均）换到渲染器上（`normalize.shading_normals`，缺省 `auto`；`keep` 给自己在这个通道里烘了着色法线的作者）。
+  网格要可读（导入时开 Read/Write；平台的构建入口打的包都是可读的）。平台的身体构建入口直接把平滑法线写进切线。`gfmod build` 对每个缺着色法线的网格给提示。
+  对照实验：加载器配置 `[Diag] ModShadingNormals = false` 时不写（其余照旧）。
+- **判据**：`GFDIAG mat owner=hero:<号> role=show_home … shading_normals=[<网格>:tangent(none->smooth)]`；进大厅后 `mat-mesh … tangent_cos=0.9x`（≥ 0.5）；模型有明暗、和原版英雄并排时亮度相当。
+- **给模型作者的建议**：什么都不用做（平台写）；想要特定的明暗（例如脸部的平滑法线），把着色法线烘进切线（M1/Character）或顶点色（TempCharacter），并写 `"normalize": {"shading_normals": "keep"}`。
+  材质贴图照常导出（金属度 / 粗糙度 / AO，「2.1 材质」）。
 - **判据**：`gfmod build` 没有上面五类提示（json 里已经覆盖了的、缺省会关掉的 `_EnableShield` 不再提示）；日志的 `show-home` 行里 `shield=0`、`color=1/1/1/1`、`main=` 是你的贴图、`kw=` 里没有不需要的 `_EMISSION`。
 
 ### 2. 第一人称（变身形态）模型边缘有很厚的黑边

@@ -220,12 +220,15 @@ Unity 构建入口 `GFModMaterials.cs` 的同义表与贴图槽关键字由测�
    `game shaders[].variants`，`data468` 反汇编）：不在表里的组合 Unity 会退到别的变体。优先只加（加得最少），补开的 `_EMISSION` 把 `_EmissionColor` 写黑、`_RECEIVE_SHADOWS_OFF` 把 `_ReceiveShadows` 写 0；
    加不了（`_METALLICSPECGLOSSMAP` 没有打包贴图、`_NORMALMAP` 没有 `_BumpMap`、高光工作流 / 关反射这类从不自动加）再去掉，作者声明的与 `_ALPHATEST_ON` 不去。
    例：`TempCharacter` 没有不带 `_EMISSION` 的 `_METALLICSPECGLOSSMAP + _OCCLUSIONMAP`，法线变体只有和打包贴图、不接收阴影一起的那个。
-   另外渲染器关光照探针（`normalize.light_probes`，缺省 `off`；原版英雄 / 武器 / 怪物的渲染器几乎全是 Off，Unity 缺省 BlendProbes 在大厅取烘焙探针会整体发白；地图不动）。
+   另外渲染器关光照探针（`normalize.light_probes`，缺省 `off`；原版英雄 / 武器 / 怪物的渲染器几乎全是 Off，Unity 缺省 BlendProbes；地图不动）；
+   着色法线（`normalize.shading_normals`，缺省 `auto`）：游戏角色 shader 的光照法线取切线（M1/Character）/ 顶点色（TempCharacter），不是 NORMAL，
+   网格的这个通道没有或不像法线（与法线平均余弦 < 0.5，Unity 的切线是 0）时复制网格写平滑法线——不写的话整个模型是一层平的亮色。
 8. 按角色的取值（描边）：同一个包里别的角色取值不同时，该角色的副本换成克隆的材质（名字带 ` (GFMod <角色>)`）再改，共享材质不动。
    例如手臂与身体打在同一个包里：技能手的 0.004 只写进技能手的克隆，队友 / 展示模型保持 0.015——远端客户端不加载技能手，两端看到的一样。
 
 日志：`GFDIAG mat owner=hero:<号> role=<角色> shaders=[Characterx3] fixed= kept= missing= moved= keywords= render= effects= shield_off= props= outline=<宽>x<个数> cloned=yes|no no_maintex=
-light_probes_off=<渲染器数> profile=[skinx1,…] normalized=[<材质>.<属性>:<旧>-><新>,…] converted=[<材质>:_MetallicGlossMap->_OcclusionMap,…]`（每个副本一行），
+light_probes_off=<渲染器数> profile=[skinx1,…] normalized=[<材质>.<属性>:<旧>-><新>,…] converted=[<材质>:_MetallicGlossMap->_OcclusionMap,…]
+shading_normals=[<网格>:tangent(none->smooth),…]`（每个副本一行），
 英雄的细节行照旧是 `GFDIAG hero-scratch shader-load / shader-missing / shader-props / material-no-maintex / mat-note …`，`res-hit-<角色> … shaders_missing= pending=retry attempt=`。
 
 **材质声明**（包条目里写，SDK 校验后写进 `client.json`；武器 / 怪物的 `bundle` 同样支持，角色换成模板预制体名）：
@@ -235,7 +238,7 @@ light_probes_off=<渲染器数> profile=[skinx1,…] normalized=[<材质>.<属�
  "outline_width": {"hand": 0.004, "teammate": 0.015},
  "material_props": {"*": {"_EnableShield": 0}, "skin": {"_Glossiness": 0.3, "_Color": [1, 1, 1, 1], "keywords": {"_EMISSION": false}, "render": "opaque"}},
  "effect_textures": "game",
- "normalize": {"shield_off": true, "pbr_defaults": true, "lighting": "vanilla", "light_probes": "off"}}
+ "normalize": {"shield_off": true, "pbr_defaults": true, "lighting": "vanilla", "light_probes": "off", "shading_normals": "auto"}}
 ```
 
 - `outline_width`：数（全部角色）或 {角色: 数}；世界米，0–1，0 = 不画描边。不写：技能手 0.004（原版第一人称，`character_shader_interface.md` 第 2 节「描边」），其余不动材质上的值。
@@ -245,7 +248,7 @@ light_probes_off=<渲染器数> profile=[skinx1,…] normalized=[<材质>.<属�
   值里还可以写 `"profile"`：`auto`（缺省，按材质名猜）/ `default` / `skin` / `cloth` / `metal` / `glossy`，只在没有打包贴图时决定 `_Metallic` / `_Glossiness`（表见 `replace_model.md`「材质」）。
 - `effect_textures`：`game`（缺省）/ `keep`。
 - `normalize`（都可省略）：`shield_off` true（缺省）/ false；`pbr_defaults` true（缺省）/ false；`lighting` `vanilla`（英雄缺省）/ `keep`（武器 / 怪物缺省）；
-  `light_probes` `off`（缺省）/ `keep`。
+  `light_probes` `off`（缺省）/ `keep`；`shading_normals` `auto`（缺省）/ `keep`。
 
 **2. mod 自带 shader（注册类）**
 

@@ -128,3 +128,18 @@ def test_texture_import_note(monkeypatch):
     assert herocheck.material_value_notes(None, None, mt, []) == []          # 色板贴图：本来就这样导入
     info.update(w=1024, h=1024, mips=11, wrap=0, filter=1)
     assert herocheck.material_value_notes(None, None, mt, []) == []
+
+
+def test_shading_normal_notes():
+    """游戏角色 shader 从切线（M1/Character）/ 顶点色（TempCharacter）取光照法线：示例身体网格没有切线，离线核对提示加载器会写平滑法线。"""
+    from gfassets import herocheck
+    assert herocheck.shading_channel_cos([(0, 1, 0)], []) is None
+    assert abs(herocheck.shading_channel_cos([(0, 1, 0), (1, 0, 0)], [(0, 1, 0), (0, 1, 0)]) - 0.5) < 1e-9
+    body = os.path.join(MODKIT, "examples", "example_brawler", "assets", "pugilist", "pugilist_body_basic.bundle")
+    if not os.path.exists(body):
+        pytest.skip("示例身体包不在")
+    pytest.importorskip("UnityPy")
+    errs, notes = herocheck.check_materials(body, "pugilist_show_home", {})
+    assert errs == [] and len(notes) == 1 and "没有切线" in notes[0] and "加载器会写一份平滑法线" in notes[0]
+    r = herocheck.MATERIAL_RULES["shading_normal"]
+    assert r["channels"]["Lightweight Render Pipeline/M1/Character"] == "tangent" and r["channels"]["Lightweight Render Pipeline/M1/TempCharacter"] == "color"

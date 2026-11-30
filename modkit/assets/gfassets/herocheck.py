@@ -13,6 +13,7 @@
 """
 from __future__ import annotations
 
+import math
 import os
 from typing import Dict, List, Optional, Tuple
 
@@ -401,6 +402,61 @@ def _renderer_uvs(b: "_Bundle", sf, renderer, node: dict) -> List[Tuple[float, f
         return []
 
 
+def shading_channel_cos(normals, channel) -> Optional[float]:
+    """通道向量与法线的平均余弦（同加载器 ShadingNormals.MeanCos）；通道为空返回 None。"""
+    if not channel or not normals:
+        return None
+    total, n = 0.0, min(len(channel), len(normals))
+    for a, b in zip(channel[:n], normals[:n]):
+        la = math.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2])
+        lb = math.sqrt(b[0] * b[0] + b[1] * b[1] + b[2] * b[2])
+        if la > 1e-6 and lb > 1e-6:
+            total += (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) / (la * lb)
+    return total / n
+
+
+def shading_normal_notes(b: "_Bundle", sf, renderer, node: dict, shaders: List[str]) -> List[str]:
+    """游戏角色 shader 的着色法线不取 NORMAL：M1/Character 取切线、TempCharacter 取顶点色（规则 shading_normal）。网格的这个通道不像法线时
+    加载器会写一份平滑法线（要求网格可读）；不可读时提示。"""
+    rules = MATERIAL_RULES["shading_normal"]
+    need = sorted({rules["channels"][s] for s in shaders if s in rules["channels"]})
+    if not need:
+        return []
+    try:
+        t = renderer.read_typetree()
+        ptr = t.get("m_Mesh")
+        if ptr is None:
+            for ty, csf, co in node["components"]:
+                if ty == "MeshFilter":
+                    ptr, sf = co.read_typetree().get("m_Mesh"), csf
+        r = b.resolve(sf, ptr) if ptr else None
+        if r is None:
+            return []
+        from UnityPy.helpers.MeshHelper import MeshHandler
+        mt = r[1].read_typetree()
+        h = MeshHandler(r[1].read())
+        h.process()
+    except Exception:
+        return []
+    normals = [tuple(v[:3]) for v in (h.m_Normals or [])]
+    out = []
+    for ch in need:
+        vecs = [tuple(v[:3]) for v in (h.m_Tangents or [])] if ch == "tangent" else \
+            [(c[0] * 2 - 1, c[1] * 2 - 1, c[2] * 2 - 1) for c in (h.m_Colors or [])]
+        cos = shading_channel_cos(normals, vecs)
+        if cos is not None and cos >= rules["keep_if_mean_cos_above"]:
+            continue
+        what = "切线" if ch == "tangent" else "顶点色"
+        state = "没有%s" % what if cos is None else "%s与法线的平均余弦是 %.2f（Unity 的切线与法线垂直）" % (what, cos)
+        if not mt.get("m_IsReadable", True):
+            out.append("网格 %s：游戏角色 shader 从%s取光照法线，这个网格%s，而且不可读（导入时没开 Read/Write），加载器写不了——游戏里会是一层平的亮色。"
+                       "导入时开 Read/Write 重新打包" % (mt.get("m_Name", "?"), what, state))
+        else:
+            out.append("网格 %s：游戏角色 shader 从%s取光照法线，这个网格%s；加载器会写一份平滑法线（GFDIAG mat … shading_normals=[…]），不用改素材" % (
+                mt.get("m_Name", "?"), what, state))
+    return out
+
+
 def _texture_mean(b: "_Bundle", sf, te: dict, uvs: List[Tuple[float, float]]) -> Optional[Tuple[List[float], dict]]:
     """贴图在这些 UV 处的平均颜色（0–1，sRGB 存储值）与贴图信息；没有 UV 时取整张图的平均。解不了返回 None。"""
     r = b.resolve(sf, te.get("m_Texture") or {})
@@ -543,6 +599,12 @@ def check_materials(bundle_path: str, prefab_name: str, entry: Optional[dict] = 
         for t, csf, o in n["components"]:
             if t not in ("SkinnedMeshRenderer", "MeshRenderer") or o is None:
                 continue
+            shaders = []
+            for mp in o.read_typetree().get("m_Materials") or []:
+                rm = b.resolve(csf, mp)
+                if rm is not None:
+                    shaders.append(shader_for(entry, rm[1].read_typetree().get("m_Name", "?")))
+            notes.extend(shading_normal_notes(b, csf, o, n, shaders))
             for mp in o.read_typetree().get("m_Materials") or []:
                 r = b.resolve(csf, mp)
                 if r is None or (r[0].name, r[1].path_id) in seen:

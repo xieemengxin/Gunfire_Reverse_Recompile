@@ -671,6 +671,19 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
               string.Join(",", snapCut.Value.Add) == "_EMISSION,_OCCLUSIONMAP" &&
               rules.VariantOnAdd["_EMISSION"].Vectors["_EmissionColor"][0] == 0f && rules.VariantOnAdd["_RECEIVE_SHADOWS_OFF"].Floats["_ReceiveShadows"] == 0f &&
               rules.SnapVariant("Some/Unknown", new[] { "_NORMALMAP" }, noTex, null) == null);
+        var snPos = new List<(float, float, float)> { (0, 0, 0), (0, 0, 0), (1, 0, 0) };
+        var snNrm = new List<(float, float, float)> { (1, 0, 0), (0, 1, 0), (0, 0, 1) };
+        var snSmooth = ShadingNormals.Smooth(snPos, snNrm);
+        var unityTangents = new List<(float, float, float)> { (0, 1, 0), (1, 0, 0), (1, 0, 0) };      // 与法线垂直
+        using var snDoc = System.Text.Json.JsonDocument.Parse("{\"normalize\":{\"shading_normals\":\"keep\"}}");
+        Check("着色法线：M1/Character 读切线、TempCharacter 读顶点色（规则 shading_normal）；没有或与法线垂直（Unity 切线）就写平滑法线，原版那样的（余弦 ≈ 0.8）保留；normalize.shading_normals=keep 不动",
+              rules.ShadingChannels[ch] == "tangent" && rules.ShadingChannels["Lightweight Render Pipeline/M1/TempCharacter"] == "color" && !rules.ShadingChannels.ContainsKey(scene) &&
+              ShadingNormals.MeanCos(new List<(float, float, float)>(), snNrm) == null && ShadingNormals.NeedsWrite(null, rules.ShadingKeepCos) &&
+              Math.Abs(ShadingNormals.MeanCos(unityTangents, snNrm).Value) < 1e-6 && ShadingNormals.NeedsWrite(0f, rules.ShadingKeepCos) &&
+              !ShadingNormals.NeedsWrite(0.805f, rules.ShadingKeepCos) &&
+              Math.Abs(snSmooth[0].X - 0.7071f) < 1e-3 && Math.Abs(snSmooth[1].Y - 0.7071f) < 1e-3 && snSmooth[2] == (0f, 0f, 1f) &&
+              ShadingNormals.FromColor(0.5f, 1f, 0f) == (0f, 1f, -1f) &&
+              MaterialDecl.Empty.ShadingNormalsAuto(rules) && !MaterialDecl.Read(snDoc.RootElement).ShadingNormalsAuto(rules));
         using var lpDoc = System.Text.Json.JsonDocument.Parse("{\"normalize\":{\"light_probes\":\"keep\"}}");
         Check("渲染器关光照探针：缺省 off（同原版），地图不动，normalize.light_probes=keep 不动",
               MaterialDecl.Empty.LightProbesOff(rules, "hero:540") && MaterialDecl.Empty.LightProbesOff(rules, "weapon:1903") &&

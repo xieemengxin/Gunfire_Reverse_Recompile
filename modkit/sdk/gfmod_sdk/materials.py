@@ -9,7 +9,9 @@
   "normalize": {"shield_off": true | false,             true（缺省）：_EnableShield 写 0（原版材质全是 0，游戏在护盾时才打开；非 0 = 常亮剪影）
                 "pbr_defaults": true | false,           true（缺省）：角色 shader 没有打包贴图时，金属度 / 光滑度按材质预设（profile）写
                 "lighting": "keep" | "vanilla",          vanilla（英雄缺省）：光照档位取原版 101_Body（_MainLightIntensity 0.83、_ReflectionRatio 1.3、不接收阴影）；keep（武器 / 怪物缺省）：不动
-                "light_probes": "off" | "keep"}          off（缺省）：渲染器关光照探针，同原版（大厅烘焙的探针很亮，开着整体发白）；地图不受影响
+                "light_probes": "off" | "keep",          off（缺省）：渲染器关光照探针，同原版；地图不受影响
+                "shading_normals": "auto" | "keep"}      auto（缺省）：游戏角色 shader 从切线（M1/Character）/ 顶点色（TempCharacter）取光照法线，
+                                                         网格的这个通道不像法线时加载器写一份平滑法线；keep：不动（自己在这个通道里烘了着色法线时用）
   material_props 的值里还可以写 "profile": "auto" | "default" | "skin" | "cloth" | "metal" | "glossy"（材质预设，缺省 auto：按材质名猜）
 """
 import json
@@ -21,9 +23,10 @@ RULES_PATH = os.path.join(SH.DATA_DIR, "material_rules.json")
 DECL_KEYS = ("outline_width", "material_props", "effect_textures", "normalize")
 RENDER_MODES = ("opaque", "cutout", "transparent")
 EFFECT_MODES = ("game", "keep")
-NORMALIZE_KEYS = ("shield_off", "pbr_defaults", "lighting", "light_probes")
+NORMALIZE_KEYS = ("shield_off", "pbr_defaults", "lighting", "light_probes", "shading_normals")
 LIGHTING_MODES = ("keep", "vanilla")
 LIGHT_PROBE_MODES = ("off", "keep")
+SHADING_NORMAL_MODES = ("auto", "keep")
 OUTLINE_MAX = 1.0             # M1/Character 的 _OutlineWidth 是 Range(0, 1)
 # 武器 / 怪物没声明 shader 时，加载器用模板的主 shader（武器 M1/TempCharacter、怪物 M1/Character）：属性名按两者的并集核对
 TEMPLATE_SHADERS = ("Lightweight Render Pipeline/M1/Character", "Lightweight Render Pipeline/M1/TempCharacter")
@@ -153,8 +156,9 @@ def validate(entry, where, roles, targets_for):
         if (not isinstance(nz, dict) or not nz or set(nz) - set(NORMALIZE_KEYS)
                 or not all(isinstance(nz[k], bool) for k in ("shield_off", "pbr_defaults") if k in nz)
                 or ("lighting" in nz and nz["lighting"] not in LIGHTING_MODES)
-                or ("light_probes" in nz and nz["light_probes"] not in LIGHT_PROBE_MODES)):
+                or ("light_probes" in nz and nz["light_probes"] not in LIGHT_PROBE_MODES)
+                or ("shading_normals" in nz and nz["shading_normals"] not in SHADING_NORMAL_MODES)):
             raise DeclError("%s 的 normalize 必须是 {\"shield_off\": true/false, \"pbr_defaults\": true/false, \"lighting\": \"keep\" | \"vanilla\", "
-                            "\"light_probes\": \"off\" | \"keep\"}（都可省略）" % where)
+                            "\"light_probes\": \"off\" | \"keep\", \"shading_normals\": \"auto\" | \"keep\"}（都可省略）" % where)
         out["normalize"] = {k: nz[k] for k in sorted(nz)}
     return out

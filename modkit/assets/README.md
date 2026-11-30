@@ -111,7 +111,8 @@ container 路径有三种写法并存：`res/characters/weapons/1002/1002`（Res
   - `outline_width`：数或 {模板预制体名: 数}（世界米，0 = 不画描边）；不写不动材质上的值（原版武器 0.005、怪物 0.005 / 0.015）。
     同一个包里别的预制体取值不同时，加载器给该预制体的副本克隆材质，共享材质不改。
   - `material_props`、`effect_textures`、`normalize`：同英雄（`normalize.lighting` 对武器 / 怪物缺省 `keep`，写 `vanilla` 才取英雄那一档）。属性名按目标 shader 的属性表核对；没写 `shader` 时按两种模板 shader（`M1/Character`、`M1/TempCharacter`）的并集。
-  - 角色 shader 只采样打包贴图 `_OcclusionMap`（R 金属、G 遮蔽、B 自发光遮罩、A 光滑）：打包前用 `gfassets.pbr convert` 转；渲染器关光照探针（同原版）。
+  - 角色 shader 只采样打包贴图 `_OcclusionMap`（R 金属、G 遮蔽、B 自发光遮罩、A 光滑）：打包前用 `gfassets.pbr convert` 转；渲染器关光照探针（同原版）；
+    光照法线取切线（M1/Character）/ 顶点色（TempCharacter），网格的这个通道不像法线时加载器写平滑法线（网格要可读）。
 - 加载：`Load` 交出处理好的副本；`CreateGameObject` / `CreateObjectAsync` 直接实例化副本，`CreateObjectAsyncRight` 把副本放进 `gameObjectPool[原路径]`，
   `LoadAsync` 同步交出副本（这些入口原先按改写后的路径实例化原版模板，资源包预制体会静默变回原版）。缺 shader 的副本标成待修，下次取用时重试。
 - 日志：`GFDIAG mat owner=weapon:<外形号> role=<模板预制体名> shaders=[…] fixed= kept= missing= moved= keywords= render= effects= shield_off= props= outline= cloned= no_maintex=
