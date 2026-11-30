@@ -1345,5 +1345,22 @@ failures += MonsterSkillTests.Run(NewRoot);
 failures += CrosshairTests.Run(NewRoot);
 failures += ChargeTimelineTests.Run();
 
+// ---- 结算页：结束在 mod 幕时的文字（ActLayers.SettleText）----
+{
+    Check("结算文字：中文 / 英文 / Boss", ActLayers.SettleText("试炼之幕", 2, 3, 2, "SimpleCN", "龙陵墓穴-入口") == "试炼之幕 · 第 2 关" && ActLayers.SettleText("Trial", 2, 3, 2, "English", "x") == "Trial · Stage 2" &&
+          ActLayers.SettleText("Trial", 3, 3, 4, "English", "x") == "Trial · Boss");
+    Check("结算文字：保留原文字末尾的 [周目] 后缀", ActLayers.SettleText("试炼之幕", 2, 3, 2, "SimpleCN", "龙陵墓穴[二周目]") == "试炼之幕 · 第 2 关[二周目]" && ActLayers.SettleText("Trial", 1, 3, 2, "English", "Tomb[Cycle 2]") == "Trial · Stage 1[Cycle 2]");
+    Check("结算文字：方括号在开头 / 没有收尾 -> 不当后缀", ActLayers.SettleText("Trial", 1, 3, 2, "English", "[x]") == "Trial · Stage 1" && ActLayers.SettleText("Trial", 1, 3, 2, "English", "Tomb[x") == "Trial · Stage 1");
+    Check("结算文字：准备关 / 隐藏关只写幕名；没有幕名不替换", ActLayers.SettleText("Trial", 0, 3, 1, "English", "x") == "Trial" && ActLayers.SettleText("Trial", 1, 3, 3, "English", "x") == "Trial" &&
+          ActLayers.SettleText("", 1, 3, 2, "English", "x") == null && ActLayers.SettleText(null, 1, 3, 2, "English", "x") == null);
+    // 何时替换、取哪个名字：幕名按当前语言 -> English -> SimpleCN -> 幕标识
+    const string rep = "{\"act_layers\":{\"layer_count\":3,\"layers\":{\"1\":{\"mod\":false,\"orig\":1},\"2\":{\"mod\":true,\"id\":\"trial\",\"name\":{\"English\":\"Trial\",\"SimpleCN\":\"试炼之幕\"},\"like\":1,\"orig\":1},\"3\":{\"mod\":false,\"orig\":2}}}}";
+    ActLayers.Set(ActLayers.Parse(System.Text.Json.JsonDocument.Parse(rep).RootElement, out var cnt), cnt);
+    Check("何时替换：真实层号是 mod 幕才有名字（顺延的原版幕 / 原版幕返回 null）", ActLayers.NameOf(2, "SimpleCN") == "试炼之幕" && ActLayers.NameOf(3, "SimpleCN") == null && ActLayers.NameOf(1, "SimpleCN") == null);
+    Check("语言回退：德语没有 -> English", ActLayers.SettleText(ActLayers.NameOf(2, "German"), 2, 3, 2, "German", "x") == "Trial · Stage 2");
+    ActLayers.Set(null, 0);
+    Check("没有幕声明：不替换", ActLayers.NameOf(2, "SimpleCN") == null && ActLayers.SettleText(ActLayers.NameOf(2, "SimpleCN"), 2, 3, 2, "SimpleCN", "x") == null);
+}
+
 Console.WriteLine(failures == 0 ? "ALL PASSED" : $"{failures} FAILED");
 return failures == 0 ? 0 : 1;

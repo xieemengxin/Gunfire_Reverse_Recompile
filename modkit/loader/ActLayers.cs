@@ -76,6 +76,23 @@ static class ActLayers
         return (layer == real ? to : layer, res == real ? to : res, total == real ? to : total);
     }
 
+    /// <summary>
+    /// 结算页的"最终关卡"标签：结束在 mod 幕里时显示 "幕名 · 第 k 关"（k 是 mod 幕内的关序；Boss 写 Boss）；原来的文字末尾若带 "[周目]" 之类的方括号后缀则保留。
+    /// 准备关 / 隐藏关没有横幅文本时只写幕名。actName 为空返回 null（不替换）。
+    /// </summary>
+    public static string SettleText(string actName, int level, int maxLevel, int levelType, string lang, string original)
+    {
+        if (string.IsNullOrEmpty(actName)) return null;
+        var text = BannerText(actName, level, maxLevel, levelType, lang) ?? actName;
+        if (!string.IsNullOrEmpty(original))
+        {
+            var open = original.LastIndexOf('[');
+            if (open > 0 && original.EndsWith("]")) text += original.Substring(open);
+        }
+
+        return text;
+    }
+
     public const float FadeIn = 0.4f, Hold = 2.2f, FadeOut = 0.8f;
 
     /// <summary>文字横幅在显示开始后第 t 秒的不透明度（渐入 0.4 秒、停留 2.2 秒、渐出 0.8 秒）。</summary>

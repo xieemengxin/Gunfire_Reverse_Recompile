@@ -14,19 +14,33 @@ namespace GFMod.Loader;
 
 static class LevelBarView
 {
-    const string BarName = "gfmod_levelbar";
+    internal const string BarName = "gfmod_levelbar";
     const float DefaultWidth = 928f, DefaultHeight = 60f, DefaultY = -62f;
     static readonly Color Gray = new(0.408f, 0.412f, 0.408f, 1f);          // 原版背景里灰色图标 / 连线的颜色
     static readonly Color Teal = new(0.29f, 0.62f, 0.57f, 1f);             // 原版点亮的图标 / 填充条着的颜色
-    static readonly Color ModLit = new(0.98f, 0.68f, 0.20f, 1f);
+    internal static readonly Color ModLit = new(0.98f, 0.68f, 0.20f, 1f);
     static readonly Color ModDim = new(0.62f, 0.50f, 0.28f, 1f);
     static readonly Color Badge = new(1f, 0.80f, 0.30f, 1f);
 
-    static string BaseName(BarKind k) => k switch { BarKind.Begin => "icon_begin", BarKind.Normal => "icon_normal2", _ => "icon_boss0" };
+    internal static string BaseName(BarKind k) => k switch { BarKind.Begin => "icon_begin", BarKind.Normal => "icon_normal2", _ => "icon_boss0" };
     static string GlowName(BarKind k) => k switch { BarKind.Begin => "icon_begin1", BarKind.Normal => "icon_normal_loading1", _ => "icon_boss_current1" };
+    // 结算界面（ScenePro_logic 那一套）的小关图标是 icon_normal1 / icon_normal；加载界面的是 icon_normal2。哪个已加载用哪个
+    static readonly string[] NormalFallbacks = { "icon_normal2", "icon_normal1", "icon_normal" };
+
+    static Sprite BaseSprite(BarKind k)
+    {
+        if (k != BarKind.Normal) return Get(BaseName(k)) ?? (k == BarKind.Boss ? Get(GlowName(k)) : null);
+        foreach (var n in NormalFallbacks)
+        {
+            var sp = Get(n);
+            if (sp != null) return sp;
+        }
+
+        return null;
+    }
     static readonly string[] AllSprites = { "icon_begin", "icon_begin1", "icon_normal2", "icon_normal_loading1", "icon_boss0", "icon_boss_current1" };
 
-    static Sprite Get(string name) => UiKit.FindSprite(name);
+    internal static Sprite Get(string name) => UiKit.FindSprite(name);
 
     static Transform FindSchedule(Transform root)
     {
@@ -40,14 +54,14 @@ static class LevelBarView
     }
 
     /// <summary>从原面板的节点上记下游戏自己的图标 Sprite。</summary>
-    static void Harvest(Transform schedule)
+    internal static void Harvest(Transform schedule)
     {
         if (schedule == null) return;
         foreach (var img in schedule.GetComponentsInChildren<Image>(true))
             UiKit.Remember(img.sprite);
     }
 
-    static void Suppress(Transform schedule, bool hide)
+    internal static void Suppress(Transform schedule, bool hide)
     {
         if (schedule == null) return;
         var group = schedule.GetComponent<CanvasGroup>();
@@ -131,7 +145,7 @@ static class LevelBarView
         ShotService.Request(0.5f, "levelbar");
     }
 
-    static List<string> Draw(RectTransform bar, BarModel m, float width)
+    internal static List<string> Draw(RectTransform bar, BarModel m, float width)
     {
         var missing = new List<string>();
         var half = width / 2f;
@@ -152,7 +166,7 @@ static class LevelBarView
             var pos = new Vector2(n.X - half, 0);
             // mod 关的图标与普通关同色：只用角标区分。整颗图标着成橙色会被看成“当前在这一关”（用户实测反馈）。
             var color = n.State == BarState.Upcoming ? Gray : Teal;
-            var baseSprite = Get(BaseName(n.Kind)) ?? (n.Kind == BarKind.Boss ? Get(GlowName(n.Kind)) : null);
+            var baseSprite = BaseSprite(n.Kind);
             if (baseSprite == null) missing.Add(BaseName(n.Kind));
             UiKit.NewImage(bar, $"node_{n.Index}", baseSprite, color, size, pos);
             if (n.State == BarState.Current)

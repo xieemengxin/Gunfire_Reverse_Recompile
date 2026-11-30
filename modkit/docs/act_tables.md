@@ -82,10 +82,25 @@ act(id="trial", after=1, like=1, hall=1100001,
 **自绘进度条**：有自定义幕或关序插入的局（`LevelBar.Mode=auto`）整局用自绘条；小关数来自服务端 `MaxLevelCnt - 1`（所以任意关数的 mod 幕都对）；mod 幕不查关序插入回报（插入回报按原版层号键）。
 
 **没处理 / 已知差异**
-- 结算：`netwarreward_GS2CRewardFinishWar.CurLayer`（结束战报包）与"最近战绩"`iLayer`、存档列表 `MaxLayer` 是服务端写的字段，由逻辑层的存档 / 战报包装换成原版编号；**打通 mod 追加的最后一幕时，客户端按 like 幕的流程判断"是否通关 / 是否进下一幕"（`WarCache.EnterNextLayer/WarFinishView`）可能与逻辑层的通关判定不一致**，需游戏内确认。
+- 结算：结束战报包 `netwarreward_GS2CRewardFinishWar` 里的 `CurLayer`（战报的 `Layer`，存档层写成 (1, 0)）**客户端界面不读**（IDA：`WarCache.ReportData` 上只有 `LevelID` 被结算页读取），所以存档层写 (1, 0) 不会让结算显示"第 1 幕"；显示按下面"结算界面"处理。打通 mod 追加的最后一幕时，客户端按 like 幕的流程判断"是否通关 / 是否进下一幕"（`WarCache.EnterNextLayer/WarFinishView`）可能与逻辑层的通关判定不一致，需游戏内确认。
 - 第 3、4 幕以外 mod 幕的"关名 / 小地图名称"取自各关的 `levelconfigdata` 行，没有别名。
 - 其它模式（`warno != 3001`）不做别名。
 - `levelnotifydata_3001` 的 `FightNew`（新模型变体）与 `GetIsNewLayer` 用别名后的层号，顺延幕与原版一致；mod 幕不出原版横幅，无影响。
+
+## 结算界面显示 mod 幕名（用户决定：按 mod 定义的幕名称结算）
+
+**写进存档 / 战报的仍是 (1, 0)（`_savefilter._end_report_layers`），只改显示。** 客户端不需要逻辑层另给标记：本局最后一个 `WarLevelInfo` 的真实层号（`ActClient` 在 `startLoad` 时记下）就是"结束位置"，是 mod 幕就替换。
+依据（IDA，`GameAssembly.dll`；入口在 `modkit/loader/SettleView.cs`）：结算面板 `UIScript.WarEndPanel_logic`（预制体 `res/uisteam/panel_prefabs/warend/pc_panel_warend`，包 data1331）里和幕 / 关有关的显示只有两处，都不读战报的 `Layer / LayerLv`：
+
+| 显示 | 函数 / 地址 | 数据来源 | 结束在 mod 幕时 |
+|---|---|---|---|
+| 页一"最终关卡"标签 `Finalgroud_name`（右上） | `WarEndPanel_logic.ShowPageOne`（0x180BC54F0） | `levelconfigdata[战报.LevelID].Name`，格式 `{名}[{周目名}]`（`LevelID` = 战报 `CurLv`，不是层号） | 改成 `幕名 · 第 k 关`（k = mod 幕内关序，Boss 写 Boss；中文语言用"第 k 关"，其它语言 `Stage k`），原文字末尾的 `[周目]` 后缀保留 |
+| 进度条 `panel_schedule`（脚本 `ScenePro_logic`；结算时用 `point_schedule2`，含各幕 Boss 图标） | `ScenePro_logic.LoadScene`（0x180B9F170）、`GetWarRoot`（0x180B9EE70） | `WarCache.LevelInfo.CurLayer / CurLevel` 与 `levelchoosedata_3001` 各层关数累加（已被幕别名换成 like 层） | 原版条按 like 幕的整局进度画，落点没意义：屏蔽（`CanvasGroup` alpha 0），改画本幕自己的进度条（`LevelBarModel`，小关数 = 服务端 `MaxLevelCnt - 1`，当前 = `CurLevel`）+ 条上方的幕名小字 |
+
+结算页没有"到达第 N 幕"的文字（页一的 `CommonnotifyData` 文本只有 1319 解锁周目、9450 / 9452 无尽、7054 / 7055 回合）；近期战绩里 mod 幕的局整条不写（`_savefilter.py`），没有显示。
+结束在原版幕（含顺延后的原版幕）时两处都不动（`Schedule` 里若对象之前被我们屏蔽过会恢复）。幕名取 `act(name=)` 的当前语言 → English → SimpleCN → 幕标识（与进关横幅同一来源 `ActLayers`）。
+诊断：`GFDIAG act-settle label layer=… act=… level=k/max type=… source=act_layers.name replaced="原文字" with="新文字"`、`GFDIAG act-settle schedule layer=… original-hidden=… 节点…`（`sprites-missing=` 列出取不到的精灵）、`label=missing`（找不到标签）；`act-settle` 截图在 `shot` 开启时自动留。
+实机判据：结束在 mod 幕——结算页右上标签是"幕名 · 第 k 关"、进度条是自绘的（有幕名小字）；结束在原版幕——与未装 mod 时一致（日志没有 `act-settle` 行）。
 
 ## 运行时
 
