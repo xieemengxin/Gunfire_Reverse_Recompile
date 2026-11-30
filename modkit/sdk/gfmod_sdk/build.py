@@ -483,10 +483,7 @@ MAX_LINE_OTHER = ("Max level (unlocks at Lv 3): {text}", "Max level: {text}")   
 
 
 def _pick_lang(texts, lang):
-    for k in (lang, "SimpleCN", "default"):
-        if k in texts:
-            return texts[k]
-    return next(iter(texts.values()))
+    return S.pick_text(texts, lang)          # 与加载器 LangFallback、运行时同一条回退链
 
 
 VALS_RE = re.compile(r"^[a-z][a-z0-9_]{0,23}$")
@@ -1735,6 +1732,9 @@ def build(src_dir, out_dir, compile_file=None, hero_check=_default_hero_check, s
         client["ui"] = ui_client
     if map_products:                       # 没有地图的 mod 的 client.json 保持不变
         client["maps"] = [map_products[k]["client"] for k in sorted(map_products)]
+
+    for note in modmeta.lang_notes(final_meta, client):     # 文本缺常用语言：只提示，不报错
+        print("提示：" + note)
 
     created_out = not os.path.isdir(out_dir)
     os.makedirs(out_dir, exist_ok=True)

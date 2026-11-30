@@ -105,7 +105,7 @@ static class ActLayers
         return 0f;
     }
 
-    /// <summary>幕名：当前语言 -> English -> SimpleCN -> 随便一种 -> 幕标识；没有这一层的名字返回 null。</summary>
+    /// <summary>幕名：按 LangFallback 的链选，都没有时用幕标识；没有这一层的名字返回 null。</summary>
     public static string NameOf(int real, string lang)
     {
         if (!layers.TryGetValue(real, out var l) || !l.Mod) return null;
@@ -114,14 +114,8 @@ static class ActLayers
 
     public static string PickName(Dictionary<string, string> names, string lang, string fallback)
     {
-        if (names != null && names.Count > 0)
-        {
-            if (!string.IsNullOrEmpty(lang) && names.TryGetValue(lang, out var hit) && !string.IsNullOrEmpty(hit)) return hit;
-            foreach (var key in new[] { "", "English", "SimpleCN" })
-                if (names.TryGetValue(key, out hit) && !string.IsNullOrEmpty(hit)) return hit;
-            var any = names.Values.FirstOrDefault(v => !string.IsNullOrEmpty(v));
-            if (any != null) return any;
-        }
+        var hit = LangFallback.Pick(names, lang);
+        if (!string.IsNullOrEmpty(hit)) return hit;
 
         return fallback;
     }

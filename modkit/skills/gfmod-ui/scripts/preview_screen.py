@@ -27,12 +27,26 @@ COLORS = {"white": "#ffffff", "black": "#000000", "gold": "#f2cc75", "cream": "#
           "blue": "#6fb6ff", "purple": "#c08bff", "orange": "#ffa64d", "gray": "#a0a4ab", "dim": "#ccd1db"}
 
 
+# 语言回退：与加载器 LangFallback / SDK skillspec.lang_chain 同一条链（platform_spec.json 的 lang 节；本脚本要能单独拷走，所以抄一份，SDK 测试核对）
+LANG_REGIONAL = {"TraditionCN": "SimpleCN"}
+LANG_NEUTRAL = ("default", "")
+LANG_TAIL = ("English", "SimpleCN")
+
+
+def lang_chain(lang):
+    out = []
+    for k in [lang or None, LANG_REGIONAL.get(lang)] + list(LANG_NEUTRAL) + list(LANG_TAIL):
+        if k is not None and k not in out:
+            out.append(k)
+    return out
+
+
 def text_of(v, lang):
     if isinstance(v, dict):
-        for k in (lang, "English", "SimpleCN"):
-            if k in v:
+        for k in lang_chain(lang):
+            if v.get(k) not in (None, ""):
                 return text_of(v[k], lang)
-        return text_of(next(iter(v.values()), ""), lang)
+        return text_of(next((x for x in v.values() if x not in (None, "")), next(iter(v.values()), "")), lang)
     if v is None:
         return ""
     if isinstance(v, bool):

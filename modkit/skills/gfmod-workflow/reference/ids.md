@@ -1,6 +1,7 @@
 # 号段总表
 
-号段以 SDK 常量为准（最后一列是常量名；`modkit/sdk/tests/test_skills.py` 断言这张表与常量一致）。`gfmod build` 越界就报错；
+号段以 SDK 常量为准（最后一列是常量名）。它们导出到 `sdk/gfmod_sdk/data/platform_spec.json` 的 `ranges` 节，加载器（`Spec.Ranges`）与运行时各处副本都由
+`sdk/tests/test_platform_spec.py` 逐项核对；`test_skills.py` 断言这张表与常量一致、`test_platform_spec.py` 断言规格里的每个号段都在表里。`gfmod build` 越界就报错；
 与游戏已占用的号冲突时：技能 / 被动 / 状态在构建期查清单，武器 / 英雄 / 怪物在加载期查（`[Error]` + 整套 mod 不启用）。
 
 | 内容 | 声明 | 号段 | 说明 | 常量 |
@@ -9,6 +10,8 @@
 | 主动技能 / 武器技能 | `@skill`（含 `kind=`） | 9001–9999 | 与游戏已占用的号互斥：构建期查 `gfmod_sdk/data/game_skill_sids.json` | `build.SKILL_SID_RANGE` |
 | 怪物技能 | `@skill(host="monster")` | 46000–49999 | 原版没用到的号段（网络里技能号 2 字节） | `build.MONSTER_SKILL_SID_RANGE` |
 | 被动 / 觉醒 / 等级被动 | `@passive` / `@awaken` / `@grade` | 18500–19999 | 三者共用（游戏的被动 perform，网络 2 字节） | `effects.PASSIVE_SID_RANGE` |
+| 平台生成的被动 | 不能声明 | 35000–37999 | 运行时给 `@monster(skeleton=)` 的阶段 / 体型生成的被动（`_ai`，按怪物 sid 依次取空号）；原版这一段没有技能号 | `effects.GENERATED_PASSIVE_SID_RANGE` |
+| （预留）服务器发起的技能 | `@skill(host="triggered")`，未实现 | 42000–43999 | 原规划的 35000–37999 与上一行冲突，改到原版没有技能号的这一段（原版 40076–44001 整段空） | `skillspec.TRIGGERED_SKILL_SID_MIN / MAX` |
 | 状态 | `@state` | 50000–65535 | 游戏用到 45225；构建期查 `game_state_sids.json` | `effects.STATE_SID_RANGE` |
 | 英雄 | `@hero` | 500–999 | 逻辑层英雄 SID 网络 2 字节；官方英雄 201–223 | `build.HERO_SID_RANGE` |
 | 英雄 Career | `@hero(career=)` | 500–65535 | 缺省 = 英雄 sid；不能与原版（101–150、201）和别的 mod 重复 | `build.HERO_CAREER_RANGE` |

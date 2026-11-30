@@ -304,7 +304,6 @@ static class ClientTables
                 return false;
         return true;
     }
-    static readonly string[] Fallback = { "default", "English", "SimpleCN" };
 
     /// <summary>
     ///     把 mod 的行加进一份武器表。游戏每次取表拿到的都是新字典，所以不能改一次了事，
@@ -431,13 +430,7 @@ static class ClientTables
 
     static string Pick(Dictionary<string, string> texts, string lang)
     {
-        if (texts == null || texts.Count == 0) return null;
-        if (!string.IsNullOrEmpty(lang) && texts.TryGetValue(lang, out var hit)) return hit;
-        foreach (var key in Fallback)
-            if (texts.TryGetValue(key, out hit))
-                return hit;
-        foreach (var value in texts.Values) return value;
-        return null;
+        return LangFallback.Pick(texts, lang);
     }
 }
 

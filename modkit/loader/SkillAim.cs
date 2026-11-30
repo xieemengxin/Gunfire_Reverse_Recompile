@@ -16,7 +16,7 @@ namespace GFMod.Loader;
 static class AimIndicator
 {
     const string PrefabPath = "Res/Effects/Prefabs/common/landing_point";
-    const int GroundMask = unchecked((int)0xC1000001);
+    const int GroundMask = Spec.Client.SceneMask;
     const int CircleSegments = 48, ArcSegments = 24;
 
     // 当前显示的是谁的：预览（技能的 aim）或落点圈（Timer mark）
@@ -326,7 +326,7 @@ static class AimIndicator
 /// </summary>
 static class ClientGauges
 {
-    const int GroundMask = unchecked((int)0xC1000001);
+    const int GroundMask = Spec.Client.SceneMask;
 
     public static double Height()
     {

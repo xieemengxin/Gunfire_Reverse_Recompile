@@ -671,7 +671,7 @@ sealed class LogicChannel : ILogicChannel
 static class CsharpChannel
 {
     public const string Prefix = "gfmod:cs:";
-    public const int EventType = 72;
+    public const int EventType = Spec.Channels.CsharpEvent;
     static readonly UiAssembler assembler = new();
     static readonly List<(PluginContext Ctx, string Mod, string Channel, Action<LogicMessage> Fn)> handlers = new();
 

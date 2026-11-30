@@ -17,9 +17,10 @@ import zlib
 from . import _cast
 from . import _ctx
 from . import _log
+from . import _skillspec as S
 from . import _uispec as U
 
-EVENT_TYPE = 72
+EVENT_TYPE = S.CSHARP_EVENT_TYPE
 PREFIX = 'gfmod:cs:'
 TO = ('self', 'all')
 MAX_SEND_CHUNKS = 60

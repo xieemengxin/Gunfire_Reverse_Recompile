@@ -184,4 +184,5 @@ def test_crosshair_until_constants_same_as_loader():
         m = re.search(r"static readonly string\[\] %s =\s*\{(.*?)\};" % name, src, re.S)
         return tuple(re.findall(r'"([^"]+)"', m.group(1)))
 
-    assert arr("Untils") == _CROSSHAIR_UNTILS and arr("LandKinds") == tuple(S.DISPLACEMENT_KINDS)
+    assert arr("Untils") == _CROSSHAIR_UNTILS
+    assert "LandKinds = Spec.Skill.DisplacementKinds;" in src         # 位移节点引用生成的规格（test_platform_spec 核对它与 skillspec.DISPLACEMENT_KINDS 相同）

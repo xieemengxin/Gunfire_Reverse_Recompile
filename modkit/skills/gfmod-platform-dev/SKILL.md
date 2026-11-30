@@ -37,13 +37,25 @@ description: 修改 GFMod 平台本身时使用（不是写 mod）——改加�
 7. 客户端 `TableData.X.GetData()` 每次返回新字典：在取表函数返回时补行（Postfix），不能改一次了事。
 8. **运行时是 Python 3.6**：不用 3.7+ 语法；文本 `open` 一律写 `encoding`（游戏内缺省编码随系统区域，中文 Windows 是 GBK；`runtime/tests/test_console.py` 静态检查 `gfmod/` 与 `bootstrap.py`）。
    exec 通道里的引导代码跑在函数体内：推导式看不到同段代码的名字，引导代码要平铺。
-9. **常量多处同值**（号段、模型号偏移、属性模板等在 SDK / 运行时 / 加载器各有一份）：改一处要改三处，测试断言同值。
+9. **规格只有一份**（单一数据源，见下节）：节点种类、表现步骤、禁止表、号段、地图键、英雄角色名、缺省 shader、界面缺省尺寸、通道号、语言回退……
+   **新增或修改规格只改权威来源，再跑生成**（`python3 -m gfmod_sdk.spec_export`，加载器 `build.sh` 每次构建先跑），不在加载器 / 运行时 / 工具里另抄一份；
+   暂时还留着的副本（并行改动中的文件、离线工具、Unity 工程）在 `sdk/tests/test_platform_spec.py` 的 `COPIES` 里登记、逐项双向比对。
 10. 逻辑层是权威：客户端只做表现与本机输入，两层同一公式的东西（技能参数修正、霰弹散布…）两边各有测试用同一组数。
 11. 修问题找统一模型或可验证机制，不做针对个例的特判；结论要有依据（反编译源码 `文件:行`、IDA 地址），写进对应的 `modkit/docs/*.md`。
 12. 游戏会把客户端报错上传官方（日志里 `upload error info success!!`）：不要让平台在正常流程里刷异常。
 13. **mod 的 C# 插件**（`loader/CSharpPlugins*.cs`）：不改 BepInEx；每个 mod 一个**不可回收**的加载上下文（可回收的上下文不能封送委托，`ClassInjector` 与 Il2CppInterop 的原生补丁都要封送）；
     插件的 `OnLoad` 在 `Plugin.Load` 里调——同样受"初始化期不碰游戏表"约束，读表的事放 `GameReady`；插件加载失败按全有或全无回滚；`GFMod.Api` 是对外接口，只加不改。
     加载器版本 `CsharpRules.LoaderVersion`（= `[BepInPlugin]` 版本 = `Workshop.LoaderVersion`）；保留程序集名两处同值（`CsharpRules` / SDK `csharp.RESERVED_*`，测试核对）。
+
+## 单一数据源（`platform_spec.json` → `Spec.g.cs`）
+
+- 权威来源都在 Python 侧：`skillspec.py`（= 运行时 `_skillspec.py`，两份逐字相同：节点种类、表现步骤、hold 步骤、特效别名、aim 形状、触发方式、W 属性、禁止表、仪表量、
+  按键、怪物技能、语言回退、C# 通道号）、`uispec.py`（= `_uispec.py`：控件缺省尺寸、锚点、颜色、版式常量、界面通道号）、`build.py` / `effects.py`（号段、偏移、英雄角色名 / 缺省 shader、状态种类）、
+  `maps/gfmaps/build_map.py` 的 `MAP_KEYS`（地图键）。只在 C# 里用的常量（场景层掩码 `0xC1000001`、射线掩码、开镜技能号）登记在 `spec_export.CLIENT_AUTHORITY`，那里就是权威值。
+- `sdk/gfmod_sdk/spec_export.py` 导出 `sdk/gfmod_sdk/data/platform_spec.json`（每节带 `_source`），再生成 `loader/Spec.g.cs`（`Spec.<节>.<名字>`，号段是 `Spec.Ranges.<名字>Min / Max`）；两份都入库。
+  `loader/build.sh` 每次构建先重新生成；`--check` 只核对不写。生成物落后于权威定义时 `test_platform_spec.py` 失败。
+- 加载器里的集合 / 常量写成 `= Spec.X.Y`（保留原来的名字给调用处用），不再手抄；运行时 / SDK 的其它模块引用 `skillspec` / `S.<名字>`；跨层的副本（运行时号段常量、离线预览、gfassets、Unity）由测试核对。
+- 改规格的步骤：改权威来源 → `python3 -m gfmod_sdk.spec_export`（或 `loader/build.sh`）→ 新增的副本 / 新项在 `test_platform_spec.py` 登记 → 跑验收。
 
 ## 已知的坑（实机踩过；每条的判据在日志里）
 

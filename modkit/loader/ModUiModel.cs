@@ -185,16 +185,14 @@ public static class UiJson
 
     public static double Num(JsonNode n, double dflt) => TryNum(n, out var d) ? d : dflt;
 
-    /// <summary>文字：字符串或 {语言: 文本}；当前语言 → English → SimpleCN → 任意。数字按不带多余小数的写法。</summary>
+    /// <summary>文字：字符串或 {语言: 文本}（按 LangFallback 的链选；mod 的 language_fallback 按界面树的根查）。数字按不带多余小数的写法。</summary>
     public static string Text(JsonNode n, string lang)
     {
         if (n == null) return "";
         if (n is JsonObject o)
         {
-            foreach (var k in new[] { lang, "English", "SimpleCN" })
-                if (!string.IsNullOrEmpty(k) && o.TryGetPropertyValue(k, out var t) && t != null) return Text(t, lang);
-            foreach (var kv in o) return Text(kv.Value, lang);
-            return "";
+            var t = LangFallback.Pick<JsonNode>(o, lang, x => x != null && !(x is JsonValue jv && jv.TryGetValue<string>(out var s) && s.Length == 0));
+            return t == null ? "" : Text(t, lang);
         }
 
         if (n is JsonArray) return n.ToJsonString();

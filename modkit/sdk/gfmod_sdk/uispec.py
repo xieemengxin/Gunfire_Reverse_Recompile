@@ -16,6 +16,7 @@ MAX_EVENT_BYTES = (MAX_EVENT_WORDS - 2) * EVENT_BITS // 8
 MAX_INPUT = 120
 REF_W = 1920
 REF_H = 1080
+WINDOW_PADDING, WINDOW_TITLE, TAB_HEADER = 36.0, 72.0, 64.0     # window 的内边距 / 标题栏高、tabs 的页签头高（加载器 UiConst、离线预览同值）
 ID_RE = r'^[a-z][a-z0-9_]{0,31}$'
 EVENT_RE = r'^[a-z][a-z0-9_]{0,47}$'
 BUILTIN_EVENTS = ('__close', '__error')
@@ -58,10 +59,10 @@ WIDGETS = {
     'spacer': {},
     'repeat': {'items': 'str', 'template': 'widget'},
 }
+# 控件没写 size 时的尺寸（加载器 UiLayout.DefaultSize、离线预览同值）；repeat 在排版前就展开成模板，不参与排版，所以不在表里
 DEFAULT_SIZE = {'panel': (400, 300), 'window': (800, 600), 'image': (64, 64), 'text': (300, 40), 'button': (220, 60), 'checkbox': (300, 40),
                 'toggle': (300, 40), 'radio': (400, 40), 'slider': (320, 40), 'input': (320, 50), 'dropdown': (320, 50), 'scroll': (400, 300),
-                'tabs': (600, 400), 'progress': (300, 20), 'icon': (64, 64), 'card': (300, 420), 'countdown': (200, 40), 'spacer': (10, 10),
-                'repeat': (0, 0)}
+                'tabs': (600, 400), 'progress': (300, 20), 'icon': (64, 64), 'card': (300, 420), 'countdown': (200, 40), 'spacer': (10, 10)}
 CONTAINERS = ('panel', 'window', 'scroll')
 ALIASES = {'row': ('panel', {'layout': 'h'}), 'column': ('panel', {'layout': 'v'}), 'grid': ('panel', {'layout': 'grid'})}
 

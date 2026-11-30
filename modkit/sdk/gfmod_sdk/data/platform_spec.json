@@ -1,0 +1,591 @@
+{
+  "format": 1,
+  "_comment": "由 modkit/sdk/gfmod_sdk/spec_export.py 生成，勿手改；改权威来源（各节 _source）后重新生成",
+  "skill": {
+    "_source": "gfmod_sdk/skillspec.py = runtime/gfmod/_skillspec.py（两份逐字相同）",
+    "max_nodes": 16,
+    "charge_key": 1195769857,
+    "air_key": 1195769858,
+    "charge_scale": 1000,
+    "default_forbid_rule": 1044,
+    "default_check_forbid": 1013,
+    "weapon_check_forbid": 1001,
+    "node_kinds": [
+      "WinkPos",
+      "DirectPos",
+      "RayCast",
+      "Projectile",
+      "Charge",
+      "Beam",
+      "JumpCrash",
+      "JumpAttack",
+      "MonsterDash",
+      "Timer",
+      "Custom"
+    ],
+    "displacement_kinds": [
+      "WinkPos",
+      "JumpAttack",
+      "JumpCrash"
+    ],
+    "steps": [
+      "weapon_down",
+      "weapon_up",
+      "camera_shake",
+      "fov",
+      "hitstop",
+      "jump",
+      "effect",
+      "sound",
+      "weapon_anim",
+      "tracer",
+      "hand_anim",
+      "monster_anim",
+      "telegraph"
+    ],
+    "hold_steps": [
+      "hand_anim",
+      "fov"
+    ],
+    "step_for": [
+      "self",
+      "all",
+      "others"
+    ],
+    "fx_aliases": {
+      "explosion": "Res/Effects/Prefabs/hero/1409/1409_explosion",
+      "explosion_small": "Res/Effects/Prefabs/weapon/9404/9404_hit_wall",
+      "hit_flesh": "Res/Effects/Prefabs/weapon/common/commonM_hit_monster",
+      "sound_explosion": "Res/Sound/HeroSkill_1302_Explode_1p",
+      "sound_headshot": "Res/Sound/commoneffect/HitHeadSound1",
+      "sound_hit": "Res/Sound/commoneffect/WeaponHit_Common_Body_1p",
+      "sound_hit_rock": "Res/Sound/commoneffect/WeaponHit_Common_RockBody_1p",
+      "sound_shot": "Res/Sound/Weapon_1202_1p_Shot",
+      "sound_shotgun": "Res/Sound/ShotgunCasterSound1",
+      "sound_slam": "Res/Sound/HeroSkill_1410_Explode"
+    },
+    "aim_shapes": [
+      "circle",
+      "sector",
+      "arc",
+      "cone"
+    ],
+    "skill_kinds": [
+      "active",
+      "shoot",
+      "charge",
+      "continuous"
+    ],
+    "triggers": [
+      "TRIGGER_SINGLE",
+      "TRIGGER_AUTO",
+      "TRIGGER_CLICKAUTO",
+      "TRIGGER_CONTINUE",
+      "TRIGGER_AUTO_CONTINUE",
+      "TRIGGER_CAN_BREAK_SHOOT",
+      "TRIGGER_SINGLE_CHARGE",
+      "TRIGGER_AUTO_CHARGE",
+      "TRIGGER_DOWN_UP",
+      "TRIGGER_UP_FIRE",
+      "TRIGGER_DOWN_SAVE",
+      "TRIGGER_FLYSWORD",
+      "TRIGGER_AUTOFIRE",
+      "TRIGGER_QTEATT",
+      "TRIGGER_DUALBLADES",
+      "TRIGGER_TWICE_AUTO",
+      "TRIGGER_TWICE_SINGLE"
+    ],
+    "kind_triggers": {
+      "shoot": [
+        "TRIGGER_SINGLE",
+        "TRIGGER_AUTO",
+        "TRIGGER_CLICKAUTO",
+        "TRIGGER_UP_FIRE",
+        "TRIGGER_DOWN_UP"
+      ],
+      "charge": [
+        "TRIGGER_SINGLE_CHARGE",
+        "TRIGGER_AUTO_CHARGE"
+      ],
+      "continuous": [
+        "TRIGGER_CONTINUE",
+        "TRIGGER_AUTO_CONTINUE"
+      ]
+    },
+    "kind_first_node": {
+      "charge": "Charge",
+      "continuous": "Beam"
+    },
+    "w_attrs": {
+      "Pierce": 32,
+      "BulletSpeed": 20,
+      "AttDis": 19,
+      "Radius": 15,
+      "Trajectory": 28,
+      "MultipleExplodeCnt": 66
+    },
+    "max_trajectory": 30,
+    "ray_hitscan": 500.0,
+    "jump_attack_final": 1.0,
+    "hosts": [
+      "hero",
+      "monster"
+    ]
+  },
+  "gauge": {
+    "_source": "skillspec.GAUGE_*、GROUND_PROBE_*",
+    "inputs": [
+      "height",
+      "charge"
+    ],
+    "max_gauges": 4,
+    "max_points": 8,
+    "probe_up": 0.2,
+    "probe_max": 25.0
+  },
+  "keys": {
+    "_source": "skillspec.KEY_RESERVED / KEY_RE / OVERRIDE_KEYS / FALLBACKS",
+    "reserved": [
+      "W",
+      "A",
+      "S",
+      "D",
+      "E",
+      "Q",
+      "R",
+      "F"
+    ],
+    "key_re": "^([A-Z]|F([1-9]|1[0-2])|Mouse[3-6]|Keypad[0-9]|Alpha[5-9])$",
+    "override_keys": [
+      "Mouse0",
+      "Mouse1",
+      "E",
+      "Q",
+      "LeftShift",
+      "F",
+      "R"
+    ],
+    "fallbacks": [
+      "swallow",
+      "vanilla"
+    ]
+  },
+  "mode": {
+    "_source": "skillspec.MODE_FORBID / MODE_SHOW_EVENTS（两层同一张禁止表）",
+    "forbid": {
+      "fire": [
+        1001,
+        1034
+      ],
+      "reload": [
+        1002,
+        1030
+      ],
+      "switch_weapon": [
+        1004,
+        1023
+      ],
+      "aim": [
+        1007
+      ],
+      "weapon_skill": [
+        1014,
+        1019
+      ],
+      "grenade": [
+        1010
+      ],
+      "dash": [
+        1022,
+        1033
+      ],
+      "jump": [
+        1011
+      ],
+      "drop_weapon": [
+        1025
+      ]
+    },
+    "show_events": [
+      "enter",
+      "exit"
+    ]
+  },
+  "monster_skill": {
+    "_source": "skillspec.MONSTER_*、TELEGRAPH_*、MAX_RANGE / MAX_BACKSWING",
+    "node_kinds": [
+      "Timer",
+      "DirectPos",
+      "RayCast",
+      "Projectile",
+      "MonsterDash"
+    ],
+    "only_node_kinds": [
+      "MonsterDash"
+    ],
+    "only_steps": [
+      "monster_anim",
+      "telegraph"
+    ],
+    "telegraph_shapes": [
+      "circle",
+      "sector",
+      "rect"
+    ],
+    "casting": {
+      "Timer": true,
+      "DirectPos": true,
+      "RayCast": false,
+      "Projectile": false,
+      "MonsterDash": true
+    },
+    "shake_range": 12.0,
+    "max_range": 100.0,
+    "max_backswing": 5.0,
+    "forbid_rule": 0,
+    "check_forbid": 1018
+  },
+  "ranges": {
+    "_source": "号段：build.*_RANGE、effects.*_RANGE、skillspec.*_SID_MIN / MAX（gfmod-workflow 的号段表由测试核对）",
+    "weapon": [
+      1001,
+      1999
+    ],
+    "skill": [
+      9001,
+      9999
+    ],
+    "monster_skill": [
+      46000,
+      49999
+    ],
+    "passive": [
+      18500,
+      19999
+    ],
+    "generated_passive": [
+      35000,
+      37999
+    ],
+    "triggered_skill": [
+      42000,
+      43999
+    ],
+    "state": [
+      50000,
+      65535
+    ],
+    "hero": [
+      500,
+      999
+    ],
+    "hero_career": [
+      500,
+      65535
+    ],
+    "hero_shape": [
+      8000,
+      49999
+    ],
+    "monster": [
+      40010,
+      49999
+    ],
+    "level": [
+      8000000,
+      8999999
+    ],
+    "map": [
+      8000000,
+      8999999
+    ]
+  },
+  "offsets": {
+    "_source": "build.HERO_SHAPE_OFFSET / MONSTER_MODEL_OFFSET",
+    "hero_shape": 10000,
+    "monster_model": 10000
+  },
+  "effects": {
+    "_source": "gfmod_sdk/effects.py",
+    "state_kinds": [
+      "buff",
+      "debuff",
+      "special"
+    ],
+    "state_stacks": [
+      "refresh",
+      "extend",
+      "replace",
+      "keep",
+      "independent"
+    ],
+    "max_levels": 5,
+    "max_stacks": 999,
+    "event_names": [
+      "assist_kill",
+      "before_die",
+      "cast",
+      "cast_end",
+      "cost_bullet",
+      "crit",
+      "deal_damage",
+      "dealt_damage",
+      "die",
+      "dying",
+      "enter_level",
+      "enter_scene",
+      "fire",
+      "heal_received",
+      "hp_change",
+      "kill",
+      "level_cleared",
+      "pickup",
+      "relife",
+      "reload",
+      "reload_end",
+      "room_cleared",
+      "shield_broken",
+      "skill_hit",
+      "state_added",
+      "switch_weapon",
+      "take_damage",
+      "took_damage",
+      "weapon_hit"
+    ]
+  },
+  "hero": {
+    "_source": "build.HERO_ROLES / HERO_REQUIRED_ROLES / HERO_DASH_SKILL、shaders.DEFAULT_SHADER、extract.SCRATCH_SLOTS（描边等材质缺省在 data/material_rules.json，加载器编进 dll，不在这里）",
+    "roles": [
+      "hand",
+      "teammate",
+      "body",
+      "show",
+      "show_home",
+      "selecthome"
+    ],
+    "required_roles": [
+      "hand",
+      "teammate"
+    ],
+    "default_shader": "Lightweight Render Pipeline/M1/Character",
+    "dash_skill": 1310,
+    "slots": [
+      "Career",
+      "Throw",
+      ""
+    ]
+  },
+  "map": {
+    "_source": "maps/gfmaps/build_map.py MAP_KEYS / BOUNDS_KEYS",
+    "keys": [
+      "format",
+      "name",
+      "like",
+      "areas",
+      "walkable",
+      "boxes",
+      "meshes",
+      "nav",
+      "prebuilt",
+      "bounds",
+      "visuals",
+      "materials",
+      "scene",
+      "client",
+      "levelinfo"
+    ],
+    "bounds_keys": [
+      "margin",
+      "top_margin",
+      "top",
+      "bottom_margin"
+    ]
+  },
+  "ui": {
+    "_source": "gfmod_sdk/uispec.py = runtime/gfmod/_uispec.py（两份逐字相同）",
+    "prefix": "gfmod:ui:",
+    "event_magic": 18261,
+    "event_bits": 15,
+    "max_event_words": 255,
+    "ref_w": 1920.0,
+    "ref_h": 1080.0,
+    "window_padding": 36.0,
+    "window_title": 72.0,
+    "tab_header": 64.0,
+    "default_size": {
+      "panel": [
+        400.0,
+        300.0
+      ],
+      "window": [
+        800.0,
+        600.0
+      ],
+      "image": [
+        64.0,
+        64.0
+      ],
+      "text": [
+        300.0,
+        40.0
+      ],
+      "button": [
+        220.0,
+        60.0
+      ],
+      "checkbox": [
+        300.0,
+        40.0
+      ],
+      "toggle": [
+        300.0,
+        40.0
+      ],
+      "radio": [
+        400.0,
+        40.0
+      ],
+      "slider": [
+        320.0,
+        40.0
+      ],
+      "input": [
+        320.0,
+        50.0
+      ],
+      "dropdown": [
+        320.0,
+        50.0
+      ],
+      "scroll": [
+        400.0,
+        300.0
+      ],
+      "tabs": [
+        600.0,
+        400.0
+      ],
+      "progress": [
+        300.0,
+        20.0
+      ],
+      "icon": [
+        64.0,
+        64.0
+      ],
+      "card": [
+        300.0,
+        420.0
+      ],
+      "countdown": [
+        200.0,
+        40.0
+      ],
+      "spacer": [
+        10.0,
+        10.0
+      ]
+    },
+    "anchors": {
+      "center": [
+        0.5,
+        0.5
+      ],
+      "top": [
+        0.5,
+        1.0
+      ],
+      "bottom": [
+        0.5,
+        0.0
+      ],
+      "left": [
+        0.0,
+        0.5
+      ],
+      "right": [
+        1.0,
+        0.5
+      ],
+      "top_left": [
+        0.0,
+        1.0
+      ],
+      "top_right": [
+        1.0,
+        1.0
+      ],
+      "bottom_left": [
+        0.0,
+        0.0
+      ],
+      "bottom_right": [
+        1.0,
+        0.0
+      ]
+    },
+    "colors": {
+      "white": "#ffffff",
+      "black": "#000000",
+      "gold": "#f2cc75",
+      "cream": "#f8edcc",
+      "red": "#ff6b5e",
+      "green": "#7ff09a",
+      "blue": "#6fb6ff",
+      "purple": "#c08bff",
+      "orange": "#ffa64d",
+      "gray": "#a0a4ab",
+      "dim": "#ccd1db"
+    }
+  },
+  "channels": {
+    "_source": "C2GSClientEvent 的类型号：uispec.EVENT_TYPE（界面）、skillspec.CSHARP_EVENT_TYPE（C# 插件上报）；原版只用 1 / 2",
+    "ui_event": 71,
+    "csharp_event": 72
+  },
+  "lang": {
+    "_source": "skillspec.LANG_*（游戏文本表的语言代号：客户端 TableData.normaltextdata_<代号>，il2cpp.h:1125937 一带）",
+    "codes": [
+      "SimpleCN",
+      "TraditionCN",
+      "English",
+      "Japanese",
+      "Korean",
+      "French",
+      "German",
+      "Indonesian",
+      "Italian",
+      "Polish",
+      "Portuguese",
+      "Russian",
+      "Spanish",
+      "Thai",
+      "Turkish",
+      "Vietnamese"
+    ],
+    "regional": {
+      "TraditionCN": "SimpleCN"
+    },
+    "neutral": [
+      "default",
+      ""
+    ],
+    "tail": [
+      "English",
+      "SimpleCN"
+    ],
+    "common": [
+      "SimpleCN",
+      "English"
+    ]
+  },
+  "client": {
+    "_source": "spec_export.CLIENT_AUTHORITY（只在客户端用的常量，这里是权威值）",
+    "scene_mask": 3238002689,
+    "sight_skills": [
+      9999,
+      9997
+    ],
+    "ray_mask": 3222345745
+  }
+}

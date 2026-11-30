@@ -6,10 +6,10 @@ import json
 import os
 import sys
 
+from .build import MAP_ID_RANGE      # noqa: F401（号段只有 build.py 一份；cli.build-map 从这里取）
 from .errors import BuildError
 from .extract import DeclarationError
 
-MAP_ID_RANGE = (8000000, 8999999)
 MAP_FORMAT = 1
 BUNDLE_PREFIX_MAGIC = bytes.fromhex("7c6d7972277a73783f")   # 游戏自己的资源包前 9 字节恒为此魔数，随后 41 字节任意
 BUNDLE_PREFIX_LEN = 50

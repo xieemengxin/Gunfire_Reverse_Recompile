@@ -20,8 +20,8 @@ SID_MIN = 500
 SID_MAX = 999            # 逻辑层的英雄 SID 在网络里是 2 字节（DN_GS2CSetCurHero 等），官方英雄用 201–223，mod 用 500–999
 HERO_MODULE = 'cl_hero.%s.h%3d'
 FORBIDDEN_ATTRS = ('m_SID', 'm_Shape', 'm_Career')   # 类体里不能写：号由 sid、Career / 模型号由 career= / shape= 给
-EXTRA_KEY_RESERVED = ('W', 'A', 'S', 'D', 'E', 'Q', 'R', 'F')   # 额外技能键不能占用的原版常用键（移动 / 主副技能 / 换弹 / 交互）
-EXTRA_KEY_RE = r'^([A-Z]|F([1-9]|1[0-2])|Mouse[3-6]|Keypad[0-9]|Alpha[5-9])$'   # Unity KeyCode 名
+EXTRA_KEY_RESERVED = S.KEY_RESERVED     # 额外技能键不能占用的原版常用键（移动 / 主副技能 / 换弹 / 交互）
+EXTRA_KEY_RE = S.KEY_RE                 # Unity KeyCode 名
 
 g_DiagCount = {}     # 诊断日志每个键最多写几次（GFDIAG 关键字，只在本局有 mod 英雄时写）
 DIAG_MAX = 20

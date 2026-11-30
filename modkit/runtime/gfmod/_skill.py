@@ -26,7 +26,7 @@ LOGIC_BASE = {'WinkPos': 'WinkPosCartoon', 'DirectPos': 'DirectPosCartoon', 'Tim
 FIXED_ATTRS = ('m_SID', 'm_PFType', 'm_ActionInfo', 'm_HaltActionInfo', 'm_EndActionInfo', 'm_ExtPerform', 'm_Name')
 SKIP_ATTRS = ('__dict__', '__weakref__', '__qualname__', '__module__', '__doc__')
 CACHE_KEY = '_gfmod'
-JUMPATTACK_FINAL = 1.0      # JumpAttack 的 finalSpeed：两层取同一个值；逻辑层把它当 UpSpeed（非零 -> 冲刺检查不限时长）
+JUMPATTACK_FINAL = S.JUMPATTACK_FINAL     # JumpAttack 的 finalSpeed：两层取同一个值；逻辑层把它当 UpSpeed（非零 -> 冲刺检查不限时长）
 RAY_SPEED = S.RAY_HITSCAN     # 射线缺省速度（客户端用命中扫描 CRT_EXTCHECK_ONE_DISTANCE，一帧打完；两层取同一个值）
 PROJECTILE_G = S.GAME_GRAVITY  # Projectile 的 gravity 换成逻辑层 vAccelerate 时用的场景重力：cl_only.GAME_GRAVITY = -18（原版 p7138 直飞写 (0, 18, 0)）；
                                # 英雄技能（客户端校验）逻辑层不模拟弹道、只记下，怪物技能（服务器校验）的刚体弹按它飞

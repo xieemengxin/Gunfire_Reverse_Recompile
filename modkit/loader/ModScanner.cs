@@ -282,6 +282,7 @@ public sealed class ModInfo
     public List<MapRow> Maps = new();
     public string UiJson;                         // client.json 的 "ui"（mod 自定义界面，ModUiModel.UiScreenDef.ParseAll 读）
     public CsharpSpec Csharp;                     // mod.json 的 csharp 段（C# 插件，CSharpPlugins.cs）；null = 没有
+    public string[] LanguageFallback;             // mod.json language_fallback：本 mod 文本的通用回退（换掉 English -> SimpleCN；LangFallback.cs）；null = 缺省
 }
 
 public sealed class ScanResult
@@ -297,13 +298,15 @@ public sealed class ScanResult
 public static class ModScanner
 {
     public const int Protocol = 1;
-    public const int HeroShapeOffset = 10000, HeroShapeMin = 8000, HeroShapeMax = 49999, HeroCareerMin = 500;   // 从零的英雄（SDK HERO_SHAPE_* 同值）
-    public static readonly string[] HeroSlotNames = { "Career", "Throw", "" };
-    public const int HeroSidMin = 500, HeroSidMax = 999;   // mod 英雄 SID 区间（SDK 的 HERO_SID_RANGE、运行时的 _hero.SID_MIN/MAX 同值；逻辑层英雄 SID 在网络里是 2 字节）
-    public const int MapIdMin = 8000000, MapIdMax = 8999999;   // mod 地图号区间（SDK 的 MAP_ID_RANGE、运行时的 MAP_ID_MIN/MAX 同值）
+    // 号段与偏移引用 Spec.g.cs（platform_spec.json 的 ranges / offsets；权威来源 SDK build.py）
+    public const int HeroShapeOffset = Spec.Offsets.HeroShape, HeroShapeMin = Spec.Ranges.HeroShapeMin, HeroShapeMax = Spec.Ranges.HeroShapeMax,
+                     HeroCareerMin = Spec.Ranges.HeroCareerMin;      // 从零的英雄
+    public static readonly string[] HeroSlotNames = Spec.Hero.Slots;
+    public const int HeroSidMin = Spec.Ranges.HeroMin, HeroSidMax = Spec.Ranges.HeroMax;   // mod 英雄 SID 区间（逻辑层英雄 SID 在网络里是 2 字节）
+    public const int MapIdMin = Spec.Ranges.MapMin, MapIdMax = Spec.Ranges.MapMax;         // mod 地图号区间
     /// <summary>本机 BepInEx/core 与 interop 里的程序集名（Plugin.Load 填；mod 的 C# 程序集不能与它们同名）。离线测试为 null。</summary>
     public static ISet<string> ReservedAssemblies;
-    public const int MonsterModelOffset = 10000;   // 自带模型的怪物：模型号 = SID + 10000（SDK 的 MONSTER_MODEL_OFFSET、运行时 MODEL_OFFSET 同值）
+    public const int MonsterModelOffset = Spec.Offsets.MonsterModel;   // 自带模型的怪物：模型号 = SID + 10000
 
     /// <summary>
     ///     disabled：使用者在创意工坊里禁用的 mod id（BepInEx/gfmod/mods_enabled.json）。被禁用的、以及依赖它们的 mod 仍会被读入 All（列表里显示），但不进 Mods、不参与校验与指纹。
@@ -366,6 +369,7 @@ public static class ModScanner
         mod.Conflicts = StrList(root, "conflicts");
         mod.Modules = StrList(root, "modules");
         mod.Csharp = CsharpRules.Read(root, mod.Id, dir, ReservedAssemblies);   // C# 插件：mod.json 的 csharp 段与 csharp/*.dll
+        mod.LanguageFallback = LangFallback.Normalize(StrList(root, "language_fallback"));
 
         var clientPath = Path.Combine(dir, "client.json");
         if (File.Exists(clientPath))
@@ -542,6 +546,7 @@ public static class ModScanner
                 }
         }
 
+        LangFallback.TagMod(mod);                 // 本 mod 的文本字典登记上它的 language_fallback
         return mod;
     }
 
@@ -836,12 +841,12 @@ public static class ModScanner
         return row.Model.Check();
     }
 
-    static readonly string[] ReservedKeys = { "W", "A", "S", "D", "E", "Q", "R", "F" };   // 与 SDK / 运行时同值
+    static readonly string[] ReservedKeys = Spec.Keys.Reserved;
 
-    /// <summary>额外技能键：Unity KeyCode 名，除 WASDEQRF 外的字母、F1-F12、Mouse3-6、Keypad0-9、Alpha5-9。</summary>
+    /// <summary>额外技能键：Unity KeyCode 名，除 WASDEQRF 外的字母、F1-F12、Mouse3-6、Keypad0-9、Alpha5-9（_skillspec.KEY_RE / KEY_RESERVED）。</summary>
     public static bool ExtraKeyOk(string key) =>
         !string.IsNullOrEmpty(key) && !Array.Exists(ReservedKeys, k => k == key) &&
-        System.Text.RegularExpressions.Regex.IsMatch(key, "^([A-Z]|F([1-9]|1[0-2])|Mouse[3-6]|Keypad[0-9]|Alpha[5-9])$");
+        System.Text.RegularExpressions.Regex.IsMatch(key, Spec.Keys.KeyRe);
 
     static string Validate(List<ModInfo> mods)
     {

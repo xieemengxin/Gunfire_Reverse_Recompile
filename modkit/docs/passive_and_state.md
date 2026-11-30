@@ -214,7 +214,7 @@ class Bloodlust:
 - 原版"被动触发技能"的做法（`cl_evact.EventCBUsePerformEvtTarget`，cl_evact/__init__.py:4400）：`GetPerformIfNoThenNew(号)` → `cl_war.UsePerform(owner, 技能, {'VID', 'Custom': {LockTarget, LockTrigger}})`。
   数据里没有客户端节点数据（`Net`），`CSkill.Init` 判成 `CRT_CHECK_SERVER`，节点在逻辑层自己检测。`fx.cast` 对**游戏自己的技能**就走这条路，现在可用。
 - `@skill` 目前只有客户端校验：节点的 `InitSuccess` 没有客户端数据时 `Halt('gfmod-no-client')`（`_skill.py`）。所以 `fx.cast` 对 `@skill` 号先拒绝并记 `GFDIAG passive cast-unsupported`。
-  衔接点：`@skill(host="triggered")`（号段 35000–37999）实现服务器分支（各原语的 `EnableCtrl` / `InitTraceServer` 参数、客户端只做 `EnableShow` 表现）后，把它的号加进 `_cast.SERVER_CAST` 即可走同一条路；
+  衔接点：`@skill(host="triggered")`（预留号段 42000–43999，`skillspec.TRIGGERED_SKILL_SID_MIN / MAX`；原写的 35000–37999 已是平台给 skeleton 怪物生成的被动，见号段总表）实现服务器分支（各原语的 `EnableCtrl` / `InitTraceServer` 参数、客户端只做 `EnableShow` 表现）后，把它的号加进 `_cast.SERVER_CAST` 即可走同一条路；
   被动 / 状态里不需要节点图的即时效果先用 `fx.hit` / `fx.area` / `fx.state`。
 
 ## 8. 客户端

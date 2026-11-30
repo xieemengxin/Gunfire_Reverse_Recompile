@@ -6,6 +6,7 @@ import types
 
 from . import _log
 from . import _registry
+from . import _skillspec as S
 from . import _tables
 from . import _monster
 from . import _level
@@ -46,13 +47,8 @@ def _platform():
 
 
 def _pick_name(name):
-    if isinstance(name, dict):
-        if 'SimpleCN' in name:
-            return name['SimpleCN']
-        for sKey in sorted(name):
-            return name[sKey]
-        return None
-    return name
+    # 逻辑层表里的 m_Name（不随玩家语言；原版写中文）：按 SimpleCN 走同一条回退链（_skillspec.pick_text）
+    return S.pick_text(name, 'SimpleCN')
 
 
 def _merge(base, over):

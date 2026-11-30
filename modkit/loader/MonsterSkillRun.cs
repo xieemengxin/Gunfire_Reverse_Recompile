@@ -267,7 +267,7 @@ static class Telegraphs
         public float End;
     }
 
-    const int GroundMask = unchecked((int)0xC1000001);      // 游戏的落地掩码（层 0 / 24 / 30 / 31），同 AimIndicator
+    const int GroundMask = Spec.Client.SceneMask;      // 游戏的落地掩码（层 0 / 24 / 30 / 31），同 AimIndicator
     const float Lift = 0.06f;
     static readonly List<Item> live = new();
     static readonly Dictionary<int, Material> mats = new();

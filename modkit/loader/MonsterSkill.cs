@@ -26,13 +26,13 @@ public sealed class SkillRegistration
 public static class MonsterSkillMath
 {
     public const string HostHero = "hero", HostMonster = "monster";
-    public static readonly string[] Hosts = { HostHero, HostMonster };
+    public static readonly string[] Hosts = Spec.Skill.Hosts;
 
     /// <summary>怪物技能的同时显示上限：IgnoreS2CSkill 在同一只怪已有这么多个实例在跑时丢掉新的施放包（缺省 5，原版 33813 是 20）。</summary>
     public const int ShowNum = 20;
 
     /// <summary>只有怪物技能能用的表现步骤。</summary>
-    public static readonly string[] MonsterSteps = { "monster_anim", "telegraph" };
+    public static readonly string[] MonsterSteps = Spec.MonsterSkill.OnlySteps;
 
     /// <summary>怪物技能里跳过的步骤：都是本机英雄的镜头 / 武器 / 技能手 / 跳跃（怪物技能在每个客户端都不是本机施放）。
     /// camera_shake 不在这里：怪物技能的震屏是 for="near"（本机英雄离施放的怪物 range 米内才震，见 ShakeNear）。</summary>
@@ -41,19 +41,16 @@ public static class MonsterSkillMath
     /// <summary>camera_shake 的 for：怪物技能只有 near。</summary>
     public const string ForNear = "near";
 
-    /// <summary>near 震屏的缺省范围（米，与 _skillspec.MONSTER_STEPS['camera_shake']['range'] 同值）。</summary>
-    public const double DefaultShakeRange = 12.0;
+    /// <summary>near 震屏的缺省范围（米，_skillspec.MONSTER_STEPS['camera_shake']['range']）。</summary>
+    public const double DefaultShakeRange = Spec.MonsterSkill.ShakeRange;
 
     /// <summary>节点 casting 参数没写时的缺省（_skillspec.MONSTER_CASTING，原版 p7107：计时 / 范围 / 冲锋 1，飞行物 0）。</summary>
-    public static readonly Dictionary<string, bool> DefaultCasting = new()
-    {
-        ["Timer"] = true, ["DirectPos"] = true, ["MonsterDash"] = true, ["RayCast"] = false, ["Projectile"] = false,
-    };
+    public static readonly Dictionary<string, bool> DefaultCasting = Spec.MonsterSkill.Casting;
 
-    public const double MaxRange = 100, MaxBackswing = 5;     // _skillspec.MAX_RANGE / MAX_BACKSWING
+    public const double MaxRange = Spec.MonsterSkill.MaxRange, MaxBackswing = Spec.MonsterSkill.MaxBackswing;
 
     /// <summary>
-    ///     怪物技能节点 Init 的 casting（两层同值：逻辑层 _skillspec.node_casting(host="monster") 读节点的 casting 参数）。
+    ///     怪物技能节点 Init 的 casting（两层同一规则：逻辑层 _skillspec.node_casting(host="monster") 读节点的 casting 参数）。
     ///     SDK 总是写 casting（true / false）；没写时按原语的缺省。英雄 / 武器技能仍按 SkillMath.NodeCasting(技能种类, 序号)。
     /// </summary>
     public static int NodeCasting(SkillNodeRow n)
@@ -113,12 +110,12 @@ public static class MonsterSkillMath
     }
 
     /// <summary>怪物技能能用的节点：都按服务器的节点数据 EnableShow。</summary>
-    public static readonly string[] NodeKinds = { "Timer", "DirectPos", "RayCast", "Projectile", "MonsterDash" };
+    public static readonly string[] NodeKinds = Spec.MonsterSkill.NodeKinds;
 
     /// <summary>只有怪物技能能用的节点（MonsterDashCartoon：位移由服务器的移动包驱动）。</summary>
-    public static readonly string[] MonsterNodeKinds = { "MonsterDash" };
+    public static readonly string[] MonsterNodeKinds = Spec.MonsterSkill.OnlyNodeKinds;
 
-    public static readonly string[] TelegraphShapes = { "circle", "sector", "rect" };
+    public static readonly string[] TelegraphShapes = Spec.MonsterSkill.TelegraphShapes;
     public static readonly string[] TelegraphAt = { "node", "self" };
 
     public static SkillRegistration Plan(SkillRow row)

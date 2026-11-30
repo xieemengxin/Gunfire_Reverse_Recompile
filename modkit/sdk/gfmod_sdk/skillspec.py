@@ -10,7 +10,7 @@ AIR_KEY = 0x47460002        # 客户端在节点数据 Dict 里报"释放时人�
 CHARGE_SCALE = 1000
 DEFAULT_FORBID_RULE = 1044  # 技能运行期间的禁止规则（skillinfo.ForbidRule / CPerform.m_ForbidRule，同原版 1310 冲刺）
 DEFAULT_CHECK_FORBID = 1013  # 放之前查的禁止类型（FORBID_USECAREERPF：眩晕 / 沉默时不能放）；客户端表行 FobidType 同值
-KEY_RESERVED = ('W', 'A', 'S', 'D', 'E', 'Q', 'R', 'F')  # 原版常用键（移动 / 主副技能 / 换弹 / 交互），与 _hero.EXTRA_KEY_RESERVED 同值
+KEY_RESERVED = ('W', 'A', 'S', 'D', 'E', 'Q', 'R', 'F')  # 原版常用键（移动 / 主副技能 / 换弹 / 交互）；运行时 _hero、SDK extract 引用它，加载器读 Spec.Keys
 KEY_RE = r'^([A-Z]|F([1-9]|1[0-2])|Mouse[3-6]|Keypad[0-9]|Alpha[5-9])$'  # Unity KeyCode 名
 
 # 形态（@mode）与英雄按键覆盖（@hero(keys=...)）可以占用的原版键：吃掉这个键时原版动作不触发（按 fallback 决定技能不可用时是否交还原版）
@@ -197,6 +197,7 @@ def check_mode_forbid(where, names):
 
 
 RAY_HITSCAN = 500.0          # RayCast 速度等于它 = 命中扫描（客户端 CRT_EXTCHECK_ONE_DISTANCE，一帧打完）；两层同值
+JUMPATTACK_FINAL = 1.0       # JumpAttack 的 finalSpeed：两层取同一个值；逻辑层把它当 UpSpeed（非零 -> 冲刺检查不限时长）
 PROJECTILE_CARRIER = 'Res/Effects/Prefabs/weapon/9512/9512_trail'    # 原版"萤火"会反弹的爆炸箭（ThrowByPower，hitStaticOver=False）的弹体预制体
 GFMOD_VISUALS = ('gfmod:orb', 'gfmod:beam')        # 加载器程序生成的表现（不需要资源）
 # 节点原语：参数名 -> (类型, 缺省值（None 表示必填）, 能否按蓄力插值, 取值范围或枚举)
@@ -345,6 +346,7 @@ PRIMITIVES = {
 }
 CUSTOM_NAME_RE = r'^[a-z][a-z0-9_]*$'       # node.Custom 的名字（mod.json csharp.nodes 里登记的，不带 mod 前缀）
 CUSTOM_ARGS_MAX = 2000                       # node.Custom 参数的 JSON 最长多少字符（进 client.json，两层同一份）
+CSHARP_EVENT_TYPE = 72                       # C# 插件上报（自定义节点命中、SendToLogic）走的 C2GSClientEvent 类型（运行时 _csharp、加载器 Spec.Channels）
 # 所有节点都有的参数
 NODE_COMMON = {
     'when': ('enum', 'after', False, ('after', 'after_hit')),   # after：上一个节点结束就建；after_hit：上一个节点命中过敌人才建（否则技能到此结束）
@@ -1281,6 +1283,10 @@ def weapon_output(att, trajectory, att_speed, repeat_cnt=1, repeat_cold=0):
 SKILL_HOSTS = ('hero', 'monster')
 MONSTER_SKILL_SID_MIN = 46000      # 原版没有用到的号段（网络里技能号 2 字节），与英雄技能 9001–9999 分开
 MONSTER_SKILL_SID_MAX = 49999
+# 规划中的 @skill(host="triggered")（服务器发起的技能，docs/passive_and_state.md「fx.cast」）：先占住号段，未实现。
+# 原规划 35000–37999 已被平台生成的被动占用（运行时 _ai，effects.GENERATED_PASSIVE_SID_RANGE），改到原版没有技能号的 42000–43999（原版 40076–44001 整段空）
+TRIGGERED_SKILL_SID_MIN = 42000
+TRIGGERED_SKILL_SID_MAX = 43999
 MONSTER_FORBID_RULE = 0            # 原版怪物技能都是 0
 MONSTER_CHECK_FORBID = 1018        # FORBID_MONSTERPF（cl_perform.monsterpf.CPerform 自带）
 MONSTER_CACHE_ATTR = ('DebuffProb',)     # 原版怪物技能的 m_CacheAttr；键必须在 m_BaseAttrData 里
@@ -1533,3 +1539,53 @@ def monster_accel(gravity):
     """怪物物理弹的 vAccelerate：逻辑层刚体的净加速度 = (0, -GAME_GRAVITY, 0) + vAccelerate（原版 p7138 直飞写 (0, 18, 0)、
     p7107 净 -9 写 (0, 9, 0)），作者的 gravity 是净下落加速度，所以 vAccelerate = (0, 18 - gravity, 0)。"""
     return (0.0, GAME_GRAVITY - float(gravity), 0.0)
+
+
+# ---- 文本的语言回退（{语言: 文本} 选哪一条）：SDK、运行时与加载器 LangFallback 同一条链（platform_spec.json 的 lang 节）----
+# 语言代号 = 游戏文本表的后缀（客户端 TableData.normaltextdata_<代号>；加载器 ClientTables.CurrentLanguage 按它认当前语言）
+LANG_CODES = ('SimpleCN', 'TraditionCN', 'English', 'Japanese', 'Korean', 'French', 'German', 'Indonesian', 'Italian', 'Polish',
+              'Portuguese', 'Russian', 'Spanish', 'Thai', 'Turkish', 'Vietnamese')
+LANG_REGIONAL = {'TraditionCN': 'SimpleCN'}      # 当前语言没有时先试的近亲语言（繁中玩家看简中比看英文好）
+LANG_NEUTRAL = ('default', '')                   # 不分语言的写法（字符串写成的文本在产物里是这两个键之一）
+LANG_TAIL = ('English', 'SimpleCN')              # 之后的通用回退；mod.json 的 language_fallback 可以换掉这一段
+LANG_COMMON = ('SimpleCN', 'English')            # SDK 构建时对缺了这些语言的文本给提示（不报错）
+
+
+def lang_chain(lang, tail=None):
+    """按顺序要试的键：当前语言 -> 近亲语言（TraditionCN -> SimpleCN）-> default / "" -> tail（缺省 English -> SimpleCN）。
+    之后取第一个可用的由调用方做（pick_text）。加载器 LangFallback.Chain 同一规则。"""
+    lang = lang or None             # 读不到当前语言（None / 空串）时从不分语言的键开始
+    out = []
+    for k in [lang, LANG_REGIONAL.get(lang)] + list(LANG_NEUTRAL) + list(LANG_TAIL if tail is None else tail):
+        if k is not None and k not in out:
+            out.append(k)
+    return out
+
+
+def pick_text(texts, lang, tail=None):
+    """{语言: 文本} 按 lang_chain 选一条：空串 / None 当作没有；链上都没有时取第一个非空的，再没有取第一个不是 None 的；texts 不是 dict 时原样返回。"""
+    if not isinstance(texts, dict):
+        return texts
+    for k in lang_chain(lang, tail):
+        v = texts.get(k)
+        if v is not None and v != '':
+            return v
+    for v in texts.values():
+        if v is not None and v != '':
+            return v
+    for v in texts.values():
+        if v is not None:
+            return v
+    return None
+
+
+def check_language_fallback(value):
+    """mod.json 的 language_fallback：语言代号的列表（换掉通用回退 English -> SimpleCN 那一段）。返回规范化后的列表，写错抛 SpecError。"""
+    if not isinstance(value, (list, tuple)) or not value or not all(isinstance(x, str) for x in value):
+        raise SpecError('language_fallback 必须是语言代号的非空列表（可用 %s）' % ' / '.join(LANG_CODES))
+    bad = [x for x in value if x not in LANG_CODES]
+    if bad:
+        raise SpecError('language_fallback 里有不认识的语言 %s（可用 %s）' % (', '.join(bad), ' / '.join(LANG_CODES)))
+    if len(set(value)) != len(value):
+        raise SpecError('language_fallback 里有重复的语言')
+    return list(value)

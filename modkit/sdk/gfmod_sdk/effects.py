@@ -12,6 +12,9 @@ STATE_PARAMS = ("sid", "name", "desc", "icon", "kind", "duration", "stack", "max
                 "tags", "effect", "weight", "broadcast", "attrs_per_stack")                  # 与运行时 gfmod.state 的参数次序相同
 PASSIVE_SID_RANGE = (18500, 19999)      # 被动号段（与 @awaken / @grade 共用；perform 号在网络里 2 字节）
 STATE_SID_RANGE = (50000, 65535)        # 状态号在网络里 2 字节（dn_cl_state_net.py:21）；游戏用到 45225
+# 平台给 skeleton 怪物生成的阶段 / 体型被动（运行时 gfmod._ai.GEN_SID_MIN / MAX，按怪物 sid 依次取空号）：不能声明；
+# 原版 g_PerformPath 与 p<号>.py 在 34217–38010 整段没有技能号
+GENERATED_PASSIVE_SID_RANGE = (35000, 37999)
 KINDS = ("buff", "debuff", "special")
 STACKS = ("refresh", "extend", "replace", "keep", "independent")
 MAX_LEVELS = 5

@@ -8,7 +8,7 @@ namespace GFMod.Loader;
 
 public sealed class StateRow
 {
-    public const int SidMin = 50000, SidMax = 65535;     // 状态号在网络里是 2 字节（dn_cl_state_net.py:21）；游戏自己用到 45225（SDK STATE_SID_RANGE、运行时 _state 同值）
+    public const int SidMin = Spec.Ranges.StateMin, SidMax = Spec.Ranges.StateMax;     // 状态号在网络里是 2 字节（dn_cl_state_net.py:21）；游戏自己用到 45225
     public const int IconBase = 9_400_000;               // ModIcons 的键：IconBase + 状态号
 
     public int Sid;
@@ -50,17 +50,8 @@ public sealed class StateRow
     /// <summary>statedata.IconPath：有图标时是带 ModIcons 标记的路径（LoadSubSpriteInAtlas 前缀据此交出 mod 的 PNG），没有时空串（界面跳过）。</summary>
     public string IconPath => Icon == null ? "" : "Res/Atlas/State/State/gfmodicn_" + IconKey(Sid) + "_0";
 
-    /// <summary>按当前语言取文本：当前语言 &gt; SimpleCN &gt; default &gt; 任一；都没有时 fallback。</summary>
-    public static string Pick(Dictionary<string, string> texts, string lang, string fallback)
-    {
-        if (texts == null || texts.Count == 0) return fallback;
-        if (lang != null && texts.TryGetValue(lang, out var v) && v != null) return v;
-        if (texts.TryGetValue("SimpleCN", out v) && v != null) return v;
-        if (texts.TryGetValue("default", out v) && v != null) return v;
-        foreach (var x in texts.Values)
-            if (x != null) return x;
-        return fallback;
-    }
+    /// <summary>按当前语言取文本（LangFallback 的链）；都没有时 fallback。</summary>
+    public static string Pick(Dictionary<string, string> texts, string lang, string fallback) => LangFallback.Pick(texts, lang) ?? fallback;
 
     /// <summary>一组 mod 的状态：号段、kind、层数上限、跨 mod 重号。返回第一个错误，没有返回 null。</summary>
     public static string Validate(List<ModInfo> mods)
@@ -70,8 +61,8 @@ public sealed class StateRow
         foreach (var row in mod.States)
         {
             if (row.Sid < SidMin || row.Sid > SidMax) return $"mod '{mod.Id}' 的状态号 {row.Sid} 不在 {SidMin}-{SidMax} 内";
-            if (row.Kind != "buff" && row.Kind != "debuff" && row.Kind != "special") return $"mod '{mod.Id}' 的状态 {row.Sid}: kind 必须是 buff / debuff / special";
-            if (row.MaxStacks < 1 || row.MaxStacks > 999) return $"mod '{mod.Id}' 的状态 {row.Sid}: max_stacks 必须在 1-999 内";
+            if (Array.IndexOf(Spec.Effects.StateKinds, row.Kind) < 0) return $"mod '{mod.Id}' 的状态 {row.Sid}: kind 必须是 {string.Join(" / ", Spec.Effects.StateKinds)}";
+            if (row.MaxStacks < 1 || row.MaxStacks > Spec.Effects.MaxStacks) return $"mod '{mod.Id}' 的状态 {row.Sid}: max_stacks 必须在 1-{Spec.Effects.MaxStacks} 内";
             if (owner.TryGetValue(row.Sid, out var other)) return $"状态号 {row.Sid} 冲突: '{other}' 与 '{mod.Id}'";
             owner[row.Sid] = mod.Id;
         }

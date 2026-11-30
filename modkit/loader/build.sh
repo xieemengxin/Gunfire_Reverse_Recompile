@@ -4,6 +4,8 @@ set -euo pipefail
 cd "$(dirname "$0")"
 ROOT="$(cd ../.. && pwd)"
 OUT=out/plugins/GFMod.Loader
+# 平台规格：从权威定义重新生成 sdk/gfmod_sdk/data/platform_spec.json 与 Spec.g.cs（都入库；有变化时打印"已更新"，记得一起提交）
+(cd ../sdk && python3 -m gfmod_sdk.spec_export)
 rm -rf out && mkdir -p "$OUT/runtime"
 dotnet build -c Release -v q -o "$OUT" 2>&1 | grep -E " error |rror\(s\)" || true
 rm -f "$OUT"/*.pdb "$OUT"/*.deps.json

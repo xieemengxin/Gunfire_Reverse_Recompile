@@ -87,7 +87,7 @@ public sealed class ModTotal
 public static class AwakenMath
 {
     public const int MaxLevel = 3;                          // _skillspec.AWAKEN_MAX_LEVEL（只能是 1 或 3）
-    public const int SidMin = 18500, SidMax = 19999;        // _skillspec.AWAKEN_SID_MIN / MAX（@awaken / @grade 的被动号段）
+    public const int SidMin = Spec.Ranges.PassiveMin, SidMax = Spec.Ranges.PassiveMax;        // @awaken / @grade / @passive 共用的被动号段
 
     /// <summary>
     ///     从零英雄每级的客户端行号：herogradepfdata 的占位键（没声明 @grade 的级）与 sublimedata 的行（英雄专属升华那一格）同式（表不同）。

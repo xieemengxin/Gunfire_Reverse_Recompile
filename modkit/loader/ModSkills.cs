@@ -234,15 +234,7 @@ static class ModSkills
         return r;
     }
 
-    public static string Text(Dictionary<string, string> texts, string lang)
-    {
-        if (texts == null || texts.Count == 0) return null;
-        if (lang != null && texts.TryGetValue(lang, out var t)) return t;
-        if (texts.TryGetValue("SimpleCN", out t)) return t;
-        if (texts.TryGetValue("default", out t)) return t;
-        foreach (var v in texts.Values) return v;
-        return null;
-    }
+    public static string Text(Dictionary<string, string> texts, string lang) => LangFallback.Pick(texts, lang);
 
     // ---- 委托 ----
     public static void ResetRegistration() => registered = false;

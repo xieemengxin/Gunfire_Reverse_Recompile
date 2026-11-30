@@ -15,7 +15,8 @@
 #     on_enter(怪物 Unit)：该阶段被动启用时调。m_DieDisable = 0（同 p4153）。
 #   * 体型 scale：一个常驻被动（进 m_PerformList），照原版 s9monsterseal/p52806.py：监听 MSG_WAR_ENTERSCENE，回调 CommonSetMonsterModelSize(百分比, 1)
 #     （InitMonster 在 InitPerform 之前把 Scale 设成 100、此时怪物还没进场景；SetModelScale 要在进场景后做，GS2CPropChange 下发给客户端）。
-#   * 生成被动的号：35000–37999（全库 g_PerformPath 与 p<号>.py 在这一段都没有；与 @passive 18500–19999、怪物技能 46000–49999 不重叠），
+#   * 生成被动的号：35000–37999（号段表 SDK effects.GENERATED_PASSIVE_SID_RANGE，test_platform_spec 核对；全库 g_PerformPath 与 p<号>.py 在这一段都没有；
+#     与 @passive 18500–19999、怪物技能 46000–49999、预留的 @skill(host="triggered") 42000–43999 不重叠），
 #     每轮按怪物 sid 升序依次分配，跳过游戏 / 其它声明占用的号（_perform.check_perform_free）。网络里 perform 号 2 字节，在范围内。
 #   * DODGE（躲避组）不生成：ChoosePFGroup(DODGE) 在 m_ChoosePFInfo 没有这一类时直接返回 {}。
 # sense / keep_distance 写进 m_ExtraAIArgs（InitMonsterData 最后合并，resdata.py:118-120）：关卡线路的 CustomAI 几乎每一项都写了

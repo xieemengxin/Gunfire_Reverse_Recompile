@@ -1,5 +1,5 @@
 // @skill 的纯托管部分（不碰游戏类型，离线可测）：节点号、蓄力插值、按键状态机、技能栏数字、击飞的抛物线与消息格式。
-// 与逻辑层同一规格的常量与公式见 runtime/gfmod/_skillspec.py（CHARGE_KEY、node_id、node_values）与 _fx.py（消息格式）。
+// 与逻辑层同一规格的常量与集合引用 Spec.g.cs（由 platform_spec.json 生成，权威来源 runtime/gfmod/_skillspec.py）；公式见 _skillspec（node_id、node_values）与 _fx.py（消息格式）。
 using System;
 using System.Text.Json;
 using System.Collections.Generic;
@@ -9,14 +9,14 @@ namespace GFMod.Loader;
 
 public static class SkillMath
 {
-    public const int SidMin = 9001, SidMax = 9999;
-    public const int MaxNodes = 16;
-    public const int ChargeKey = 0x47460001;     // 节点数据 Dict 里的蓄力键（_skillspec.CHARGE_KEY）
-    public const int ChargeScale = 1000;
-    // 节点种类：与 runtime/gfmod/_skillspec.py 的 PRIMITIVES 键同一组（loader.tests 核对两边一致）。MonsterDash 只用于怪物技能；Custom = mod 的 C# 插件实现的节点（载体 Timer）
-    public static readonly string[] Kinds = { "WinkPos", "DirectPos", "Timer", "RayCast", "JumpCrash", "JumpAttack", "Projectile", "Charge", "Beam", "MonsterDash", "Custom" };
-    public static readonly string[] Steps = { "weapon_down", "weapon_up", "camera_shake", "fov", "jump", "hitstop", "effect", "sound", "tracer", "hand_anim", "weapon_anim", "monster_anim", "telegraph" };   // 后两个只用于怪物技能
-    public static readonly string[] HoldSteps = { "hand_anim", "fov" };     // 技能的 hold 时间线（按住蓄力 / 瞄准开始时，没有技能对象）能用的步骤（_skillspec.HOLD_STEPS）
+    public const int SidMin = Spec.Ranges.SkillMin, SidMax = Spec.Ranges.SkillMax;
+    public const int MaxNodes = Spec.Skill.MaxNodes;
+    public const int ChargeKey = Spec.Skill.ChargeKey;       // 节点数据 Dict 里的蓄力键
+    public const int ChargeScale = Spec.Skill.ChargeScale;
+    // 节点种类（_skillspec.PRIMITIVES 的键）：MonsterDash 只用于怪物技能；Custom = mod 的 C# 插件实现的节点（载体 Timer）
+    public static readonly string[] Kinds = Spec.Skill.NodeKinds;
+    public static readonly string[] Steps = Spec.Skill.Steps;             // 表现步骤（含只用于怪物技能的 monster_anim / telegraph）
+    public static readonly string[] HoldSteps = Spec.Skill.HoldSteps;     // 技能的 hold 时间线（按住蓄力 / 瞄准开始时，没有技能对象）能用的步骤
 
     /// <summary>节点要求上一个节点命中过才建（when = after_hit）。</summary>
     public static bool NeedsHit(SkillNodeRow node) => node.Str.TryGetValue("when", out var w) && w == "after_hit";
@@ -59,23 +59,13 @@ public static class SkillMath
     }
 
     // ---- 武器技能（@skill(kind=...)，_skillspec 的同名规则） ----
-    public const int MaxTrajectory = 30;
-    public const double RayHitscan = 500;          // _skillspec.RAY_HITSCAN
+    public const int MaxTrajectory = Spec.Skill.MaxTrajectory;
+    public const double RayHitscan = Spec.Skill.RayHitscan;
     public const int ChainStride = 64;              // 链键 = 链号 × 64 + 节点序号（节点最多 16 个）
-    public static readonly string[] SkillKinds = { "active", "shoot", "charge", "continuous" };
-    public static readonly string[] Triggers =
-    {
-        "TRIGGER_SINGLE", "TRIGGER_AUTO", "TRIGGER_CLICKAUTO", "TRIGGER_CONTINUE", "TRIGGER_AUTO_CONTINUE", "TRIGGER_CAN_BREAK_SHOOT",
-        "TRIGGER_SINGLE_CHARGE", "TRIGGER_AUTO_CHARGE", "TRIGGER_DOWN_UP", "TRIGGER_UP_FIRE", "TRIGGER_DOWN_SAVE", "TRIGGER_FLYSWORD",
-        "TRIGGER_AUTOFIRE", "TRIGGER_QTEATT", "TRIGGER_DUALBLADES", "TRIGGER_TWICE_AUTO", "TRIGGER_TWICE_SINGLE"
-    };
-    public static readonly Dictionary<string, string[]> KindTriggers = new()
-    {
-        ["shoot"] = new[] { "TRIGGER_SINGLE", "TRIGGER_AUTO", "TRIGGER_CLICKAUTO", "TRIGGER_UP_FIRE", "TRIGGER_DOWN_UP" },
-        ["charge"] = new[] { "TRIGGER_SINGLE_CHARGE", "TRIGGER_AUTO_CHARGE" },
-        ["continuous"] = new[] { "TRIGGER_CONTINUE", "TRIGGER_AUTO_CONTINUE" },
-    };
-    public static readonly Dictionary<string, int> WAttrs = new() { ["Pierce"] = 32, ["BulletSpeed"] = 20, ["AttDis"] = 19, ["Radius"] = 15, ["Trajectory"] = 28, ["MultipleExplodeCnt"] = 66 };
+    public static readonly string[] SkillKinds = Spec.Skill.SkillKinds;
+    public static readonly string[] Triggers = Spec.Skill.Triggers;
+    public static readonly Dictionary<string, string[]> KindTriggers = Spec.Skill.KindTriggers;
+    public static readonly Dictionary<string, int> WAttrs = Spec.Skill.WAttrs;
 
     /// <summary>节点 Init 的 casting（_skillspec.node_casting）：英雄技能 1；射击 0；蓄力 / 持续的第一个节点 1、其后 0。</summary>
     public static int NodeCasting(string kind, int index) => kind == "active" || ((kind == "charge" || kind == "continuous") && index == 0) ? 1 : 0;
@@ -171,8 +161,7 @@ public static class SkillMath
         if (Array.IndexOf(SkillKinds, row.Kind) < 0) return $"kind '{row.Kind}' 不认识（加载器版本太旧？）";
         if (!row.IsWeapon) return null;
         if (row.Key != null) return "武器技能不能有按键";
-        var first = row.Kind == "charge" ? "Charge" : row.Kind == "continuous" ? "Beam" : null;
-        if (first != null && (row.Nodes.Count == 0 || row.Nodes[0].Kind != first)) return $"kind={row.Kind} 的第一个节点必须是 {first}";
+        if (Spec.Skill.KindFirstNode.TryGetValue(row.Kind, out var first) && (row.Nodes.Count == 0 || row.Nodes[0].Kind != first)) return $"kind={row.Kind} 的第一个节点必须是 {first}";
         if (row.PerTrajectory && row.Nodes.Count <= FanIndex(row.Kind)) return "per_trajectory 需要分叉点之后还有节点";
         foreach (var n in row.Nodes)
         foreach (var w in n.W.Values)
@@ -379,20 +368,8 @@ public static class SkillMath
         return (-r * w * Math.Sin(w * t), r * w * Math.Cos(w * t));
     }
 
-    /// <summary>特效 / 音效别名 -> 资源路径（与 _skillspec.FX_ALIASES 同值；其它以 Res/ 开头的原样）。</summary>
-    public static readonly Dictionary<string, string> FxAliases = new(StringComparer.Ordinal)
-    {
-        ["explosion"] = "Res/Effects/Prefabs/hero/1409/1409_explosion",
-        ["explosion_small"] = "Res/Effects/Prefabs/weapon/9404/9404_hit_wall",
-        ["hit_flesh"] = "Res/Effects/Prefabs/weapon/common/commonM_hit_monster",
-        ["sound_explosion"] = "Res/Sound/HeroSkill_1302_Explode_1p",
-        ["sound_slam"] = "Res/Sound/HeroSkill_1410_Explode",
-        ["sound_hit"] = "Res/Sound/commoneffect/WeaponHit_Common_Body_1p",
-        ["sound_hit_rock"] = "Res/Sound/commoneffect/WeaponHit_Common_RockBody_1p",
-        ["sound_headshot"] = "Res/Sound/commoneffect/HitHeadSound1",
-        ["sound_shot"] = "Res/Sound/Weapon_1202_1p_Shot",
-        ["sound_shotgun"] = "Res/Sound/ShotgunCasterSound1",
-    };
+    /// <summary>特效 / 音效别名 -> 资源路径（_skillspec.FX_ALIASES；其它以 Res/ 开头的原样）。</summary>
+    public static readonly Dictionary<string, string> FxAliases = Spec.Skill.FxAliases;
 
     public static string FxPath(string aliasOrPath) => aliasOrPath != null && FxAliases.TryGetValue(aliasOrPath, out var p) ? p : aliasOrPath;
 
@@ -412,9 +389,9 @@ public static class SkillMath
         return Math.Max(0.05, Math.Min(1, s));
     }
 
-    public static readonly string[] AimShapes = { "circle", "sector", "arc", "cone" };     // 与 _skillspec.AIM['shape'] 同一组
+    public static readonly string[] AimShapes = Spec.Skill.AimShapes;     // _skillspec.AIM['shape']
 
-    public const int AirKey = 0x47460002;     // 与 _skillspec.AIR_KEY 同值：节点数据 Dict 里报"释放时人在空中"
+    public const int AirKey = Spec.Skill.AirKey;     // 节点数据 Dict 里报"释放时人在空中"
     public const double GoldenAngle = 2.399963229728653;
 
     /// <summary>霰弹第 k 发的方向（与 _skillspec.pellet_dirs 同一公式：Vogel 螺旋，第 0 发在中心，最后一发在散布边缘）。</summary>
@@ -450,7 +427,7 @@ public static class SkillMath
         return ((float)u, (float)(u * (T - t) / 2));
     }
 
-    public const int SceneMask = unchecked((int)0xC1000001);     // 游戏的落地 / 场景掩码（层 0 / 24 / 30 / 31）
+    public const int SceneMask = Spec.Client.SceneMask;     // 游戏的落地 / 场景掩码（层 0 / 24 / 30 / 31）
 
     public static bool IsSceneLayer(int layer) => layer >= 0 && layer < 32 && (SceneMask & (1 << layer)) != 0;
 
@@ -585,9 +562,9 @@ public sealed class GaugeSpec
 /// </summary>
 public static class GaugeMath
 {
-    public const double ProbeUp = 0.2, ProbeMax = 25.0;
-    public const int MaxGauges = 4, MaxPoints = 8;
-    public static readonly string[] Inputs = { "height", "charge" };
+    public const double ProbeUp = Spec.Gauge.ProbeUp, ProbeMax = Spec.Gauge.ProbeMax;
+    public const int MaxGauges = Spec.Gauge.MaxGauges, MaxPoints = Spec.Gauge.MaxPoints;
+    public static readonly string[] Inputs = Spec.Gauge.Inputs;
 
     public static GaugeSpec Parse(string name, JsonElement e)
     {
@@ -869,7 +846,7 @@ public sealed class DiagLimiter
 /// </summary>
 public static class ModeLogic
 {
-    public static readonly string[] OverrideKeys = { "Mouse0", "Mouse1", "E", "Q", "LeftShift", "F", "R" };   // 与 _skillspec.OVERRIDE_KEYS 同值
+    public static readonly string[] OverrideKeys = Spec.Keys.OverrideKeys;   // _skillspec.OVERRIDE_KEYS
 
     public static string ActionOf(string key) => key switch
     {
@@ -899,28 +876,17 @@ public static class ModeLogic
     public static bool BindKeyOk(string key) => Array.IndexOf(OverrideKeys, key) >= 0 || ModScanner.ExtraKeyOk(key);
 
     /// <summary>
-    ///     形态禁止的原版操作 -> 客户端禁止类型（ForbidManager.AddOPForbid 用）：与逻辑层 _skillspec.MODE_FORBID 同一张表（两层都按原版"谁在查"取全：
+    ///     形态禁止的原版操作 -> 客户端禁止类型（ForbidManager.AddOPForbid 用）：就是逻辑层 _skillspec.MODE_FORBID 那张表（两层都按原版"谁在查"取全：
     ///     aim = 开镜 9999 / 机瞄 9997 查的 1007；weapon_skill = 右键武器技能查的 1019（FORBID_MINOR）与 1014；dash = 冲刺 1310 查的 1022 与位移状态的 1033）。
     /// </summary>
-    public static readonly Dictionary<string, int[]> ClientForbid = new(StringComparer.Ordinal)
-    {
-        ["fire"] = new[] { 1001, 1034 },
-        ["reload"] = new[] { 1002, 1030 },
-        ["switch_weapon"] = new[] { 1004, 1023 },
-        ["aim"] = new[] { 1007 },
-        ["weapon_skill"] = new[] { 1014, 1019 },
-        ["grenade"] = new[] { 1010 },
-        ["dash"] = new[] { 1022, 1033 },
-        ["jump"] = new[] { 1011 },
-        ["drop_weapon"] = new[] { 1025 },
-    };
+    public static readonly Dictionary<string, int[]> ClientForbid = Spec.Mode.Forbid;
 
     /// <summary>
     ///     原版右键是开镜的技能号：HeroAttackCtrl.SightSkillSID = 9999（开镜）、IronSightSkillSID = 9997（机瞄）（HeroAttackCtrl..cctor 0x1811d6ec0）。
     ///     WeaponShotBaseLogic.OnSecondarySkillDown（0x18140a3a0）取当前武器 ItemData.ItemSkillInfo[0].SecondaryHitSkill：等于这两个号就 SwitchSight / SwitchIronSight，
     ///     否则走武器技能（CurWeaponSS.secASObj -> OnSecRepeatingFire，技能自己的 FobidType 多为 1019）。
     /// </summary>
-    public static readonly int[] SightSkills = { 9999, 9997 };
+    public static readonly int[] SightSkills = Spec.Client.SightSkills;
 
     /// <summary>当前武器的右键是什么：开镜 -> "aim"；武器技能 -> "weapon_skill"；没有右键技能（0）或读不到 -> null（按两项都查）。</summary>
     public static string SecondaryOf(int secondaryHitSkill) =>
@@ -958,7 +924,7 @@ public static class ModeLogic
             if (!BindKeyOk(kv.Key)) return $"键 '{kv.Key}' 不可用";
             if (kv.Value.Skill is not int sid || !skills.ContainsKey(sid)) return $"键 {kv.Key} 绑的不是 @skill 技能";
             if (skills[sid].IsMonster) return $"键 {kv.Key} 绑的 {sid} 是怪物技能（host=\"monster\"，不能绑键）";
-            if (kv.Value.Fallback != "swallow" && kv.Value.Fallback != "vanilla") return $"键 {kv.Key} 的 fallback '{kv.Value.Fallback}' 不认识";
+            if (Array.IndexOf(Spec.Keys.Fallbacks, kv.Value.Fallback) < 0) return $"键 {kv.Key} 的 fallback '{kv.Value.Fallback}' 不认识";
         }
 
         foreach (var f in row.Forbid)

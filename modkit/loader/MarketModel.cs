@@ -324,7 +324,7 @@ public static class Declares
         return File.Exists(f) ? FromClientJson(File.ReadAllText(f)) : new SortedDictionary<string, List<string>>(StringComparer.Ordinal);
     }
 
-    // mod 英雄 SID / 地图号的保留区间（与 ModScanner 同值）：区间外的号码不属于 mod，不允许声明
+    // mod 英雄 SID / 地图号的保留区间（ModScanner 的常量，即 Spec.Ranges 的 hero / map）：区间外的号码不属于 mod，不允许声明
     public static string RangeProblem(string kind, string id)
     {
         if (!long.TryParse(id, out var n)) return null;

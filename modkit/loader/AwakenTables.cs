@@ -58,16 +58,11 @@ static class AwakenTables
         }
     }
 
-    /// <summary>每级一条说明（当前语言；缺语言取 SimpleCN / default / 任一；没有就空串）。</summary>
+    /// <summary>每级一条说明（按 LangFallback 的链选语言；没有就空串）。</summary>
     static string[] Texts(AwakenRow row, string lang)
     {
         var outp = new string[row.MaxLevel];
-        System.Collections.Generic.List<string> pick = null;
-        if (lang != null) row.Desc.TryGetValue(lang, out pick);
-        if (pick == null) row.Desc.TryGetValue("SimpleCN", out pick);
-        if (pick == null) row.Desc.TryGetValue("default", out pick);
-        if (pick == null)
-            foreach (var v in row.Desc.Values) { pick = v; break; }
+        var pick = LangFallback.Pick(row.Desc, lang, l => l != null && l.Count > 0);
         for (var i = 0; i < outp.Length; i++) outp[i] = pick != null && i < pick.Count ? pick[i] : "";
         return outp;
     }

@@ -477,7 +477,7 @@ class FistStance:
   aim 1007（开镜 9999 / 机瞄 9997 的 `m_CheckForbid`，`attack/p9999.py:49`、`p9997.py:47`；逻辑层开镜判定 `herostatus.py:56`）、
   weapon_skill 1014/1019（右键武器技能 57 个查 1019 `FORBID_MINOR`，如 `attack/p9198.py:337`；1014 只有 `p9094`）、grenade 1010、
   dash 1022/1033（冲刺 1310 查 1022 `FORBID_UNIONPF`，`careerpf/p1310.py:471`；1033 是 `crowdctrl.py:241` 冲刺位移状态）、jump 1011、drop_weapon 1025。
-  以前客户端把 1019 同时挂在 aim 下（只禁开镜会连武器技能一起禁），逻辑层 dash 只有 1033、weapon_skill 只有 1014（对冲刺与绝大多数武器技能不生效）；现在两层同值。
+  以前客户端把 1019 同时挂在 aim 下（只禁开镜会连武器技能一起禁），逻辑层 dash 只有 1033、weapon_skill 只有 1014（对冲刺与绝大多数武器技能不生效）；现在两层同一张表（`platform_spec.json` 的 `mode.forbid`，加载器 `Spec.Mode.Forbid`，`test_platform_spec` 核对）。
   不禁 1013（`FORBID_USECAREERPF`）：mod 技能的表行 FobidType 是 1013，禁了会把自己的技能也挡住。
 - 原版输入的拦截：PC 键盘 / 鼠标都经同一个分发器（`GameManager.LateUpdate → DYInputManager.LateUpdate → DYKeyFun.Update`），在 LateUpdate 里分发，晚于加载器 `SkillTicker.Update`。
   所以按下的那一帧加载器先定好"这一下交给谁"，再由各动作入口的前缀读这个决定（up 沿用同一个决定）：

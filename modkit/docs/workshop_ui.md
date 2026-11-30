@@ -76,11 +76,25 @@
   "description": {"SimpleCN": "一句话说明", "English": "One line"},
   "homepage": "https://example.com/my_mod",
   "preview": "preview.png",
-  "requires": ["other_mod"]
+  "requires": ["other_mod"],
+  "language_fallback": ["Japanese", "English"]
 }
 ```
 
-* `name` / `description`：字符串，或 `{语言: 文本}`（语言键同客户端表：`SimpleCN` / `TraditionCN` / `English` …）；显示时当前语言 → 无语言键 → English → SimpleCN → 任意一种。
+* `name` / `description`：字符串，或 `{语言: 文本}`（语言键同客户端表：`SimpleCN` / `TraditionCN` / `English` …）；显示按「语言回退」一节的链选。
+* `language_fallback`（可选）：语言代号的列表，换掉本 mod 文本回退链里"通用回退"那一段（缺省 English → SimpleCN）。只影响这个 mod 自己的文本（mod.json、client.json 里的名字 / 说明、mod 界面），
+  当前语言、繁中 → 简中、不分语言的写法照旧排在前面。`gfmod build` 校验语言代号。
+
+## 语言回退
+
+`{语言: 文本}` 选哪一条，SDK、运行时、加载器（`LangFallback.cs`）与离线预览是同一条链（`platform_spec.json` 的 `lang` 节）：
+
+1. 当前语言；2. 近亲语言（只有 `TraditionCN` → `SimpleCN`：繁中玩家看简中）；3. 不分语言的写法（`default` / `""`，即作者写的是字符串）；
+4. 通用回退 `English` → `SimpleCN`（可由 mod.json 的 `language_fallback` 换掉）；5. 第一条非空的。空串当作没有。
+
+语言代号是游戏文本表的后缀（客户端 `TableData.normaltextdata_<代号>`，加载器按它认当前语言）：`SimpleCN`、`TraditionCN`、`English`、`Japanese`、`Korean`、`French`、`German`、`Indonesian`、
+`Italian`、`Polish`、`Portuguese`、`Russian`、`Spanish`、`Thai`、`Turkish`、`Vietnamese`。以前加载器 6 处各有一份、顺序不同（繁中玩家武器名显示英文、技能名显示简中），现在都走 `LangFallback.Pick`。
+`gfmod build` 对缺 `SimpleCN` / `English` 的文本打一行"提示："（条数与前几处位置，不报错）。逻辑层表里的 `m_Name` 不随玩家语言，按 `SimpleCN` 走同一条链。
 * `author`、`homepage`（必须 http(s)://）可选；`preview` 缺省 `preview.png`，有就随 `gfmod build` 带进成品，显式写了就必须存在、必须在 mod 目录内、png/jpg。
 * `gfmod new` 生成带这些字段的骨架；`gfmod build` 校验（`sdk/gfmod_sdk/modmeta.py`，测试 `sdk/tests/test_modmeta.py`）。
 * 注意：预览图在 mod 目录里，**会进指纹**（指纹是 mod 目录全部文件的哈希）：联机双方的 mod 包必须一致，这本来就是要求。

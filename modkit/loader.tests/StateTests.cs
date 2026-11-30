@@ -40,9 +40,10 @@ static class StateTests
               st != null && st[0].JudgeType == "STATE_CLS_ABNORMAL" && st[1].JudgeType == "STATE_CLS_HELP" &&
               st[0].IconPath == "Res/Atlas/State/State/gfmodicn_9451001_0" && st[1].IconPath == "" && StateRow.IconKey(51001) == 9451001 &&
               new StateRow { Kind = "special" }.JudgeType == "STATE_CLS_SPECIAL");
-        Check("取文本：当前语言 > SimpleCN > default > 任一 > 退路",
+        Check("取文本：按 LangFallback 的链（当前语言 > 繁中回退简中 > default > English > SimpleCN > 任一）> 退路",
               StateRow.Pick(new Dictionary<string, string> { ["English"] = "e", ["SimpleCN"] = "c" }, "English", "f") == "e" &&
-              StateRow.Pick(new Dictionary<string, string> { ["English"] = "e", ["SimpleCN"] = "c" }, "Japanese", "f") == "c" &&
+              StateRow.Pick(new Dictionary<string, string> { ["English"] = "e", ["SimpleCN"] = "c" }, "Japanese", "f") == "e" &&
+              StateRow.Pick(new Dictionary<string, string> { ["English"] = "e", ["SimpleCN"] = "c" }, "TraditionCN", "f") == "c" &&
               StateRow.Pick(new Dictionary<string, string> { ["default"] = "d" }, "English", "f") == "d" &&
               StateRow.Pick(new Dictionary<string, string>(), "English", "f") == "f" && StateRow.Pick(null, null, "f") == "f");
 

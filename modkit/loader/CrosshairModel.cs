@@ -63,7 +63,7 @@ public static class CrosshairModel
     public static readonly string[] Phases = { "aim", "charge" };
     public static readonly string[] Bases = { "dim", "keep", "hide" };
     public static readonly string[] Untils = { "release", "land", "end" };              // 与 SDK 的 _CROSSHAIR_UNTILS 相同
-    public static readonly string[] LandKinds = { "WinkPos", "JumpAttack", "JumpCrash" };   // 位移节点（与 SDK skillspec.DISPLACEMENT_KINDS 相同）：最后一个结束 = 落地
+    public static readonly string[] LandKinds = Spec.Skill.DisplacementKinds;   // 位移节点（skillspec.DISPLACEMENT_KINDS）：最后一个结束 = 落地
     public static readonly string[] EmptyModes = { "shake", "flash", "both", "none" };
     public const double DimAlpha = 0.35;
 

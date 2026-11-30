@@ -20,7 +20,9 @@ GFMod 是《枪火重生》（Unity 2018.4 IL2CPP）的玩家 mod 工具包，�
 2. **新增与修改分开**：新内容自带完整资源；改原版内容用单独的修改声明（如 `@patch_weapon`），不靠"克隆再改"。
 3. 装饰器参数必须是**字面量**（SDK 静态读取，不执行你的代码）；写在回调里的数值放文件顶部的表。
 4. 逻辑层代码跑在游戏的 **Python 3.6**：不要用 3.7+ 语法（`:=`、`dataclasses`、f-string 里的 `=` 等）；文本 `open` 一律写 `encoding='utf-8'`。
-5. 文本字段是 `{语言代号: 文本}`：`SimpleCN`、`TraditionCN`、`English`、`Japanese` …（游戏文本表的后缀）。
+5. 文本字段是 `{语言代号: 文本}`：`SimpleCN`、`TraditionCN`、`English`、`Japanese` …（游戏文本表的后缀）。玩家看到的按同一条回退链选：
+   当前语言 → 繁中回退简中 → 字符串写法 → English → SimpleCN → 第一条非空的（mod.json `language_fallback` 可换掉 English → SimpleCN 那段）；
+   `gfmod build` 对缺 SimpleCN / English 的文本给"提示："（不报错）。细节：[workshop_ui.md「语言回退」](../../docs/workshop_ui.md)。
 6. 任何一个 mod 加载出错，整套 mod 都不启用，游戏按原版运行；原因在 `report.json` 与 `LogOutput.log`。
 7. 内容里不要用其它作品的角色名或素材名；用户提供的模型、贴图等素材不入库（产物放被 git 忽略的 `modkit/dev/build/`，或做成 `model.json` 里 `"optional": true` 的包）。
 
@@ -33,7 +35,8 @@ gfmod install /tmp/out/mymod "<游戏目录>"   # 复制到 <游戏目录>/BepIn
 ```
 
 `mod.json` 字段（`id` 必须匹配 `^[a-z][a-z0-9_]*$`）：`id`、`name`、`version`、`author`、`description`、`homepage`（http(s)://）、`preview`（缺省 `preview.png`）、`requires`（依赖的 mod id）、`load_after` / `load_before`（只影响加载顺序，目标未安装时忽略）、`conflicts`（同时启用时整套不启用）、
-`csharp`（可选：mod 自带的 C# 插件 `{"assemblies": [...], "nodes": [...], "min_loader": "0.2.0"}`，程序集放 `csharp/`，见 `gfmod-csharp`）。
+`csharp`（可选：mod 自带的 C# 插件 `{"assemblies": [...], "nodes": [...], "min_loader": "0.2.0"}`，程序集放 `csharp/`，见 `gfmod-csharp`）、
+`language_fallback`（可选：本 mod 文本的通用回退语言列表，缺省 `["English", "SimpleCN"]`）。
 详见 [workshop_ui.md「mod.json 元数据」](../../docs/workshop_ui.md)。分发的是构建产物；联机按产物文件内容算指纹，双方的包必须一致（`optional` 资源包除外）。
 
 选号：先看 [reference/ids.md](reference/ids.md)（号段总表），再用 `scripts/list_ids.py` 查占用、找空号。

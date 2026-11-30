@@ -39,8 +39,8 @@ _GAME_MAP_PARAMS = ("id", "dir")
 _SKILL_PARAMS = ("sid", "key", "name", "cooldown", "desc", "icon", "hold", "charge_time", "charges", "interval", "cost", "aim", "blocking", "cancel_by",
                  "hold_move_scale", "kind", "category", "host", "range", "interruptible", "backswing", "repeat_from", "bounds_check", "gauges")
 _RESOURCE_PARAMS = ("id", "max", "gain", "only_in_mode", "decay", "decay_delay", "reset_on_death", "name")   # 与运行时 gfmod.resource 的参数次序相同   # 与运行时 gfmod.skill 的参数次序相同
-_EXTRA_KEY_RESERVED = ("W", "A", "S", "D", "E", "Q", "R", "F")      # 与运行时 _hero.EXTRA_KEY_RESERVED / 加载器同值
-_EXTRA_KEY_RE = re.compile(r"^([A-Z]|F([1-9]|1[0-2])|Mouse[3-6]|Keypad[0-9]|Alpha[5-9])$")
+_EXTRA_KEY_RESERVED = S.KEY_RESERVED      # 规格在 skillspec（platform_spec.json 的 keys 节）
+_EXTRA_KEY_RE = re.compile(S.KEY_RE)
 
 
 def _deco_name(func):
