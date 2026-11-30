@@ -29,6 +29,7 @@ public sealed class MarketVersion
     public SortedDictionary<string, List<string>> Declares = new(StringComparer.Ordinal);   // 种类 -> 编号（统一成字符串）
     public string Fingerprint = "";
     public string Changelog = "";
+    public List<string> ConflictsWith = new();                     // mod.json 的 conflicts（gfmod pack 写进 ModVersion.conflicts）
     public bool HasCsharp;                                         // 带 C# 插件（csharp/*.dll）：只做显示（[C#] 标记）
     public string ReviewStatus = "";                               // 服务端审核状态 review.status（passed / pending / rejected）：只做显示，不据此放行或拦截一次
 }
@@ -101,6 +102,7 @@ public static class MarketJson
             MinLoader = S(e, "min_loader"), GameVersions = Strs(e, "game_versions"), Fingerprint = S(e, "fingerprint"), Changelog = S(e, "changelog"),
             HasCsharp = e.ValueKind == JsonValueKind.Object && e.TryGetProperty("has_csharp", out var hc) && hc.ValueKind == JsonValueKind.True,
             ReviewStatus = e.ValueKind == JsonValueKind.Object && e.TryGetProperty("review", out var rv) && rv.ValueKind == JsonValueKind.Object ? S(rv, "status") : "",
+            ConflictsWith = Strs(e, "conflicts"),
         };
         if (e.ValueKind == JsonValueKind.Object && e.TryGetProperty("requires", out var req) && req.ValueKind == JsonValueKind.Array)
             foreach (var r in req.EnumerateArray())
@@ -338,12 +340,13 @@ public sealed class InstalledMod
     public string Version = "";
     public bool Enabled = true;                  // 配置里启用（被禁用的 mod 不参与冲突判定）
     public SortedDictionary<string, List<string>> Declares = new(StringComparer.Ordinal);
+    public List<string> ConflictsWith = new();   // 它的 mod.json conflicts
 }
 
 public sealed class ConflictItem
 {
     public string Kind, Id, Owner;               // Owner = 已装 mod 的 id，或 "<game>"（游戏已占用 / 区间不符）
-    public override string ToString() => Owner == "<game>" ? $"{Kind} {Id}：{Reason}" : $"与 {Owner} 的 {Kind} {Id} 冲突";
+    public override string ToString() => Owner == "<game>" || Kind == "conflicts" ? (Kind == "conflicts" ? Reason : $"{Kind} {Id}：{Reason}") : $"与 {Owner} 的 {Kind} {Id} 冲突";
     public string Reason = "";
 }
 
@@ -379,6 +382,11 @@ public static class MarketLogic
         foreach (var other in installed)
         {
             if (other.Id == id || !other.Enabled) continue;
+            // mod.json 的 conflicts（双向：待装版本声明了它，或它声明了待装的 mod）
+            if (v.ConflictsWith.Contains(other.Id))
+                list.Add(new ConflictItem { Kind = "conflicts", Id = other.Id, Owner = other.Id, Reason = $"{id} 声明与已安装的 {other.Id} 冲突（conflicts）" });
+            else if (other.ConflictsWith.Contains(id))
+                list.Add(new ConflictItem { Kind = "conflicts", Id = other.Id, Owner = other.Id, Reason = $"已安装的 {other.Id} 声明与 {id} 冲突（conflicts）" });
             foreach (var kv in v.Declares)
             {
                 if (!other.Declares.TryGetValue(kv.Key, out var theirs)) continue;

@@ -62,7 +62,7 @@ static class CsharpHost
 
     // ------------------------------------------------------------ 平台事件
 
-    static bool inWar, wasLobby, readySent;
+    static bool inWar, wasLobby, readySent, overlapAfterReady;
     static int level;
     static float nextLobbyCheck, nextReloadCheck;
 
@@ -107,6 +107,12 @@ static class CsharpHost
             PluginHost.GameReady = true;
             Diag("ready", "event game-ready", 1);
             foreach (var s in All()) s.Ev.Fire("GameReady", e => e.RaiseReady());
+            overlapAfterReady = true;           // 插件可能在 GameReady 里才打补丁：下一帧再查一次重叠
+        }
+        else if (overlapAfterReady)
+        {
+            overlapAfterReady = false;
+            PatchOverlapScan.Run("game-ready");
         }
 
         if (now >= nextLobbyCheck)
@@ -167,7 +173,63 @@ static class CsharpHost
 
         try { File.WriteAllText(Path.Combine(Plugin.StateDir, "csharp_reload.result"), result.ToString(), new UTF8Encoding(false)); }
         catch { }
+        PatchOverlapScan.Run("reload");
     }
+}
+
+/// <summary>
+///     补丁重叠检测（Unity 一半）：遍历 Harmony.GetAllPatchedMethods()，按补丁 owner 归到来源，交给 PatchOverlap 分级；
+///     只报至少有一个 mod 来源的方法（平台与外部插件之间的不归 mod 管）。插件加载完、开发期重载后、游戏就绪后（插件可能在 GameReady 里才打补丁）各跑一次。
+/// </summary>
+static class PatchOverlapScan
+{
+    public static void Run(string why)
+    {
+        try
+        {
+            var facts = new List<PatchedMethodFacts>();
+            foreach (var mb in Harmony.GetAllPatchedMethods().ToList())
+            {
+                var info = Harmony.GetPatchInfo(mb);
+                if (info == null) continue;
+                var f = new PatchedMethodFacts { Method = Describe(mb) };
+                void Add(IEnumerable<Patch> ps, PatchKind k)
+                {
+                    if (ps == null) return;
+                    foreach (var p in ps)
+                    {
+                        var pm = p.PatchMethod;
+                        f.Patches.Add(new PatchFact
+                        {
+                            Owner = p.owner, Kind = k, Method = pm == null ? "?" : $"{pm.DeclaringType?.FullName}.{pm.Name}",
+                            CanSkipOriginal = k == PatchKind.Prefix && pm != null && pm.ReturnType == typeof(bool),
+                            WritesResult = pm != null && pm.GetParameters().Any(x => x.Name == "__result" && x.ParameterType.IsByRef),
+                        });
+                    }
+                }
+
+                Add(info.Prefixes, PatchKind.Prefix);
+                Add(info.Postfixes, PatchKind.Postfix);
+                Add(info.Transpilers, PatchKind.Transpiler);
+                Add(info.Finalizers, PatchKind.Finalizer);
+                Add(info.ILManipulators, PatchKind.ILManipulator);
+                facts.Add(f);
+            }
+
+            var ids = Plugin.Scan.Mods.Select(m => m.Id).ToList();
+            var found = PatchOverlap.Find(facts, ids).Where(o => o.Sources.Any(s => ids.Contains(s))).ToList();
+            PatchOverlap.Current = found;
+            foreach (var o in found) (o.Level == OverlapLevel.High ? (Action<object>)Plugin.L.LogWarning : Plugin.L.LogMessage)(PatchOverlap.LogLine(o));
+            Plugin.L.LogMessage($"GFDIAG csharp patch-overlap-scan why={why} patched-methods={facts.Count} overlaps={found.Count} high={found.Count(o => o.Level == OverlapLevel.High)}");
+        }
+        catch (Exception e)
+        {
+            Plugin.L.LogError($"GFDIAG csharp patch-overlap-scan-failed why={why}: {e}");
+        }
+    }
+
+    static string Describe(System.Reflection.MethodBase m) =>
+        $"{m.DeclaringType?.FullName}::{m.Name}({string.Join(",", m.GetParameters().Select(p => p.ParameterType.Name))})";
 }
 
 public class CsharpTicker : MonoBehaviour

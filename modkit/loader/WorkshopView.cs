@@ -364,7 +364,7 @@ static class WorkshopView
             check.Enabled = entry.Info != null;
             if (!check.Enabled) check.Root.AddComponent<CanvasGroup>().alpha = 0.35f;
             L(rt, "order", entry.Index > 0 ? entry.Index.ToString() : "-", 22f, Dim, -256f, 0f, 30f, 36f);
-            L(rt, "name", entry.Meta.DisplayName(Workshop.Lang()) + (entry.Info?.Csharp != null ? "  <color=#ff9a3c>[C#]</color>" : ""), 28f, Text, -222f, 14f, 360f, 40f, true, 76f);   // 带 C# 插件的醒目标记
+            L(rt, "name", entry.Meta.DisplayName(Workshop.Lang()) + (entry.Info?.Csharp != null ? "  <color=#ff9a3c>[C#]</color>" : "") + (PatchOverlap.HasHigh(entry.Id, PatchOverlap.Current) ? " <color=#ff5a5a>[!]</color>" : ""), 28f, Text, -222f, 14f, 360f, 40f, true, 76f);   // 带 C# 插件的醒目标记
             L(rt, "sub", $"v{entry.Meta.Version}   {entry.Meta.Author}".TrimEnd(), 22f, Dim, -222f, -32f, 360f, 28f);
             R(rt, "status", StatusText.Label(entry.Status, Workshop.IsZh) + (entry.PendingChange ? "*" : ""), 22f, StatusColor(entry.Status), 290f, 18f, 150f, 34f, true);
             if (entry.PendingChange)
@@ -451,6 +451,13 @@ static class WorkshopView
             sb.Append($"\n<color=#ff9a3c>{Tr("C# 插件", "C# plugins")}</color>\n");
             sb.Append($"  {Tr("程序集", "assemblies")}  {Esc(string.Join(", ", cs.Assemblies))}\n");
             if (cs.Nodes.Count > 0) sb.Append($"  {Tr("自定义节点", "custom nodes")}  {Esc(string.Join(", ", cs.Nodes))}\n");
+            var overlap = PatchOverlap.LinesFor(e.Id, PatchOverlap.Current, Workshop.IsZh);
+            if (overlap.Count > 0)
+            {
+                sb.Append($"  <color={Hex(Warn)}>{Tr("与别的来源补丁了同一函数", "Patches shared with others")} ×{overlap.Count}</color>\n");
+                foreach (var line in overlap.Take(12)) sb.Append($"    {Esc(line)}\n");
+            }
+
             var plugErr = PluginErrors.Of(e.Id);
             if (plugErr.Count > 0)
             {

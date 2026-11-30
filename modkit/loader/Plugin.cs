@@ -90,6 +90,10 @@ public class Plugin : BasePlugin
         AddComponent<BagUiTicker>();
         AddComponent<SkillTicker>();
         AddComponent<ModUiTicker>();
-        if (CsharpHost.Host != null) AddComponent<CsharpTicker>();
+        if (CsharpHost.Host != null)
+        {
+            AddComponent<CsharpTicker>();
+            PatchOverlapScan.Run("load");       // 平台与插件的补丁都打完了：同一函数被多个来源补丁时提示（GFDIAG csharp patch-overlap）
+        }
     }
 }

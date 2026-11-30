@@ -264,6 +264,9 @@ public sealed class ModInfo
     public string Dir;
     public ModMeta Meta;                 // mod.json 的展示元数据（创意工坊界面用）
     public List<string> Requires = new();
+    public List<string> LoadAfter = new();        // mod.json load_after：只影响加载顺序（不是依赖），目标未安装 / 未启用时忽略
+    public List<string> LoadBefore = new();       // mod.json load_before
+    public List<string> Conflicts = new();        // mod.json conflicts：与这些 mod 同时启用时整套不启用
     public List<string> Modules = new();
     public List<WeaponRow> Weapons = new();
     public List<SkillRow> Skills = new();
@@ -357,6 +360,9 @@ public static class ModScanner
         mod.Version = Str(root, "version") ?? throw new InvalidDataException($"mod '{mod.Id}': mod.json 缺少 version");
         mod.Name = mod.Meta.DisplayName("SimpleCN");
         mod.Requires = StrList(root, "requires");
+        mod.LoadAfter = StrList(root, "load_after");
+        mod.LoadBefore = StrList(root, "load_before");
+        mod.Conflicts = StrList(root, "conflicts");
         mod.Modules = StrList(root, "modules");
         mod.Csharp = CsharpRules.Read(root, mod.Id, dir, ReservedAssemblies);   // C# 插件：mod.json 的 csharp 段与 csharp/*.dll
 

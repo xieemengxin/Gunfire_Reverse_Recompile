@@ -212,6 +212,39 @@ interop 程序集是 Il2CppInterop 从**使用者本机的游戏**生成的（Be
 - **il2cpp 字典不 `foreach`**、**Harmony 有重载写参数类型**、**不顶替原版 ID**：与平台同样适用（见 `gfmod-platform-dev`）。
 - 游戏会把客户端报错上传官方：插件不要在正常流程里刷异常。
 
+## 9a. 多个 mod 补丁同一个函数（共存约定与重叠检测）
+
+**组合语义**（Harmony / HarmonyX，同一个方法上所有来源的补丁合成一个替换方法）：
+
+| 种类 | 怎样叠 |
+|---|---|
+| Prefix | 按优先级依次执行；返回 `bool` 的 prefix 返回 false 会**跳过原函数和其后的"可跳过"判断**，但其余 prefix 仍执行（HarmonyX：之后的 prefix 用 `__runOriginal` 参数看原函数是否还会跑）；postfix 照常执行 |
+| Postfix | 原函数（或被跳过）之后按优先级依次执行；都写 `ref __result` 时**最后一个写的赢** |
+| Transpiler | 按优先级串联：后一个拿到的是前一个改过的 IL。两个来源都靠 IL 特征定位时最容易互相破坏 |
+| Finalizer | 都执行；可以吞掉 / 换掉异常 |
+
+- 先后：`[HarmonyPriority(Priority.High)]`（数值大先执行），`[HarmonyBefore("gfmod.plugin.<mod>.<插件>")]` / `[HarmonyAfter(…)]` 用**插件的 Harmony id** 指定相对先后；
+  平台自己的 id 是 `gfmod.loader`。同优先级、没有先后约束时按打补丁的先后——也就是 mod 的**加载顺序**（依赖在前，再按 `load_after / load_before`，其余按 id），
+  所以联机双方装同样的 mod（指纹一致）时补丁顺序也一致。
+- **最佳实践**：
+  1. 能用平台的接口（事件、自定义节点、`gfmod.ui` 界面、`gfmod.csharp` 消息）就不直接补丁游戏函数；
+  2. 需要跳过原函数的 prefix 先看 `__runOriginal`（别的 mod 已经跳过时不要再做一遍"替代实现"），尽量写成 postfix；
+  3. 尽量不用 Transpiler；必须用时**找不到目标指令就原样返回、记一条日志**（`ctx.Log.Warning`），不要抛异常或盲改；
+  4. 只为改返回值时用 postfix 写 `__result`，并在说明里写清楚；
+  5. 需要与别的 mod 共存：确定要排在它后面就 `load_after`，确定不能同时用就 `conflicts`（见下）。
+- **`mod.json` 的顺序与冲突声明**：`"load_after": ["other_mod"]`、`"load_before": [...]`——只影响加载顺序、不是依赖，目标未安装 / 未启用时忽略；
+  依赖仍优先，顺序声明与依赖相反或互相指向 → "mod 加载顺序成环（load_after / load_before）"，整套不启用。`"conflicts": ["other_mod"]`——两个同时启用时整套不启用
+  （全有或全无），创意工坊把两个都标"与其它 mod 冲突"并写明是谁声明的；市场下载前也按它判冲突（`ModVersion.conflicts`，双向）。SDK 校验：都是 mod id 列表、不含自己、
+  conflicts 不与 requires / load_after / load_before 重叠、同一个 id 不同时写在 load_after 与 load_before。
+- **重叠检测**（加载器自动做）：插件全部加载完、平台补丁打完后（以及开发期重载后、游戏就绪后再一次），遍历 `Harmony.GetAllPatchedMethods()`，按补丁的 owner 归到来源
+  （`gfmod.plugin.<mod>.<插件>` → 那个 mod；`gfmod.loader` → 平台；其它 → 外部插件），被两个及以上来源补丁、且至少一个来源是 mod 的方法：
+  - **高**：两个以上来源都有 Transpiler；两个以上来源有可能跳过原函数的 Prefix（返回 `bool`）；两个以上来源的 Postfix 都写 `ref __result`；
+  - **一般**：其余叠加。
+  日志 `GFDIAG csharp patch-overlap level=high|normal method=<类型::方法(参数类型)> owners=[…] kinds=[来源:种类,…] why=…`（高风险是 Warning），
+  汇总 `GFDIAG csharp patch-overlap-scan why=load|reload|game-ready patched-methods= overlaps= high=`；创意工坊该 mod 的详情列出
+  "与 <mod>（或平台 / 外部插件）修改了同一函数：<方法>（风险：高 / 一般）"，列表行上有高风险的标红色 `[!]`。只提示、不拦截。
+  纯逻辑在 `loader/PatchOverlap.cs`（`loader.tests` 的 `OrderOverlapTests.cs` 用假的补丁信息测归属、分级、文字）。
+
 ## 10. 诊断（`GFDIAG csharp …`）
 
 | 关键字 | 意思 |
@@ -219,6 +252,7 @@ interop 程序集是 Il2CppInterop 从**使用者本机的游戏**生成的（Be
 | `load-all mods=[…]` / `load mod= assemblies=[…] gen=` / `plugin-loaded mod= plugin=@版本 type= asm= gen=` / `mod-loaded … injected= hash=` | 加载经过 |
 | `mod-failed mod=…: <原因>` / `load-failed … rollback=all` + `mod 未启用: …` | 加载失败、整套回滚 |
 | `patch mod= plugin= class=` / `PATCHFAIL <类>: <原因>（mod … 插件 …）` | 插件补丁逐类安装 |
+| `patch-overlap level= method= owners= kinds=` / `patch-overlap-scan why= …` | 同一函数被多个来源补丁（§9a） |
 | `inject mod= type=` / `inject-detected` | 注入过 il2cpp 类型（只能停用） |
 | `bepinplugin mod= type=` | 插件写了 `[BepInPlugin]`（不起作用，改用 `[GFModPlugin]`） |
 | `error mod= plugin= where=…` | 经平台分发的回调里的异常 |

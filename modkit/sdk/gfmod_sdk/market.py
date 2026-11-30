@@ -187,7 +187,8 @@ def pack(mod_dir, out_dir, now=None):
         "size": len(data),
         "sha256": hashlib.sha256(data).hexdigest(),
         "min_loader": min_loader,
-        "has_csharp": has_csharp,                  # 安装前客户端要求使用者确认（可执行代码），装好后启用前还要再确认
+        "has_csharp": has_csharp,
+        "conflicts": list(meta.get("conflicts") or []),   # mod.json 的 conflicts：客户端下载前据此判冲突（与已装且启用的 mod 双向）                  # 安装前客户端要求使用者确认（可执行代码），装好后启用前还要再确认
         "game_versions": list(meta.get("game_versions") or []),
         "requires": [{"id": r} if isinstance(r, str) else r for r in meta.get("requires") or []],
         "declares": declares,

@@ -32,7 +32,7 @@ gfmod build mymod -o /tmp/out          # -> /tmp/out/mymod/（mod.json、client.
 gfmod install /tmp/out/mymod "<游戏目录>"   # 复制到 <游戏目录>/BepInEx/mods/mymod/（先删旧的）
 ```
 
-`mod.json` 字段（`id` 必须匹配 `^[a-z][a-z0-9_]*$`）：`id`、`name`、`version`、`author`、`description`、`homepage`（http(s)://）、`preview`（缺省 `preview.png`）、`requires`（依赖的 mod id）、
+`mod.json` 字段（`id` 必须匹配 `^[a-z][a-z0-9_]*$`）：`id`、`name`、`version`、`author`、`description`、`homepage`（http(s)://）、`preview`（缺省 `preview.png`）、`requires`（依赖的 mod id）、`load_after` / `load_before`（只影响加载顺序，目标未安装时忽略）、`conflicts`（同时启用时整套不启用）、
 `csharp`（可选：mod 自带的 C# 插件 `{"assemblies": [...], "nodes": [...], "min_loader": "0.2.0"}`，程序集放 `csharp/`，见 `gfmod-csharp`）。
 详见 [workshop_ui.md「mod.json 元数据」](../../docs/workshop_ui.md)。分发的是构建产物；联机按产物文件内容算指纹，双方的包必须一致（`optional` 资源包除外）。
 

@@ -66,6 +66,7 @@ SDK：`gfmod pack` / `gfmod market-index` / `gfmod market-serve`（`sdk/gfmod_sd
 | `min_loader` | string | 需要的最低加载器版本；缺省不限 |
 | `game_versions` | string[] | 适用的游戏版本；空 = 不限 |
 | `requires` | `[{"id", "version"?}]` | 依赖（`version` = 最低版本）；也接受纯字符串 id |
+| `conflicts` | string[] | mod.json 的 `conflicts`（`gfmod pack` 自动填）：与这些 mod 不能同时启用；下载前与已装且启用的 mod 双向比对（已装 mod 的 `conflicts` 也算）。缺省空 |
 | `declares` | `{种类: [编号]}` | 它注册的**全部编号**，**下载前**判断注册冲突用；见下 |
 | `fingerprint` | string | 装好后应得到的 mod 指纹（该 mod 单独的指纹，算法同 `ModScanner.Fingerprint`）；缺省则不校验 |
 | `changelog` | string | 更新说明 |

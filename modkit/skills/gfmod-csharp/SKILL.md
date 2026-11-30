@@ -73,6 +73,14 @@ def on_stats(ev): ev.reply({"ok": True})          # <- ctx.Logic.Send("stats", j
 - 开发期：`gfmod install` 新产物后 `gfmod csharp-reload mymod --game "<游戏目录>"`（只换插件；表行与 Python 要重启；指纹仍是启动时的）。
 - **注入过 il2cpp 类型（`ctx.RegisterType` 或直接 `ClassInjector`）的插件只能停用、不能热重载**（重载被拒绝并提示重启游戏）。要热重载就用 `ctx.Objects.Attach(go, IBehaviour)`（平台代理组件，不需要注入）。
 
+## 多个 mod 补丁同一个函数
+
+- 同一方法上各来源的补丁叠在一起：prefix 依次跑（返回 false 跳过原函数，后面的 prefix 用 `__runOriginal` 看）、postfix 依次跑（都写 `__result` 时最后一个赢）、transpiler 串联。
+  先后用 `[HarmonyPriority]`、`[HarmonyBefore / HarmonyAfter("gfmod.plugin.<mod>.<插件>")]`（平台是 `gfmod.loader`）；同优先级按 mod 加载顺序。
+- 能用平台接口就别补丁；要跳过原函数先看 `__runOriginal`；尽量不用 Transpiler，找不到目标就原样返回并记日志。
+- `mod.json`：`load_after` / `load_before`（只排顺序）、`conflicts`（不能同时启用）。
+- 加载器自动检测重叠：`GFDIAG csharp patch-overlap level=high|normal …`，创意工坊详情列出"与谁修改了同一函数"，高风险列表行标 `[!]`。详见 [csharp_plugins.md](../../docs/csharp_plugins.md) §9a。
+
 ## 排查
 
 `GFDIAG csharp …`：`mod-loaded` / `mod-failed` / `PATCHFAIL` / `inject` / `error … where=` / `node-start` / `node-end why=` / `send` / `recv`；逻辑层 `hit … dealt=` / `hit-stale` / `hit-reject`。

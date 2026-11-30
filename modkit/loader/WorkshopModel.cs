@@ -32,6 +32,9 @@ public sealed class ModMeta
     public string Homepage = "";
     public string Preview = "";          // mod 目录内的图片（缺省 preview.png），不存在则不显示
     public List<string> Requires = new();
+    public List<string> LoadAfter = new();
+    public List<string> LoadBefore = new();
+    public List<string> Conflicts = new();
     public List<string> Modules = new();
     public string Error;                 // mod.json 无法解析时的原因（此时 Id 为文件夹名）
 
@@ -67,6 +70,9 @@ public sealed class ModMeta
         meta.Name = Loc(root, "name");
         meta.Description = Loc(root, "description");
         meta.Requires = List(root, "requires");
+        meta.LoadAfter = List(root, "load_after");
+        meta.LoadBefore = List(root, "load_before");
+        meta.Conflicts = List(root, "conflicts");
         meta.Modules = List(root, "modules");
     }
 
@@ -165,6 +171,26 @@ public static class ModResolver
         }
 
         var candidates = byId.Values.Where(m => res.Status[m.Id] == ModStatus.Enabled).ToList();
+        // mod.json 的 conflicts：声明的两个 mod 同时启用 -> 两个都标冲突、整套不启用（全有或全无）；说明是谁声明的
+        foreach (var mod in candidates.OrderBy(m => m.Id, StringComparer.Ordinal))
+        foreach (var other in mod.Conflicts.Distinct().OrderBy(x => x, StringComparer.Ordinal))
+        {
+            if (other == mod.Id || !byId.ContainsKey(other) || res.Status[other] != ModStatus.Enabled && res.Status[other] != ModStatus.Conflict) continue;
+            var why = $"mod '{mod.Id}' 声明与 '{other}' 冲突（mod.json 的 conflicts），两者不能同时启用：禁用其中一个";
+            res.Error ??= why;
+            foreach (var id in new[] { mod.Id, other })
+            {
+                res.Status[id] = ModStatus.Conflict;
+                res.Message[id] = res.Message.TryGetValue(id, out var prev) && prev != why ? prev + "\n" + why : why;
+            }
+        }
+
+        if (candidates.Any(m => res.Status[m.Id] == ModStatus.Conflict))
+        {
+            res.Order = candidates.Where(m => res.Status[m.Id] == ModStatus.Enabled).OrderBy(m => m.Id, StringComparer.Ordinal).ToList();
+            return res;
+        }
+
         var cycle = SortByDependency(candidates, out var sorted);
         if (cycle != null)
         {
@@ -193,22 +219,47 @@ public static class ModResolver
         return res;
     }
 
-    /// <summary>依赖在前、无依赖关系的按 id 排；成环返回 "mod 依赖成环: a -> b -> a"。candidates 的依赖必须都在 candidates 里。</summary>
+    /// <summary>
+    ///     加载顺序：依赖在前；mod.json 的 load_after / load_before 再加先后约束（只在两个 mod 都参与加载时生效，目标未安装 / 未启用时忽略）；
+    ///     其余按 id 排（所有机器上顺序一致）。成环返回 "mod 依赖成环: a -> b -> a"（只有 requires 就成环）或 "mod 加载顺序成环（load_after / load_before）: …"。
+    ///     candidates 的依赖必须都在 candidates 里。
+    /// </summary>
     public static string SortByDependency(List<ModInfo> candidates, out List<ModInfo> sorted)
+    {
+        var pure = Topo(candidates, false, out sorted);
+        if (pure != null) return "mod 依赖成环: " + pure;
+        var withOrder = Topo(candidates, true, out sorted);
+        return withOrder == null ? null : "mod 加载顺序成环（load_after / load_before）: " + withOrder;
+    }
+
+    /// <summary>按"前驱"深度优先的拓扑排序；返回成环的路径（"a -> b -> a"）或 null。</summary>
+    static string Topo(List<ModInfo> candidates, bool useOrder, out List<ModInfo> sorted)
     {
         var order = new List<ModInfo>();
         sorted = order;
         var byId = candidates.ToDictionary(m => m.Id, StringComparer.Ordinal);
         var state = new Dictionary<string, int>(StringComparer.Ordinal);
+        var before = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);      // id -> 必须排在它前面的 mod
+        foreach (var m in candidates)
+        {
+            var set = new HashSet<string>(m.Requires, StringComparer.Ordinal);
+            if (useOrder) foreach (var a in m.LoadAfter) if (byId.ContainsKey(a) && a != m.Id) set.Add(a);
+            before[m.Id] = set;
+        }
+
+        if (useOrder)
+            foreach (var m in candidates)
+            foreach (var b in m.LoadBefore)
+                if (byId.ContainsKey(b) && b != m.Id) before[b].Add(m.Id);
 
         string Visit(ModInfo mod, List<string> trail)
         {
             state.TryGetValue(mod.Id, out var s);
             if (s == 2) return null;
             trail.Add(mod.Id);
-            if (s == 1) return "mod 依赖成环: " + string.Join(" -> ", trail.Skip(trail.IndexOf(mod.Id)));
+            if (s == 1) return string.Join(" -> ", trail.Skip(trail.IndexOf(mod.Id)));
             state[mod.Id] = 1;
-            foreach (var dep in mod.Requires.OrderBy(d => d, StringComparer.Ordinal))
+            foreach (var dep in before[mod.Id].OrderBy(d => d, StringComparer.Ordinal))
             {
                 var err = Visit(byId[dep], trail);
                 if (err != null) return err;

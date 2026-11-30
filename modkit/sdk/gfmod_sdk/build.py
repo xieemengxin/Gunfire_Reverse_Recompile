@@ -82,6 +82,20 @@ def load_mod_json(src_dir):
     req = meta.setdefault("requires", [])
     if not isinstance(req, list) or not all(isinstance(r, str) for r in req):
         raise BuildError("mod.json: requires 必须是字符串列表")
+    for key in ("load_after", "load_before", "conflicts"):
+        # 顺序与冲突声明（docs/csharp_plugins.md「多个 mod 补丁同一个函数」）：只影响加载顺序 / 同时启用时整套不启用；目标未安装时加载器忽略
+        v = meta.get(key)
+        if v is None:
+            continue
+        if not isinstance(v, list) or not all(isinstance(x, str) and ID_RE.match(x) for x in v):
+            raise BuildError("mod.json: %s 必须是 mod id 的列表（^[a-z][a-z0-9_]*$），实际为 %r" % (key, v))
+        if mid in v:
+            raise BuildError("mod.json: %s 里不能写自己（%s）" % (key, mid))
+    both = set(meta.get("conflicts") or ()) & (set(req) | set(meta.get("load_after") or ()) | set(meta.get("load_before") or ()))
+    if both:
+        raise BuildError("mod.json: %s 同时写在 conflicts 与 requires / load_after / load_before 里" % ", ".join(sorted(both)))
+    if set(meta.get("load_after") or ()) & set(meta.get("load_before") or ()):
+        raise BuildError("mod.json: %s 同时写在 load_after 与 load_before 里" % ", ".join(sorted(set(meta["load_after"]) & set(meta["load_before"]))))
     if "name" not in meta:
         meta["name"] = mid
     modmeta.validate(meta, src_dir)

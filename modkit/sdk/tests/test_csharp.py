@@ -186,6 +186,33 @@ def test_reload_request_writes_marker_and_reads_result(tmp_path):
     assert (state / "csharp_reload").read_text(encoding="utf-8").split() == ["a", "b"]
 
 
+@pytest.mark.parametrize("extra, msg", [
+    ({"load_after": "a"}, "load_after 必须是 mod id 的列表"),
+    ({"conflicts": ["Bad-Id"]}, "conflicts 必须是 mod id 的列表"),
+    ({"load_before": ["cs_demo"]}, "不能写自己"),
+    ({"requires": ["x"], "conflicts": ["x"]}, "同时写在 conflicts"),
+    ({"load_after": ["y"], "load_before": ["y"]}, "同时写在 load_after 与 load_before"),
+])
+def test_order_and_conflict_fields_validated(tmp_path, extra, msg):
+    src = tmp_path / "src"
+    (src / "logic").mkdir(parents=True)
+    (src / "mod.json").write_text(json.dumps(dict({"id": "cs_demo", "version": "1.0.0"}, **extra)), encoding="utf-8")
+    with pytest.raises(BuildError, match=msg):
+        B.load_mod_json(str(src))
+
+
+def test_order_fields_pass_through_and_pack_conflicts(tmp_path):
+    src = tmp_path / "src"
+    (src / "logic").mkdir(parents=True)
+    (src / "mod.json").write_text(json.dumps({"id": "cs_demo", "version": "1.0.0", "load_after": ["a"], "load_before": ["b"], "conflicts": ["c"]}), encoding="utf-8")
+    (src / "logic" / "x.py").write_text("X = 1\n", encoding="utf-8")
+    B.build(str(src), str(tmp_path / "out"), compile_file=fake_compile, hero_check=None, shader_check=None)
+    meta = json.loads((tmp_path / "out" / "cs_demo" / "mod.json").read_text(encoding="utf-8"))
+    assert meta["load_after"] == ["a"] and meta["load_before"] == ["b"] and meta["conflicts"] == ["c"]
+    _, v = market.pack(str(tmp_path / "out" / "cs_demo"), str(tmp_path / "market"))
+    assert v["conflicts"] == ["c"] and v["has_csharp"] is False
+
+
 def test_skill_templates_match_generator():
     d = os.path.join(MODKIT, "skills", "gfmod-csharp", "templates")
     with open(os.path.join(d, "Plugin.cs"), encoding="utf-8") as f:

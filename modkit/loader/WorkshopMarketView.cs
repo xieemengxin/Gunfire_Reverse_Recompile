@@ -130,7 +130,7 @@ static class WorkshopMarketView
         foreach (var m in Plugin.Scan.All)
         {
             if (Removed.Contains(m.Id) || Added.ContainsKey(m.Id)) continue;
-            list.Add(new InstalledMod { Id = m.Id, Version = m.Version ?? "", Enabled = !Workshop.NowDisabled.Contains(m.Id), Declares = Declares.FromModDir(m.Dir) });
+            list.Add(new InstalledMod { Id = m.Id, Version = m.Version ?? "", Enabled = !Workshop.NowDisabled.Contains(m.Id), Declares = Declares.FromModDir(m.Dir), ConflictsWith = m.Conflicts.ToList() });
         }
 
         foreach (var kv in Added)
