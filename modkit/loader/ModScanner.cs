@@ -284,7 +284,6 @@ public sealed class ScanResult
     public List<ModInfo> All = new();    // 读到的全部 mod（含被禁用的、依赖缺失的），按 id 排
     public List<(string Folder, string Error)> Broken = new();   // mod.json / client.json 无法解析的目录
     public string Fingerprint = "";
-    public HashSet<string> Unconfirmed = new(StringComparer.Ordinal);   // 带 C# 插件但未确认的 mod id（不加载）
     public string Error;                 // 非空表示整套 mod 不启用
     public bool Ok => Error == null;
 }
@@ -303,7 +302,7 @@ public static class ModScanner
     /// <summary>
     ///     disabled：使用者在创意工坊里禁用的 mod id（BepInEx/gfmod/mods_enabled.json）。被禁用的、以及依赖它们的 mod 仍会被读入 All（列表里显示），但不进 Mods、不参与校验与指纹。
     /// </summary>
-    public static ScanResult Scan(string modsDir, ISet<string> disabled = null, IReadOnlyDictionary<string, string> csharpTrusted = null)
+    public static ScanResult Scan(string modsDir, ISet<string> disabled = null)
     {
         var result = new ScanResult();
         if (!Directory.Exists(modsDir)) return result;
@@ -324,8 +323,7 @@ public static class ModScanner
         }
 
         result.All = mods.OrderBy(m => m.Id, StringComparer.Ordinal).ToList();
-        result.Unconfirmed = CsharpTrust.Unconfirmed(mods, csharpTrusted);     // 带 C# 插件、使用者还没确认过的 mod：不加载（创意工坊里确认）
-        var res = ModResolver.Resolve(mods, disabled, result.Unconfirmed);
+        var res = ModResolver.Resolve(mods, disabled);
         result.Error ??= res.Error;
         if (result.Error != null) return result;
 

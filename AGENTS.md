@@ -26,7 +26,7 @@
 | [`gfmod-monster`](modkit/skills/gfmod-monster/SKILL.md) | 全新种类的怪物、怪物技能、声明式 AI、放进关卡、刷怪脚本 |
 | [`gfmod-level`](modkit/skills/gfmod-level/SKILL.md) | 关卡 `level()`、自带地图 `game_map()` 与地图工具、自定义幕 `act()` |
 | [`gfmod-ui`](modkit/skills/gfmod-ui/SKILL.md) | mod 自己的界面 `gfmod.ui`：`@ui.screen` 控件树、数据绑定、按玩家打开 / 事件回调、HUD、游戏精灵清单与预览 |
-| [`gfmod-csharp`](modkit/skills/gfmod-csharp/SKILL.md) | mod 自带 C# 插件：`[GFModPlugin]` 注册、`IGFModContext`（日志 / Harmony / 配置 / 托管对象 / 注入 MonoBehaviour / 事件 / 与 Python 通信）、自定义节点 `node.Custom`、卸载与重载、首次启用确认 |
+| [`gfmod-csharp`](modkit/skills/gfmod-csharp/SKILL.md) | mod 自带 C# 插件：`[GFModPlugin]` 注册、`IGFModContext`（日志 / Harmony / 配置 / 托管对象 / 注入 MonoBehaviour / 事件 / 与 Python 通信）、自定义节点 `node.Custom`、卸载与重载（带插件的 mod 自动信任，列表标 [C#]） |
 | [`gfmod-debug`](modkit/skills/gfmod-debug/SKILL.md) | 排查：启动回报、PATCHFAIL、res-miss、诊断关键字总表、截图诊断、调试脚本 |
 | [`gfmod-platform-dev`](modkit/skills/gfmod-platform-dev/SKILL.md) | 修改平台本身（加载器 / 运行时 / SDK）：硬规则、测试与验收、测试机、提交、IDA 只读约定 |
 

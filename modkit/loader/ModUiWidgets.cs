@@ -170,7 +170,12 @@ static class UiWidgets
 
     public static TextMeshProUGUI Tmp(Transform parent, string name, string text, float size, Color color, TextAlignmentOptions align, bool isBold = false, bool wrap = false)
     {
-        var t = Fill(parent, name).gameObject.AddComponent<TextMeshProUGUI>();
+        var frt = Fill(parent, name);
+        var t = frt.gameObject.AddComponent<TextMeshProUGUI>();
+        // 加 TMP 组件时它会把 RectTransform 的 sizeDelta 设成缺省文本框尺寸（拉伸锚点下 = 比父矩形左右各宽出一截），
+        // 文字左缘跑到父矩形左边之外（实机：工坊详情"启用此 mod"的文字从勾选框左边开始、被勾选框压住）：加完组件再把边距归零
+        frt.offsetMin = Vector2.zero;
+        frt.offsetMax = Vector2.zero;
         var f = isBold ? Bold() : UiKit.FindTmpFont();
         if (f != null) t.font = f;
         t.text = text ?? "";
@@ -261,6 +266,10 @@ static class UiWidgets
         {
             var lrt = Rect(rt, "label_area", box + 16, 0, Math.Max(0, w - box - 20), h);
             c.Label = Tmp(lrt, "label", label, fontSize, textColor, TextAlignmentOptions.MidlineLeft);
+            // 实机上 TMP 的左对齐不生效（文字在矩形里居中，WorkshopView.L 的注释同一现象）：文字区宽度收成文字的实际宽度，
+            // 左缘固定在勾选框右侧 box + 16 处，居中与左对齐结果相同（实机：工坊详情的"启用此 mod"被勾选框压住）
+            var pw = c.Label.preferredWidth + 4f;
+            if (pw > 4f && pw < lrt.sizeDelta.x) lrt.sizeDelta = new Vector2(pw, h);
         }
 
         c.Set(value);

@@ -113,7 +113,7 @@ static class CsharpTests
             return d;
         }
 
-        ModInfo Read(string dir) => ModScanner.Scan(Path.GetDirectoryName(dir), null, new Dictionary<string, string>()).All.First(m => m.Dir == dir);
+        ModInfo Read(string dir) => ModScanner.Scan(Path.GetDirectoryName(dir)).All.First(m => m.Dir == dir);
 
         // ---- mod.json 的 csharp 段 ----
         {
@@ -152,21 +152,18 @@ static class CsharpTests
         {
             var root = newRoot();
             Mod(root, "csplug", plug, extraJson: ",\"min_loader\":\"9.0\"");
-            var hash = ModScanner.Scan(root).All[0].Csharp.Hash;
-            var r = ModScanner.Scan(root, null, new Dictionary<string, string> { ["csplug"] = hash });
+            var r = ModScanner.Scan(root);
             Check("min_loader 高于加载器 -> 整套不启用", !r.Ok && r.Error.Contains("9.0"), r.Error);
             var root2 = newRoot();
             Mod(root2, "csplug", plug);
             Mod(root2, "other", plug);
-            var tr = new Dictionary<string, string>();
-            foreach (var m in ModScanner.Scan(root2).All) tr[m.Id] = m.Csharp.Hash;
-            var r2 = ModScanner.Scan(root2, null, tr);
+            var r2 = ModScanner.Scan(root2);
             Check("两个 mod 带同名程序集 -> 冲突", !r2.Ok && r2.Error.Contains("GFModTestPlugin") && r2.Error.Contains("冲突"), r2.Error);
         }
 
-        // ---- 指纹、信任、创意工坊状态 ----
+        // ---- 指纹、自动信任、创意工坊状态 ----
         {
-            var r1 = newRoot(); var d1 = Mod(r1, "csplug", plug);
+            var r1 = newRoot(); Mod(r1, "csplug", plug);
             var r2 = newRoot(); var d2 = Mod(r2, "csplug", plug);
             var bytes = File.ReadAllBytes(Path.Combine(d2, "csharp", "GFModTestPlugin.dll"));
             bytes[bytes.Length - 1] ^= 0x5a;
@@ -174,42 +171,48 @@ static class CsharpTests
             var m1 = ModScanner.Scan(r1).All[0];
             var m2 = ModScanner.Scan(r2).All[0];
             Check("指纹含程序集内容（联机双方的 dll 必须一致）", ModScanner.Fingerprint(new[] { m1 }) != ModScanner.Fingerprint(new[] { m2 }));
-            Check("程序集一变，信任哈希就变（要重新确认）", m1.Csharp.Hash != m2.Csharp.Hash);
-            var none = ModScanner.Scan(r1, null, new Dictionary<string, string>());
-            Check("未确认的 C# mod 不加载（状态 C# 插件待确认）", none.Ok && none.Mods.Count == 0 && none.Unconfirmed.Contains("csplug"));
-            var ok = ModScanner.Scan(r1, null, new Dictionary<string, string> { ["csplug"] = m1.Csharp.Hash });
-            Check("确认过（哈希相同）才加载", ok.Ok && ok.Mods.Count == 1);
-            var stale = ModScanner.Scan(r1, null, new Dictionary<string, string> { ["csplug"] = m2.Csharp.Hash });
-            Check("确认之后程序集变了 -> 重新待确认", stale.Mods.Count == 0 && stale.Unconfirmed.Contains("csplug"));
-            var snap = WorkshopBuilder.Build(none, new HashSet<string>(), new HashSet<string>(), null, "");
-            var e = snap.Entries.First(x => x.Id == "csplug");
-            Check("创意工坊：状态 CsharpUnconfirmed、勾选仍是启用、给出原因", e.Status == ModStatus.CsharpUnconfirmed && e.UserEnabled && e.Message.Contains("C#"), $"{e.Status} {e.Message}");
-            var trusted = CsharpTrust.Confirm(new Dictionary<string, string>(), m1);
-            var after = WorkshopBuilder.Build(none, new HashSet<string>(), new HashSet<string>(), null, "", CsharpTrust.Unconfirmed(none.All, trusted));
-            var e2 = after.Entries.First(x => x.Id == "csplug");
-            Check("确认后：重启后启用（待生效变更）", e2.Status == ModStatus.Enabled && e2.PendingChange && e2.PendingWillLoad, $"{e2.Status} {e2.PendingChange}");
-            Check("撤销信任", !CsharpTrust.Revoke(trusted, "csplug").ContainsKey("csplug"));
+            var scan = ModScanner.Scan(r1);
+            Check("带 C# 插件的 mod 自动信任：缺省直接加载", scan.Ok && scan.Mods.Count == 1 && scan.Mods[0].Csharp != null, scan.Error);
+            var e = WorkshopBuilder.Build(scan, new HashSet<string>(), new HashSet<string>(), null, "").Entries.First(x => x.Id == "csplug");
+            Check("创意工坊：状态已启用、有加载顺序", e.Status == ModStatus.Enabled && e.Index == 1 && e.UserEnabled, $"{e.Status} {e.Index}");
         }
         {
-            // 依赖了未确认的 C# mod：依赖被禁用
+            // 旧版本写过 csharp_trusted：读到时忽略、不报错；写回时去掉
             var root = newRoot();
-            Mod(root, "csplug", plug);
-            var d = Path.Combine(root, "user");
-            Directory.CreateDirectory(d);
-            File.WriteAllText(Path.Combine(d, "mod.json"), "{\"id\":\"user\",\"version\":\"1.0\",\"requires\":[\"csplug\"]}");
-            var r = ModScanner.Scan(root, null, new Dictionary<string, string>());
-            var res = ModResolver.Resolve(r.All, new HashSet<string>(), r.Unconfirmed);
-            Check("依赖未确认的 C# mod -> 依赖被禁用", r.Ok && r.Mods.Count == 0 && res.Status["user"] == ModStatus.DependencyDisabled && res.Message["user"].Contains("C#"), res.Message.GetValueOrDefault("user"));
+            File.WriteAllText(Path.Combine(root, ModsEnabledConfig.FileName), "{\"disabled\":[\"x\"],\"csharp_trusted\":{\"a\":\"h1\"}}");
+            var set = ModsEnabledConfig.Load(root, out var warn);
+            Check("mods_enabled.json 里旧的 csharp_trusted 被忽略", warn == null && set.SetEquals(new[] { "x" }), warn);
+            ModsEnabledConfig.Save(root, new[] { "y" });
+            Check("写回时只剩 disabled", !File.ReadAllText(Path.Combine(root, ModsEnabledConfig.FileName)).Contains("csharp"));
         }
         {
-            var root = newRoot();
-            var trusted = new Dictionary<string, string> { ["a"] = "h1" };
-            ModsEnabledConfig.Save(root, new[] { "x" }, trusted);
-            Check("mods_enabled.json：csharp_trusted 读写", ModsEnabledConfig.LoadTrusted(root)["a"] == "h1" && ModsEnabledConfig.Load(root, out _).Contains("x"));
-            ModsEnabledConfig.Save(root, new[] { "y" });       // 只改禁用集：保留原有的信任表
-            Check("只改禁用集时保留 csharp_trusted", ModsEnabledConfig.LoadTrusted(root).GetValueOrDefault("a") == "h1" && ModsEnabledConfig.Load(root, out _).SetEquals(new[] { "y" }));
-            Check("没有信任项时文件格式不变", ModsEnabledConfig.Serialize(new[] { "b", "a" }) == ModsEnabledConfig.Serialize(new[] { "a", "b" }, new Dictionary<string, string>()) &&
-                  !ModsEnabledConfig.Serialize(new[] { "a" }).Contains("csharp"));
+            // 用 example_csharp 的真实构建产物（client.json 含 node.Custom 技能）走一遍扫描校验：SDK 与加载器的节点种类表不一致时这里失败（实机出过："种类 'Custom' 不认识"）
+            var modkit = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../.."));
+            var ex = Path.Combine(modkit, "examples", "example_csharp");
+            if (!File.Exists(Path.Combine(ex, "csharp", "ExampleCsharp.dll")))
+                Console.WriteLine("skip example_csharp 构建产物扫描：先 dotnet build examples/example_csharp/plugin");
+            else
+            {
+                var outDir = newRoot();
+                var psi = new System.Diagnostics.ProcessStartInfo("python3", $"\"{Path.Combine(modkit, "sdk", "gfmod")}\" build \"{ex}\" -o \"{outDir}\"")
+                    { RedirectStandardOutput = true, RedirectStandardError = true };
+                using var proc = System.Diagnostics.Process.Start(psi);
+                var err = proc.StandardError.ReadToEnd();
+                proc.StandardOutput.ReadToEnd();
+                proc.WaitForExit();
+                var scan = ModScanner.Scan(outDir);
+                var m = scan.Mods.FirstOrDefault(x => x.Id == "example_csharp");
+                Check("example_csharp 的构建产物：扫描校验通过、Custom 节点读到名字与参数", proc.ExitCode == 0 && scan.Ok && m != null &&
+                      m.Skills.Any(k => k.Nodes.Any(n => n.Kind == "Custom" && n.Str["custom"] == "example_csharp:orbit_shot" && n.ArgsJson.Contains("turns"))), err + " " + scan.Error);
+            }
+
+            // 节点种类：加载器 SkillMath.Kinds 与运行时 / SDK 的 _skillspec.PRIMITIVES 键同一组
+            var spec = File.ReadAllText(Path.Combine(modkit, "runtime", "gfmod", "_skillspec.py"));
+            var start = spec.IndexOf("\nPRIMITIVES = {", StringComparison.Ordinal);
+            var end = spec.IndexOf("\n}\n", start, StringComparison.Ordinal);
+            var pyKinds = System.Text.RegularExpressions.Regex.Matches(spec.Substring(start, end - start), @"\n    '(\w+)': \{").Select(x => x.Groups[1].Value).OrderBy(x => x).ToList();
+            var csKinds = SkillMath.Kinds.OrderBy(x => x).ToList();
+            Check("节点种类表两边一致（_skillspec.PRIMITIVES 与 SkillMath.Kinds）", pyKinds.Count > 5 && pyKinds.SequenceEqual(csKinds), $"py=[{string.Join(",", pyKinds)}] cs=[{string.Join(",", csKinds)}]");
         }
 
         // ---- 市场白名单 ----

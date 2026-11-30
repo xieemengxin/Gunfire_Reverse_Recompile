@@ -14,7 +14,7 @@ mod 除了 Python 逻辑与资源，还可以带 C# 插件程序集（`BepInEx/m
 | | 改 BepInEx 框架（让链式加载器认 mod 目录） | GFMod 加载器自己加载（采用） |
 |---|---|---|
 | 升级 BepInEx | 每次都要重新打补丁、重新构建（用户自建的 BepInEx 6 分支已经有一个 `bepinex-tail-padding.patch`） | 不受影响：只用公开 API（`AssemblyLoadContext`、`Harmony`、`ClassInjector`、`ConfigFile`、`ManualLogSource`） |
-| 与 mod 规则一致 | 链式加载器不知道启用 / 禁用、依赖排序、全有或全无、指纹、确认状态 | 插件加载就是 mod 加载的一步：校验通过、依赖排序之后，失败按现有规则整套不启用 |
+| 与 mod 规则一致 | 链式加载器不知道启用 / 禁用、依赖排序、全有或全无、指纹 | 插件加载就是 mod 加载的一步：校验通过、依赖排序之后，失败按现有规则整套不启用 |
 | 隔离 / 依赖解析 | 链式加载器所有插件同一个默认上下文，同名程序集只能有一份 | 每个 mod 一个加载上下文：只看得到自己、依赖的 mod 的程序集与平台的；开发期重载可以载新的一份 |
 | 卸载 | 链式加载器没有卸载 | 平台记录经上下文做的事，按记录撤销 |
 
@@ -71,7 +71,7 @@ public sealed class OrbitPlugin : IGFModPlugin
 ## 3. 生命周期与卸载语义
 
 1. **发现**（`ModScanner.ReadMod`）：读 `mod.json` 的 `csharp` 段，核对 `csharp/`（§4）。
-2. **确认**：带 C# 插件的 mod 要使用者在创意工坊里确认过（§6），没确认的状态是"C# 插件待确认"，不加载、不进指纹，依赖它的 mod 标"依赖被禁用"。
+2. **自动信任**：带 C# 插件的 mod 与其它 mod 一样缺省加载，不需要使用者确认（§6）；禁用照常在创意工坊里勾掉。
 3. **校验与排序**：与其它 mod 一起（`ModResolver`）；跨 mod 程序集同名、加载器版本低于 `min_loader` 在这里报。
 4. **加载**（`Plugin.Load`，扫描之后、写 session / 打平台补丁之前，`CsharpHost.LoadAll`）：按依赖顺序，每个 mod：建加载上下文 → 按 `assemblies` 顺序从字节加载
    （`LoadFromStream`，不锁文件；同名 `.pdb` 在时一起载）→ 取类型（取不到 = 引用缺失，报出前三条加载异常）→ 找插件类、核对规则 → 逐个 `new` 并 `OnLoad` →
@@ -167,11 +167,10 @@ sealed class OrbitNode : ICustomNode { void Start(INodeContext n); void Update(I
 
 - **已安装页**：带 C# 插件的 mod 在列表名称后标橙色 `[C#]`；详情里有"C# 插件（可执行代码）"一节：程序集、自定义节点、说明（"和 mod 的 Python 逻辑一样能在你的电脑上做任何事，只启用你信任的作者的 mod"）、
   确认状态、插件最近的错误。
-- **首次启用要确认**：没确认的状态"C# 插件待确认"（不加载）；详情里点"我了解这是可执行代码，信任并启用它的 C# 插件"才写进 `mods_enabled.json`：
-  `{"disabled": [...], "csharp_trusted": {"<id>": "<程序集哈希>"}}`（哈希 = `CsharpSpec.Hash`，csharp 下各程序集内容的 sha256；程序集一变就要重新确认）。重启后生效；可以"撤销信任"。
-  只改启用 / 禁用时保留原有的信任表；没有任何信任项时文件格式与以前完全相同。
+- **自动信任**（用户决定）：带 C# 插件的 mod 缺省直接加载，没有"待确认"状态与确认按钮。早期版本写进 `mods_enabled.json` 的 `csharp_trusted` 读到时忽略、不报错，保存时去掉。
+  加载日志 `GFDIAG csharp load mod=… assemblies=[…]`。
 - **市场**：压缩包白名单只放行 `<id>/csharp/<文件>.dll`（不能有子目录；别处的 `.dll` 仍拒绝），`gfmod pack` 同一规则；`ModVersion` 增加 `has_csharp`（`gfmod pack` 自动填），
-  含 C# 的版本 `min_loader` 至少是 `csharp.min_loader`。市场详情里醒目说明，**安装要点两次**（第二次按钮是"我了解风险，继续安装"）；装好后启用前还要在已安装页确认一次。
+  含 C# 的版本 `min_loader` 至少是 `csharp.min_loader`。市场详情里多一段说明（含可执行代码），安装与其它 mod 一样点一次。
 
 ## 7. 与逻辑层通信（复用 `gfmod.ui` 调研过的通道，`mod_ui.md` §1）
 
@@ -211,7 +210,7 @@ interop 程序集是 Il2CppInterop 从**使用者本机的游戏**生成的（Be
 
 | 关键字 | 意思 |
 |---|---|
-| `load-all mods=[…]` / `plugin-loaded mod= plugin=@版本 type= asm= gen=` / `mod-loaded … injected= hash=` | 加载经过 |
+| `load-all mods=[…]` / `load mod= assemblies=[…] gen=` / `plugin-loaded mod= plugin=@版本 type= asm= gen=` / `mod-loaded … injected= hash=` | 加载经过 |
 | `mod-failed mod=…: <原因>` / `load-failed … rollback=all` + `mod 未启用: …` | 加载失败、整套回滚 |
 | `patch mod= plugin= class=` / `PATCHFAIL <类>: <原因>（mod … 插件 …）` | 插件补丁逐类安装 |
 | `inject mod= type=` / `inject-detected` | 注入过 il2cpp 类型（只能停用） |
@@ -237,8 +236,8 @@ modkit/sdk/gfmod build modkit/examples/example_csharp -o /tmp/out
 
 ## 12. 测试
 
-- `loader.tests`（`CsharpTests.cs`）：csharp 段与目录核对、保留名、跨 mod 同名、`min_loader`、指纹含 dll、信任哈希与"程序集一变要重新确认"、创意工坊状态与依赖传播、
-  `mods_enabled.json` 的读写与保留、市场白名单与 `has_csharp`；用测试插件程序集（`loader.tests/plugins/`）在宿主进程里跑：加载 → `OnLoad` → 停用（`OnUnload` 先于逆序清理、
+- `loader.tests`（`CsharpTests.cs`）：csharp 段与目录核对、保留名、跨 mod 同名、`min_loader`、指纹含 dll、自动信任（缺省加载、有加载顺序）、旧 `csharp_trusted` 被忽略、
+  市场白名单与 `has_csharp`；**用 example_csharp 的真实构建产物走一遍扫描校验**、节点种类表两边一致（`_skillspec.PRIMITIVES` 键 = `SkillMath.Kinds`；实机出过加载器不认识 `Custom`）；用测试插件程序集（`loader.tests/plugins/`）在宿主进程里跑：加载 → `OnLoad` → 停用（`OnUnload` 先于逆序清理、
   `UnpatchSelf`、服务撤销、节点注销）、重载（新的加载上下文）、注入过类型的拒绝重载、按依赖解析程序集、没有 `requires` 解析不到、失败回滚（全有或全无）、
   `OnLoad` 抛异常、节点没注册 / 注册了没登记的、mod id 不符、没有 `[GFModPlugin]`。
   宿主进程（macOS arm64、.NET 10）里 HarmonyX 的类型初始化就失败（MonoMod 不支持），所以补丁的安装 / 撤销经假平台记录；真实现就是 `CreateClassProcessor(t).Patch()` / `UnpatchSelf()`。

@@ -51,13 +51,13 @@
   冲突的 mod 标"与其它 mod 冲突"（标给错误文本里提到的、加载顺序最靠后的一个）；逻辑层的失败原文若提到某个 mod 的 id 或目录名，就把该 mod 标"加载出错"，否则只显示在状态条。
 * **局内**：也允许切换（只写配置，同样重启生效），与大厅一致；打开时屏蔽游戏输入但**不暂停战斗**，别在战斗中长时间开着。
 
-## 带 C# 插件的 mod（首次启用要确认）
+## 带 C# 插件的 mod（自动信任）
 
-* 列表里名称后标橙色 `[C#]`；详情里"C# 插件（可执行代码）"一节：程序集、自定义节点、风险说明、确认状态、插件最近的错误（`PluginErrors`，`ctx.Log.Error` 与经平台分发的回调异常）。
-* 没确认过的状态是 **"C# 插件待确认"**（`ModStatus.CsharpUnconfirmed`）：不加载、不进指纹；依赖它的 mod 标"依赖被禁用"（原因写"带 C# 插件、还没有确认"）。勾选框仍表示"使用者想启用"。
-* 详情里的按钮"我了解这是可执行代码，信任并启用它的 C# 插件"（`Workshop.ConfirmCsharp`）把 `{"<id>": "<程序集哈希>"}` 写进 `mods_enabled.json` 的 `csharp_trusted` 并启用它（连带依赖），重启后生效；
-  已确认的显示"撤销对它的 C# 插件的信任"。哈希按 `csharp/` 下程序集的内容（`CsharpSpec.Hash`）：更新换了程序集就要重新确认。日志 `GFDIAG workshop csharp-confirmed id=…`。
-* 市场页：版本带 `has_csharp` 的，详情里醒目说明，安装按钮点第一次只展开说明、按钮变成"我了解风险，继续安装"（`GFDIAG workshop install-csharp-ask`）。详见 [csharp_plugins.md](csharp_plugins.md) §6。
+* 带 C# 插件的 mod 与其它 mod 一样**缺省直接加载**，不需要在工坊里确认（用户决定：自动信任）。列表里名称后标橙色 `[C#]`；详情里"C# 插件（可执行代码）"一节：
+  程序集、自定义节点、一句说明（和 Python 逻辑一样能做任何事，只启用信任的作者的 mod）、插件最近的错误（`PluginErrors`：`ctx.Log.Error` 与经平台分发的回调异常）。
+* 早期版本写进 `mods_enabled.json` 的 `csharp_trusted` 读到时忽略、不报错，下次保存时去掉。日志 `GFDIAG csharp load mod=…`（加载器）。
+* 市场页：版本带 `has_csharp` 的，详情里多一段说明，安装与其它 mod 一样点一次。详见 [csharp_plugins.md](csharp_plugins.md) §6。
+* 勾选框的文字：`UiWidgets.Tmp` 加 TMP 组件后会把文本框改成缺省尺寸（拉伸锚点下左右各宽出一截，文字左缘跑到勾选框左边——实机：详情里"启用此 mod"被勾选框压住），加完组件把边距归零。
 
 ## 屏蔽游戏输入
 

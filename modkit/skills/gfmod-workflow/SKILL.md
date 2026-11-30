@@ -81,8 +81,7 @@ gfmod run modkit/skills/gfmod-monster/scripts/spawn_monster.py -- 40101 count=3 
   `gfmod market-index <市场目录>` 重建索引；`gfmod market-serve <市场目录> --port 8787` 是只监听 127.0.0.1 的本机模拟服务端。接口约定 [workshop_api.md](../../docs/workshop_api.md)。
 - 游戏内"创意工坊"（主界面"设置"下的入口，热键 `Workshop.OpenKey`，缺省 F6）：列表 / 详情 / 启用禁用（写 `BepInEx/gfmod/mods_enabled.json`，**重启后生效**；
   启用连带依赖，依赖被禁用的 mod 不加载）、市场页下载安装。详见 [workshop_ui.md](../../docs/workshop_ui.md)。
-- **带 C# 插件的 mod**：列表里标 `[C#]`；**首次启用要在详情里明确确认**（"信任并启用它的 C# 插件"，写进 `mods_enabled.json` 的 `csharp_trusted`，按程序集哈希——程序集一变要重新确认），
-  没确认的状态"C# 插件待确认"、不加载；市场安装要点两次。见 [csharp_plugins.md](../../docs/csharp_plugins.md) §6。
+- **带 C# 插件的 mod**：自动信任、缺省直接加载（不需要确认），列表里标 `[C#]`、详情里有说明；市场安装与其它 mod 一样。见 [csharp_plugins.md](../../docs/csharp_plugins.md) §6。
 
 ## 按任务读哪个 skill
 

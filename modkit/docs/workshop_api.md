@@ -69,7 +69,7 @@ SDK：`gfmod pack` / `gfmod market-index` / `gfmod market-serve`（`sdk/gfmod_sd
 | `declares` | `{种类: [编号]}` | 它注册的**全部编号**，**下载前**判断注册冲突用；见下 |
 | `fingerprint` | string | 装好后应得到的 mod 指纹（该 mod 单独的指纹，算法同 `ModScanner.Fingerprint`）；缺省则不校验 |
 | `changelog` | string | 更新说明 |
-| `has_csharp` | bool | 带 C# 插件（`<id>/csharp/*.dll`，可执行代码）；客户端在详情里醒目说明、安装要点两次，装好后启用前还要在已安装页确认一次（docs/csharp_plugins.md §6）。缺省 false |
+| `has_csharp` | bool | 带 C# 插件（`<id>/csharp/*.dll`，可执行代码）；客户端在详情里注明（安装照常一次确认；装好后自动信任、直接加载，docs/csharp_plugins.md §6）。缺省 false |
 
 **`declares`**：与 `client.json` 同源——`client.json` 每个顶层数组（`weapons patches skills modes resources heroes awakens monsters levels maps acts passives states …`，不限于已知种类），
 条目有 `sid` 就记 `sid`，否则记 `id`，统一写成字符串（数字也接受）。`gfmod pack` 自动生成。

@@ -13,7 +13,8 @@ public static class SkillMath
     public const int MaxNodes = 16;
     public const int ChargeKey = 0x47460001;     // 节点数据 Dict 里的蓄力键（_skillspec.CHARGE_KEY）
     public const int ChargeScale = 1000;
-    public static readonly string[] Kinds = { "WinkPos", "DirectPos", "Timer", "RayCast", "JumpCrash", "JumpAttack", "Projectile", "Charge", "Beam", "MonsterDash" };   // MonsterDash 只用于怪物技能
+    // 节点种类：与 runtime/gfmod/_skillspec.py 的 PRIMITIVES 键同一组（loader.tests 核对两边一致）。MonsterDash 只用于怪物技能；Custom = mod 的 C# 插件实现的节点（载体 Timer）
+    public static readonly string[] Kinds = { "WinkPos", "DirectPos", "Timer", "RayCast", "JumpCrash", "JumpAttack", "Projectile", "Charge", "Beam", "MonsterDash", "Custom" };
     public static readonly string[] Steps = { "weapon_down", "weapon_up", "camera_shake", "fov", "jump", "hitstop", "effect", "sound", "tracer", "hand_anim", "weapon_anim", "monster_anim", "telegraph" };   // 后两个只用于怪物技能
     public static readonly string[] HoldSteps = { "hand_anim", "fov" };     // 技能的 hold 时间线（按住蓄力 / 瞄准开始时，没有技能对象）能用的步骤（_skillspec.HOLD_STEPS）
 
@@ -195,7 +196,9 @@ public static class SkillMath
             if (n.Index != i) return $"第 {i} 个节点的编号是 {n.Index}（节点必须按声明顺序从 0 编号）";
             if (Array.IndexOf(Kinds, n.Kind) < 0) return $"节点 {i} 的种类 '{n.Kind}' 不认识（加载器版本太旧？）";
             if (n.Kind == "WinkPos" && !n.Num.ContainsKey("distance") && !n.Charge.ContainsKey("distance")) return $"节点 {i} 缺少 distance";
-            if (n.Kind == "Timer" && !n.Num.ContainsKey("time")) return $"节点 {i} 缺少 time";
+            if ((n.Kind == "Timer" || n.Kind == "Custom") && !n.Num.ContainsKey("time")) return $"节点 {i} 缺少 time";
+            if (n.Kind == "Custom" && (!n.Str.TryGetValue("custom", out var cname) || cname.IndexOf(':') <= 0))
+                return $"节点 {i}（node.Custom）缺少自定义节点名 custom（\"<mod id>:<名字>\"）";
             if (!row.Hold && row.Kind != "charge" && n.Charge.Count > 0) return $"节点 {i} 有蓄力区间但技能不是按住蓄力";
             if (n.Str.TryGetValue("when", out var when) && when != "after" && when != "after_hit") return $"节点 {i} 的 when '{when}' 不认识";
             if (i == 0 && NeedsHit(n)) return "第一个节点不能要求上一个节点命中";

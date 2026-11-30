@@ -42,7 +42,7 @@ public class Plugin : BasePlugin
 
         CsharpHost.CollectReserved();          // 本机 BepInEx/core 与 interop 的程序集名：mod 的 C# 程序集不能与它们同名
         var disabledSet = Workshop.LoadDisabled(StateDir);
-        Scan = ModScanner.Scan(Path.Combine(Paths.BepInExRootPath, "mods"), disabledSet, Workshop.StartupTrusted);   // 创意工坊里禁用的 / C# 插件未确认的 mod 不加载（mods_enabled.json）
+        Scan = ModScanner.Scan(Path.Combine(Paths.BepInExRootPath, "mods"), disabledSet);   // 创意工坊里禁用的 mod 不加载（mods_enabled.json）；带 C# 插件的 mod 自动信任
         Workshop.Init(Config);
         AddComponent<WorkshopTicker>();
         if (!Scan.Ok)

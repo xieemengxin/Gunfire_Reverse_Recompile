@@ -1,4 +1,4 @@
-// mod 自带的 C# 插件（docs/csharp_plugins.md）——纯托管的核心：mod.json 的 csharp 段、与平台同名的程序集、信任（首次启用的确认）、
+// mod 自带的 C# 插件（docs/csharp_plugins.md）——纯托管的核心：mod.json 的 csharp 段、与平台同名的程序集、
 // 每个 mod 一个 AssemblyLoadContext、插件类的发现与注册规则、按依赖顺序加载、全有或全无的回滚、卸载 / 重载、自定义节点的登记表。
 // 不碰 Unity / 游戏类型（Unity 那一半在 CSharpPluginsGame.cs，经 IPluginPlatform 接进来），loader.tests 直接编译并用测试插件程序集跑加载 -> 卸载。
 // 诊断关键字 GFDIAG csharp …
@@ -25,7 +25,7 @@ public sealed class CsharpSpec
     public List<string> Nodes = new();           // 插件注册的自定义节点名（不带 mod 前缀）
     public string MinLoader = "";
     public Dictionary<string, string> AssemblyNames = new(StringComparer.Ordinal);   // 文件名 -> 程序集简单名
-    public string Hash = "";                     // 全部程序集内容的哈希（信任 / 首次启用确认按它）
+    public string Hash = "";                     // 全部程序集内容的哈希（日志 / 诊断用；指纹另按全部文件算）
 }
 
 public static class CsharpRules
@@ -154,32 +154,6 @@ public static class CsharpRules
         }
 
         return null;
-    }
-}
-
-/// <summary>首次启用含 C# 插件的 mod 要用户确认：确认状态记在 mods_enabled.json 的 csharp_trusted（id -> 程序集哈希），程序集一变就要重新确认。</summary>
-public static class CsharpTrust
-{
-    public static bool Trusted(ModInfo mod, IReadOnlyDictionary<string, string> trusted) =>
-        mod.Csharp == null || (trusted != null && trusted.TryGetValue(mod.Id, out var h) && string.Equals(h, mod.Csharp.Hash, StringComparison.OrdinalIgnoreCase));
-
-    /// <summary>带 C# 插件、但没有确认过（或确认之后程序集变了）的 mod。</summary>
-    public static HashSet<string> Unconfirmed(IEnumerable<ModInfo> mods, IReadOnlyDictionary<string, string> trusted) =>
-        new(mods.Where(m => !Trusted(m, trusted)).Select(m => m.Id), StringComparer.Ordinal);
-
-    /// <summary>确认 id 的 C# 插件：返回新的信任表（按当前程序集哈希）。</summary>
-    public static Dictionary<string, string> Confirm(IReadOnlyDictionary<string, string> trusted, ModInfo mod)
-    {
-        var next = new Dictionary<string, string>(trusted ?? new Dictionary<string, string>(), StringComparer.Ordinal);
-        if (mod?.Csharp != null) next[mod.Id] = mod.Csharp.Hash;
-        return next;
-    }
-
-    public static Dictionary<string, string> Revoke(IReadOnlyDictionary<string, string> trusted, string id)
-    {
-        var next = new Dictionary<string, string>(trusted ?? new Dictionary<string, string>(), StringComparer.Ordinal);
-        next.Remove(id);
-        return next;
     }
 }
 
@@ -584,6 +558,7 @@ public sealed class PluginHost
             return why;
         }
 
+        Diag($"load mod={mod.Id} assemblies=[{string.Join(",", mod.Csharp.Assemblies)}] gen={mp.Generation}（带 C# 插件的 mod 自动信任，不需要确认）");
         try
         {
             mp.Alc = new ModLoadContext(mp, this);

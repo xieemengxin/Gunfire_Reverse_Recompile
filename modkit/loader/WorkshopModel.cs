@@ -18,7 +18,6 @@ public enum ModStatus
     DependencyMissing,  // requires 里有没装的 mod（或依赖的依赖没装）
     DependencyDisabled, // 它依赖的 mod 被禁用了
     Conflict,           // 与其它 mod 冲突（SID / id 重复、依赖成环…）
-    CsharpUnconfirmed,  // 带 C# 插件，使用者还没在创意工坊里确认（或确认之后程序集变了）
 }
 
 /// <summary>mod.json 里供界面显示的元数据。name / description 可以是字符串，也可以是 {语言: 文本}（字符串记在键 "" 下）。</summary>
@@ -106,11 +105,10 @@ public static class ModResolver
     ///     规则：被禁用的不加载，其冲突 / 校验不再计入；依赖了被禁用（或依赖链上有被禁用 / 缺失）的 mod 随之不加载；
     ///     其余的按依赖排序后对整套校验，出错时把冲突标给错误文本里提到的、加载顺序最靠后的 mod，整套 Error 置位（与原先"任一 mod 出错整套不启用"一致）。
     /// </summary>
-    public static Resolution Resolve(IReadOnlyList<ModInfo> all, ISet<string> disabled, ISet<string> unconfirmed = null)
+    public static Resolution Resolve(IReadOnlyList<ModInfo> all, ISet<string> disabled)
     {
         var res = new Resolution();
         disabled ??= new HashSet<string>();
-        unconfirmed ??= new HashSet<string>();
         var byId = new Dictionary<string, ModInfo>(StringComparer.Ordinal);
         foreach (var mod in all.OrderBy(m => m.Id, StringComparer.Ordinal))
         {
@@ -124,8 +122,7 @@ public static class ModResolver
             }
 
             byId[mod.Id] = mod;
-            res.Status[mod.Id] = disabled.Contains(mod.Id) ? ModStatus.Disabled : unconfirmed.Contains(mod.Id) ? ModStatus.CsharpUnconfirmed : ModStatus.Enabled;
-            if (res.Status[mod.Id] == ModStatus.CsharpUnconfirmed) res.Message[mod.Id] = "这个 mod 带 C# 插件（可执行代码），要在创意工坊里确认后才会加载";
+            res.Status[mod.Id] = disabled.Contains(mod.Id) ? ModStatus.Disabled : ModStatus.Enabled;
         }
 
         // 缺失 / 被禁用的依赖沿 requires 传播（不动点迭代；缺失优先于被禁用）
@@ -157,10 +154,10 @@ public static class ModResolver
                         break;
                     }
 
-                    if ((ds == ModStatus.Disabled || ds == ModStatus.DependencyDisabled || ds == ModStatus.CsharpUnconfirmed) && res.Status[mod.Id] == ModStatus.Enabled)
+                    if ((ds == ModStatus.Disabled || ds == ModStatus.DependencyDisabled) && res.Status[mod.Id] == ModStatus.Enabled)
                     {
                         res.Status[mod.Id] = ModStatus.DependencyDisabled;
-                        res.Message[mod.Id] = ds == ModStatus.CsharpUnconfirmed ? $"依赖的 '{dep}' 带 C# 插件、还没有确认" : $"依赖的 '{dep}' 已被禁用";
+                        res.Message[mod.Id] = $"依赖的 '{dep}' 已被禁用";
                         changed = true;
                     }
                 }
@@ -234,8 +231,8 @@ public static class ModResolver
 }
 
 /// <summary>
-///     启用状态配置 BepInEx/gfmod/mods_enabled.json：{"disabled": ["mod_id", ...], "csharp_trusted": {"mod_id": "程序集哈希", ...}}。缺文件 = 全部启用、没有确认过任何 C# 插件。
-///     csharp_trusted：使用者在创意工坊里确认过的、带 C# 插件的 mod（哈希 = CsharpSpec.Hash；程序集变了要重新确认）。
+///     启用状态配置 BepInEx/gfmod/mods_enabled.json：{"disabled": ["mod_id", ...]}。缺文件 = 全部启用。
+///     带 C# 插件的 mod 也是缺省启用（自动信任）；旧版本写的 csharp_trusted 等其它键读到时忽略，写回时去掉。
 /// </summary>
 public static class ModsEnabledConfig
 {
@@ -262,37 +259,8 @@ public static class ModsEnabledConfig
         return set;
     }
 
-    public static string Serialize(IEnumerable<string> disabled, IReadOnlyDictionary<string, string> trusted = null)
-    {
-        var opts = new JsonSerializerOptions { WriteIndented = true };
-        var d = disabled.Distinct().OrderBy(s => s, StringComparer.Ordinal).ToArray();
-        if (trusted == null || trusted.Count == 0) return JsonSerializer.Serialize(new { disabled = d }, opts);
-        return JsonSerializer.Serialize(new { disabled = d, csharp_trusted = new SortedDictionary<string, string>(trusted.ToDictionary(kv => kv.Key, kv => kv.Value), StringComparer.Ordinal) }, opts);
-    }
-
-    /// <summary>csharp_trusted（坏了 / 没有 = 空）。</summary>
-    public static Dictionary<string, string> ParseTrusted(string json)
-    {
-        var map = new Dictionary<string, string>(StringComparer.Ordinal);
-        if (string.IsNullOrWhiteSpace(json)) return map;
-        try
-        {
-            using var doc = JsonDocument.Parse(json);
-            if (doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("csharp_trusted", out var t) && t.ValueKind == JsonValueKind.Object)
-                foreach (var p in t.EnumerateObject())
-                    if (p.Value.ValueKind == JsonValueKind.String && p.Name.Length > 0) map[p.Name] = p.Value.GetString();
-        }
-        catch (Exception) { }
-
-        return map;
-    }
-
-    public static Dictionary<string, string> LoadTrusted(string stateDir)
-    {
-        var path = Path.Combine(stateDir, FileName);
-        try { return File.Exists(path) ? ParseTrusted(File.ReadAllText(path)) : new Dictionary<string, string>(StringComparer.Ordinal); }
-        catch (Exception) { return new Dictionary<string, string>(StringComparer.Ordinal); }
-    }
+    public static string Serialize(IEnumerable<string> disabled) =>
+        JsonSerializer.Serialize(new { disabled = disabled.Distinct().OrderBy(s => s, StringComparer.Ordinal).ToArray() }, new JsonSerializerOptions { WriteIndented = true });
 
     public static HashSet<string> Load(string stateDir, out string warning)
     {
@@ -303,15 +271,13 @@ public static class ModsEnabledConfig
     }
 
     /// <summary>先写临时文件再替换；失败返回原因。</summary>
-    /// <summary>trusted = null：保留文件里原有的 csharp_trusted。</summary>
-    public static string Save(string stateDir, IEnumerable<string> disabled, IReadOnlyDictionary<string, string> trusted = null)
+    public static string Save(string stateDir, IEnumerable<string> disabled)
     {
         try
         {
             Directory.CreateDirectory(stateDir);
             var path = Path.Combine(stateDir, FileName);
-            trusted ??= LoadTrusted(stateDir);
-            File.WriteAllText(path + ".tmp", Serialize(disabled, trusted), new UTF8Encoding(false));
+            File.WriteAllText(path + ".tmp", Serialize(disabled), new UTF8Encoding(false));
             File.Move(path + ".tmp", path, true);
             return null;
         }
@@ -357,11 +323,10 @@ public sealed class PendingChange
 public static class WorkshopPending
 {
     /// <summary>本次启动时的禁用集与现在的禁用集（解析依赖后）相比，哪些 mod 的"是否加载"会变。</summary>
-    public static List<PendingChange> Compute(IReadOnlyList<ModInfo> all, ISet<string> startupDisabled, ISet<string> nowDisabled,
-                                              ISet<string> startupUnconfirmed = null, ISet<string> nowUnconfirmed = null)
+    public static List<PendingChange> Compute(IReadOnlyList<ModInfo> all, ISet<string> startupDisabled, ISet<string> nowDisabled)
     {
-        var before = ModResolver.Resolve(all, startupDisabled, startupUnconfirmed);
-        var after = ModResolver.Resolve(all, nowDisabled, nowUnconfirmed);
+        var before = ModResolver.Resolve(all, startupDisabled);
+        var after = ModResolver.Resolve(all, nowDisabled);
         var list = new List<PendingChange>();
         foreach (var mod in all.OrderBy(m => m.Id, StringComparer.Ordinal))
         {
@@ -567,7 +532,6 @@ public static class StatusText
         ModStatus.DependencyMissing => zh ? "依赖缺失" : "Missing dependency",
         ModStatus.DependencyDisabled => zh ? "依赖被禁用" : "Dependency disabled",
         ModStatus.Conflict => zh ? "与其它 mod 冲突" : "Conflict",
-        ModStatus.CsharpUnconfirmed => zh ? "C# 插件待确认" : "C# needs confirm",
         _ => "?",
     };
 }
@@ -578,14 +542,12 @@ public static class WorkshopBuilder
     ///     由扫描结果、当前禁用集、本次启动时的禁用集、逻辑层回报拼出界面用的快照。
     ///     runtimeError：逻辑层回报的失败原文（null = 成功或还没回报）；归因到被它提到的 mod，没提到的只显示在状态条。
     /// </summary>
-    public static WorkshopSnapshot Build(ScanResult scan, ISet<string> nowDisabled, ISet<string> startupDisabled, string runtimeError, string lang,
-                                         ISet<string> nowUnconfirmed = null)
+    public static WorkshopSnapshot Build(ScanResult scan, ISet<string> nowDisabled, ISet<string> startupDisabled, string runtimeError, string lang)
     {
-        nowUnconfirmed ??= scan.Unconfirmed;
         var snap = new WorkshopSnapshot { Fingerprint = scan.Fingerprint };
         var infos = scan.All;
-        var res = ModResolver.Resolve(infos, nowDisabled, nowUnconfirmed);
-        var pending = WorkshopPending.Compute(infos, startupDisabled, nowDisabled, scan.Unconfirmed, nowUnconfirmed);
+        var res = ModResolver.Resolve(infos, nowDisabled);
+        var pending = WorkshopPending.Compute(infos, startupDisabled, nowDisabled);
         snap.Pending = pending;
         var attributed = RuntimeReport.Attribute(runtimeError, scan.Mods).Select(m => m.Id).ToHashSet(StringComparer.Ordinal);
 

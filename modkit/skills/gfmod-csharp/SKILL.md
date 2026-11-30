@@ -1,6 +1,6 @@
 ---
 name: gfmod-csharp
-description: 给 GFMod 的 mod 写 C# 插件时使用——mod.json 的 csharp 段与 csharp/*.dll、[GFModPlugin] 注册与 IGFModPlugin 生命周期、IGFModContext（日志、按插件隔离的 Harmony 与 PatchAll、配置、托管对象与代理组件、RegisterType 注入 MonoBehaviour、平台事件、资源、与 Python 通信 gfmod.csharp）、自定义节点 node.Custom 的两层约定与命中上报核对、卸载 / 停用 / 开发期重载、首次启用确认与市场、gfmod new --csharp / sdk-refs / csharp-check / csharp-reload、被裁剪方法与初始化期规则。
+description: 给 GFMod 的 mod 写 C# 插件时使用——mod.json 的 csharp 段与 csharp/*.dll、[GFModPlugin] 注册与 IGFModPlugin 生命周期、IGFModContext（日志、按插件隔离的 Harmony 与 PatchAll、配置、托管对象与代理组件、RegisterType 注入 MonoBehaviour、平台事件、资源、与 Python 通信 gfmod.csharp）、自定义节点 node.Custom 的两层约定与命中上报核对、卸载 / 停用 / 开发期重载、自动信任与市场、gfmod new --csharp / sdk-refs / csharp-check / csharp-reload、被裁剪方法与初始化期规则。
 ---
 
 # C# 插件
@@ -30,7 +30,7 @@ gfmod build mymod -o /tmp/out && gfmod install /tmp/out/mymod "<游戏目录>"
 ```
 
 `mod.json`：`"csharp": {"assemblies": ["MymodPlugin.dll"], "nodes": ["strike"], "min_loader": "0.2.0"}`。
-装好后**在创意工坊里确认一次**（详情里"信任并启用它的 C# 插件"，写进 `mods_enabled.json` 的 `csharp_trusted`；程序集一变要重新确认），重启生效。没确认的状态是"C# 插件待确认"、不加载。
+带 C# 插件的 mod **自动信任**、缺省直接加载（不需要确认）；创意工坊列表里标 `[C#]`，详情里有说明与插件最近的错误。
 
 ## 自定义节点（`node.Custom`）
 
