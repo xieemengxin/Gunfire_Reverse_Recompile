@@ -1,3 +1,5 @@
 # 第三人称身体的 Y Bot 版（来自第三方素材，由使用者自己下载、本地转换；见 tools/README_body.md）
 /assets/pugilist/body/
-/assets/pugilist/arms/
+# 第一人称手臂：只入库 model.json 引用的那一个包；其余是没有被引用的旧试验包
+/assets/pugilist/arms/*
+!/assets/pugilist/arms/pugilist_fp_four.bundle
