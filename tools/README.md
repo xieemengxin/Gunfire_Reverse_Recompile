@@ -195,7 +195,7 @@ python3 tools/m1logic_compile_custom_pyc.py \
 
 > legacy FLS（data1~data3）现在支持 `--allow-add` 新增条目：工具会从已有条目反推每个目录
 > 用的是哪套 entry 名约定（data1 实测 25533 条零误差），再给新文件套用同目录的约定。
-> 算法见 `docs/fls_entry_name.md`，速查见 `docs/modding_guide.md`。
+> 算法见 `docs/fls_entry_name.md`。
 
 如果你的反编译源码头部已经有：
 
@@ -287,7 +287,7 @@ TOC 重新按 hash 升序并重算加密字段。`--allow-new` 允许新增原�
 
 ## 9. 内嵌模块（dump_frozen_modules.py / runtime_probe/gfprobe.py）
 
-C 实现的模块没有字节码，frozen 模块有。完整说明见 `docs/embedded_modules.md`。
+C 实现的模块没有字节码，frozen 模块有。
 
 ```bash
 # 从 DLL 里抠 frozen 模块的字节码（自动定位 _PyImport_FrozenModules 表）
@@ -316,4 +316,4 @@ python3 tools/dy_config_decode.py decode scanruledata.bytes -o scanruledata.json
 python3 tools/dy_config_decode.py scan "<游戏目录>/Gunfire Reborn_Data" -o out/dyconfig
 ```
 
-反外挂扫描规则表 `scanruledata` 就在这里，格式与用途见 `docs/anticheat.md`。
+反外挂扫描规则表 `scanruledata` 就在这里。

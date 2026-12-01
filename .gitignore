@@ -36,3 +36,6 @@ __pycache__/
 # Claude Code：子任务的工作副本与本机设置（.claude/skills/ 是指向 modkit/skills/ 的软链接，入库）
 .claude/worktrees/
 .claude/settings.local.json
+
+# 下载的第三方模型素材（不入库）
+模型/

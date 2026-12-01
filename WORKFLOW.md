@@ -1,9 +1,7 @@
 # Gunfire 逆向工作流（解包 → convert → 反编译 → 回编译）
 
-> **只想改东西不想读全文** → `docs/modding_guide.md`（改掉落 + 两种封包的解包回包）
->
-> 关卡/地图的旧工具（关卡编辑器、levelmod、地图导入）和关卡机制文档已于 2026-11-27 删除，
-> 关卡机制待重新逆向。FLS0 包的解包/回包底层（第 5 步）保留。
+> 这条链路现在是 GFMod（`modkit/`，见 `AGENTS.md`）的底层：反编译出的源码是查逻辑层的只读依据，
+> 回编译器给平台运行时和 mod 产出游戏能加载的 pyc。写 mod 不需要读本文，按 `modkit/skills/` 走。
 
 本仓库是对游戏《枪火重生 / Gunfire》逻辑层（魔改 CPython 3.6）的逆向与魔改工程。
 完整链路分四步：**解包 FLS → 还原乱序 opcode（convert）→ 反编译成 .py → 改完回编译并回包进 FLS**。
@@ -281,11 +279,9 @@ out/dataN_repacked.fls   →   覆盖回游戏
 
 | 文档 | 内容 |
 |---|---|
-| `docs/modding_guide.md` | **改装速查**：改掉落、data0/mdata 与 data1 的解包回包 |
 | `docs/fls_entry_name.md` | legacy FLS（data1~3）包内 entry 名的哈希算法 |
 | `docs/pycdc_fixes.md` | pycdc 修了哪些反编译 bug、回归怎么跑、已知残留 |
-| `docs/embedded_modules.md` | 内嵌模块（frozen / C 扩展）能不能拿字节码、怎么拿、运行时探针 |
-| `docs/anticheat.md` | 反外挂链路：BepInEx 检测、规则表格式、上报、处罚、杀进程 |
+| `docs/custom_pyc_format.md` | custom pyc 格式与 recompiler 的编码实现 |
 
 ---
 
