@@ -1427,7 +1427,7 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
     Check("路径安全：可站立的面（地面 / 缓坡）不算挡，墙与顶算", SkillMath.IsFloor(0.95) && SkillMath.IsFloor(0.7) && !SkillMath.IsFloor(0.1) && !SkillMath.IsFloor(-1));
     var (tu, trest) = SkillMath.ThrustState(30, 15, 0);
     var (tu2, trest2) = SkillMath.ThrustState(30, 15, 0.5);
-    Check("受力位移：初速 √(60d) 对应的距离；t 时刻速度与剩余距离（线性减速），到时为 0", Math.Abs(SkillMath.ThrustDistance(30) - 15) < 1e-9 &&
+    Check("惯性滑行：初速 v 滑 v² / (2 × 减速度)；t 时刻速度与剩余距离（线性减速），到时为 0", Math.Abs(SkillMath.ThrustDistance(30) - 15) < 1e-9 &&
           Math.Abs(tu - 30) < 1e-4 && Math.Abs(trest - 15) < 1e-4 && Math.Abs(tu2 - 15) < 1e-4 && Math.Abs(trest2 - 3.75) < 1e-4 && SkillMath.ThrustState(30, 15, 1.0) == (0f, 0f));
     var cone = SkillMath.ConeOutline(9.5, 120, 1.8, 0, 8);
     var coneFar = cone.Max(q => Math.Sqrt(q.X * q.X + q.Z * q.Z));

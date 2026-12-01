@@ -426,10 +426,13 @@ public static class SkillMath
         return (dx / dl, dy / dl, dz / dl);
     }
 
-    /// <summary>游戏受力位移（SetMoveByForce）的初速 = √(60 × 距离)：要某个初速就给 v² / 60 的距离。</summary>
-    public static double ThrustDistance(double speed) => speed <= 0 ? 0 : speed * speed / 60.0;
+    /// <summary>惯性滑行（Momentum）的减速度，米 / 秒²。取值沿用此前实机调好的滑行手感（初速 v 滑 v² / 60 米）。</summary>
+    public const double GlideDecel = 30.0;
 
-    /// <summary>受力位移进行到 t 秒时的速度与剩余滑行距离（速度 s·(1 - t/T)，T = 2d/s，线性减速）。</summary>
+    /// <summary>惯性滑行：初速 v 线性减速到 0 走过的距离 v² / (2 × GlideDecel)。</summary>
+    public static double ThrustDistance(double speed) => speed <= 0 ? 0 : speed * speed / (2 * GlideDecel);
+
+    /// <summary>惯性滑行进行到 t 秒时的速度与剩余滑行距离（速度 s·(1 - t/T)，T = 2d/s，线性减速）。</summary>
     public static (float Speed, float Remain) ThrustState(double s, double d, double t)
     {
         if (s <= 0 || d <= 0) return (0, 0);

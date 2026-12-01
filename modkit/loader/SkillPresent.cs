@@ -254,11 +254,14 @@ static class CameraRig
 }
 
 /// <summary>
-///     突进结束后的动量保留（WinkPos / JumpAttack 的 carry_ground / carry_air）：用游戏自己的"受力位移"（CharacterMotionManager.SetMoveByForce，
-///     跳板 / 受力弹开用的那套）。它在移动组件里单独算一份推力速度（方向 × 初速 × (1 - t/T)，T = 2 × 距离 / 初速，初速 = √(60 × 距离)），
-///     叠加在玩家输入的速度上（按着方向键也不会被吃掉），重力照常；状态走普通 JUMP（逻辑层不校验速度，只校验位置安全与起点偏差）。
-///     末速度 v × carry 换成距离 d = v² / 60。竖直分量（朝上冲时）另用 SetVelocity 给上升初速。
-///     每帧沿推力方向前探剩余滑行距离：前面有障碍（含空气墙层）时把推力改成"在可走距离内减速到 0"，平滑收住，不硬撞（逻辑层碰到走不到的位置会拉回）。
+///     突进结束后的动量保留（WinkPos / JumpAttack 的 carry_ground / carry_air）：平台自己算的一段惯性滑行，不借游戏的受力位移。
+///     （CharacterMotionManager.SetMoveByForce 是喷泉 / 跳板的入口：切到 AnimStates.Geyser、改重力比例与最大下落速度，
+///     HeroMoveMotor.SetJumpByForce 还会起行为 139，CAction139.Action 给本机英雄播喷泉上冲音——实机空挥冲拳收尾听得到。）
+///     滑行速度 = 方向 × v × (1 - t/T)，T = v / GlideDecel（线性减速，曲线见 SkillMath.ThrustState）；每帧的位移在角色控制器的位移入口
+///     SuperCharacterController.Move 上加进这一帧的位移（MomentumMovePatch），和移动组件自己算的输入 / 重力位移在同一次模拟里走，
+///     所以按着方向键不会被吃掉、撞墙照常沿墙滑、重力照常；不写移动组件的状态，逻辑层只校验位置。
+///     起步：朝上冲时竖直分量用 SetVelocity 给上升初速；空中平冲把竖直速度清零（从平飞开始往下掉）。
+///     每帧沿滑行方向前探剩余距离：前面有障碍（含空气墙层）时换成"在可走距离内减速到 0"的曲线，平滑收住，不硬撞（逻辑层碰到走不到的位置会拉回）。
 /// </summary>
 static class Momentum
 {
@@ -266,6 +269,8 @@ static class Momentum
     static int sid;
     static Vector3 startPos, dir;
     static float t0;
+    static float curveSpeed, curveDist, curveStart;     // 当前这条减速曲线（刹车时换一条）：初速、滑行距离、起点时刻
+    static IntPtr body;                                  // 本机英雄的角色控制器：只给它加位移
     static bool braked;
 
     static float Now => Time.time;
@@ -281,41 +286,61 @@ static class Momentum
             var vh = flat.magnitude;
             dir = vh > 1e-3f ? flat / vh : Vector3.zero;
             var dist = (float)SkillMath.ThrustDistance(vh);
-            if (vh > 0.5f) CharacterMotionManager.SetMoveByForce(dir, dist, 1f);
             if (velocity.y > 0.5f) motor.SetVelocity(new Vector3(0, velocity.y, 0));
-            on = true;
+            else if (!motor.IsGrounded())
+            {
+                var movement = motor.movement;
+                var v = movement.velocity;
+                v.y = 0;
+                movement.velocity = v;
+            }
+
+            on = vh > 0.5f;
             sid = run.Row.Sid;
             startPos = tr.position;
             t0 = Now;
+            curveSpeed = vh;
+            curveDist = dist;
+            curveStart = t0;
+            body = motor.controller.Pointer;
             braked = false;
-            SkillDiag.Log($"skill-momentum-{sid}", $"skill momentum start sid={sid} air={air} vh={vh:0.0} vy={velocity.y:0.0} thrust-dist={dist:0.0}", 20);
+            SkillDiag.Log($"skill-momentum-{sid}", $"skill momentum start sid={sid} air={air} vh={vh:0.0} vy={velocity.y:0.0} glide-dist={dist:0.0}", 20);
         }
         catch (Exception e)
         {
+            on = false;
             SkillDiag.Error("momentum start", e);
         }
     }
 
-    /// <summary>新的受控位移开始时收掉还在的推力（推力是叠加的，不收会和突进叠在一起）。</summary>
+    /// <summary>新的受控位移开始时收掉还在的滑行（滑行是叠加的，不收会和突进叠在一起）。</summary>
     public static void Cancel(string why)
     {
-        if (!on) return;
-        try
-        {
-            var motor = CharacterMotionManager.HMMJS;
-            if (motor != null && motor.thrustSpeed > 0) motor.thrustStartTime = Now - 1000f;
-        }
-        catch { }
-
-        Finish($"cancel:{why}");
+        if (on) Finish($"cancel:{why}");
     }
 
     static void Finish(string why)
     {
         var tr = CharacterMotionManager.HeroTran;
         var flew = tr != null ? new Vector3(tr.position.x - startPos.x, 0, tr.position.z - startPos.z).magnitude : 0;
-        SkillDiag.Log($"skill-momentum-end-{sid}", $"skill momentum end sid={sid} why={why} flew={flew:0.0} land={(tr != null ? tr.position.ToString() : "-")} time={Now - t0:0.00} braked={braked}", 20);
+        SkillDiag.Log($"skill-momentum-end-{sid}", $"skill momentum end sid={sid} why={why} flew={flew:0.0} at={(tr != null ? tr.position.ToString() : "-")} time={Now - t0:0.00} braked={braked}", 20);
         on = false;
+    }
+
+    /// <summary>角色控制器这一帧的位移（SuperCharacterController.Move 的入参）加上滑行的这一帧。</summary>
+    public static void Apply(SuperCharacterController controller, ref Vector3 move)
+    {
+        if (!on || controller.Pointer != body) return;
+        try
+        {
+            var (u, _) = SkillMath.ThrustState(curveSpeed, curveDist, Now - curveStart);
+            move += dir * (u * Time.deltaTime);
+        }
+        catch (Exception e)
+        {
+            on = false;
+            SkillDiag.Error("momentum move", e);
+        }
     }
 
     public static void Tick()
@@ -323,26 +348,20 @@ static class Momentum
         if (!on) return;
         try
         {
-            var motor = CharacterMotionManager.HMMJS;
             var tr = CharacterMotionManager.HeroTran;
-            var t = Now - t0;
-            if (motor == null || tr == null) { on = false; return; }
-            if (motor.IsGrounded() && t > 0.1f) { Finish("land"); return; }
-            if (t > 4f) { Finish("timeout"); return; }
-
-            // 推力还在：算剩余滑行距离，前面挡住就改成在可走距离内减速到 0
-            var s = motor.thrustSpeed;
-            var d = motor.thrustDis;
-            if (s <= 0.01f || d <= 0.01f || dir == Vector3.zero) return;
-            var (u, rest) = SkillMath.ThrustState(s, d, Now - motor.thrustStartTime);
+            if (tr == null) { on = false; return; }
+            var (u, rest) = SkillMath.ThrustState(curveSpeed, curveDist, Now - curveStart);
+            if (u <= 0) { Finish("done"); return; }
             if (u <= 0.05f) return;
+
+            // 还在滑：前面挡住就换成在可走距离内减速到 0 的曲线
             var safe = PathSafety.Clamp(tr.position, dir, rest + 0.3f, out var by);
             if (safe < rest - 0.05f)
             {
                 var stop = Math.Max(0.05f, safe);
-                motor.thrustStartTime = Now;
-                motor.thrustSpeed = u;
-                motor.thrustDis = stop;
+                curveStart = Now;
+                curveSpeed = u;
+                curveDist = stop;
                 if (!braked) SkillDiag.Log($"skill-momentum-brake-{sid}", $"skill momentum brake sid={sid} by={by} rest={rest:0.0} stop-in={stop:0.0} speed={u:0.0}", 10);
                 braked = true;
             }
@@ -353,6 +372,13 @@ static class Momentum
             SkillDiag.Error("momentum tick", e);
         }
     }
+}
+
+/// <summary>滑行的位移加在角色控制器的位移入口上（见 Momentum）。没有滑行时只是一次判断。</summary>
+[HarmonyLib.HarmonyPatch(typeof(SuperCharacterController), nameof(SuperCharacterController.Move), new[] { typeof(Vector3) })]
+static class MomentumMovePatch
+{
+    static void Prefix(SuperCharacterController __instance, ref Vector3 __0) => Momentum.Apply(__instance, ref __0);
 }
 
 /// <summary>
