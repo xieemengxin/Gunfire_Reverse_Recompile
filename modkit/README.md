@@ -1,7 +1,6 @@
 # GFMod
 
 《枪火重生》的运行时 mod 框架（第一阶段：加载器、打包工具、武器注册）。
-设计见 `docs/superpowers/specs/2026-11-27-gfmod-stage1-loader-design.md`，实测结论见 `docs/gfmod_probe_results.md`。
 
 | 目录 | 内容 |
 |---|---|
@@ -9,7 +8,6 @@
 | `runtime/` | 游戏解释器里运行的 Python 包 `gfmod`：模块查找器、注册表、写表、每局钩子、联机握手 |
 | `sdk/` | 打包工具 `gfmod new / build / install / export` |
 | `examples/` | 示例 mod（`example_patch` 改原版武器、`example_stage` 怪物与关卡、`example_brawler` 从零的英雄与 `@skill`、`example_ricochet` 从零的武器技能与武器、`example_ember` 被动与状态、`example_brute` 全新种类的怪物与怪物 AI、`example_boons` 自定义界面（三选一强化）） |
-| `probe/` | 一次性探针插件（确认游戏侧事实用） |
 | `dev/` | 远程部署/启动脚本 `win.sh`、demo 打包、BepInEx 补丁 |
 | `docs/` | 武器表清单、demo 测试说明 |
 | `skills/` | 给编码代理的 agent skills（每个领域一个：规范要点、参考文件、配套脚本）；仓库根 `AGENTS.md` 是入口，`gfmod skills install <项目>` 装进别的项目 |

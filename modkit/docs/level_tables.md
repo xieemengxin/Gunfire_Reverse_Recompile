@@ -62,7 +62,7 @@
 
 ## 客户端
 
-- **注入的是哪个解释器**：加载器经 `EngineLogicLink.CallPyFunc` 把引导代码送进逻辑层解释器（`docs/gfmod_probe_results.md` 第 1 项），这个解释器里
+- **注入的是哪个解释器**：加载器经 `EngineLogicLink.CallPyFunc` 把引导代码送进逻辑层解释器（零售版实测可用，22 KB 到 1.4 MB 的 base64 都被执行），这个解释器里
   `C_logic` 可导入，`lib_flag.g_IsLogicLayer = 1`（`clinterface/cllib/lib_flag.py:34-38`）。`load.Init()` 里 `LoadAllConfig()` 只在**非**逻辑层执行（`load.py:160`），
   所以逻辑层是按需懒加载，没有"客户端侧 Python 也要注册"的问题。
 - 客户端（Unity）认识关 id 的表：`levelconfigdata`（名字、`LevelID`、`Info` 说明，只用于显示）、`levelchoosedata_3001`（GM / 选关界面）、`leveladditiondata_3001`、
