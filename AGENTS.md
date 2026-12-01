@@ -16,7 +16,7 @@
 
 ## 平台开发与调研准则（改 `modkit/` 的平台代码、做调研时必读）
 
-细则与实际踩过的坑见 [`modkit/skills/gfmod-platform-dev/reference/engineering.md`](modkit/skills/gfmod-platform-dev/reference/engineering.md)；接手时先读 [`modkit/docs/handoff.md`](modkit/docs/handoff.md)。
+细则与实际踩过的坑见 [`modkit/skills/gfmod-platform-dev/reference/engineering.md`](modkit/skills/gfmod-platform-dev/reference/engineering.md)。
 
 1. **不过度防御**。
    - 不吞异常，不层层判空，也不塞缺省值糊过去。

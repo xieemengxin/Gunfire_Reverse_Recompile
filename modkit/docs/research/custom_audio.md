@@ -406,7 +406,7 @@ src.clip = clip; src.outputAudioMixerGroup = sfx; src.spatialBlend = 0f; src.Pla
 
 ## 12. 实现进度（2026-12-01）
 
-- 第 1 阶段已实现（加载器 0.8.0），**只离线通过、未实机**；写法、上限、日志见 `docs/skill_from_scratch.md`「mod 自带的声音」，实机步骤见 `docs/handoff.md`。
+- 第 1 阶段已实现（加载器 0.8.0），**只离线通过、未实机**；写法、上限、日志见 `docs/skill_from_scratch.md`「mod 自带的声音」。
 - 与第 8 节草案的偏离：产物里的新键叫 `wav`（不是 `clip`：`weapon_anim` 已有 `clip` 参数，`skills[].show.*[].clip` 早已在功能表里，按路径登记的功能表分不出两者，旧加载器拦不住）；
   `space` 缺省把 `at="muzzle"` 与 `at="self"` 同样看作"在自己身上"（`for` 解析为 `self` 时 2D）；WAV 另外接受 8 / 32 位整数 PCM；资源包形式（`mod:<包>.bundle#…`）构建期报"暂不支持"。
 - 第 0 阶段的探针落成了加载器里的开发期开关（标记文件 `BepInEx/gfmod/sound_probe`，`loader/ModAudioProbe.cs`），没有另做 C# 插件 mod。

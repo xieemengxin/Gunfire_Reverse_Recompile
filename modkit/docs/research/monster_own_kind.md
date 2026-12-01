@@ -2,7 +2,7 @@
 
 日期 2026-12-01。只读调研：没改代码、没进游戏、没用测试机。
 
-> **状态（2026-12-01）**：第 1、2 阶段已实现（加载器 0.10.0，只离线通过、未实机，见 `handoff.md`「怪物自己的种类号」）。与本文草案的出入：
+> **状态（2026-12-01）**：第 1、2 阶段已实现（加载器 0.10.0，只离线通过、未实机）。与本文草案的出入：
 > 种类规则按用户决定改为**平台按档位自动登记**（作者只写 `tier=`，`elite=` 是兼容写法），不提供 `Kind` / `rules_from` / `relic_exclude`；破绽缺省**不登记**，作者写 `flaw={...}`
 > （参数全部开放，写了必须写 `tier`，必填 `size / unbalance_prob`，精英 / Boss 另要 `unbalance_kill_line`）；`client.json` 是 `data_sid / tier / flaw{max_kill_line, execute_immune}`。
 > 实现中核对的出入：`FLAW_UNBALANCE_PROB` 的公式是 6 种写法（4.2 写的 5 种）；`g_MonsterAttrClassify` 的 Boss 档另有 2 个不在模板名单里的 c<号> 文件为 0（名单内 20 / 20 为 1，不影响缺省）。
