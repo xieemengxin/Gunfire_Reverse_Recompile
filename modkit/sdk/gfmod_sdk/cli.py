@@ -99,18 +99,6 @@ def cmd_csharp_check(args):
     return csharp.stripped_check(args.dlls)
 
 
-def cmd_build_model(args):
-    from . import modelbuild
-    try:
-        result = modelbuild.build_model(args.model_dir, args.out, name=args.name, career=args.career,
-                                        hero_sid=args.hero_sid, blender=args.blender, prepare_only=args.prepare_only)
-    except BuildError as e:
-        return _fail("错误: %s" % e)
-    print("模型%s：%s（视图 %s；构建日志 %s）" % ("准备完毕" if result["prepared"] else "构建完毕", result["output"],
-                                                ", ".join(result["views"]), result["work"]))
-    return 0
-
-
 def cmd_build(args):
     src = args.src_dir
     out = args.out or os.path.join(src, "build")
@@ -186,7 +174,7 @@ def preview_materials(mod_out, client, dest, vanilla="res/characters/hero/101/10
     for kind in ("weapons", "monsters"):
         for w in client.get(kind, []):
             b = (w.get("model") or {}).get("bundle")
-            for tpl, name in sorted(((b or {}).get("prefabs") or {}).items()):
+            for tpl, name in sorted(((b or {}).get("prefabs") or (b or {}).get("roles") or {}).items()):     # roles：从零的怪物模型（角色 -> 包里的名字）
                 jobs.append(("%s_%s_%s" % (kind[:-1], w["sid"], tpl), b, name, None, kind[:-1]))
     out = []
     for tag, b, prefab, van, owner in jobs:
@@ -407,15 +395,6 @@ def make_parser():
     b.add_argument("--preview-materials", action="store_true",
                    help="构建后按游戏角色 shader 的公式离线渲染资源包模型（大厅 / 局内两种光照，英雄与原版 101 并排），图在 <产物>/preview/<mod id>/")
     b.set_defaults(fn=cmd_build)
-    hm = sub.add_parser("build-model", help="把英雄模型源文件按 skeleton 映射转换并打包（先支持 rebind）")
-    hm.add_argument("model_dir", help="包含 model.json 与模型源文件的目录")
-    hm.add_argument("-o", "--out", required=True, help="输出模型目录（必须为空，不覆写输入素材）")
-    hm.add_argument("--name", help="产物前缀，缺省模型目录名")
-    hm.add_argument("--career", type=int, help="自己的英雄 Career，或使用 fpp.build 中的 career")
-    hm.add_argument("--hero-sid", type=int, default=0, help="自己的英雄 SID，供展示模型控制器使用")
-    hm.add_argument("--blender", help="Blender 可执行文件")
-    hm.add_argument("--prepare-only", action="store_true", help="仅输出转换后的 FBX / 身体规格与报告，不运行 Unity，不产出可发布 model.json")
-    hm.set_defaults(fn=cmd_build_model)
     bm = sub.add_parser("build-map", help="只生成地图的逻辑层数据（调地图描述用）")
     bm.add_argument("map_dir", help="地图目录（里面有 map.json）")
     bm.add_argument("id", type=int, help="地图号")

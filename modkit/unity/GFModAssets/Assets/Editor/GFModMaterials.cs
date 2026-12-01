@@ -208,7 +208,10 @@ public static class GFModMaterials
             }
             if (packed && PackedSlots.Contains(slot))
             {
-                if (slot == "_EmissionMap" || slot == "_MetallicGlossMap" || slot == "_SpecGlossMap")
+                // pbr.convert 会把同一张打包贴图同时写入主槽和镜像槽；这种情况不是未转换。
+                string primary;
+                bool mirror = slot == "_MetallicGlossMap" && textures.TryGetValue("_OcclusionMap", out primary) && primary == kv.Value;
+                if (!mirror && (slot == "_EmissionMap" || slot == "_MetallicGlossMap" || slot == "_SpecGlossMap"))
                     log("WARN material " + name + ": " + shader.name + " does not sample " + slot + " (only the packed _OcclusionMap: R metal, G occlusion, B emission mask, A smoothness); " +
                         "convert with python3 -m gfassets.pbr convert <desc>");
                 continue;

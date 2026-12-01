@@ -6,7 +6,7 @@
     "client：client.json 的已知结构。keys = 规范化路径（数组项记 []，maps 里的对象的子键记 *）；maps = 键是名字的对象（值为 null 表示键随意，列表表示已知键）；values = 枚举字段的已知取值；opaque = 不细分的子树。",
     "规则：新增 GFMod.Api 接口、client.json 字段 / 取值、mod.json 键、逻辑层接口 => 递增 loader_version（新增接口同时递增 api_version 并在 api 里登记），在 features 里登记 since = 新版本，再更新 sdk/tests/test_loader_features.py 的快照。"
   ],
-  "loader_version": "0.5.0",
+  "loader_version": "0.11.0",
   "api_version": "1.2",
   "structure": 1,
   "floor": "0.2.0",
@@ -419,9 +419,75 @@
     },
     {
       "where": "client",
-      "path": "heroes[].model.bundles[].hand_rig",
-      "since": "0.5.0",
-      "what": "第一人称保留作者骨架，运行时姿态重定向与两段 IK"
+      "path": "heroes[].default_mode",
+      "since": "0.6.0",
+      "what": "英雄缺省形态（常驻形态）@hero(default_mode=)；没有 enter 的形态（client.json 的 modes[] 不带 enter）只能这样用"
+    },
+    {
+      "where": "client",
+      "path": "monsters[].model.body",
+      "since": "0.7.0",
+      "what": "怪物模型自己的体型 model.json 的 body（逻辑层 g_ModelDefine 与客户端 modeldata 的半径 / 高 / 跳跃时间 / 头顶高度同一份）"
+    },
+    {
+      "where": "client",
+      "path": "monsters[].model.client",
+      "since": "0.7.0",
+      "what": "怪物模型自己的 modeldata 行 model.json 的 client（死亡方式 / 延时 / 命中材质 / 消散特效挂点 / 斩杀失衡布娃娃置空）"
+    },
+    {
+      "where": "client",
+      "path": "skills[].show.*[].layer",
+      "since": "0.7.0",
+      "what": "monster_anim 的 state 播在指定的 Animator 层 layer（技能级时间线；0.6.0 的加载器只播第 0 层）"
+    },
+    {
+      "where": "client",
+      "path": "skills[].nodes[].show.*[].layer",
+      "since": "0.7.0",
+      "what": "monster_anim 的 state 播在指定的 Animator 层 layer（节点时间线）"
+    },
+    {
+      "where": "client",
+      "path": "skills[].show.*[].loop",
+      "since": "0.11.0",
+      "what": "英雄按住期间持续播放自带声音，按本次按住回收"
+    },
+    {
+      "where": "client",
+      "path": "skills[].show.*[].wav",
+      "since": "0.8.0",
+      "what": "sound 步骤的 mod 自带声音 path=\"mod:<相对路径>.wav\"（技能级时间线；产物里是 wav / bus / space / volume / pitch，加载器 ModAudio 用 Unity 音频播、接游戏 MasterBUS 混音器的分组）"
+    },
+    {
+      "where": "client",
+      "path": "skills[].nodes[].show.*[].wav",
+      "since": "0.8.0",
+      "what": "sound 步骤的 mod 自带声音 path=\"mod:<相对路径>.wav\"（节点时间线；产物里是 wav / bus / space / volume / pitch，加载器 ModAudio 用 Unity 音频播、接游戏 MasterBUS 混音器的分组）"
+    },
+    {
+      "where": "client",
+      "path": "monsters[].model.bundle.roles",
+      "since": "0.9.0",
+      "what": "从零的怪物模型（model.json 不写 motion）：预制体按角色 body / gallery / dead / slay / unbalance 从 mod 资源包交出（mod 自己模型号的路径，不载入原版模板），modeldata 行由声明生成（不克隆原版行），逻辑层 g_ModelDefine 由 body 生成"
+    },
+    {
+      "where": "client",
+      "path": "monsters[].data_sid",
+      "since": "0.10.0",
+      "what": "怪物自己的种类号（DataSID = sid）：逻辑层种类模板登记在自己的号下、按档位自动登记种类规则；加载器把 monsterdata 行的 DataSID 写成 sid（不再沿用 base / 骨架的原版种类号）。语义变化：旧加载器的运行时会让 mod 怪物共用原版种类号"
+    },
+    {
+      "where": "client",
+      "path": "monsters[].tier",
+      "since": "0.10.0",
+      "what": "怪物档位 @monster(tier=\"normal\" / \"elite\" / \"boss\")：两种写法都能写，FightType 的档位位两层同值（0.9.0 的加载器只认 elite）"
+    },
+    {
+      "where": "client",
+      "path": "monsters[].flaw",
+      "since": "0.10.0",
+      "what": "怪物破绽 @monster(flaw={...})（处决者 218 的机制）：逻辑层 g_MonsterFlaw 行与范围 / 弱点 / 共享 / 免处决名单，客户端 monsterflawdata[种类号] 的 KillLineUpLimit / ImmuneKill"
     }
   ],
   "client": {
@@ -576,7 +642,14 @@
       "weapons[].model.bundle.materials": null,
       "weapons[].model.bundle.shaders": null,
       "monsters[].model.bundle.materials": null,
-      "monsters[].model.bundle.shaders": null
+      "monsters[].model.bundle.shaders": null,
+      "monsters[].model.bundle.roles": [
+        "body",
+        "gallery",
+        "dead",
+        "slay",
+        "unbalance"
+      ]
     },
     "keys": [
       "acts",
@@ -610,6 +683,7 @@
       "heroes[].base_attr.*",
       "heroes[].career",
       "heroes[].career_skills",
+      "heroes[].default_mode",
       "heroes[].defend",
       "heroes[].desc",
       "heroes[].desc.*",
@@ -787,6 +861,8 @@
       "monsters[].model.bundle.outline_width.*",
       "monsters[].model.bundle.prefabs",
       "monsters[].model.bundle.prefabs.*",
+      "monsters[].model.bundle.roles",
+      "monsters[].model.bundle.roles.*",
       "monsters[].model.bundle.shader",
       "monsters[].model.bundle.shaders",
       "monsters[].model.bundle.shaders.*",
@@ -1073,36 +1149,38 @@
       "modes[].crosshair.default.pips.lit",
       "modes[].crosshair.default.pips.dim",
       "modes[].crosshair.default.pips.recharge",
-      "heroes[].model.bundles[].hand_rig",
-      "heroes[].model.bundles[].hand_rig.prefab",
-      "heroes[].model.bundles[].hand_rig.profile",
-      "heroes[].model.bundles[].hand_rig.profile.arms",
-      "heroes[].model.bundles[].hand_rig.profile.arms[].axes",
-      "heroes[].model.bundles[].hand_rig.profile.arms[].bones",
-      "heroes[].model.bundles[].hand_rig.profile.arms[].lengths",
-      "heroes[].model.bundles[].hand_rig.profile.arms[].position",
-      "heroes[].model.bundles[].hand_rig.profile.arms[].rotation",
-      "heroes[].model.bundles[].hand_rig.profile.arms[].side",
-      "heroes[].model.bundles[].hand_rig.profile.arms[].templates",
-      "heroes[].model.bundles[].hand_rig.profile.drivers",
-      "heroes[].model.bundles[].hand_rig.profile.drivers[].bone",
-      "heroes[].model.bundles[].hand_rig.profile.drivers[].offset",
-      "heroes[].model.bundles[].hand_rig.profile.drivers[].template",
-      "heroes[].model.bundles[].hand_rig.profile.format",
-      "heroes[].model.bundles[].hand_rig.profile.hinge",
-      "heroes[].model.bundles[].hand_rig.profile.nodes",
-      "heroes[].model.bundles[].hand_rig.profile.nodes[].parent",
-      "heroes[].model.bundles[].hand_rig.profile.nodes[].path",
-      "heroes[].model.bundles[].hand_rig.profile.nodes[].position",
-      "heroes[].model.bundles[].hand_rig.profile.nodes[].rotation",
-      "heroes[].model.bundles[].hand_rig.profile.stretch",
-      "heroes[].model.bundles[].hand_rig.profile.templates",
-      "heroes[].model.bundles[].hand_rig.profile.drivers[].translate",
-      "heroes[].model.bundles[].hand_rig.profile.twists",
-      "heroes[].model.bundles[].hand_rig.profile.twists[].bone",
-      "heroes[].model.bundles[].hand_rig.profile.twists[].anchor",
-      "heroes[].model.bundles[].hand_rig.profile.twists[].offset",
-      "heroes[].model.bundles[].hand_rig.profile.arms[].fingers"
+      "monsters[].model.body",
+      "monsters[].model.body.physx",
+      "monsters[].model.body.navmesh",
+      "monsters[].model.body.jump",
+      "monsters[].model.body.thump",
+      "monsters[].model.body.dodge",
+      "monsters[].model.body.fixed_top_height",
+      "monsters[].model.client",
+      "monsters[].model.client.die_type",
+      "monsters[].model.client.delay_die",
+      "monsters[].model.client.delay_destroy",
+      "monsters[].model.client.model_metal",
+      "monsters[].model.client.disappear_effect_pos",
+      "monsters[].model.client.ragdoll",
+      "skills[].show.*[].layer",
+      "skills[].nodes[].show.*[].layer",
+      "skills[].show.*[].wav",
+      "skills[].show.*[].loop",
+      "skills[].show.*[].bus",
+      "skills[].show.*[].space",
+      "skills[].show.*[].volume",
+      "skills[].show.*[].pitch",
+      "skills[].nodes[].show.*[].wav",
+      "skills[].nodes[].show.*[].bus",
+      "skills[].nodes[].show.*[].space",
+      "skills[].nodes[].show.*[].volume",
+      "skills[].nodes[].show.*[].pitch",
+      "monsters[].data_sid",
+      "monsters[].tier",
+      "monsters[].flaw",
+      "monsters[].flaw.max_kill_line",
+      "monsters[].flaw.execute_immune"
     ],
     "values": [
       {
@@ -1218,6 +1296,39 @@
         "known": [
           "refuse",
           "replace"
+        ]
+      },
+      {
+        "paths": [
+          "skills[].show.*[].bus",
+          "skills[].nodes[].show.*[].bus"
+        ],
+        "known": [
+          "skill",
+          "weapon",
+          "monster",
+          "voice",
+          "ui"
+        ]
+      },
+      {
+        "paths": [
+          "skills[].show.*[].space",
+          "skills[].nodes[].show.*[].space"
+        ],
+        "known": [
+          "2d",
+          "3d"
+        ]
+      },
+      {
+        "paths": [
+          "monsters[].tier"
+        ],
+        "known": [
+          "normal",
+          "elite",
+          "boss"
         ]
       }
     ]

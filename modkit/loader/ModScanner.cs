@@ -57,7 +57,7 @@ public sealed class PatchRow
 /// <summary>武器 / 怪物自带的模型：动作模板 + 与模板不同的部分。</summary>
 public sealed class ModelSpec
 {
-    public int Motion;                                     // 动作、骨架、持握沿用哪个原版外形号（怪物：原版模型号）
+    public int Motion;                                     // 动作、骨架、持握沿用哪个原版外形号（怪物：原版模型号；0 = 从零的怪物模型，见 Scratch）
     public string Icon;                                    // mod 目录内的 PNG；null 表示沿用模板武器的图标（怪物没有）
     public Dictionary<string, Dictionary<string, ModelTexture>> Materials = new();   // 材质名 -> 贴图槽 -> 贴图
     public Dictionary<string, string> Meshes = new();     // 网格名（或 网格名@预制体名）-> mod 目录内的 .gfmesh
@@ -66,6 +66,12 @@ public sealed class ModelSpec
     public Dictionary<string, string> Animations = new(); // 模板里的动画片段名 -> 资源包里的片段名
     public Dictionary<string, string> Prefabs = new();    // 模板预制体名（如 1002、1002_TPP）-> 资源包里的预制体名
     public BundleMaterials BundleMaterials = BundleMaterials.Empty;   // 资源包预制体的材质：目标 shader 与声明（ModMaterials）
+    public MonsterBody Body;                               // 怪物：model.json 的 body（自己的体型）；null 表示照抄 motion（MonsterModelSpec）
+    public MonsterRowSpec Row;                             // 怪物：model.json 的 client（自己的 modeldata 行）；null 表示照抄 motion
+    public Dictionary<string, string> Roles = new();      // 从零的怪物模型：角色（body / gallery / dead / slay / unbalance）-> 资源包里的预制体名（client.json bundle.roles）
+
+    /// <summary>从零的怪物模型（client.json 的 motion 为 null）：不借任何原版模板，预制体按角色从资源包交出（MonsterAssets），modeldata 行由声明生成（MonsterScratch）。</summary>
+    public bool Scratch => Motion == 0;
 }
 
 public sealed class NodePose
@@ -99,12 +105,14 @@ public sealed class HeroRow
     public int StartWeapon;                                                       // herodata.StartGun（SDK 缺省填 1202）
     public List<(string Key, int Skill)> ExtraSkills = new();                     // 额外的主动技能：按键（Unity KeyCode 名）-> 技能 SID
     public List<string> Modes = new();                                            // 挂上的形态（@mode id）
+    public string DefaultMode;                                                    // 缺省形态（常驻形态，在 Modes 里）；null = 没有
     public SortedDictionary<string, KeyBind> Keys = new(StringComparer.Ordinal);  // 形态外的按键覆盖（可占用原版键；Skill 为 null 表示只吃掉）
 }
 
 /// <summary>
-///     新增怪物（客户端一侧）：按 SID 的 monsterdata 行。怪物沿用 base（或 skeleton）的 DataSID，所以按 DataSID 的表不需要补行。
-///     骨架写法（@monster(skeleton=原版怪物号)）：克隆骨架怪物的行（不是 base 的），再按 skills / move_speed / elite 改；Prop 深拷贝，原版行不受影响。
+///     新增怪物（客户端一侧）：按 SID 的 monsterdata 行，DataSID 写成怪物自己的 sid（种类号 = sid，加载器 0.10.0；不沿用 base / 骨架的原版种类号，MonsterKind）；
+///     声明了破绽时另补 monsterflawdata[sid]。骨架写法（@monster(skeleton=原版怪物号)）：克隆骨架怪物的行（不是 base 的），再按 skills / move_speed / tier 改；
+///     Prop 深拷贝，原版行不受影响。
 /// </summary>
 public sealed class MonsterRow
 {
@@ -116,7 +124,9 @@ public sealed class MonsterRow
     public int? Skeleton;                  // 骨架：克隆哪个原版怪物的 monsterdata 行；null 表示克隆 base 的
     public List<int> Skills;               // monsterdata.SkillLst；null 表示沿用克隆来的
     public int? MoveSpeed;                 // Prop[*].MoveSpeed（与逻辑层 BaseAttr.MoveSpeed 同一单位：原版 255 只怪两边逐个相等）；null 不改
-    public bool? Elite;                    // FightType 的档位：true 精英 / false 普通（MonsterFlags）；null 不改
+    public string Tier;                    // FightType 的档位：normal / elite / boss（MonsterFlags.ApplyTier）；null 不改（0.10.0 以前的产物读 elite，MonsterKind.ReadTier）
+    public int? DataSid;                   // client.json 的 data_sid（0.10.0 起，必须等于 Sid）；旧产物没有。monsterdata 行的 DataSID 一律写 Sid（运行时种类号就是 sid）
+    public MonsterFlawRow Flaw;            // 声明了破绽：monsterflawdata[Sid] 与本行的 KillLineUpLimit / ImmuneKill；null 不登记（本行两项写 0）
     public double? Scale;                  // 体型缩放：monsterdata 行没有这一项，客户端只记下（日志），不改表
 
     /// <summary>克隆哪一行：skeleton 优先，否则 base；都没有为 0。</summary>
@@ -228,7 +238,7 @@ public sealed class ResourceRow
 public sealed class ModeRow
 {
     public string Id;
-    public int Enter;
+    public int? Enter;                           // 进入 / 退出的切换技能；null = 没有（只能作英雄的缺省形态 HeroRow.DefaultMode）
     public string ExitKey;
     public SortedDictionary<string, KeyBind> Keys = new(StringComparer.Ordinal);
     public List<string> Forbid = new();
@@ -499,7 +509,8 @@ public static class ModScanner
                 var row = new ModeRow
                 {
                     Id = Str(m, "id"),
-                    Enter = ReqInt(m, "enter", path),
+                    // 可以没有（只作缺省形态的形态）；写了就必须是整数
+                    Enter = m.TryGetProperty("enter", out var en) && en.ValueKind != JsonValueKind.Null ? Int(en, $"{path}.enter") : null,
                     ExitKey = Str(m, "exit_key"),
                     Forbid = StrList(m, "forbid", path)
                 };
@@ -537,6 +548,7 @@ public static class ModScanner
                 foreach (var (e, epath) in Items(h, "extra_skills", path))
                     row.ExtraSkills.Add((Str(e, "key"), ReqInt(e, "skill", epath)));      // key 为 null：取那个 @skill 自己的 key（Validate 里补）
                 row.Modes = StrList(h, "modes", path);
+                row.DefaultMode = Str(h, "default_mode");
                 ReadKeyBinds(h, "keys", row.Keys);
                 ReadScratchHero(h, row, mod.Dir, path);
                 mod.Heroes.Add(row);
@@ -550,10 +562,12 @@ public static class ModScanner
                     Base = OptInt(m, "base") ?? 0,
                     Name = StrMap(m, "name"),
                     Shape = OptInt(m, "shape") ?? 0,
-                    Model = m.TryGetProperty("model", out var mm) && mm.ValueKind == JsonValueKind.Object ? ReadModel(mm, path + ".model") : null,
+                    Model = m.TryGetProperty("model", out var mm) && mm.ValueKind == JsonValueKind.Object ? ReadModel(mm, path + ".model", monster: true) : null,
                     Skeleton = OptInt(m, "skeleton"),
                     MoveSpeed = OptInt(m, "move_speed"),
-                    Elite = m.TryGetProperty("elite", out var el) && el.ValueKind is JsonValueKind.True or JsonValueKind.False ? el.ValueKind == JsonValueKind.True : null,
+                    Tier = MonsterKind.ReadTier(m, path),
+                    DataSid = OptInt(m, "data_sid"),
+                    Flaw = MonsterKind.ReadFlaw(m, path),
                     Scale = m.TryGetProperty("scale", out var sc) && sc.ValueKind == JsonValueKind.Number ? sc.GetDouble() : null
                 };
                 if (m.TryGetProperty("skills", out var ms) && ms.ValueKind == JsonValueKind.Array)
@@ -561,6 +575,14 @@ public static class ModScanner
                     row.Skills = new List<int>();
                     foreach (var x in ms.EnumerateArray())
                         if (x.ValueKind == JsonValueKind.Number && x.TryGetInt32(out var xs)) row.Skills.Add(xs);
+                }
+
+                if (row.Model != null)
+                {
+                    var me = m.GetProperty("model");
+                    row.Model.Body = MonsterModelSpec.ReadBody(me, path + ".model");
+                    row.Model.Row = MonsterModelSpec.ReadRow(me, path + ".model");
+                    MonsterModelSpec.Check(row.Model, path + ".model");      // 从零的模型：必填 / 不适用的项（写了 motion 的照旧）
                 }
 
                 mod.Monsters.Add(row);
@@ -837,9 +859,12 @@ public static class ModScanner
         }
     }
 
-    static ModelSpec ReadModel(JsonElement m, string path)
+    /// <summary>武器 / 怪物的 model 项。monster：motion 可以是 null（从零的怪物模型，Motion = 0；其余由 MonsterModelSpec.Check 核对）。</summary>
+    static ModelSpec ReadModel(JsonElement m, string path, bool monster = false)
     {
-        var model = new ModelSpec { Motion = ReqInt(m, "motion", path), Icon = Str(m, "icon") };
+        var scratch = monster && (!m.TryGetProperty("motion", out var mo) || mo.ValueKind == JsonValueKind.Null);
+        var model = new ModelSpec { Motion = scratch ? 0 : ReqInt(m, "motion", path), Icon = Str(m, "icon") };
+        if (!scratch && model.Motion <= 0) throw new InvalidDataException($"client.json {path}.motion 必须是原版模型号（从零的怪物模型写 null），实际为 {model.Motion}");
         if (m.TryGetProperty("materials", out var mats) && mats.ValueKind == JsonValueKind.Object)
             foreach (var mat in mats.EnumerateObject())
             {
@@ -869,6 +894,7 @@ public static class ModScanner
             model.Bundle = Str(bundle, "file");
             if (bundle.TryGetProperty("animations", out var an) && an.ValueKind == JsonValueKind.Object) model.Animations = StrMap(bundle, "animations");
             if (bundle.TryGetProperty("prefabs", out var pf) && pf.ValueKind == JsonValueKind.Object) model.Prefabs = StrMap(bundle, "prefabs");
+            if (bundle.TryGetProperty("roles", out var rl) && rl.ValueKind == JsonValueKind.Object) model.Roles = StrMap(bundle, "roles");
             model.BundleMaterials = BundleMaterials.Read(bundle);
         }
 
@@ -1007,14 +1033,19 @@ public static class ModScanner
         foreach (var r in row.Cost.Keys)
             if (!resRows.ContainsKey(r)) return $"主动技能 {row.Sid} 的 cost 用到的资源 '{r}' 没有声明";
 
+        foreach (var mod in mods)
+        foreach (var row in mod.ModeRows)
+            if (ModeLogic.Orphan(row, mods.SelectMany(x => x.Heroes)))
+                return $"mod '{mod.Id}' 的形态 {row.Id}: 没有 enter（切换技能），必须是某个英雄的 default_mode";
+
         var heroOwner = new Dictionary<int, string>();
         var scratchCareer = new Dictionary<int, int>();
         var scratchShape = new Dictionary<int, int>();
         foreach (var mod in mods)
         foreach (var row in mod.Heroes)
         {
-            foreach (var m in row.Modes)
-                if (!modeRows.ContainsKey(m)) return $"mod '{mod.Id}' 英雄 {row.Sid} 的形态 '{m}' 没有声明";
+            var badModes = ModeLogic.CheckHero(row, modeRows);
+            if (badModes != null) return $"mod '{mod.Id}' 英雄 {row.Sid} 的{badModes}";
             foreach (var kv in row.Keys)
             {
                 if (!ModeLogic.BindKeyOk(kv.Key)) return $"mod '{mod.Id}' 英雄 {row.Sid} 的键 '{kv.Key}' 不可用";
@@ -1075,6 +1106,7 @@ public static class ModScanner
                 return $"怪物 SID {row.Sid} 冲突: '{owner}' 与 '{mod.Id}'";
             monsterOwner[row.Sid] = mod.Id;
             if (row.Source <= 0) return $"mod '{mod.Id}' 怪物 {row.Sid} 既没有 base 也没有 skeleton（不知道克隆哪一行）";
+            if (MonsterKind.Check(row) is string kindBad) return $"mod '{mod.Id}' 怪物 {row.Sid} {kindBad}";
             if (row.MoveSpeed is int mv && mv <= 0) return $"mod '{mod.Id}' 怪物 {row.Sid} 的 move_speed 必须大于 0";
             if (row.Scale is double scl && (scl <= 0 || double.IsNaN(scl))) return $"mod '{mod.Id}' 怪物 {row.Sid} 的 scale 必须大于 0";
             if (row.Skills != null)

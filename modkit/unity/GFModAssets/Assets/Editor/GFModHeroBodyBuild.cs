@@ -31,7 +31,7 @@ public static class GFModHeroBodyBuild
     [Serializable] class FloatSpec { public string name; public float value; }
     // texture = _MainTex（旧字段）；textures 是其余贴图槽（_EmissionMap 等，规则见 GFModMaterials）；shader 缺省游戏角色 shader 的替身
     [Serializable] class MatSpec { public string name; public string texture; public string shader; public SlotSpec[] textures; public ColorSpec[] colors; public FloatSpec[] floats; public string[] keywords; }
-    [Serializable] class BodySpec { public int format; public string name; public string variant; public float pelvis_height; public float height; public string centerBone; public int heroSid; public BoneSpec[] bones; public MeshSpec mesh; public MatSpec[] materials; public string[] shader_sources; }
+    [Serializable] class BodySpec { public int format; public string name; public string variant; public float pelvis_height; public int heroSid; public BoneSpec[] bones; public MeshSpec mesh; public MatSpec[] materials; public string[] shader_sources; }
     [Serializable] class LayoutEntry { public string role; public string template; public int layer; public string tag; public float[] pos; public float[] rot; public bool hasAnimatorChild; public float[] childPos; public float[] childRot; }
     [Serializable] class LayoutSpec { public LayoutEntry[] layout; }
     [Serializable] class ClipEntry { public string role; public string key; public string name; public string file; public float length; public bool loop; }
@@ -107,13 +107,6 @@ public static class GFModHeroBodyBuild
             addrs.Add(addr);
         }
         AssetDatabase.SaveAssets();
-        var contract = Path.Combine(specDir, "skeleton_contract.json");
-        if (File.Exists(contract))
-        {
-            var dst = CopyIn(specDir, "skeleton_contract.json");
-            AssetDatabase.ImportAsset(dst, ImportAssetOptions.ForceSynchronousImport);
-            prefabPaths.Add(dst); addrs.Add("gfmod_skeleton_contract");
-        }
         BuildBundle(prefabPaths, addrs, outDir, bundleFile);
         WriteReport(Path.Combine(outDir, bundleFile + ".json"), bundleFile, body, addrs, clips);
     }
@@ -284,7 +277,7 @@ public static class GFModHeroBodyBuild
             // OC3rdPlayer / OC3rdMove 按名找这些节点；数值同原版队友预制体（NOTES §2.1）
             Child(root.transform, "LookWarPivot", new Vector3(0, 1.79f, 0));
             Child(root.transform, "LookRoot", new Vector3(0, 2.5f, -5.75f));
-            Child(root.transform, "TeamIcon", new Vector3(0, body.height > 0 ? body.height + 0.15f : 2f, 0));
+            Child(root.transform, "TeamIcon", new Vector3(0, 2f, 0));
         }
         var map = BuildSkeleton(animNode, body);
         var smrGo = new GameObject(body.mesh.name);      // 身体 SMR 排在 All_Root 后面
@@ -299,16 +292,6 @@ public static class GFModHeroBodyBuild
         smr.updateWhenOffscreen = false;
         smr.receiveShadows = false;
         smr.localBounds = new Bounds(Vector3.zero, new Vector3(2.6f, 2.6f, 2.6f));
-        if (body.height > 0)
-        {
-            // 自带 renderer 的包围盒可以在构建期写；不要依赖游戏里已被裁剪的 setter。
-            var space = smr.rootBone.worldToLocalMatrix * animNode.localToWorldMatrix;
-            var vertices = mesh.vertices;
-            var bounds = new Bounds(space.MultiplyPoint3x4(vertices[0]), Vector3.zero);
-            foreach (var v in vertices) bounds.Encapsulate(space.MultiplyPoint3x4(v));
-            bounds.Expand(body.height);
-            smr.localBounds = bounds;
-        }
 
         var anim = animNode.gameObject.AddComponent<Animator>();
         Dictionary<string, AnimationClip> clips;
@@ -326,7 +309,7 @@ public static class GFModHeroBodyBuild
         {
             var ac = root.AddComponent<AnimCtrl>();
             ac.WeightOffset = 0.05f;
-            ac.Center = map[string.IsNullOrEmpty(body.centerBone) ? "Bip001 Spine1" : body.centerBone];
+            ac.Center = map["Bip001 Spine1"];
             ac.GroundQuadrupedList = new List<GameObject>();
             AddMaterialCtrl(root, smrGo);
             var rb = root.AddComponent<Rigidbody>();
@@ -338,14 +321,12 @@ public static class GFModHeroBodyBuild
             rb.constraints = (RigidbodyConstraints)122;   // 冻结 X/Z 位置与全部旋转（原版值）
             var cc = root.AddComponent<CapsuleCollider>();
             cc.radius = 0.5f; cc.height = 1.6f; cc.center = new Vector3(0, 0.83f, 0); cc.direction = 1;
-            if (body.height > 0) { cc.radius = Mathf.Min(0.5f, body.height * 0.25f); cc.height = body.height; cc.center = new Vector3(0, body.height * 0.5f, 0); }
         }
         else if (role == "body")
         {
             AddMaterialCtrl(root, smrGo);
             var cc = root.AddComponent<CapsuleCollider>();
             cc.radius = 0.5f; cc.height = 2f; cc.center = new Vector3(0, 1f, 0); cc.direction = 1;
-            if (body.height > 0) { cc.radius = Mathf.Min(0.5f, body.height * 0.25f); cc.height = body.height; cc.center = new Vector3(0, body.height * 0.5f, 0); }
             // 赛季待机动作：SetActionParam(英雄号) 选中 actionSID 相同的一项，按 trigger/action/type 驱动 Animator。
             // 我们的 controller 默认状态就是待机，这些参数只声明、不连转换。
             var rs = root.AddComponent<AniHeroRandomStateCtrl>();

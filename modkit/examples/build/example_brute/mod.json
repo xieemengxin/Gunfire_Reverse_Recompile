@@ -16,5 +16,6 @@
     "brute",
     "stage"
   ],
+  "min_loader": "0.10.0",
   "gfmod": 1
 }

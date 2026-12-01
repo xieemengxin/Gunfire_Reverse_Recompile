@@ -4,6 +4,7 @@
   "monsters": [
     {
       "sid": 40011,
+      "data_sid": 40011,
       "base": 21013,
       "name": {
         "SimpleCN": "试作兵",
@@ -70,8 +71,12 @@
       "skeleton": null,
       "skills": [],
       "move_speed": null,
-      "elite": null,
-      "scale": null
+      "tier": "normal",
+      "scale": null,
+      "flaw": {
+        "max_kill_line": 10000,
+        "execute_immune": false
+      }
     }
   ],
   "acts": [],

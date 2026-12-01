@@ -300,6 +300,10 @@ COPIES = [
     ("offsets.hero_shape", ("py", "runtime/gfmod/_hero.py", "SHAPE_OFFSET")),
     ("offsets.monster_model", ("cs", SCANNER, "MonsterModelOffset")),
     ("offsets.monster_model", ("py", "runtime/gfmod/_monster.py", "MODEL_OFFSET")),
+    # 怪物 model.json 的 body：运行时把它们换成 g_ModelDefine 的键（_monster.BODY_DEFINE）
+    ("monster_model.body_keys", lambda: [k for k, _ in py_const("runtime/gfmod/_monster.py", "BODY_DEFINE")]),
+    # 从零的模型：运行时要求 BODY_DEFINE 的键都在（_monster.scratch_body_missing），与 SDK / 加载器的必填同一组
+    ("monster_model.scratch_body_required", lambda: [k for k, _ in py_const("runtime/gfmod/_monster.py", "BODY_DEFINE")]),
     # 状态
     ("effects.state_kinds", lambda: list(py_const("runtime/gfmod/_state.py", "KINDS"))),
     ("effects.state_stacks", lambda: list(py_const("runtime/gfmod/_state.py", "STACKS"))),
@@ -397,7 +401,16 @@ def test_every_spec_item_has_a_copy_or_none():
     covered = {p for p, _ in COPIES} | {"client.scene_mask", "hero.roles", "lang.codes", "lang.regional", "lang.neutral", "lang.tail", "lang.common"}
     no_copy = {"skill.default_forbid_rule", "skill.default_check_forbid", "skill.weapon_check_forbid", "skill.step_for", "skill.kind_first_node",
                "keys.fallbacks", "mode.show_events", "monster_skill.forbid_rule", "monster_skill.check_forbid", "ranges.monster_skill",
-               "ranges.triggered_skill", "effects.max_levels", "effects.event_names", "hero.required_roles", "hero.dash_skill", "map.bounds_keys"}
+               "ranges.triggered_skill", "effects.max_levels", "effects.event_names", "hero.required_roles", "hero.dash_skill", "map.bounds_keys",
+               # 怪物 model.json 的 client 与值域：加载器扫描直接用 Spec.MonsterModel.*（MonsterModelSpec.cs）
+               "monster_model.client_keys", "monster_model.limits", "monster_model.die_types", "monster_model.metals", "monster_model.node_name_max",
+               # 从零的怪物模型：加载器直接用 Spec.MonsterModel.*（MonsterModelSpec.Check / ScratchPath / RoleOf）；功能表 maps 里的角色名由 test_monster_model 核对
+               "monster_model.scratch_root", "monster_model.roles", "monster_model.role_fields", "monster_model.scratch_required_roles",
+               "monster_model.dead_die_types", "monster_model.scratch_client_required", "monster_model.scratch_client_forbidden"}
+    # mod 自带的声音：SDK（skillspec / wav.py）直接用 S.SOUND_* / WAV_*，加载器直接写 Spec.Sound.*（WavDecode / SoundRoute / ModAudio），没有手抄的副本
+    no_copy |= {"sound." + k for k in SPEC["sound"] if not k.startswith("_")}
+    # 怪物的档位与破绽：SDK / 运行时是同一份 monsterkind（逐字相同，test_monster_kind 核对），加载器直接写 Spec.MonsterKind.*（MonsterKind.cs）
+    no_copy |= {"monster_kind.tiers", "monster_kind.ratio_max"}
     missing = []
     for sec, body in SPEC.items():
         if not isinstance(body, dict):

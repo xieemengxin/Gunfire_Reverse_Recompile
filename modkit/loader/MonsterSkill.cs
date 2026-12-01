@@ -331,11 +331,16 @@ public static class MonsterFlags
 
     public static bool IsElite(int fightType) => (fightType & TierMask) == Elite;
 
-    /// <summary>elite = true：档位改成精英；false：精英改回普通（首领等其它档位不动）；null：不改。怪物位总是保留。</summary>
-    public static int ApplyElite(int fightType, bool? elite)
+    /// <summary>
+    ///     档位位换成 tier 的（normal / elite / boss），分类位保留、怪物位总是带上；null 不改。与逻辑层 _monster._tier_bits 同规则
+    ///     （tier 写了就是那一档：0.10.0 以前 elite=false 在客户端只把精英改回普通、首领不动，逻辑层却总是设普通位，两层不一致，统一成逻辑层的规则）。
+    /// </summary>
+    public static int ApplyTier(int fightType, string tier) => tier switch
     {
-        if (elite == true) return (fightType & ~TierMask) | Elite | Monster;
-        if (elite == false && IsElite(fightType)) return (fightType & ~TierMask) | Normal | Monster;
-        return fightType;
-    }
+        null => fightType,
+        "normal" => (fightType & ~TierMask) | Normal | Monster,
+        "elite" => (fightType & ~TierMask) | Elite | Monster,
+        "boss" => (fightType & ~TierMask) | Boss | Monster,
+        _ => throw new ArgumentException($"未知档位 {tier}（扫描时 MonsterKind.Check 已核对）"),
+    };
 }

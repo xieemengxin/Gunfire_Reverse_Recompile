@@ -16,8 +16,6 @@ public sealed class HeroModelSpec
         public Dictionary<string, string> Prefabs = new(StringComparer.Ordinal);   // 角色（hand / teammate / body / show / show_home / selecthome）-> 包里的预制体名
         public string Shader;                                                 // 这个包里材质换成的游戏 shader（缺省 DefaultShader）
         public Dictionary<string, string> Materials = new(StringComparer.Ordinal); // 按材质名单独指定 shader（覆盖 Shader）
-        internal HandRigSpec HandRig;
-        internal string RigPrefab;
         public MaterialDecl Decl = MaterialDecl.Empty;                        // 材质声明：outline_width / material_props / effect_textures / normalize（ModMaterials）
     }
 
@@ -120,11 +118,8 @@ public sealed class HeroModelSpec
     /// <summary>游戏请求的资源路径是不是某个模型号的英雄资源；是则给出角色（hand / teammate / ...），否则 null。大小写不敏感（游戏有时会改大小写）。</summary>
     public static string RoleOf(string path, int shape)
     {
-        if (string.IsNullOrEmpty(path)) return null;
-        var p = path.Replace('\\', '/');
-        var dot = p.LastIndexOf('.');
-        if (dot > p.LastIndexOf('/')) p = p.Substring(0, dot);                // 带扩展名的写法（.prefab）
-        if (p.StartsWith("Assets/", StringComparison.OrdinalIgnoreCase)) p = p.Substring(7);
+        var p = ModelPaths.NormalizeRequest(path);                             // 带扩展名（.prefab）/ Assets/ 前缀的写法
+        if (p == null) return null;
         var root = Root(shape);
         if (!p.StartsWith(root, StringComparison.OrdinalIgnoreCase)) return null;
         var rest = p.Substring(root.Length);
@@ -151,13 +146,6 @@ public sealed class HeroModelSpec
                 if (b.TryGetProperty("materials", out var ms) && ms.ValueKind == JsonValueKind.Object)
                     foreach (var kv in ms.EnumerateObject())
                         if (kv.Value.ValueKind == JsonValueKind.String) bundle.Materials[kv.Name] = kv.Value.GetString();
-                if (b.TryGetProperty("hand_rig", out var rig))
-                {
-                    if (!bundle.Prefabs.ContainsKey("hand")) throw new JsonException("hand_rig 只能用于提供 hand 的包");
-                    bundle.RigPrefab = rig.GetProperty("prefab").GetString();
-                    if (string.IsNullOrEmpty(bundle.RigPrefab)) throw new JsonException("hand_rig.prefab 必须是非空预制体名");
-                    bundle.HandRig = HandRigSpec.Read(rig.GetProperty("profile"));
-                }
                 spec.Bundles.Add(bundle);
             }
 
@@ -197,19 +185,12 @@ public sealed class HeroModelSpec
     public Dictionary<string, (string File, string Prefab)> Resolve(Func<string, bool> exists)
     {
         var map = new Dictionary<string, (string, string)>(StringComparer.Ordinal);
-        foreach (var kv in Sources(exists)) map[kv.Key] = (kv.Value.File, kv.Value.Prefabs[kv.Key]);
-        return map;
-    }
-
-    // 角色拥有的是“包条目”，不是文件名：同一个包文件可以分别给 hand / body 声明不同材质与 rig。
-    internal Dictionary<string, Bundle> Sources(Func<string, bool> exists)
-    {
-        var map = new Dictionary<string, Bundle>(StringComparer.Ordinal);
         foreach (var b in Bundles)
         {
             if (b.Optional && !exists(b.File)) continue;
-            foreach (var role in b.Prefabs.Keys) map[role] = b;
+            foreach (var kv in b.Prefabs) map[kv.Key] = (b.File, kv.Value);
         }
+
         return map;
     }
 

@@ -43,7 +43,11 @@ def test_boot_registers_monster_skills_and_ai(booted):
     game, st = booted
     assert st['monsters'] == [SID]
     info = st['inspect_monsters'][str(SID)]
-    assert info['name'] == '酸蚀重甲' and info['skeleton'] == 21821 and info['data_sid'] == 2182 and info['own_template']
+    assert info['name'] == '酸蚀重甲' and info['skeleton'] == 21821 and info['data_sid'] == SID            # 种类号是自己的，不是荒漠泰坦的 2182
+    kind = info['kind']
+    assert kind['registered'] and kind['tier'] == 'normal' and kind['attr_class'] == 3 and kind['flaw_range'] == [45] and kind['weakness']
+    D_ = D()
+    assert kind['flaw'][D_.FLAW_SIZE] == 178 and kind['flaw'][D_.FLAW_UNBALANCE_PROB] == 3000 and kind['flaw'][D_.FLAW_KILLLINE] == 3000      # 声明的破绽 + 普通档缺省
     assert not info['in_base_monster_map']                                  # 不混进原版关卡的随机刷怪
     assert info['att_perform'] == SLAM and info['skills'] == [SLAM, BOLT, RAM]
     assert info['phases'] == {'1': 35000, '2': 35001} and info['perform_list'] == [BOLT, RAM, 35002]      # 35002 = 体型 1.15 的常驻被动

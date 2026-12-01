@@ -1,7 +1,9 @@
 # 长期进度过滤：mod 内容不写进长期存档 / 战绩，也绝不换成某个原版号写进去（原版号不能顶替 mod 内容）。
 #   * mod 武器 / 英雄 / 觉醒的 SID：图鉴统计、英雄战绩、近期战绩里去掉（队友的同样去掉）；自己是 mod 英雄的那一局不写近期战绩。
-#   * mod 怪物（按 SID 认）：在逻辑层按 DataSID 记账之前就跳过（击杀统计 KillMonster、图鉴 / 解锁进度 UnlockMonster、cl_progressunlock 的击杀进度），
-#     不算到 base / 骨架那一种怪头上；按 SID 记的 Boss 击杀明细（KillBossDetail）去掉。
+#   * mod 怪物（按 SID 认）：在逻辑层按种类号（DataSID）记账之前就跳过（击杀统计 KillMonster、图鉴 / 解锁进度 UnlockMonster、cl_progressunlock 的击杀进度）；
+#     mod 怪物的种类号就是它自己的 sid，不跳过的话这个号会作为键写进存档（如 SC 的 KMI），卸载 mod 后留下没有出处的键；按 SID 记的 Boss 击杀明细（KillBossDetail）去掉。
+#     成就 / 赛季任务 / 新解锁进度按种类号判断（cl_evcon.CheckTargetPointBaseMonster(s)，cl_evcon/__init__.py:863-889）的名单里只有原版种类号，
+#     mod 怪物的号自然不命中，不需要在这里拦（调研 monster_own_kind.md 0.3 / 3.3）。
 #   * mod 关 / mod 幕 / 插入的关序：存档点落在上面就不写（之前的存档点保留，之后这一局对它的部分更新也不写）；
 #     已玩关卡记录、通关进度记录里去掉这些条目；近期战绩结束在这些位置上就整条不写。原版幕的层号 / 关序换回原版编号照常。
 # 做法是在写入函数外面包一层，把传入的战报换成去掉 mod 内容的副本；原战报对象不动，所以结算界面等其它读者不受影响。
@@ -27,7 +29,7 @@ def is_mod_sid(sid):
 
 
 def is_mod_monster(key):
-    # 只认 SID：mod 怪物的 DataSID 是 base / 骨架的（原版种类号），按 DataSID 是认不出来的
+    # mod 怪物的 SID；它的种类号（DataSID）就是同一个号（_monster），所以按种类号记的键也认得出
     if not _is_int(key):
         return False
     for dDecl in _registry.declarations('monster'):
@@ -190,7 +192,7 @@ def _kill_boss_detail(orig, self, dData, dReport, *args, **kwargs):
     return orig(self, dData, dReport, *args, **kwargs)
 
 
-# ---- 怪物击杀：逻辑层按 DataSID 记账的三处，mod 怪物在记账前跳过 ----
+# ---- 怪物击杀：逻辑层按种类号（DataSID）记账的三处，mod 怪物在记账前跳过（不写成任何号：mod 内容一律不进长期存档）----
 KIND_KEYS = ('KillMonster',)        # CWarReportElement.OnKill 里按 DataSID 记的字段（cl_warmgr/warreport.py:487）
 
 g_KillOfMod = []    # CWarReportElement.OnKill 进行中、被杀的是 mod 怪物

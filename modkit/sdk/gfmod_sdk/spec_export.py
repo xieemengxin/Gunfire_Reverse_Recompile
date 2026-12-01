@@ -16,6 +16,8 @@ from collections import OrderedDict
 from . import build as B
 from . import effects as E
 from . import extract as X
+from . import monsterkind as MK
+from . import monstermodel as MM
 from . import skillspec as S
 from . import uispec as U
 
@@ -140,6 +142,55 @@ def _monster_skill():
     ])
 
 
+def _sound():
+    return OrderedDict([
+        ("_source", "skillspec.SOUND_* / WAV_*（mod 自带的声音：混音器分组表、参数范围、WAV 的格式与上限；SDK 构建期、加载器 WavDecode / SoundRoute / ModAudio 同一份）"),
+        ("mixer", S.SOUND_MIXER),
+        ("buses", list(S.SOUND_BUSES)),
+        ("spaces", list(S.SOUND_SPACES)),
+        ("groups", OrderedDict(sorted(S.SOUND_GROUPS.items()))),
+        ("param_ranges", OrderedDict((k, [float(x) for x in S.SOUND_MOD_PARAMS[k][2]]) for k in ("volume", "pitch"))),
+        ("max_voices", S.SOUND_MAX_VOICES),
+        ("wav_rel_re", S.WAV_REL_RE),
+        ("wav_pcm_bits", list(S.WAV_PCM_BITS)),
+        ("wav_float_bits", list(S.WAV_FLOAT_BITS)),
+        ("wav_channels", list(S.WAV_CHANNELS)),
+        ("wav_rate_min", S.WAV_RATE_MIN),
+        ("wav_rate_max", S.WAV_RATE_MAX),
+        ("wav_max_seconds", float(S.WAV_MAX_SECONDS)),
+        ("wav_mod_max_mb", S.WAV_MOD_MAX_MB),
+    ])
+
+
+def _monster_model():
+    return OrderedDict([
+        ("_source", "gfmod_sdk/monstermodel.py（怪物 model.json 的 body / client：键、值域、死亡方式、命中材质；SDK 构建期与加载器扫描同一份）"),
+        ("body_keys", list(MM.BODY_KEYS)),
+        ("client_keys", list(MM.CLIENT_KEYS)),
+        ("limits", OrderedDict((k, [float(lo), float(hi)]) for k, (lo, hi) in MM.LIMITS.items())),
+        ("die_types", list(MM.DIE_TYPES)),
+        ("metals", list(MM.MODEL_METALS)),
+        ("node_name_max", MM.NODE_NAME_MAX),
+        # 从零的模型（不写 motion）：角色、路径、必填与不适用的键
+        ("scratch_root", MM.SCRATCH_ROOT),
+        ("roles", OrderedDict(MM.ROLES.items())),
+        ("role_fields", OrderedDict(MM.ROLE_FIELDS.items())),
+        ("scratch_required_roles", list(MM.SCRATCH_REQUIRED_ROLES)),
+        ("dead_die_types", list(MM.DEAD_DIE_TYPES)),
+        ("scratch_body_required", list(MM.SCRATCH_BODY_REQUIRED)),
+        ("scratch_client_required", list(MM.SCRATCH_CLIENT_REQUIRED)),
+        ("scratch_client_forbidden", list(MM.SCRATCH_CLIENT_FORBIDDEN)),
+    ])
+
+
+def _monster_kind():
+    return OrderedDict([
+        ("_source", "gfmod_sdk/monsterkind.py = runtime/gfmod/_monsterkind.py（两份逐字相同）：怪物的档位名、破绽万分比的上限（加载器扫描 client.json 的 tier / flaw 按它核对）"),
+        ("tiers", list(MK.TIERS)),
+        ("ratio_max", MK.RATIO_MAX),
+    ])
+
+
 def _ranges():
     return OrderedDict([
         ("_source", "号段：build.*_RANGE、effects.*_RANGE、skillspec.*_SID_MIN / MAX（gfmod-workflow 的号段表由测试核对）"),
@@ -247,6 +298,9 @@ def build_spec():
         ("mode", _mode()),
         ("crosshair", _crosshair()),
         ("monster_skill", _monster_skill()),
+        ("sound", _sound()),
+        ("monster_model", _monster_model()),
+        ("monster_kind", _monster_kind()),
         ("ranges", _ranges()),
         ("offsets", _offsets()),
         ("effects", _effects()),

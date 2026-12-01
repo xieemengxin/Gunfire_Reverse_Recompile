@@ -74,13 +74,15 @@ level(id=8100101, map=1110103,
       topology=[[11, 9]])           # 可选：房间顺序，缺省按 rooms 的顺序
 ```
 
-- 怪物 `sid`：**40010–49999**，只要求 SID 不冲突。`base` 是一个原版怪物实例 SID（不能以 mod 怪物为底）。**新怪物是 base 的"变体"：沿用 base 的 DataSID（种类编号）**，
-  游戏里按种类的规则（怪物遗物 / 词条的限定与排除、属性分类、破绽、被动与事件条件……）都以 DataSID 为键，所以它们自然与 base 一致；
-  击杀统计 / 图鉴 / 解锁进度按 DataSID 记，算在 base 那一种头上，按 SID 记的 Boss 击杀明细不记。写了嵌套类 `Config` 或声明了 `model` 才带一份自己的模板，
-  种类编号仍沿用 base 的（`Config.m_Shape` 可以指向一个现有的模型号；用了 `model` 就不能再写它）。
+- 怪物 `sid`：**40010–49999**，只要求 SID 不冲突。`base` 是一个原版怪物实例 SID（不能以 mod 怪物为底）：实例层与模板的数值从 base 来（类体覆盖实例层，嵌套类 `Config` 覆盖模板层；
+  `Config.m_Shape` 可以指向一个现有的模型号，用了 `model` 就不能再写它）。**种类号（DataSID）是怪物自己的 sid**（加载器 0.10.0；以前沿用 base 的，击杀会被成就 / 赛季任务算成 base 那一种）：
+  按种类的规则由平台按档位 `tier="normal" / "elite" / "boss"`（不写随 base）自动登记到这个号下，破绽（处决者 218）要写 `flaw={...}` 才有；
+  击杀统计 / 图鉴 / 解锁进度、按 SID 记的 Boss 击杀明细都不记 mod 怪物。规则与各档位的缺省见 `modkit/docs/monster_from_scratch.md`「档位、种类规则与破绽」。
 - `model`（可选）：怪物自己的模型目录，流程与武器相同：`modkit/sdk/gfmod export monster 2101 -o mymod/assets/grunt`（2101 是原版模型号，即 `modeldata` 里 `ModelFile`
   所在目录的编号；导出本体、`_model`（图鉴）和各种 ragdoll 预制体的贴图 / 网格 / 动画）→ 改里面的 PNG、glb → 声明 `model="assets/grunt"`。声明了 `model` 的怪物有自己的模型号
   **= sid + 10000**（`50011`，固定映射，不用填），`model.json` 的 `motion`（如 2101）指明骨架、动画、碰撞胶囊沿用哪个原版模型。怪物的 `model.json` 没有 `icon`。
+  **不写 `motion` 就是从零的模型**：本体与附属预制体按角色（`body` / `gallery` / `dead` / `slay` / `unbalance`）全部来自自己的 Unity 资源包，客户端表行与逻辑层体型由 `body` / `client` 生成，
+  不借任何原版怪物的模型（加载器 0.9.0；写法与必填项见 `modkit/docs/monster_modeling.md`，只离线通过）。
   依据见 `modkit/docs/monster_tables.md`，导出格式见 `modkit/assets/README.md`。新怪不进随机刷怪池，要在关卡线路里显式安排：线路 `monsterspawn` 的区域里 `CustomAI[<原版 BaseSID>].MonsterSID` 填新怪的 sid
   （`AssignSID` 仍写原版 BaseSID）。依据与各表的取舍见 `modkit/docs/monster_tables.md`。
 - 关 `id`：**8 开头 7 位，第 2 位 = layer，百位 = 游戏类型（1 = 歼灭，必须在目标池的 NormalWeight 里）**，如 `8100101`。线路 JSON、levelinfo 是 mod 目录里的文件
@@ -99,7 +101,8 @@ level(id=8100101, map=1110103,
 ```python
 from gfmod import ai, monster
 
-@monster(sid=40101, skeleton=21821, name="酸蚀重甲", attrs={"MoveSpeed": 80}, scale=1.15)
+@monster(sid=40101, skeleton=21821, name="酸蚀重甲", attrs={"MoveSpeed": 80}, scale=1.15,
+         tier="normal", flaw={"size": 178, "unbalance_prob": 3000})
 class AcidJuggernaut:
     class AI(ai.Brain):
         keep_distance = (0, 6)
@@ -107,8 +110,8 @@ class AcidJuggernaut:
         phases = [ai.phase(hp_below=0.5, cooldown_scale=0.6, add=[ai.use(46103, weight=8, dist=(6.5, 18))])]
 ```
 
-- `skeleton`（与 `base` 二选一）：只借原版怪物的模型、动画与种类号（DataSID：破绽、词条规则等仍按它）；属性 `attrs`（游戏内部单位，不写的随骨架，含按等级的血量公式）、
-  `elite`、`scale`、`exp`、`passives` 与技能 / AI 都是自己的。`class AI(ai.Brain)` 生成原版 PFAI：每个 `ai.use(技能, weight, dist=(近, 远), repeat, when)` 一组，
+- `skeleton`（与 `base` 二选一）：只借原版怪物的模型、动画（与模板数值）；种类号是自己的 sid，档位 `tier`（不写随骨架）、破绽 `flaw`、属性 `attrs`（游戏内部单位，不写的随骨架，含按等级的血量公式）、
+  `scale`、`exp`、`passives` 与技能 / AI 都是自己的。`class AI(ai.Brain)` 生成原版 PFAI：每个 `ai.use(技能, weight, dist=(近, 远), repeat, when)` 一组，
   距离轴按招式端点切段；`ai.phase(hp_below, add, cooldown_scale, on_enter)` 是原生的血量阈值被动；`sense` / `keep_distance` / `tree` 改感知、站位与行为树。
 - 招式的技能用 `@skill(host="monster")`（号段 46000–49999，怪物 AI 施放、服务器校验）：节点的 `at / toward`（`self / target / aim / cast_target / target_ground / front / muzzle / prev_end`）、
   `range / interruptible / backswing / repeat_from`、`node.MonsterDash`、表现步骤 `monster_anim`（`gfmod build` 按骨架的动画触发器词表核对）/ `telegraph`（地面预警圈）/ `camera_shake`（附近的英雄震屏）。
@@ -122,8 +125,8 @@ class AcidJuggernaut:
 
 ```python
 @hero(sid=540, name={"SimpleCN": "拳师"}, model="assets/pugilist",         # 英雄模型目录：model.json（kind: hero）+ 技能手 / 身体资源包 + 图标
-      slots={"Career": 9090, "Throw": 9084},                               # 选人 / 技能页展示的两个 @skill
-      attrs={"HPMax": 7500, "MoveSpeed": 520}, modes=["fist"], keys={"E": 9090, "Q": None})
+      slots={"Career": 9081, "Throw": 9084},                               # 选人 / 技能页展示的两个 @skill
+      attrs={"HPMax": 7500, "MoveSpeed": 520}, modes=["fist"], default_mode="fist")   # 常驻拳法形态
 class Pugilist:
     pass
 ```
@@ -182,7 +185,7 @@ class CollapsingFist:
 ```
 
 - 不以任何原版技能为底（换号克隆原版技能的 `@attack` 已删除，写了构建报错并指向 `@skill`）：逻辑层从零生成模块（非生涯类型 `PF_TYPE_COMMON`，不进原版输入体系），客户端由加载器按 `client.json` 的同一份节点图建同号节点、读键（按下 / 按住蓄力 / 松开）、画技能栏。
-- 形态：`@mode(id, enter, exit_key, forbid, keys, show, crosshair)` 声明一个形态（形态内的按键可以占用原版键 Mouse0 / Mouse1 / E / Q / LeftShift / F / R，可声明技能不可用时交还原版；`crosshair` 换掉原版武器准星，例如按技能充能格数分段的圆环，见 `docs/skill_from_scratch.md`「形态准星」），`@hero(modes=["fist"], keys={"E": 9090, "Q": None})` 挂上并覆盖形态外的原版键。
+- 形态：`@mode(id, enter, exit_key, forbid, keys, show, crosshair)` 声明一个形态（形态内的按键可以占用原版键 Mouse0 / Mouse1 / E / Q / LeftShift / F / R，可声明技能不可用时交还原版；`crosshair` 换掉原版武器准星，例如按技能充能格数分段的圆环，见 `docs/skill_from_scratch.md`「形态准星」），`@hero(modes=["fist"], keys={"E": 9090, "Q": None})` 挂上并覆盖形态外的原版键；`@hero(default_mode="fist")` 让它成为常驻形态（进场 / 复活后自动进入，这时 `@mode` 可以不写 `enter`；示例拳师，加载器 0.6.0 起，未实机验证）。
 - 落点指示器：`@skill(aim={"max_range": 15, "shape": "sector", "radius": 5, "angle": 140})` 按住瞄准、松开释放，落点交给 `JumpAttack(toward="mark")`；`gfmod build` 会拦住游戏已占用的技能号（清单 `gfmod_sdk/data/game_skill_sids.json`，`gfmod game-ids --src <clientlogic>` 重新生成）。
 - 资源条：`@resource(id, max, gain={"damage": …, "kill": …}, only_in_mode=…)`，技能用 `@skill(cost={"rage": "full"})` 花费；`fx.invulnerable(skill, 秒)` 给施放者免伤，
   `fx.untargetable(skill, 秒)` 让他不可命中（敌方判定略过、怪物不选，结束时补回仇恨）。
@@ -190,6 +193,7 @@ class CollapsingFist:
 - 命中结算：节点 `damage="skill"`（缺省，技能伤害）/ `"weapon"`（武器伤害：武器向铭刻 / 秘卷生效、能打碎秘境门），回调里写 `cls.deal(skill, 伤害)`。
 - 节点原语：`WinkPos`（冲刺）、`DirectPos`（球 / 扇形 / 环扇 / `cone` 前铺扇形 + 近身圈检测）、`RayCast`（命中扫描；`pellets` / `spread` / `falloff` 霰弹）、`JumpCrash`（起跳下砸）、`JumpAttack`（三维冲刺）、`Timer`（计时；可悬停、落点圈、确认键）；`@skill(charges=, interval=)` 充能。
 - 突进类节点可声明空中倍率与结束后的动量保留（`air_speed_scale` / `air_distance_scale` / `carry_ground` / `carry_air`）；所有受控位移出发前沿路径检测场景与空气墙，夹到可达距离（逻辑层的拉回条件见文档）。
+- 自带声音：`{"do": "sound", "path": "mod:sounds/boom.wav", "volume": 0.8, "pitch": [0.95, 1.05]}`（英雄 / 武器 / 怪物技能都能用；只收 WAV，接游戏的混音分组、跟音量滑条，加载器 0.8.0；见 skill_from_scratch.md「mod 自带的声音」）。
 - 挂到英雄上用 `@hero(extra_skills=[9081, ...])`（独立按键）或形态 / 按键覆盖。示例 `modkit/examples/example_brawler`（从零的英雄拳师：手炮 / 崩拳 / 砸地 / 冲天拳 / 毁天灭地）；原语参数、表现步骤、链路、击飞的做法与限制、实机日志判据见 `modkit/docs/skill_from_scratch.md`。
 
 ## 从零的武器技能与武器（`@skill(kind="shoot")` / `@weapon(template=...)`）

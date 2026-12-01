@@ -141,8 +141,9 @@ static class ClientTables
     }
 
     /// <summary>
-    ///     新怪物的 monsterdata 行（五个模式各一张表，行类型相同）：克隆 base 行（DataSID 沿用 base 的），改名字和模型号。
-    ///     骨架写法（skeleton=原版怪物号）克隆骨架的行；skills -> SkillLst、move_speed -> Prop[*].MoveSpeed、elite -> FightType 的档位位（ApplyMonsterFields）。
+    ///     新怪物的 monsterdata 行（五个模式各一张表，行类型相同）：克隆 base 行，改名字和模型号；DataSID 写成自己的 sid（种类号 = sid，与逻辑层同值，
+    ///     MonsterKind），KillLineUpLimit / ImmuneKill 写声明的破绽（没声明是 0 / 0，不沿用克隆来的原版种类的值）。
+    ///     骨架写法（skeleton=原版怪物号）克隆骨架的行；skills -> SkillLst、move_speed -> Prop[*].MoveSpeed、tier -> FightType 的档位位（ApplyMonsterFields）。
     ///     这个模式的表里没有要克隆的行的话不补（该模式里这只怪不会出现）。
     /// </summary>
     public static void InjectMonsterData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.monsterdataclass> table, string source)
@@ -161,6 +162,8 @@ static class ClientTables
                 var name = Pick(m.Name, lang);
                 if (name != null) row.Name = name;
                 if (m.Shape > 0) row.ModelID = m.Shape;
+                row.DataSID = m.Sid;
+                (row.KillLineUpLimit, row.ImmuneKill) = MonsterKind.FlawFields(m.Flaw);
                 ApplyMonsterFields(row, m, source);
                 table[m.Sid] = row;
                 added++;
@@ -204,36 +207,76 @@ static class ClientTables
             row.SkillLst = lst;
         }
 
-        row.FightType = MonsterFlags.ApplyElite(row.FightType, m.Elite);
-        if (m.Skeleton != null || m.Skills != null || m.MoveSpeed != null || m.Elite != null || m.Scale != null)
-            SkillDiag.Log($"monster-row-{m.Sid}-{source}", $"monster row sid={m.Sid} {source}: from={m.Source}{(m.Skeleton != null ? " (skeleton)" : "")} skills=[{(m.Skills != null ? string.Join(",", m.Skills) : "inherited")}] " +
-                                                          $"move_speed={(m.MoveSpeed?.ToString() ?? "-")} elite={(m.Elite?.ToString() ?? "-")} fight=0x{row.FightType:X} scale={(m.Scale?.ToString("0.###") ?? "-")} (scale: not a client table field, recorded only)", 2);
+        row.FightType = MonsterFlags.ApplyTier(row.FightType, m.Tier);
+        SkillDiag.Log($"monster-row-{m.Sid}-{source}", $"monster row sid={m.Sid} {source}: from={m.Source}{(m.Skeleton != null ? " (skeleton)" : "")} data_sid={row.DataSID} " +
+                                                      $"skills=[{(m.Skills != null ? string.Join(",", m.Skills) : "inherited")}] move_speed={(m.MoveSpeed?.ToString() ?? "-")} " +
+                                                      $"tier={m.Tier ?? "-"} fight=0x{row.FightType:X} kill_line_up={row.KillLineUpLimit} immune_kill={row.ImmuneKill} " +
+                                                      $"scale={(m.Scale?.ToString("0.###") ?? "-")} (scale: not a client table field, recorded only)", 2);
+    }
+
+    /// <summary>
+    ///     怪物种类的破绽表 monsterflawdata（键 = 种类号）：声明了破绽的 mod 怪物补自己种类号（= sid）的一行，无参构造、两项取声明（MonsterKind.FlawFields），
+    ///     不克隆任何原版行；没声明的不补（与逻辑层不登记破绽一致，GetFlawData 查不到就跳过）。只写 mod 自己号的行。
+    /// </summary>
+    public static void InjectMonsterFlaw(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.monsterflawdataclass> table, string source)
+    {
+        if (!Plugin.Active || table == null) return;
+        try
+        {
+            var added = 0;
+            foreach (var mod in Plugin.Scan.Mods)
+            foreach (var m in mod.Monsters)
+            {
+                if (m.Flaw == null || table.ContainsKey(m.Sid)) continue;
+                var (limit, immune) = MonsterKind.FlawFields(m.Flaw);
+                table[m.Sid] = new DataHelper.monsterflawdataclass { KillLineUpLimit = limit, ImmuneKill = immune };
+                SkillDiag.Log($"monster-flaw-row-{m.Sid}-{source}", $"monster flaw-row sid={m.Sid} {source}: KillLineUpLimit={limit} ImmuneKill={immune}", 2);
+                added++;
+            }
+
+            if (added > 0) Plugin.L.LogMessage($"客户端怪物破绽表 monsterflawdata（{source}）：补入 {added} 行");
+        }
+        catch (Exception e)
+        {
+            Plugin.L.LogError($"写 monsterflawdata 失败（{source}）: {e}");
+        }
     }
 
     /// <summary>
     ///     自带模型的怪物的 modeldata 行（键是模型号 = SID + 10000）：克隆 motion 模型号的行，各预制体路径字段换成带自己模型号的路径
-    ///     （加载器据此认出这是 mod 模型，见 Looks / ModelPaths）。其余字段（半径、高度、音效、死亡方式、特效）沿用模板的。
+    ///     （加载器据此认出这是 mod 模型，见 Looks / ModelPaths）。model.json 的 body / client 写了的项（半径 / 高 / 头顶高度 / 跳跃时间、
+    ///     死亡方式与延时、命中材质、消散特效挂点、斩杀 / 失衡布娃娃置空）写到这一行（MonsterModelSpec.Plan），其余（音效、特效）沿用模板的。
     ///     motion 的行不在表里就不补（也不会有怪物用到它）。
+    ///     从零的模型（motion 为 null）：整行由声明生成（MonsterScratch.NewModelRow），不克隆任何原版行，body / client 经同一个 ApplyModelRow 写上。
     /// </summary>
     public static void InjectModelData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.modeldataclass> table, string source)
     {
         if (!Plugin.Active || table == null) return;
         try
         {
-            HeroScratch.InjectModelData(table, source, CurrentLanguage());   // 从零的英雄（键 = 英雄的模型号）
+            var lang = CurrentLanguage();
+            HeroScratch.InjectModelData(table, source, lang);   // 从零的英雄（键 = 英雄的模型号）
             var added = 0;
             foreach (var mod in Plugin.Scan.Mods)
             foreach (var m in mod.Monsters)
             {
                 if (m.Model == null || m.Shape <= 0 || table.ContainsKey(m.Shape)) continue;
-                if (!table.ContainsKey(m.Model.Motion))
+                DataHelper.modeldataclass row;
+                if (m.Model.Scratch)
+                    row = MonsterScratch.NewModelRow(m, Pick(m.Name, lang));
+                else
                 {
-                    Plugin.L.LogError($"mod '{mod.Id}' 怪物 {m.Sid}: 客户端模型表里没有动作模板 {m.Model.Motion}");
-                    continue;
+                    if (!table.ContainsKey(m.Model.Motion))
+                    {
+                        Plugin.L.LogError($"mod '{mod.Id}' 怪物 {m.Sid}: 客户端模型表里没有动作模板 {m.Model.Motion}");
+                        continue;
+                    }
+
+                    row = table[m.Model.Motion].MemberwiseClone().Cast<DataHelper.modeldataclass>();
+                    Looks.RegisterMonster(mod, m, row);
                 }
 
-                var row = table[m.Model.Motion].MemberwiseClone().Cast<DataHelper.modeldataclass>();
-                Looks.RegisterMonster(mod, m, row);
+                ApplyModelRow(row, MonsterModelSpec.Plan(m.Model.Body, m.Model.Row), m, source);
                 table[m.Shape] = row;
                 added++;
             }
@@ -244,6 +287,45 @@ static class ClientTables
         {
             Plugin.L.LogError($"写模型表失败（{source}）: {e}");
         }
+    }
+
+    /// <summary>
+    ///     把 model.json 的 body / client 写到自己的 modeldata 行（在路径换成自己的模型号之后：ragdoll 置空要盖过 Looks 改写的路径；从零的行也走这里）。
+    ///     克隆来的行与 motion 的行共享 JumpInfo / DieInfo 字典：要改就换成新字典（原版 655 行都只有键 0，只建键 0；按键探测，不遍历游戏的字典）。
+    /// </summary>
+    static void ApplyModelRow(DataHelper.modeldataclass row, MonsterRowPlan p, MonsterRow m, string source)
+    {
+        if (p.Empty) return;
+        if (p.Radius is float r) row.ModelRadius = r;
+        if (p.Height is float h) row.ModelHight = h;
+        if (p.FixedTop is float t) row.FixedTopHight = t;
+        if (p.JumpFrames != null)
+        {
+            var jump = new Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.SJumpInfoSub>();
+            jump[0] = new DataHelper.SJumpInfoSub { JumpPrepareTime = p.JumpFrames[0], JumpDownTime = p.JumpFrames[1], JumpUpTime = p.JumpFrames[2] };
+            row.JumpInfo = jump;
+        }
+
+        if (p.TouchesDie)
+        {
+            var old = row.DieInfo != null && row.DieInfo.ContainsKey(0) ? row.DieInfo[0] : null;
+            var die = new Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.SDieInfoSub>();
+            die[0] = new DataHelper.SDieInfoSub
+            {
+                DieType = p.DieType ?? old?.DieType ?? 0, DelayDie = p.DelayDie ?? old?.DelayDie ?? 0, DelayDestory = p.DelayDestroy ?? old?.DelayDestory ?? 0
+            };
+            row.DieInfo = die;
+        }
+
+        if (p.ModelMetal != null) row.ModelMetal = p.ModelMetal;
+        if (p.DisappearEffectPos != null) row.DisappearEffectPos = p.DisappearEffectPos;
+        if (p.ClearRagdoll)
+        {
+            row.RagdollModelFile = "";
+            row.UnbalanceRagdollModelFile = "";
+        }
+
+        SkillDiag.Log($"monster-model-row-{m.Shape}-{source}", $"monster model-row sid={m.Sid} model={m.Shape} motion={(m.Model.Scratch ? "none(scratch)" : m.Model.Motion.ToString())} {source}: {p}", 2);
     }
 
     /// <summary>
@@ -490,6 +572,26 @@ static class MonsterTablePatch
     [HarmonyPostfix]
     static void Post(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.monsterdataclass> __result, MethodBase __originalMethod) =>
         ClientTables.InjectMonsterData(__result, __originalMethod.DeclaringType?.Name + "." + __originalMethod.Name);
+}
+
+// 怪物种类的破绽表（键 = 种类号）：mod 怪物声明了破绽时补自己号的行（ClientTables.InjectMonsterFlaw）
+[HarmonyPatch(typeof(TableData.monsterflawdata))]
+static class MonsterFlawTablePatch
+{
+    [HarmonyPostfix]
+    [HarmonyPatch(nameof(TableData.monsterflawdata.GetData))]
+    static void GetData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.monsterflawdataclass> __result) =>
+        ClientTables.InjectMonsterFlaw(__result, "monsterflawdata.GetData");
+
+    [HarmonyPostfix]
+    [HarmonyPatch(nameof(TableData.monsterflawdata.GetNormalData))]
+    static void GetNormalData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.monsterflawdataclass> __result) =>
+        ClientTables.InjectMonsterFlaw(__result, "monsterflawdata.GetNormalData");
+
+    [HarmonyPostfix]
+    [HarmonyPatch(nameof(TableData.monsterflawdata.GetPressData))]
+    static void GetPressData(Il2CppSystem.Collections.Generic.Dictionary<int, DataHelper.monsterflawdataclass> __result) =>
+        ClientTables.InjectMonsterFlaw(__result, "monsterflawdata.GetPressData");
 }
 
 [HarmonyPatch(typeof(TableData.levelconfigdata))]

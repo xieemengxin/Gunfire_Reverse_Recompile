@@ -1,4 +1,5 @@
 // 形态（@mode）在客户端的一半：本地英雄当前的形态（逻辑层广播 "gfmod:mode:<id>:<0|1>" 确认，本地放出 enter 切换技能时先切换）、
+// 缺省形态（@hero(default_mode=)，常驻形态）在客户端自己的生命周期点确定性地进入（出生视图建好 / 换关 / 复活，见文件末尾的补丁），不等逻辑层的广播、
 // 形态内的客户端禁止（ForbidManager.AddOPForbid，每帧补加：死亡 / 复活 / 离开战斗时游戏会 ClearAll）、进出形态的表现（收枪 / 抬枪等），
 // 以及原版输入入口的拦截（InputGate：开火、右键、E、Q、Shift、F、R、切枪各自的入口前缀，见 ModeLogic 的说明）。日志关键字 GFDIAG mode。
 using System;
@@ -70,7 +71,33 @@ static class ModeState
     {
         var m = ModeOfEnter(sid);
         if (m == null) return;
-        Set(Current == m.Id ? null : m.Id, "predict");
+        Set(ModeLogic.Toggle(Current, m.Id, HeroWar.Active?.DefaultMode), "predict");
+    }
+
+    /// <summary>
+    ///     生命周期点上进入本地英雄的缺省形态（没有就什么都不做）。已在这个形态里时 Set 直接返回（不重跑进入步骤），所以逻辑层随后的广播是幂等的。
+    /// </summary>
+    public static void EnterDefault(string why)
+    {
+        var id = HeroWar.Active?.DefaultMode;
+        if (id == null) return;
+        var obj = HeroCtrlMgr.HeroObj;
+        var skip = ModeLogic.DefaultSkip(id, obj != null, obj != null && obj.playerProp != null && obj.playerProp.Dead != 0);
+        // 实机判据：每个生命周期点一行，看先后与当时技能手 / 武器视图在不在
+        SkillDiag.Log($"mode-default-{why}-{skip ?? "enter"}", $"mode default id={id} why={why} {(skip == null ? "enter" : "skip=" + skip)} current={Current ?? "-"} " +
+                                                                 $"hand={(HeroHandSkinCtrl.HeroHandTrans != null)} motion={(CharacterMotionManager.heroMotionCtrl != null)}", 40);
+        if (skip == null) Set(id, why);
+    }
+
+    /// <summary>
+    ///     本地英雄的视图重建了（出生视图 OC1stPlayer.BornView 做完：技能手由之前的 SetHeroCtrl 建好，武器刚建好并拔出）：缺省形态从头进入一次
+    ///     （先按"视图已重建"退出、清掉收枪的持有者，再进入：收枪、技能手切到形态待机）。没有缺省形态的英雄不动（切换式形态的退出时点不变）。
+    /// </summary>
+    public static void Rearm(string why)
+    {
+        if (HeroWar.Active?.DefaultMode == null) return;
+        Clear(why);
+        EnterDefault(why);
     }
 
     /// <summary>逻辑层的广播：obj 是哪个英雄（只认本地英雄的；队友的只记日志）。</summary>
@@ -82,8 +109,8 @@ static class ModeState
             return;
         }
 
-        if (on) Set(id, "server");
-        else if (Current == id) Set(null, "server");
+        if (ModeLogic.Sync(Current, id, on, HeroWar.Active?.DefaultMode, out var target)) Set(target, "server");
+        else if (!on && Current == id) SkillDiag.Log($"mode-sync-keep-{id}", $"mode sync-keep id={id} (default mode: exit follows the client lifecycle, not the broadcast)", 20);
     }
 
     static void OnEnter()
@@ -187,7 +214,7 @@ static class ModeState
     {
         Set(null, why);
         HandAnim.Reset(why);         // 死亡 / 复活 / 换关：技能手回到缺省状态（不淡入）
-        if (why is "relife" or "level" or "out-war") PresentOwners.Holster.Reset();     // 游戏重建武器视图 / 英雄视图已拆：收枪的持有者清空（不抬）
+        if (ModeLogic.ViewRebuilt(why)) PresentOwners.Holster.Reset();     // 游戏重建武器视图 / 英雄视图已拆：收枪的持有者清空（不抬）
     }
 }
 
@@ -445,15 +472,38 @@ static class StanceWeaponSet { static bool Prefix(int __0, int __1, int __2) => 
 [HarmonyPatch(typeof(HeroMotionCtrl), nameof(HeroMotionCtrl.SwitchCurWeapon), new[] { typeof(int), typeof(int), typeof(int) })]
 static class StanceWeaponSwitch { static bool Prefix(int __0, int __1, int __2) => StanceWeapon.Allow("switch", __0, __1, __2); }
 
-// 死亡 / 复活 / 换关 / 离开战斗：本地退出形态（逻辑层自己也在死亡、离开场景时退出）
+// 死亡 / 复活 / 换关 / 离开战斗：本地退出形态（逻辑层自己也在死亡、离开场景时退出）。
+// 有缺省形态的英雄在复活 / 换关的同一个点上紧接着重新进入，并在出生视图建好时从头进入（下面的 ModeOnBorn）——
+// 三个点各自"先退出再进入"，所以不管它们之间、它们与逻辑层广播之间谁先谁后，最后一个点之后都处在缺省形态里且进入步骤是对着当时的视图跑的。
 [HarmonyPatch(typeof(HeroCtrlMgr), nameof(HeroCtrlMgr.BeKillView), new[] { typeof(int) })]
 static class ModeOnDie { static void Postfix() => ModeState.Clear("die"); }
 
 [HarmonyPatch(typeof(HeroCtrlMgr), nameof(HeroCtrlMgr.RelifeViewStart), new[] { typeof(Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<Il2CppSystem.Object>) })]
-static class ModeOnRelife { static void Postfix() => ModeState.Clear("relife"); }
+static class ModeOnRelife
+{
+    static void Postfix()
+    {
+        ModeState.Clear("relife");
+        ModeState.EnterDefault("relife");
+    }
+}
 
 [HarmonyPatch(typeof(HeroCtrlMgr), nameof(HeroCtrlMgr.WarLevelLoadOKView))]
-static class ModeOnLevel { static void Postfix() => ModeState.Clear("level"); }
+static class ModeOnLevel
+{
+    static void Postfix()
+    {
+        ModeState.Clear("level");
+        ModeState.EnterDefault("level");
+    }
+}
+
+// 本地英雄的出生视图（进局 / 换关重建英雄）：s2cnetaddobject.MakeHeroAddPacket 0x1806bbd10 对本机英雄先 MainManager.InitHero（0x1806bc324 -> HeroCtrlMgr.SetHeroCtrl：
+// HeroWar.Begin 定下本局英雄、HeroHandSkinCtrl.StartHero 建技能手、CharacterMotionManager.StartHero），再 NewPlayerObject.BornView（0x1806bc0ef，同一次调用里同步执行）
+// -> OC1stPlayer.BornView 0x180e236a0：PropDescChange 建武器、HeroMotionCtrl.SwitchCurWeapon 拔出当前武器。所以这个后置点上技能手与武器视图都已建好，
+// 形态进入步骤的 weapon_down / hand_anim 可以直接做；BornView 里的 SwitchCurWeapon 不在属性同步里（StanceWeapon 不推迟它），枪先被拔出、随即由进入步骤收起。
+[HarmonyPatch(typeof(OC1stPlayer), nameof(OC1stPlayer.BornView))]
+static class ModeOnBorn { static void Postfix() => ModeState.Rearm("born"); }
 
 /// <summary>
 ///     原版 E / Q 的 HUD：mod 英雄没有原版 E / Q（输入对象为空），一律隐藏，换成 mod 技能栏。

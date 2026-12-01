@@ -39,6 +39,14 @@ class CBaseHero(object):
     def GetInitWeaponSID(self):
         return GetHeroData(self.m_SID).m_InitWeapon
 
+    # 进场（真实的在 cl_hero/__init__.py:1391，每次 Goto 都调）与复活后（:1806，CWarrior.Relife 解除死亡禁止后调）
+    def EnterScene(self, iOldScene):
+        self.m_Scene = getattr(self, 'm_Scene', 0) + 1
+        return iOldScene
+
+    def OnRelife(self):
+        self.m_Dead = 0
+
 
 def GetHeroData(iHeroSID):
     if iHeroSID not in _pc.g_Hero:

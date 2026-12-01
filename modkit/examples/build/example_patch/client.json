@@ -1,5 +1,4 @@
 {
-  "attacks": [],
   "patches": [
     {
       "sid": 1002,
@@ -16,5 +15,8 @@
       "effects": null
     }
   ],
-  "weapons": []
+  "weapons": [],
+  "monsters": [],
+  "acts": [],
+  "levels": []
 }

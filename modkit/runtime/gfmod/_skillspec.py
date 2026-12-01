@@ -504,6 +504,40 @@ SHOW_EVENTS_NODE = ('start', 'hit', 'end')     # 节点的 hit 时间线每个�
 STEP_FOR = ('self', 'all', 'others')
 STEP_FOR_STEPS = ('effect', 'sound', 'weapon_anim')
 OPTIONAL_STEP_KEYS = ('for', 'optional', 'until')       # 不写就不补缺省（for：客户端按技能种类决定；optional：缺省 False；until：按时间线取缺省；不写不进产物）
+
+# ---- mod 自带的声音（sound 步骤 path="mod:<相对路径>.wav"；docs/skill_from_scratch.md「mod 自带的声音」，依据 docs/research/custom_audio.md）----
+# 产物里规范化成 wav（mod 目录下的相对路径）+ bus / space / volume / pitch（_sound_step）。加载器 ModAudio 用 Unity 的 AudioSource 播，输出接到游戏
+# MasterBUS 混音器的分组：游戏的音量设置改的就是这个混音器的公开参数（MasterAudioMgr.SetBusValue -> AudioMixer.SetFloat，research 1.4），
+# 所以音量滑条、暂停、切出窗口静音都与原版一致。取不到分组就不播（不退到不接混音器直出：那样不跟音量滑条）。
+SOUND_MIXER = 'MasterBUS'                                  # 游戏的 AudioMixer（资源 res/soundma/mixer_bus/masterbus）
+SOUND_BUSES = ('skill', 'weapon', 'monster', 'voice', 'ui')
+SOUND_SPACES = ('2d', '3d')
+SOUND_GROUPS = {                                           # bus.space -> MasterBUS 的分组名（分组树：Master -> Hero_voc / SFX / Music，SFX 下 Hero_skill / Hero_skill_3D / Wpn_2D / Wpn_3D / Monster / UI …）
+    'skill.2d': 'Hero_skill', 'skill.3d': 'Hero_skill_3D',
+    'weapon.2d': 'Wpn_2D', 'weapon.3d': 'Wpn_3D',
+    'monster.2d': 'Monster', 'monster.3d': 'Monster',
+    'voice.2d': 'Hero_voc', 'voice.3d': 'Hero_voc',      # 语音受"语音"音量控制，其余都在 SFX 下受"音效"音量控制
+    'ui.2d': 'UI', 'ui.3d': 'UI',
+}
+SOUND_MOD_PARAMS = {
+    'loop': ('enum', None, ('hold',)),                      # 按住期间循环，松手或取消立即停止                                       # 只用于 mod 自带的声音（别名 / Res/ 路径是游戏的 Wwise 音效，不能写）
+    'volume': ('float', 1.0, (0.0, 1.0)),                  # 乘在分组音量上
+    'pitch': ('span', 1.0, (0.25, 3.0)),                   # 数或 [最小, 最大]（每次播放在区间里随机）；产物里一律 [最小, 最大]
+    'bus': ('enum', None, SOUND_BUSES),                    # 不写：怪物技能 monster、武器技能 weapon、英雄技能 skill（sound_bus_default）
+    'space': ('enum', None, SOUND_SPACES),                 # 不写：只有施放者自己听、声音在自己身上时 2d，其它 3d（sound_space_default）
+}
+SOUND_MOD_KEYS = tuple(sorted(SOUND_MOD_PARAMS))
+SOUND_MAX_VOICES = 16       # 同时在响的 mod 声音（全部 mod 合计）：Unity 真实发声只有 32 个（m_RealVoiceCount），与游戏自己的 Master Audio 声音共用
+# WAV 文件（构建期 gfmod_sdk/wav.py 与加载器 WavDecode 同一套规则；时长 / 总量上限是工具链的选择：运行时解成 float32 常驻内存）
+WAV_REL_RE = r'^[A-Za-z0-9_./-]+\.wav$'                    # mod:<相对路径>.wav 的相对路径（另外不能以 / 开头、不能有 .. 段）
+WAV_PCM_BITS = (8, 16, 24, 32)                             # 整数 PCM（8 位无符号，其余有符号小端）
+WAV_FLOAT_BITS = (32,)                                     # IEEE 浮点
+WAV_CHANNELS = (1, 2)
+WAV_RATE_MIN = 8000
+WAV_RATE_MAX = 48000
+WAV_MAX_SECONDS = 30.0      # 单个文件
+WAV_MOD_MAX_MB = 32         # 一个 mod 全部 WAV 解码后（float32）的总量：44.1 kHz 立体声约 95 秒
+
 STEPS = {
     'weapon_down': {'time': ('float', 0.1, (0.0, 2.0))},
     'weapon_up': {'time': ('float', 0.2, (0.0, 2.0))},
@@ -517,8 +551,9 @@ STEPS = {
     # 特效 / 音效：path 是游戏资源路径或别名（见 FX_ALIASES）；at = self（自己）/ end（本节点的终点：射线命中点、范围检测中心、冲刺终点；技能级时间线是自己）
     'effect': {'path': ('fx', 'explosion', None), 'at': ('enum', 'end', ('self', 'end', 'hits', 'muzzle')), 'time': ('float', 2.0, (0.1, 10.0)),
                'scale': ('float', 1.0, (0.1, 10.0)), 'for': ('enum', None, STEP_FOR)},
-    'sound': {'path': ('str', 'sound_explosion', None), 'at': ('enum', 'end', ('self', 'end', 'hits', 'muzzle')),   # hits：霰弹每发命中敌人的点（其它节点 = end）
-              'for': ('enum', None, STEP_FOR)},
+    # sound 的 path 还可以是 mod 自带的声音 mod:<相对路径>.wav（加上 SOUND_MOD_PARAMS 的四个参数，_sound_step）
+    'sound': dict({'path': ('sound', 'sound_explosion', None), 'at': ('enum', 'end', ('self', 'end', 'hits', 'muzzle')),   # hits：霰弹每发命中敌人的点（其它节点 = end）
+                   'for': ('enum', None, STEP_FOR)}, **SOUND_MOD_PARAMS),
     # 武器动画：原版武器技能 CAction 里的两句 —— Animator_SetTrigger(trigger, 武器) 与 TransformAni(clip)；写空串跳过那一句
     'weapon_anim': {'trigger': ('name', 'Fire', None), 'clip': ('name', 'attack', None), 'for': ('enum', None, STEP_FOR)},
     # 曳光：从屏幕右下（手的位置）到本节点终点的一道快速光线（纯表现，命中仍是瞬时的）
@@ -704,6 +739,8 @@ def check_hold_show(where, show, holdable, host='hero'):
         if sEvent != 'halt' and not holdable:
             raise SpecError('%s 的 show 写了 %s，但技能既没有 hold=True 也没有 aim=（不会有按住的阶段）' % (where, sEvent))
         for dStep in show[sEvent]:
+            if sEvent == 'hold' and dStep.get('loop') == 'hold' and dStep['do'] == 'sound':
+                continue
             if dStep['do'] not in HOLD_STEPS:
                 raise SpecError('%s 的 show[%s] 只能用 %s（%s），实际有 %r'
                                 % (where, sEvent, ' / '.join(HOLD_STEPS), '按住时技能对象还没建' if sEvent == 'hold' else '收尾时技能对象已结束 / 还没建',
@@ -749,10 +786,87 @@ def _check_until(where, event, events, v, oRange):
     return _check_value(where, 'until', ('float', None, False, oRange), v)
 
 
-def check_show(where, show, events, host='hero', node_kind=None):
+def _check_span(where, step, name, v, oRange):
+    """数或 [最小, 最大]（都在 oRange 内、最小 <= 最大）-> [最小, 最大]。"""
+    if _is_num(v):
+        x = _check_value(where, name, ('float', None, False, oRange), v)
+        return [x, x]
+    if isinstance(v, (list, tuple)) and len(v) == 2 and all(_is_num(x) for x in v):
+        lo, hi = [_check_value(where, name, ('float', None, False, oRange), x) for x in v]
+        if lo > hi:
+            raise SpecError('%s：步骤 %s 的 %s 写成 [最小, 最大] 时最小不能大于最大，实际为 %r' % (where, step, name, v))
+        return [lo, hi]
+    raise SpecError('%s：步骤 %s 的 %s 必须是数或 [最小, 最大]，实际为 %r' % (where, step, name, v))
+
+
+def mod_wav_of(v):
+    """'mod:<相对路径>.wav' -> 相对路径（字符见 WAV_REL_RE，不以 / 开头、不含 .. 段）；不是这种写法返回 None。加载器 SoundRoute.WavPathOk 同一规则。"""
+    import re
+    if not isinstance(v, str) or not v.startswith('mod:'):
+        return None
+    sRel = v[4:]
+    if not re.match(WAV_REL_RE, sRel) or sRel.startswith('/') or '..' in sRel.split('/'):
+        return None
+    return sRel
+
+
+def step_for_default(host, kind):
+    """表现步骤没写 for 时谁执行：英雄技能 self，武器技能与怪物技能 all（客户端 SkillMath.StepRuns / MonsterSkillMath.StepRuns 同一规则）。"""
+    return 'self' if host != 'monster' and kind == 'active' else 'all'
+
+
+def sound_bus_default(host, kind):
+    """mod 自带声音没写 bus 时：怪物技能 monster、武器技能 weapon、英雄技能 skill。"""
+    if host == 'monster':
+        return 'monster'
+    return 'weapon' if kind in WEAPON_KINDS else 'skill'
+
+
+def sound_space_default(host, kind, at, who):
+    """mod 自带声音没写 space 时：只有施放者自己听（for 解析为 self）、声音在自己身上（at = self / muzzle）时 2d（同原版的 _1p 音），其它 3d。"""
+    if who is None:
+        who = step_for_default(host, kind)
+    return '2d' if who == 'self' and at in ('self', 'muzzle') else '3d'
+
+
+def _sound_step(where, step, raw, host, kind, events, event):
+    """sound 步骤规范化之后的额外规则（check_show 调）：path 是 mod:<相对路径>.wav 时换成 wav + bus / space / volume / pitch 四个新键
+    （产物里是新键，功能表据此要求加载器 0.8.0；加载器见到 wav 交给 ModAudio）；别名 / Res/ 路径（游戏的 Wwise 音效）不能写这四个参数，产物与以前相同。"""
+    lMod = [k for k in SOUND_MOD_KEYS if k in raw]
+    dOut = dict((k, v) for k, v in step.items() if k not in SOUND_MOD_KEYS)
+    sPath = dOut['path']
+    if not sPath.startswith('mod:'):
+        if lMod:
+            raise SpecError('%s：sound 的 %s 只用于 mod 自带的声音（path="mod:<相对路径>.wav"）；别名 / Res/ 路径播的是游戏的 Wwise 音效，音量等由游戏定'
+                            % (where, ' / '.join(lMod)))
+        return dOut
+    if tuple(events) == MODE_SHOW_EVENTS:
+        raise SpecError('%s：形态的 enter / exit 时间线不执行 sound 步骤（没有技能对象，原版音效同样跳过）；mod 自带的声音写在技能的 show 里' % where)
+    sWav = mod_wav_of(sPath)
+    if sWav is None:
+        if mod_bundle_of(sPath) is not None:
+            raise SpecError('%s：sound 暂不支持资源包里的声音（%s）；mod 自带的声音现在只收 WAV 文件，写 mod:<相对路径>.wav' % (where, sPath))
+        raise SpecError('%s：sound 的 path %r 不对：mod 自带的声音写 mod:<相对路径>.wav（mod 目录里的相对路径，只用字母 / 数字 / _ . - /，不以 / 开头、不含 ..）'
+                        % (where, sPath))
+    del dOut['path']
+    dOut['wav'] = sWav
+    dOut['bus'] = step['bus'] if step['bus'] is not None else sound_bus_default(host, kind)
+    dOut['space'] = step['space'] if step['space'] is not None else sound_space_default(host, kind, dOut['at'], dOut.get('for'))
+    if step.get('loop') is not None:
+        if (host != 'hero' or event != 'hold' or dOut['at'] != 'self' or dOut['space'] != '2d'
+                or dOut.get('for') not in (None, 'self')):
+            raise SpecError('%s：loop=hold 只用于英雄 show[hold] 的本机声音（at=self，space=2d）' % where)
+        dOut['loop'] = step['loop']
+    dOut['volume'] = step['volume']
+    dOut['pitch'] = list(step['pitch']) if isinstance(step['pitch'], list) else [float(step['pitch'])] * 2
+    return dOut
+
+
+def check_show(where, show, events, host='hero', node_kind=None, kind='active'):
     """校验表现时间线 {事件: [步骤, ...]}，返回补齐缺省值的副本。步骤是 {"do": 名字, 参数..., "delay": 秒}。
     host="monster"：步骤表换成 MONSTER_STEPS（每个客户端都看得到怪物的技能：for 缺省 all；只对本机英雄有意义的步骤不能用），
-    node_kind：所在节点的原语（技能级时间线为 None），telegraph 的 time / at 规则按它查。"""
+    node_kind：所在节点的原语（技能级时间线为 None），telegraph 的 time / at 规则按它查。
+    kind：技能的种类（SKILL_KINDS；形态的时间线按 active），mod 自带声音的 bus / space 缺省按它取（_sound_step）。"""
     if show is None:
         return {}
     if not isinstance(show, dict):
@@ -797,14 +911,17 @@ def check_show(where, show, events, host='hero', node_kind=None):
                     if not isinstance(v, str) or not re.match(STATE_RE, v):
                         raise SpecError('%s：步骤 %s 的 %s 必须是 Animator 状态名（字母开头，字母 / 数字 / 下划线），实际为 %r' % (where, sDo, sKey, v))
                     dNorm[sKey] = v
-                elif sType in ('str', 'fx'):
+                elif sType in ('fx', 'sound'):
                     v = dStep[sKey]
-                    bMod = sType == 'fx' and isinstance(v, str) and v.startswith('mod:') and visual_ok(v)
+                    # 特效的 mod: 写法在这里核对；声音的 mod: 写法由 _sound_step 细查（只收 .wav，资源包形式明确报暂不支持）
+                    bMod = isinstance(v, str) and v.startswith('mod:') and (visual_ok(v) if sType == 'fx' else True)
                     if not isinstance(v, str) or not v or (v not in FX_ALIASES and not v.startswith('Res/') and not bMod):
                         raise SpecError('%s：步骤 %s 的 %s 必须是 FX_ALIASES 里的别名（%s）或以 Res/ 开头的资源路径%s，实际为 %r'
                                         % (where, sDo, sKey, ' / '.join(sorted(FX_ALIASES)),
-                                           '（特效也可以是 mod:<相对路径>.bundle#<资源名>）' if sType == 'fx' else '', v))
+                                           '（特效也可以是 mod:<相对路径>.bundle#<资源名>）' if sType == 'fx' else '（也可以是 mod 自带的声音 mod:<相对路径>.wav）', v))
                     dNorm[sKey] = v
+                elif sType == 'span':
+                    dNorm[sKey] = _check_span(where, sDo, sKey, dStep[sKey], oRange)
                 elif sType == 'name':
                     import re
                     v = dStep[sKey]
@@ -837,6 +954,8 @@ def check_show(where, show, events, host='hero', node_kind=None):
             dNorm.setdefault('delay', 0.0)
             if 'until' in dNorm and dNorm.get('back', 0.0) > 0:
                 raise SpecError('%s：show[%s] 里 fov 同时写了 until 与 back（back 是旧写法，只写 until）' % (where, sEvent))
+            if sDo == 'sound':
+                dNorm = _sound_step(where, dNorm, dStep, host, kind, events, sEvent)
             if bMonster:
                 dNorm = _monster_step(where, dNorm, dStep, node_kind)
             lOut.append(dNorm)
@@ -1637,11 +1756,13 @@ TELEGRAPH_SHAPES = ('circle', 'sector', 'rect')
 MONSTER_STEPS = {
     'effect': {'path': ('fx', 'explosion', None), 'at': ('enum', 'end', ('self', 'end')), 'time': ('float', 2.0, (0.1, 10.0)),
                'scale': ('float', 1.0, (0.1, 10.0)), 'for': ('enum', 'all', MONSTER_STEP_FOR)},
-    'sound': {'path': ('str', 'sound_explosion', None), 'at': ('enum', 'end', ('self', 'end')), 'for': ('enum', 'all', MONSTER_STEP_FOR)},
+    'sound': dict({'path': ('sound', 'sound_explosion', None), 'at': ('enum', 'end', ('self', 'end')), 'for': ('enum', 'all', MONSTER_STEP_FOR)},
+                  **SOUND_MOD_PARAMS),
     'camera_shake': dict(STEPS['camera_shake'], **{'for': ('enum', 'near', ('near',)), 'range': ('float', 12.0, (1.0, 60.0))}),
-    # 施放怪物的 Animator：trigger = SetTrigger(名字)，state = CrossFade(状态, fade 秒)；二选一（名字由 @monster 的骨架词表核对）
+    # 施放怪物的 Animator：trigger = SetTrigger(名字)，state = CrossFade(状态, fade 秒, layer 层)；二选一（名字由 @monster 的骨架词表核对；
+    # 自带 controller 的怪物按资源包 controller 核对，layer 没写时 SDK 取状态所在的层）
     'monster_anim': {'trigger': ('name', '', None), 'state': ('name', '', None), 'fade': ('float', 0.1, (0.0, 2.0)),
-                     'for': ('enum', 'all', MONSTER_STEP_FOR)},
+                     'layer': ('int', 0, (0, 31)), 'for': ('enum', 'all', MONSTER_STEP_FOR)},
     # 地面警示：circle（radius）/ sector（radius + 全角 angle）/ rect（length × width，从中心朝前铺）；at = node（节点的 Start，朝 End）/ self（怪物脚下，朝怪物朝向）；
     # time = 秒，None = 节点时长（只用于 Timer 节点）
     'telegraph': {'shape': ('enum', 'circle', TELEGRAPH_SHAPES), 'radius': ('float', 3.0, (0.1, 40.0)), 'angle': ('float', 90.0, (1.0, 360.0)),
@@ -1659,10 +1780,14 @@ def _monster_step(where, step, raw, node_kind):
         if bTrig == bState:
             raise SpecError('%s：步骤 monster_anim 要写 trigger（SetTrigger 名）或 state（Animator 状态名）之一，且只能写一个' % where)
         if bTrig:
-            if 'fade' in raw:
-                raise SpecError('%s：步骤 monster_anim 的 fade 只用于 state（trigger 是 SetTrigger，没有淡入）' % where)
+            for sKey in ('fade', 'layer'):
+                if sKey in raw:
+                    raise SpecError('%s：步骤 monster_anim 的 %s 只用于 state（trigger 是 SetTrigger，没有淡入，也不分层）' % (where, sKey))
             return {'do': sDo, 'trigger': step['trigger'], 'delay': step['delay'], 'for': step['for']}
-        return {'do': sDo, 'state': step['state'], 'fade': step['fade'], 'delay': step['delay'], 'for': step['for']}
+        dOut = {'do': sDo, 'state': step['state'], 'fade': step['fade'], 'delay': step['delay'], 'for': step['for']}
+        if 'layer' in raw:          # 没写不出现（加载器按 0 层），自带 controller 的怪物由 SDK 按状态所在的层补上
+            dOut['layer'] = step['layer']
+        return dOut
     if sDo == 'telegraph':
         if step['at'] == 'node' and node_kind not in TELEGRAPH_NODE_KINDS:
             raise SpecError('%s：telegraph 的 at="node" 只用于 %s 节点（节点数据里有 Start / End）；技能级时间线与其它节点用 at="self"'

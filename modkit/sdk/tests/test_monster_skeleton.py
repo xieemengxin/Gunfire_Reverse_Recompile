@@ -74,14 +74,14 @@ def test_extract_skeleton_monster(tmp_path):
 
 def test_build_skeleton_client_row(tmp_path):
     c = build_files(tmp_path, SRC)
-    assert c["monsters"] == [{"sid": 40031, "base": None, "name": {"SimpleCN": "酸蚀重甲"}, "shape": None, "model": None,
-                              "skeleton": 21013, "skills": [21011, 21012, 21021], "move_speed": 260, "elite": True, "scale": 1.2}]
+    assert c["monsters"] == [{"sid": 40031, "data_sid": 40031, "base": None, "name": {"SimpleCN": "酸蚀重甲"}, "shape": None, "model": None,
+                              "skeleton": 21013, "skills": [21011, 21012, 21021], "move_speed": 260, "tier": "elite", "scale": 1.2, "flaw": None}]
 
 
 def test_variant_row_has_empty_new_fields(tmp_path):
     c = build_files(tmp_path, 'from gfmod import monster\n@monster(sid=40011, base=21013, name="n")\nclass P: pass\n')
-    assert c["monsters"][0] == {"sid": 40011, "base": 21013, "name": {"default": "n"}, "shape": None, "model": None,
-                                "skeleton": None, "skills": [], "move_speed": None, "elite": None, "scale": None}
+    assert c["monsters"][0] == {"sid": 40011, "data_sid": 40011, "base": 21013, "name": {"default": "n"}, "shape": None, "model": None,
+                                "skeleton": None, "skills": [], "move_speed": None, "tier": None, "scale": None, "flaw": None}
 
 
 AI_MIN = "    class AI(ai.Brain):\n        moves = [ai.use(21011)]\n"

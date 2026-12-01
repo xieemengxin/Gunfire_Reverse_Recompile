@@ -16,12 +16,10 @@ Animator 节点下找到；每个 SkinnedMeshRenderer 的 bindpose 与预制体�
 from __future__ import annotations
 
 import math
-import json
 import zlib
 from typing import Dict, List, Optional, Sequence
 
 from . import animclip
-from .glb import mat_apply_point as mat_apply
 
 ROLES = ("teammate", "body", "show", "show_home", "selecthome")
 TEAMMATE_LAYER = 13
@@ -57,6 +55,11 @@ def mat_trs(p: Sequence[float], q: Sequence[float], s: Sequence[float]) -> List[
             R[1][0] * s[0], R[1][1] * s[1], R[1][2] * s[2], p[1],
             R[2][0] * s[0], R[2][1] * s[1], R[2][2] * s[2], p[2],
             0.0, 0.0, 0.0, 1.0]
+
+
+def mat_apply(m: Sequence[float], v: Sequence[float]) -> List[float]:
+    return [m[0] * v[0] + m[1] * v[1] + m[2] * v[2] + m[3], m[4] * v[0] + m[5] * v[1] + m[6] * v[2] + m[7],
+            m[8] * v[0] + m[9] * v[1] + m[10] * v[2] + m[11]]
 
 
 # ---------------------------------------------------------------- 读包
@@ -198,11 +201,7 @@ def read_prefab(bundle_path: str, prefab_name: str) -> dict:
         for c in node["components"]:
             if "data" in c:
                 c["refs"] = _refs(c["data"], go_path, tid_path)
-    result = {"root": root, "nodes": nodes, "animators": animators, "smrs": smrs}
-    if "gfmod_skeleton_contract" in cont:
-        csf, cid = cont["gfmod_skeleton_contract"]
-        result["skeleton_contract"] = json.loads(csf.objects[cid].read().m_Script)
-    return result
+    return {"root": root, "nodes": nodes, "animators": animators, "smrs": smrs}
 
 
 def _refs(data, go_path, tid_path) -> Dict[str, object]:
@@ -417,12 +416,12 @@ def check_prefab_data(pf: dict, role: str, prefab_name: str) -> List[str]:
             if "IsAlive" in ps and not ps["IsAlive"]["default"]:
                 errs.append("%s：IsAlive 默认应为 true（否则一进来就倒地）" % label)
         ac = _comp(root, "AnimCtrl")
-        if ac is not None:
-            center = ac.get("refs", {}).get("Center")
+        if ac is not None and "refs" in ac:
+            center = ac["refs"].get("Center")
             if center is None:
                 errs.append("%s：AnimCtrl.Center 为空（游戏每帧会解引用）" % label)
-            elif center not in pf["nodes"]:
-                errs.append("%s：AnimCtrl.Center 不在预制体节点内: %s" % (label, center))
+            elif not center.endswith("Bip001 Spine1"):
+                errs.append("%s：AnimCtrl.Center 指向 %s（应为 Bip001 Spine1）" % (label, center))
     if role in ("teammate", "body"):
         mc = _comp(root, "MaterialCtrl")
         if mc is None:
@@ -478,50 +477,6 @@ def check_prefab_data(pf: dict, role: str, prefab_name: str) -> List[str]:
         errs.append("%s：没有 SkinnedMeshRenderer" % label)
     for s in pf["smrs"]:
         errs += _check_smr(pf, s)
-    contract = pf.get("skeleton_contract")
-    if contract is not None:
-        if contract.get("format") != 1 or contract.get("mode") != "retarget":
-            errs.append("%s：骨架契约格式不正确" % label)
-        else:
-            names = {n["name"]: n for n in pf["nodes"].values()}
-            if role == "teammate" and contract["center"] in names:
-                ac = _comp(root, "AnimCtrl")
-                if ac is not None and ac.get("refs", {}).get("Center") != names[contract["center"]]["path"]:
-                    errs.append("%s：AnimCtrl.Center 没有指向构建契约的胸部挂点" % label)
-            author_names = {n["name"] for n in contract["author_nodes"]}
-            if contract["center"] not in names:
-                errs.append("%s：缺胸部挂点 %s" % (label, contract["center"]))
-            for original in contract["author_nodes"]:
-                name = original["name"]
-                n = names.get(name)
-                if n is None:
-                    errs.append("%s：缺作者骨 %s" % (label, name))
-                    continue
-                if n["path"] != original["path"] and not n["path"].endswith("/" + original["path"]):
-                    errs.append("%s：作者骨 %s 的层级与构建契约不一致" % (label, name))
-                local = n["local"]
-                if any(max(abs(a - b) for a, b in zip(local[field], original[field])) > 1e-4 for field in ("position", "scale")) \
-                        or abs(sum(a * b for a, b in zip(local["rotation"], original["rotation"]))) < 1 - 1e-5:
-                    errs.append("%s：作者骨 %s 的静止变换与构建契约不一致" % (label, name))
-            for socket in contract["sockets"]:
-                n = names.get(socket["name"])
-                if n is None:
-                    errs.append("%s：缺构建期挂点 %s" % (label, socket["name"]))
-                    continue
-                parent = n["path"].rsplit("/", 1)[0] if "/" in n["path"] else ""
-                expected = socket["parent"].rsplit("/", 1)[-1]
-                actual = pf["nodes"][parent]["name"]
-                if actual != expected:
-                    errs.append("%s：挂点 %s 父节点 %s（应为 %s）" % (label, socket["name"], actual, expected))
-                local = n["local"]
-                if max(abs(a - b) for a, b in zip(local["position"], socket["position"])) > 1e-4:
-                    errs.append("%s：挂点 %s 的位置与构建契约不一致" % (label, socket["name"]))
-                dot = abs(sum(a * b for a, b in zip(local["rotation"], socket["rotation"])))
-                if dot < 1 - 1e-5:
-                    errs.append("%s：挂点 %s 的朝向与模板校准契约不一致" % (label, socket["name"]))
-            for n in pf["nodes"].values():
-                if n["name"] in author_names and "CapsuleCollider" in _classes(n):
-                    errs.append("%s：作者骨 %s 上不能有 CapsuleCollider" % (label, n["name"]))
     return errs
 
 

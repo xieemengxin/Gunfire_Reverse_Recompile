@@ -1212,6 +1212,9 @@ sealed partial class SkillRun : IPresentGroup
                 case "effect" when st.Str.TryGetValue("at", out var eat) && eat == "muzzle":
                     MuzzleEffect(st, where);
                     break;
+                case "sound" when SoundRoute.IsMod(st):
+                    ModSound(st, where);            // mod 自带的声音（wav）：Unity 音频 + 游戏的 MasterBUS 分组（ModAudio）；含 at="muzzle"
+                    break;
                 case "sound" when st.Str.TryGetValue("at", out var sat) && sat == "muzzle":
                     MuzzleSound(st, where);
                     break;
@@ -1240,8 +1243,7 @@ sealed partial class SkillRun : IPresentGroup
                     var spath = SkillMath.FxPath(st.Str.TryGetValue("path", out var sp) ? sp : "sound_explosion");
                     var skillId = Skill.SkillID;
                     var made = "?";
-                    var posList = StepPositions(st, where);
-                    if (posList.Count > 3) posList = posList.GetRange(0, 3);       // 霰弹命中声最多 3 个
+                    var posList = SoundPositions(st, where);       // 霰弹命中声最多 3 个
                     foreach (var pos in posList)
                     {
                         Transform obj = null;

@@ -22,7 +22,7 @@ def test_brawler_tables_categories_and_units(game, finder_mod, tmp_path):
     data = game.cl_hero.GetHeroData(540)
     assert {18531, 18532} <= set(data.m_PerformList)
     lCareer = list(game.hero_pc.g_Hero2HeroCareer[540])
-    assert lCareer[0] == 9090 and sorted(lCareer[1:]) == [9081, 9082, 9083]           # Career 槽（变身）+ 三个主要技能
+    assert lCareer[0] == 9081 and sorted(lCareer) == [9081, 9082, 9083]               # Career 槽（崩拳，本身就是主要技能，不重复）+ 另两个主要技能
     D = importlib.import_module('cl_commondefines')
     assert [getattr(module(game, s).CPerform, 'm_SubMsg', None) == D.PF_SUBMSG_CAREERPF for s in (9081, 9082, 9083, 9084, 9091)] == [True] * 3 + [False] * 2
     assert module(game, 9091).CPerform.m_UseCurWeapon == 1 and not getattr(module(game, 9084).CPerform, 'm_UseCurWeapon', 0)

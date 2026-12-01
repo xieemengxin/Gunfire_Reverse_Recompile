@@ -98,3 +98,17 @@ FORBID_MONSTERPF = 1018
 SKILLCACHE_BALLISTICTYPE = 12
 FIGHT3_KEY_IGNOREVERTIGO = 1
 CRT_EXTCHECK_NONE = 0
+# 怪物的破绽参数名（gfmod._monsterkind 的 FLAW_PARAMS 按名字取；真代码 cl_commondefines/cd_other.py:262-277）
+FLAW_COLDTIME = 'FlawColdTime'
+FLAW_KILLLINE = 'FlawKillLine'
+FLAW_EFFECTTIME = 'FlawEffectTime'
+FLAW_HITTIMES = 'FlawHitTimes'
+FLAW_SIZE = 'FlawSize'
+FLAW_MAXCOUNT = 'FlawMaxCount'
+FLAW_LOCKMAXCOUNT = 'FlawLockMaxCount'
+FLAW_MAXKILLLINE = 'FlawMaxKillLine'
+FLAW_UNBALANCE_PROB = 'FlawUnbalanceProb'
+FLAW_UNBALANCE_EFFECTTIME = 'FlawUnbalanceEffectTime'
+FLAW_UNBALANCE_IMMOBILIZETIME = 'FlawUnbalanceImmobilizeTime'
+FLAW_UNBALANCE_COLDTIME = 'FlawUnbalanceColdTime'
+FLAW_UNBALANCE_KILLLINE = 'FlawUnbalanceKillLine'

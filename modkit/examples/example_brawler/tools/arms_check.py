@@ -23,7 +23,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 MODKIT = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(MODKIT, "assets"))
-from gfassets import fpp_raster as RD  # noqa: E402
+import arms_render as RD  # noqa: E402
 import handbundle as HB  # noqa: E402
 from gfassets import herocheck  # noqa: E402
 

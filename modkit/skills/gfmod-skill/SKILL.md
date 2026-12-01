@@ -69,9 +69,12 @@ class CollapsingFist:
 
 ## 表现步骤（`show`）
 
+从加载器 0.11.0 起，可在英雄 `show.hold` 写 `{"do":"sound","path":"mod:sounds/charge.wav","at":"self","loop":"hold"}`。
+这是本机 2D 按住音：片段由一个声源持续循环，蓄满仍播；松开、取消、被替换或换绑时停止。普通施放音仍只播一次。
+
 技能级 `start / end`（`hold / halt / cancel`），节点级 `start / hit / end`；每步可带 `delay`；结束 / 打断 / 超时时加载器恢复现场。全表（参数与实现）在 skill_from_scratch.md「表现步骤」：
 `weapon_down` / `weapon_up`（收枪按持有者计数：形态收着枪时技能的 `weapon_up` 不抬，打断时新技能接着收着不抬起再放下）、`camera_shake`、
-`fov`（`until`：施放里 `end`、`hold` 里 `release` / `end`、形态 `enter` 里 `exit`，或秒数；每个 `fov` 一项偏移、栈顶生效，结束只撤自己的）、`effect`（`at = self / end / hits / muzzle`）、`sound`（别名 `sound_hit` …）、`tracer`、`hitstop`、`jump`、
+`fov`（`until`：施放里 `end`、`hold` 里 `release` / `end`、形态 `enter` 里 `exit`，或秒数；每个 `fov` 一项偏移、栈顶生效，结束只撤自己的）、`effect`（`at = self / end / hits / muzzle`）、`sound`（别名 `sound_hit` …、`Res/Sound/…`，或 mod 自带的 WAV `mod:sounds/x.wav`——可加 `volume` / `pitch`（数或 `[最小, 最大]`）/ `bus` / `space`，走游戏的混音分组、跟音量滑条，加载器 0.8.0；只收 WAV，单个 ≤ 30 秒、每 mod 解码后 ≤ 32 MB，3D 只有 Unity 缺省衰减；细节 skill_from_scratch.md「mod 自带的声音」）、`tracer`、`hitstop`、`jump`、
 `hand_anim`（从零英雄的技能手 Animator 状态，状态名必须在英雄 `model.json` 的 `hand.states` 里，构建期核对；`"optional": True` 的可以不在，客户端没有就跳过、日志 `hand-anim skip-missing`）、
 `weapon_anim`（武器技能）、`telegraph` / `monster_anim`（怪物技能）。
 表现缺省只在施放者自己的客户端执行；`for="all"` 让队友也看到（武器技能缺省 all）。
@@ -117,6 +120,9 @@ class Rage:
 
 - 形态内按键可占原版键 `Mouse0 / Mouse1 / E / Q / LeftShift / F / R`；`fallback="vanilla"` 技能不可用时交还原版，`"swallow"` 吃掉。退出键 F 遇到可交互对象时照常交互。
 - 挂上：`@hero(modes=["fist"], keys={"E": 9090, "Q": None})`（形态外的按键覆盖，`None` = 只吃掉原版键）。死亡 / 换关自动退出形态。
+- **常驻形态**（加载器 0.6.0 起）：`@hero(modes=["fist"], default_mode="fist")`——进场 / 复活后自动进入，死亡 / 离场时退出后自动重进。这时 `@mode` 可以不写 `enter`
+  （没有切换技能，不能写 `exit_key`，只能作挂它的英雄的 `default_mode`；写错构建期报错），按键全放在形态的 `keys` 里，`show` 只写 `enter`（收枪、举起技能手）。
+  示例 `example_brawler` 就是这样；未实机验证的部分与日志判据（`GFDIAG mode default …`）见 [skill_from_scratch.md](../../docs/skill_from_scratch.md)「缺省形态」。
 - 形态准星：只写一个 `crosshair={"style": "ring", …}` 也行（旧写法）。常驻的样式有两种：`ring`（充能分段圆环）与 **`pips`**（中心小圆点 + 正下方一条细横杠，
   横杠中间并排 N 段斜切的充能段，每段 = 一格充能）：
   ```python
@@ -146,4 +152,4 @@ gfmod run modkit/skills/gfmod-skill/scripts/check_skill_category.py   # 职业�
 
 日志：`GFDIAG skill …`（客户端 `register / table / bind / InitSkill / node init / node hit / finish why=`，逻辑层 `skill logic register / InitSuccess / Hit / refuse / logic-error`）。
 "怎么从日志判断每一步"的表在 skill_from_scratch.md 同名一节。各技能参数的基础值 / 修正后的值：`gfmod-hero/scripts/check_awakens.py`。
-示例：`modkit/examples/example_brawler/logic/brawler.py`（手炮 / 崩拳 / 砸地 / 冲天拳 / 毁天灭地 / 变身）。
+示例：`modkit/examples/example_brawler/logic/brawler.py`（手炮 / 崩拳 / 砸地 / 冲天拳 / 毁天灭地 / 常驻拳法形态）。

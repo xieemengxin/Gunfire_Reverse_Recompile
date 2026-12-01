@@ -167,8 +167,9 @@ static partial class MonsterSkillTests
             if (st.Do == "monster_anim") anims.Add(st.Str["trigger"]);
         Check("example_brute：monster_anim 只用荒漠泰坦的触发器（HugeFire / Attack）", anims.Count >= 3 && anims.TrueForAll(a => a == "HugeFire" || a == "Attack"), string.Join(",", anims));
         var brute = mod.Monsters.Find(m => m.Sid == 40101);
-        Check("example_brute：怪物行 = 骨架 21821、三个技能、移速 80、体型 1.15、不写精英位", brute != null && brute.Skeleton == 21821 && brute.Source == 21821 && brute.CopyProp &&
-              string.Join(",", brute.Skills ?? new List<int>()) == "46101,46102,46103" && brute.MoveSpeed == 80 && brute.Scale == 1.15 && brute.Elite == null && brute.Base == 0);
+        Check("example_brute：怪物行 = 骨架 21821、三个技能、移速 80、体型 1.15、普通档位、种类号 = 自己的 sid、声明了破绽", brute != null && brute.Skeleton == 21821 && brute.Source == 21821 && brute.CopyProp &&
+              string.Join(",", brute.Skills ?? new List<int>()) == "46101,46102,46103" && brute.MoveSpeed == 80 && brute.Scale == 1.15 && brute.Tier == "normal" && brute.Base == 0 &&
+              brute.DataSid == 40101 && brute.Flaw != null && brute.Flaw.MaxKillLine == 10000 && !brute.Flaw.ExecuteImmune);
         Check("example_brute：关卡行（第 1 幕，like 原版关）", mod.Levels.Exists(l => l.Id == 8100111 && l.Layer == 1 && l.Like == 1101177));
     }
 }

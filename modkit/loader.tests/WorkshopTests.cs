@@ -110,8 +110,8 @@ static class WorkshopTests
             var root = newRoot();
             Mod(root, "good1", "good1", weapons: W(1901));
             Mod(root, "good2", "good2");
-            // 坏 mod：mod.json 能读，client.json 的形态缺必填的 enter
-            Mod(root, "broken", "broken", client: "{\"modes\":[{\"id\":\"m0\",\"enter\":9001},{\"id\":\"m1\",\"enter\":9002},{\"id\":\"m2\",\"exit_key\":\"F\"}]}");
+            // 坏 mod：mod.json 能读，client.json 第三个形态的 enter 类型不对（enter 自加载器 0.6.0 起可以不写，所以这里不再用"缺 enter"当样例）
+            Mod(root, "broken", "broken", client: "{\"modes\":[{\"id\":\"m0\",\"enter\":9001},{\"id\":\"m1\",\"enter\":9002},{\"id\":\"m2\",\"enter\":\"x\"}]}");
             Mod(root, "addon", "addon", "\"broken\"");          // 依赖坏 mod
             Mod(root, "addon2", "addon2", "\"addon\"");         // 依赖链上有坏 mod
             var r = ModScanner.Scan(root);
@@ -119,7 +119,7 @@ static class WorkshopTests
             Check("一个坏 mod + 两个好 mod：好的照常加载，整套有效", r.Ok && order == "good1,good2", order + " " + r.Error);
             var sk = r.Skipped.SingleOrDefault();
             Check("坏 mod 的状态：解析失败，原因带目录名与字段路径", sk != null && sk.Status == ModStatus.ParseError && sk.Folder == "broken" && sk.Id == "broken" &&
-                  sk.Error == "mod 'broken': client.json modes[2].enter 缺失", sk?.Error);
+                  sk.Error == "mod 'broken': client.json modes[2].enter 必须是整数（实际是 字符串）", sk?.Error);
             var res = ModResolver.Resolve(r.All, Set(), r.Skipped);
             Check("依赖坏 mod 的也被剔出（DependencyBroken），依赖链传播，不置整套错误",
                   res.Error == null && res.Status["addon"] == ModStatus.DependencyBroken && res.Status["addon2"] == ModStatus.DependencyBroken &&
@@ -131,7 +131,7 @@ static class WorkshopTests
             var be = snap.Entries.Single(x => x.Folder == "broken");
             Check("列表：坏 mod 在列表里、状态解析失败、勾选框按目录名切换、整套仍生效并提示未加载个数",
                   be.Status == ModStatus.ParseError && be.UserEnabled && be.ToggleKey == "broken" && be.Skipped && snap.GlobalOk && snap.SkippedCount == 1 &&
-                  StatusText.Describe(be, true) == "解析失败：mod 'broken': client.json modes[2].enter 缺失" &&
+                  StatusText.Describe(be, true) == "解析失败：mod 'broken': client.json modes[2].enter 必须是整数（实际是 字符串）" &&
                   snap.Entries.Single(x => x.Id == "addon").Status == ModStatus.DependencyBroken, StatusText.Describe(be, true));
 
             // 坏 mod 可以按目录名禁用：禁用集写目录名；下次扫描不再解析它（不进 Skipped），列表里是"已禁用"，依赖它的显示依赖被禁用
@@ -166,7 +166,7 @@ static class WorkshopTests
             // 同 id 的两份：被禁用的那份不算 id 重复（坏的那份按目录名禁用后整套照常）
             var root = newRoot();
             Mod(root, "dup", "dup");
-            Mod(root, "dup_old", "dup", client: "{\"modes\":[{\"id\":\"x\"}]}");
+            Mod(root, "dup_old", "dup", client: "{\"heroes\":[{\"name\":{}}]}");      // 解析不了的副本（英雄缺 sid；以前用"形态缺 enter"，enter 现在可以不写）
             var r = ModScanner.Scan(root);
             Check("同 id 的坏副本被剔出，不算 id 重复", r.Ok && r.Mods.Count == 1 && r.Mods[0].Folder == "dup" && r.Skipped.Single().Folder == "dup_old", r.Error);
             var r2 = ModScanner.Scan(root, Set("dup_old"));
@@ -178,14 +178,13 @@ static class WorkshopTests
         // ---- 必填字段缺失：报错带 mod 目录名与字段路径
         foreach (var (client, want) in new[]
                  {
-                     ("{\"modes\":[{\"id\":\"m\"}]}", "mod 'f': client.json modes[0].enter 缺失"),
                      ("{\"skills\":[{\"sid\":9001,\"nodes\":[{\"kind\":\"Timer\"}]}]}", "mod 'f': client.json skills[0].nodes[0].index 缺失"),
                      ("{\"skills\":[{\"key\":\"E\"}]}", "mod 'f': client.json skills[0].sid 缺失"),
                      ("{\"weapons\":[{\"sid\":1901,\"template\":1002,\"fire\":{\"0\":{\"trigger\":\"x\"}}}]}", "mod 'f': client.json weapons[0].fire.0.skill 缺失"),
                      ("{\"weapons\":[{\"sid\":1901,\"template\":1002,\"ammo\":{\"type\":1,\"clip\":30}}]}", "mod 'f': client.json weapons[0].ammo.fill_time 缺失"),
                      ("{\"heroes\":[{\"name\":{}}]}", "mod 'f': client.json heroes[0].sid 缺失"),
                      ("{\"heroes\":[{\"sid\":540,\"extra_skills\":[{\"key\":\"G\"}]}]}", "mod 'f': client.json heroes[0].extra_skills[0].skill 缺失"),
-                     ("{\"monsters\":[{\"sid\":880001,\"model\":{\"icon\":\"a.png\"}}]}", "mod 'f': client.json monsters[0].model.motion 缺失"),
+                     ("{\"weapons\":[{\"sid\":1901,\"template\":1002,\"model\":{\"icon\":\"a.png\"}}]}", "mod 'f': client.json weapons[0].model.motion 缺失"),   // 怪物的 motion 0.9.0 起可以不写（从零的模型），必填的例子换成武器的
                      ("{\"maps\":[{\"like\":1}]}", "mod 'f': client.json maps[0].id 缺失"),
                      ("{\"levels\":[{}]}", "mod 'f': client.json levels[0].id 缺失"),
                      ("{\"patches\":[{\"sid\":1002,\"skills\":{\"0\":{}}}]}", "mod 'f': client.json patches[0].skills.0.skill 缺失"),

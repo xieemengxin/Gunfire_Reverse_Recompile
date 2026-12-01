@@ -121,6 +121,8 @@ class RicochetCannon:
 
 - `weapon_anim`：`{"do": "weapon_anim", "trigger": "Fire", "clip": "attack"}` = 原版武器 CAction 里的 `Animator_SetTrigger(skill, trigger, TARGET_TYPE.Weapon)` 与 `TransformAni(skill, clip)`（空串跳过那一句）。
 - `effect` / `sound` 的 `at="muzzle"`：挂在 `CArgBase.CrtArgMuzzleTransform(skill, "muzzle")` 下（特效用 `EffectInstantiateNew`，同原版枪口火光的参数）。
+- `sound` 的 `path` 可以是 mod 自带的 `mod:<相对路径>.wav`（加载器 0.8.0）：武器技能缺省 `bus="weapon"`（游戏的 `Wpn_2D` / `Wpn_3D` 混音分组，跟"音效"音量滑条），`at="muzzle"` 时放在枪口当时的位置（不挂在枪口上随枪移动）；`for` 缺省 `all` → 3D，写 `for="self"` 的枪口声是 2D。参数、上限与日志见 `skill_from_scratch.md`「mod 自带的声音」。
+  示例：`example_ricochet` 的光球射线（9863）在原版开火声上叠一声程序合成的"嗞"（`sounds/orb_zap.wav`，`tools/make_sounds.py` 生成）。
 - `effect` 的 `path` 可以是 `mod:<相对路径>.bundle#<资源名>`（mod 自带的资源包，Unity 2018.4 / Windows，材质着色器换成游戏里同名的）；`gfmod build` 检查包在 mod 目录里并带进产物。
 - `for`（`effect` / `sound` / `weapon_anim`）：`self` / `all` / `others`。不写时武器技能按 `all`（队友客户端也播枪口火光、爆炸、声音），英雄技能按 `self`（与以前相同）；其它步骤始终只在施放者自己的客户端。
 - 开火声：射击方式类开枪时按武器行的 `WeaponMusic.WeaponFireSound` 播，template 武器沿用模板的。
@@ -176,5 +178,5 @@ Spoolup 属于模板的特殊机制，不带）。所有 mod 武器登记前做�
 
 - 服务器发起的武器技能（被动触发）：武器技能的 `InitTraceServer` 分支没有生成（玩家开枪都是客户端校验）。怪物施放的 Projectile / RayCast 见 `skill_from_scratch.md`「怪物技能」。
 - 原语：追踪（Trace）、分裂（SplitArrow）、近战挥砍（MeleeWeapon）、闪电链未做。
-- mod 弹体资源包对 CBullet 的结构要求未实机验证（程序光球与原版预制体是首选）；mod 音效不支持（Wwise 事件要所在的音效包已加载）。
+- mod 弹体资源包对 CBullet 的结构要求未实机验证（程序光球与原版预制体是首选）；mod 自带的声音只收 WAV（`mod:<相对路径>.wav`），资源包里的声音（`mod:<包>.bundle#…`）与自带 Wwise bank 未做（`research/custom_audio.md` 第 2、4 阶段）；只离线通过、未实机。
 - 子弹改造规则（bulletchange）、按原版技能号改参数的专属铭刻对 mod 技能无效（本来就只对那把枪）。

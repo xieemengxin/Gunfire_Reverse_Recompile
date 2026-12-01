@@ -11,11 +11,6 @@ if (args.Length > 0 && args[0] == "stripped")
     Environment.Exit(StrippedCheck.CheckPlugins(args.Skip(1).ToArray()));
 }
 
-if (args.Length == 2 && args[0] == "hand-rig-poses")
-{
-    return HandRigPoseTests.VerifyFile(args[1]);
-}
-
 var failures = 0;
 void Check(string name, bool ok, string detail = "")
 {
@@ -211,7 +206,7 @@ string W(int sid) => $"{{\"sid\":{sid},\"template\":1002,\"name\":{{\"English\":
     var r1 = Two(M("a", 40011), M("b", 40011));
     Check("跨 mod 怪物 SID 冲突", !r1.Ok && r1.Error.Contains("40011") && r1.Error.Contains("'a'") && r1.Error.Contains("'b'"), r1.Error);
     var r3 = Two(M("a", 40011), M("b", 40012));
-    Check("同 SID / 10 的怪物可以共存（沿用各自 base 的 DataSID）", r3.Ok, r3.Error);
+    Check("同 SID / 10 的怪物可以共存（种类号就是各自的 sid）", r3.Ok, r3.Error);
     var r4 = Two("{\"id\":\"a\",\"version\":\"1\"}|" + L(8100101), "{\"id\":\"b\",\"version\":\"1\"}|" + L(8100101));
     Check("跨 mod 关 id 冲突", !r4.Ok && r4.Error.Contains("8100101"), r4.Error);
 }
@@ -1203,6 +1198,63 @@ const string MapJson = "[{\"id\":8000101,\"like\":1230111,\"name\":{\"English\":
     root = NewRoot(); Write(root, ModeJ() + "," + ModeJ(), HeroM());
     Check("形态：id 重复", !ModScanner.Scan(root).Ok);
 
+    // ---- 缺省形态（常驻形态）与没有 enter 的形态 ----
+    {
+        // 没有 enter 的形态：client.json 里不带 enter 键、退出键为 null；英雄带 default_mode
+        string NoEnter(string m) => m.Replace("\"enter\":9090,", "").Replace("\"exit_key\":\"F\"", "\"exit_key\":null");
+        string Def(string h, string id = "fist") => h.Replace("\"modes\":[\"fist\"],", $"\"modes\":[\"fist\"],\"default_mode\":\"{id}\",");
+        var noKeys = "{\"Q\":{\"skill\":null,\"fallback\":\"swallow\"}}";
+        root = NewRoot(); Write(root, NoEnter(ModeJ()), Def(HeroM(noKeys)));
+        var dr = ModScanner.Scan(root);
+        Check("缺省形态：解析（形态没有 enter / 退出键，英雄的 default_mode）", dr.Ok && dr.Mods[0].ModeRows[0].Enter == null && dr.Mods[0].ModeRows[0].ExitKey == null &&
+                                                                  dr.Mods[0].Heroes[0].DefaultMode == "fist" && r.Mods[0].Heroes[0].DefaultMode == null && r.Mods[0].ModeRows[0].Enter == 9090, dr.Error);
+        root = NewRoot(); Write(root, ModeJ(), Def(HeroM()));
+        Check("缺省形态：带切换技能的形态也可以作缺省形态", ModScanner.Scan(root).Ok);
+        root = NewRoot(); Write(root, NoEnter(ModeJ()), HeroM(noKeys));
+        var e1 = ModScanner.Scan(root);
+        Check("没有 enter 的形态挂在英雄上却不是它的 default_mode -> 拒绝", !e1.Ok && e1.Error.Contains("default_mode"), e1.Error);
+        root = NewRoot(); Write(root, ModeJ(), Def(HeroM(), "palm"));
+        var e2 = ModScanner.Scan(root);
+        Check("default_mode 不在英雄的 modes 里 -> 拒绝", !e2.Ok && e2.Error.Contains("不在它的 modes 里"), e2.Error);
+        root = NewRoot(); Write(root, ModeJ().Replace("\"enter\":9090,", ""), Def(HeroM(noKeys)));
+        var e3 = ModScanner.Scan(root);
+        Check("没有 enter 却写了退出键 -> 拒绝", !e3.Ok && e3.Error.Contains("退出键"), e3.Error);
+        root = NewRoot(); Write(root, NoEnter(ModeJ()), HeroM(noKeys).Replace("\"modes\":[\"fist\"],", ""));
+        var e4 = ModScanner.Scan(root);
+        Check("没有 enter 的形态没有任何英雄当缺省形态 -> 拒绝", !e4.Ok && e4.Error.Contains("必须是某个英雄的 default_mode"), e4.Error);
+
+        var modes = new Dictionary<string, ModeRow> { ["fist"] = new ModeRow { Id = "fist" }, ["palm"] = new ModeRow { Id = "palm", Enter = 9092 } };
+        Check("CheckHero：缺省形态 / 没有 enter 的形态的三条规则",
+              ModeLogic.CheckHero(new HeroRow { Modes = { "fist", "palm" }, DefaultMode = "fist" }, modes) == null &&
+              ModeLogic.CheckHero(new HeroRow { Modes = { "palm" }, DefaultMode = "palm" }, modes) == null &&
+              ModeLogic.CheckHero(new HeroRow { Modes = { "fist", "palm" }, DefaultMode = "palm" }, modes) != null &&
+              ModeLogic.CheckHero(new HeroRow { Modes = { "palm" }, DefaultMode = "fist" }, modes) != null &&
+              ModeLogic.CheckHero(new HeroRow { Modes = { "nope" } }, modes) != null &&
+              ModeLogic.Orphan(modes["fist"], new[] { new HeroRow { Modes = { "palm" } } }) && !ModeLogic.Orphan(modes["palm"], new HeroRow[0]) &&
+              !ModeLogic.Orphan(modes["fist"], new[] { new HeroRow { Modes = { "fist" }, DefaultMode = "fist" } }));
+
+        // 生命周期点上进不进：没有缺省形态 / 英雄对象还没有 / 死着 -> 不进
+        Check("缺省形态：生命周期点的进入条件", ModeLogic.DefaultSkip("fist", true, false) == null && ModeLogic.DefaultSkip(null, true, false) == "no-default" &&
+                                              ModeLogic.DefaultSkip("fist", false, false) == "no-hero" && ModeLogic.DefaultSkip("fist", true, true) == "dead");
+        // 切换技能：进入；退出时回到缺省形态；缺省形态自己带切换技能时退出到"不在形态里"、再放回到它
+        Check("缺省形态：切换技能的本地预测（与逻辑层 toggle 相同）",
+              ModeLogic.Toggle(null, "palm", null) == "palm" && ModeLogic.Toggle("palm", "palm", null) == null &&
+              ModeLogic.Toggle("fist", "palm", "fist") == "palm" && ModeLogic.Toggle("palm", "palm", "fist") == "fist" &&
+              ModeLogic.Toggle("fist", "fist", "fist") == null && ModeLogic.Toggle(null, "fist", "fist") == "fist");
+        // 广播：on 总是生效（同状态由 Set 幂等）；off 只在本地正处在那个形态时生效并回到缺省形态；缺省形态的 off 不处理（迟到的 off 不撤掉已重新进入的缺省形态）
+        string S(string cur, string id, bool on, string def) => ModeLogic.Sync(cur, id, on, def, out var t) ? "set:" + (t ?? "-") : "keep";
+        Check("缺省形态：逻辑层广播的处理",
+              S(null, "fist", true, "fist") == "set:fist" && S("fist", "fist", true, "fist") == "set:fist" && S("fist", "fist", false, "fist") == "keep" &&
+              S("fist", "palm", true, "fist") == "set:palm" && S("palm", "palm", false, "fist") == "set:fist" && S("fist", "palm", false, "fist") == "keep" &&
+              S("palm", "palm", false, null) == "set:-" && S(null, "palm", false, null) == "keep" && S("palm", "fist", false, "fist") == "keep");
+        // 出生视图重建也算"武器视图已重建"：收枪持有者清空、形态内推迟的切枪丢掉
+        var sb = new StanceSwitchState();
+        sb.Defer(true, "fist", true, 101, 1, 1002);
+        Check("缺省形态：视图重建的原因（born / relife / level / out-war）不补做切枪，其它原因补做",
+              ModeLogic.ViewRebuilt("born") && ModeLogic.ViewRebuilt("relife") && ModeLogic.ViewRebuilt("level") && ModeLogic.ViewRebuilt("out-war") &&
+              !ModeLogic.ViewRebuilt("die") && !ModeLogic.ViewRebuilt("predict") && !ModeLogic.ViewRebuilt("server") && sb.TakeOnExit("born") == null && sb.Pending == null);
+    }
+
     Check("原版键 -> 动作 / 键位设置 sid", ModeLogic.ActionOf("Mouse0") == "fire" && ModeLogic.ActionOf("LeftShift") == "unit" && ModeLogic.ActionOf("F") == "interact" && ModeLogic.ActionOf("Z") == null &&
           ModeLogic.SettingSid("E") == 253 && ModeLogic.SettingSid("LeftShift") == 261 && ModeLogic.SettingSid("Z") == 0);
     Check("可绑定的键：原版键 + 额外键", ModeLogic.BindKeyOk("Mouse1") && ModeLogic.BindKeyOk("E") && ModeLogic.BindKeyOk("Z") && !ModeLogic.BindKeyOk("Space") && !ModeLogic.BindKeyOk("W"));
@@ -1628,6 +1680,7 @@ failures += StateTests.Run(NewRoot);
 failures += InitSafetyTests.Run();
 failures += FireTests.Run(NewRoot);
 failures += MonsterSkillTests.Run(NewRoot);
+failures += MonsterModelTests.Run(NewRoot);
 failures += CrosshairTests.Run(NewRoot);
 failures += ChargeTimelineTests.Run();
 failures += UiTests.Run();
@@ -1638,11 +1691,9 @@ failures += LangTests.Run(NewRoot);
 failures += VersionTests.Run(NewRoot);
 failures += OwnedTests.Run();
 failures += HandAnimTests.Run(NewRoot);
-failures += HandRigMathTests.Run();
-failures += HandRigPoseTests.Run();
-failures += HandRigHooksTests.Run();
 failures += PresentTests.Run();
 failures += TimeoutTests.Run(NewRoot);
+failures += AudioTests.Run(NewRoot);
 
 // ---- 结算页：结束在 mod 幕时的文字（ActLayers.SettleText）----
 {

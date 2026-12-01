@@ -17,5 +17,6 @@
   "modules": [
     "acts"
   ],
+  "min_loader": "0.2.0",
   "gfmod": 1
 }

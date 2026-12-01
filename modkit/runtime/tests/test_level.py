@@ -379,7 +379,8 @@ def test_example_stage_declarations_apply(game):
         exec(compile(src, name + '.py', 'exec'), {'__name__': 'gfmods.example_stage.' + name})
     assert game.gfmod._registry.apply() == [40011, 8000101, 8100101, 8100102]
     cls = game.cl_wardata.CWarData.m_MonsterData[40011]
-    assert cls.m_BaseAttrInfo[1]['HPMax'] == 120000 and cls.m_BaseAttrInfo[1]['MoveSpeed'] == 240 and cls.m_RunSpeedUpMul == 12000 and cls.m_DataSID == 2101
+    assert cls.m_BaseAttrInfo[1]['HPMax'] == 120000 and cls.m_BaseAttrInfo[1]['MoveSpeed'] == 240 and cls.m_RunSpeedUpMul == 12000 and cls.m_DataSID == 40011
+    assert game.pc.g_MonsterFlaw[40011][importlib.import_module('cl_commondefines').FLAW_SIZE] == 80 and 40011 in game.pc.g_MonsterFlawRange[45]   # 声明的破绽
     assert game.cl_wardata.CWarData().GetMonsterData(40011).m_Shape == 50011 and game.cl_modeldefine.GetModelDefine(50011, 'Physx') == game.cl_modeldefine.GetModelDefine(2101, 'Physx')
     # 试炼房间插在第 1 幕第 1 关之前：关序整体后移，原第 1 关的池（含 8100101，权重 10 与原版关相同）变成第 2 个关序
     c = game.wm.CLevelCtrlElement.m_LevelCtrlConf[1]

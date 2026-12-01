@@ -39,7 +39,6 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 from . import animclip, export_core, paths
 from . import herocheck_body as _hc
 from .index import Index
-from .rigmath import qmul, qnorm, qinv, qrot, qaxis, matrix_quaternion as _mat_quat
 
 TEMPLATE_DEFAULT = "110"
 HORSE_LEG = "HorseLink"
@@ -102,6 +101,39 @@ TAG_NAMES = {0: "Untagged", 20022: "Third person", 20075: "Untagged"}
 
 
 # ---------------------------------------------------------------- 四元数 / 变换（Unity 约定）
+def qmul(a: Sequence[float], b: Sequence[float]) -> List[float]:
+    ax, ay, az, aw = a
+    bx, by, bz, bw = b
+    return [aw * bx + ax * bw + ay * bz - az * by, aw * by - ax * bz + ay * bw + az * bx,
+            aw * bz + ax * by - ay * bx + az * bw, aw * bw - ax * bx - ay * by - az * bz]
+
+
+def qnorm(q: Sequence[float]) -> List[float]:
+    n = math.sqrt(sum(v * v for v in q)) or 1.0
+    return [v / n for v in q]
+
+
+def qinv(q: Sequence[float]) -> List[float]:
+    x, y, z, w = qnorm(q)
+    return [-x, -y, -z, w]
+
+
+def qrot(q: Sequence[float], v: Sequence[float]) -> List[float]:
+    x, y, z, w = qnorm(q)
+    vx, vy, vz = v
+    # v' = q v q*，展开式
+    tx = 2 * (y * vz - z * vy)
+    ty = 2 * (z * vx - x * vz)
+    tz = 2 * (x * vy - y * vx)
+    return [vx + w * tx + (y * tz - z * ty), vy + w * ty + (z * tx - x * tz), vz + w * tz + (x * ty - y * tx)]
+
+
+def qaxis(axis: Sequence[float], deg: float) -> List[float]:
+    n = math.sqrt(sum(a * a for a in axis)) or 1.0
+    s = math.sin(math.radians(deg) / 2)
+    return [axis[0] / n * s, axis[1] / n * s, axis[2] / n * s, math.cos(math.radians(deg) / 2)]
+
+
 def world_transforms(bones: Sequence[dict]) -> List[Tuple[List[float], List[float]]]:
     """bones: [{parent: 下标或 None, pos, rot}]（父在子前）-> 每根骨在模型空间（Animator 节点局部）的 (位置, 旋转)。忽略缩放。"""
     out: List[Tuple[List[float], List[float]]] = []
@@ -117,6 +149,16 @@ def world_transforms(bones: Sequence[dict]) -> List[Tuple[List[float], List[floa
 
 
 # ---------------------------------------------------------------- 读模板
+class _Ex(export_core.Exporter):
+    LOCATORS = False
+
+    def prefab_dirs(self):
+        return []
+
+    def export_glbs(self):
+        return {}, {}, {}
+
+
 class Template:
     """一个原版英雄的第三人称预制体（5 种）、它们 controller 用到的全部 clip（路径已反查）。"""
 
@@ -224,11 +266,30 @@ def _clip_brief(c: Optional[animclip.Clip]) -> Optional[dict]:
 def load_template(model: str = TEMPLATE_DEFAULT, workdir: Optional[str] = None, index_path: str = paths.INDEX_PATH,
                   cache_dir: str = paths.CACHE_DIR) -> Template:
     """导出模板英雄的 5 种第三人称预制体（与其 controller、clip）。workdir 放导出器的参考输出（默认临时目录）。"""
-    from . import animsource
     model = str(model)
-    resources = {role: "res/characters/hero/%s/%s" % (model, pat.format(m=model)) for role, pat in ROLE_PREFABS.items()}
-    source = animsource.load(resources, workdir, model, index_path, cache_dir)
-    return Template(model, source.trees, source.clips, source.controllers)
+    idx = Index.load(index_path)
+    tmp = workdir or tempfile.mkdtemp(prefix="gf_herobody_")
+    ex = _Ex(model, tmp, idx, cache_dir)
+    os.makedirs(ex.ref, exist_ok=True)
+    d = "res/characters/hero/%s" % model
+    entries = {posixpath.basename(norm): (norm, raw, b) for norm, raw, b in idx.entries_in_dir(d)}
+    trees: Dict[str, dict] = {}
+    for role, pat in ROLE_PREFABS.items():
+        name = pat.format(m=model)
+        e = entries.get(name.lower())
+        if e is None:
+            raise FileNotFoundError("索引里没有 %s/%s（先跑 gfassets.py index）" % (d, name))
+        ex.export_prefab(*e)
+        trees[role] = ex.prefab_trees[next(k for k in ex.prefab_trees if k.lower() == name.lower())]
+    cands = set()
+    for tree in trees.values():
+        cands.update(animclip.candidate_paths_from_tree(tree))
+    clips: Dict[str, animclip.Clip] = {}
+    for k, clip in ex.clip_objs.items():
+        animclip.resolve_paths(clip, cands, ex.avatar_tos)
+        clips.setdefault(clip.name, clip)
+    ctrls = {v.get("name"): v for v in ex.controllers.values() if v}
+    return Template(model, trees, clips, ctrls)
 
 
 # ---------------------------------------------------------------- clip 转换
@@ -349,6 +410,24 @@ def _rigid_inv(M: Sequence[float]) -> List[float]:
             Rt[2][0], Rt[2][1], Rt[2][2], ti[2], 0.0, 0.0, 0.0, 1.0]
 
 
+def _mat_quat(M: Sequence[float]) -> List[float]:
+    m00, m01, m02, m10, m11, m12, m20, m21, m22 = M[0], M[1], M[2], M[4], M[5], M[6], M[8], M[9], M[10]
+    tr = m00 + m11 + m22
+    if tr > 0:
+        s = math.sqrt(tr + 1.0) * 2
+        q = [(m21 - m12) / s, (m02 - m20) / s, (m10 - m01) / s, s / 4]
+    elif m00 > m11 and m00 > m22:
+        s = math.sqrt(1.0 + m00 - m11 - m22) * 2
+        q = [s / 4, (m01 + m10) / s, (m02 + m20) / s, (m21 - m12) / s]
+    elif m11 > m22:
+        s = math.sqrt(1.0 + m11 - m00 - m22) * 2
+        q = [(m01 + m10) / s, s / 4, (m12 + m21) / s, (m02 - m20) / s]
+    else:
+        s = math.sqrt(1.0 + m22 - m00 - m11) * 2
+        q = [(m02 + m20) / s, (m12 + m21) / s, s / 4, (m10 - m01) / s]
+    return qnorm(q)
+
+
 def _map_curve(c: animclip.Curve, fv, fs) -> animclip.Curve:
     """对一条向量曲线逐关键帧做线性 / 仿射变换：fv 作用于值，fs 作用于切线（同一套关键帧时刻，分段三次 Hermite 精确保持）。"""
     times = animclip._union_times(c.comps)
@@ -385,8 +464,7 @@ def fold_root(clip: animclip.Clip, q: Sequence[float], t: Sequence[float], rest:
 
 
 def write_clips(tpl: Template, body: dict, outdir: str, prefix: str, roles: Optional[Sequence[str]] = None,
-                overrides: Optional[Dict[str, Tuple[animclip.Clip, str]]] = None,
-                compiled: Optional[Dict[str, animclip.Clip]] = None, preserve_overrides=False) -> dict:
+                overrides: Optional[Dict[str, Tuple[animclip.Clip, str]]] = None) -> dict:
     """按角色把模板 clip 转好、对齐站位、写成 <prefix>_<角色>_<键>.anim；返回清单（也写到 outdir/manifest.json）。
 
     overrides：{"<键>" 或 "<角色>.<键>": (作者的 clip, 来源)}（herobody_anim 读入）。覆盖的键用作者的 clip（过 check_override），
@@ -411,7 +489,7 @@ def write_clips(tpl: Template, body: dict, outdir: str, prefix: str, roles: Opti
             if ov is not None:
                 from . import herobody_anim as _ha
                 oclip, osrc = overrides[ov]
-                clip, rep = _ha.prepare_override(oclip, targets, "%s_%s_%s" % (prefix, role, key), src, preserve_transforms=preserve_overrides)
+                clip, rep = _ha.prepare_override(oclip, targets, "%s_%s_%s" % (prefix, role, key), src)
                 errs, stats = _ha.check_override(body, clip, bool(int(clip.settings.get("m_LoopTime", 0))))
                 if errs:
                     raise ValueError("%s（%s）没通过检查：\n  %s" % (ov, osrc, "\n  ".join(errs)))
@@ -422,15 +500,6 @@ def write_clips(tpl: Template, body: dict, outdir: str, prefix: str, roles: Opti
                 continue
             if src is None:
                 man["missing"].append({"role": role, "key": key, "source": src_name})
-                continue
-            if compiled is not None:
-                from . import herobody_anim as _ha
-                clip = copy.deepcopy(compiled[key])
-                clip.name = "%s_%s_%s" % (prefix, role, key)
-                errs, stats = _ha.check_override(body, clip, bool(int(clip.settings.get("m_LoopTime", 0))))
-                if errs:
-                    raise ValueError("%s 重定向结果没通过检查:\n  %s" % (key, "\n  ".join(errs)))
-                conv[key] = (clip, {"retarget": True, "checks": stats}, src_name)
                 continue
             conv[key] = convert_clip(src, targets, k, "%s_%s_%s" % (prefix, role, key)) + (src_name,)
         if spec["ref"] not in conv:

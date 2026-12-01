@@ -359,6 +359,19 @@
             "time": 0.3,
             "scale": 1.0,
             "delay": 0.0
+          },
+          {
+            "do": "sound",
+            "at": "muzzle",
+            "delay": 0.0,
+            "wav": "sounds/orb_zap.wav",
+            "bus": "weapon",
+            "space": "3d",
+            "volume": 0.7,
+            "pitch": [
+              0.95,
+              1.05
+            ]
           }
         ]
       },

@@ -217,20 +217,22 @@ def test_build_icon_missing(tmp_path):
 def test_example_brawler_builds(tmp_path):
     build(os.path.join(MODKIT, "examples", "example_brawler"), tmp_path / "out", fake_compile)
     c = json.loads((tmp_path / "out" / "example_brawler" / "client.json").read_text(encoding="utf-8"))
-    assert [s["sid"] for s in c["skills"]] == [9081, 9082, 9083, 9084, 9090, 9091] and c["resources"][0]["id"] == "rage"
+    assert [s["sid"] for s in c["skills"]] == [9081, 9082, 9083, 9084, 9091] and c["resources"][0]["id"] == "rage"
     assert c["skills"][0]["hold"] and not c["skills"][1]["hold"]
     assert [n["kind"] for n in c["skills"][0]["nodes"]] == ["WinkPos", "DirectPos", "Timer"]
     assert c["skills"][2]["forbid_rule"] == 0
     h = c["heroes"][0]
     assert h["sid"] == 540 and "base" not in h and h["modes"] == ["fist"]        # 从零的英雄（不借外壳）
-    assert (h["career"], h["shape"], h["slots"]) == (540, 10540, {"Career": 9090, "Throw": 9084, "": 1310})
+    assert (h["career"], h["shape"], h["slots"]) == (540, 10540, {"Career": 9081, "Throw": 9084, "": 1310})
     assert [b["file"] for b in h["model"]["bundles"]][:2] == ["assets/pugilist/pugilist_arms.bundle", "assets/pugilist/pugilist_body_basic.bundle"]
     assert "Punch" in h["model"]["hand"]["states"] and h["model"]["hand"]["default"] == "Hidden"
     assert c["skills"][0]["show"]["hold"][0] == {"do": "hand_anim", "state": "ChargeStart", "fade": 0.05, "delay": 0.0}
     assert all(s["icon"] == "assets/icons/skills/%d.png" % s["sid"] for s in c["skills"])
-    assert c["heroes"][0]["keys"] == {"E": {"skill": 9090, "fallback": "swallow"}, "Q": {"skill": None, "fallback": "swallow"}}
+    # 常驻拳法形态：英雄的缺省形态，形态没有切换技能 / 退出键，也不需要形态外的按键覆盖
+    assert h["default_mode"] == "fist" and "keys" not in h
     mode = c["modes"][0]
-    assert mode["id"] == "fist" and mode["enter"] == 9090 and mode["exit_key"] == "F"
+    assert mode["id"] == "fist" and "enter" not in mode and mode["exit_key"] is None
+    assert [st["do"] for st in mode["show"]["enter"]] == ["weapon_down", "hand_anim"] and "exit" not in mode["show"]
     assert mode["keys"]["LeftShift"] == {"skill": 9083, "fallback": "vanilla"} and mode["keys"]["Mouse1"]["skill"] == 9081
 
 
@@ -321,6 +323,58 @@ def test_mode_build_checks(tmp_path):
         build_mod(tmp_path / "a", {"logic/m.py": MODE_SRC.replace('modes=["fist"]', 'modes=["palm"]')})
     with pytest.raises(DeclarationError, match="重复"):
         build_mod(tmp_path / "c", {"logic/m.py": MODE_SRC + MODE_SRC.split("@mode")[0].split("@skill")[0] + "@mode" + MODE_SRC.split("@mode")[1].split("@hero")[0]})
+
+
+# 缺省形态（常驻形态）：没有 enter 的形态 + @hero(default_mode=)
+DEFAULT_SRC = (MODE_SRC.replace('@mode(id="fist", enter=9090, exit_key="F", ', '@mode(id="fist", ')
+               .replace('modes=["fist"], keys={"E": 9090, "Q": None}', 'modes=["fist"], default_mode="fist", keys={"Q": None}'))
+
+
+def test_default_mode_extracted_and_built(tmp_path):
+    assert 'enter=9090' not in DEFAULT_SRC and 'default_mode="fist"' in DEFAULT_SRC
+    decls = read_declarations(w(tmp_path, DEFAULT_SRC))
+    m = [d for d in decls if d["kind"] == "mode"][0]
+    h = [d for d in decls if d["kind"] == "hero"][0]
+    assert m["enter"] is None and m["exit_key"] is None and h["default_mode"] == "fist"
+    out = tmp_path / "b"
+    c = build_mod(out, {"logic/m.py": DEFAULT_SRC})
+    # 没有 enter 的形态不写 enter 键（不塞假 SID）；英雄带 default_mode
+    assert c["modes"] == [{"id": "fist", "exit_key": None, "keys": m["keys"], "forbid": ["fire", "aim"], "show": m["show"]}]
+    assert c["heroes"][0]["default_mode"] == "fist" and c["heroes"][0]["modes"] == ["fist"]
+    # 没写 default_mode 的英雄 client.json 保持不变；带切换技能的形态也可以作缺省形态
+    c2 = build_mod(tmp_path / "c", {"logic/m.py": MODE_SRC})
+    assert "default_mode" not in c2["heroes"][0]
+    c3 = build_mod(tmp_path / "d", {"logic/m.py": MODE_SRC.replace('modes=["fist"],', 'modes=["fist"], default_mode="fist",')})
+    assert c3["heroes"][0]["default_mode"] == "fist" and c3["modes"][0]["enter"] == 9090
+
+
+def test_default_mode_needs_loader_0_6(tmp_path):
+    from gfmod_sdk import features
+    c = build_mod(tmp_path / "b", {"logic/m.py": DEFAULT_SRC})
+    version, why, bad = features.required({}, c)
+    assert version == "0.6.0" and not bad and any("default_mode" in text and since == "0.6.0" for text, since in why)
+
+
+@pytest.mark.parametrize("old,new,msg", [
+    ('default_mode="fist"', 'default_mode="palm"', "必须是它 modes 里的一个"),
+    ('default_mode="fist"', 'default_mode=9090', "必须是它 modes 里的一个"),
+    ('@mode(id="fist", ', '@mode(id="fist", exit_key="F", ', "不能写 exit_key"),
+    (', default_mode="fist"', '', "必须是某个英雄的 default_mode"),
+])
+def test_default_mode_bad(tmp_path, old, new, msg):
+    assert old in DEFAULT_SRC
+    with pytest.raises(DeclarationError, match=msg):
+        build_mod(tmp_path / "b", {"logic/m.py": DEFAULT_SRC.replace(old, new)})
+
+
+def test_enterless_mode_must_be_default_of_every_hero_using_it(tmp_path):
+    src = DEFAULT_SRC + '''
+@hero(sid=541, name="拳师二", slots={"Career": 9998, "Throw": 9997}, model="assets/p", modes=["fist"])
+class H2:
+    pass
+'''
+    with pytest.raises(DeclarationError, match="hero 541 的形态 'fist' 没有 enter"):
+        build_mod(tmp_path / "b", {"logic/m.py": src})
 
 
 def test_batch2_raycast_sector_charges(tmp_path):

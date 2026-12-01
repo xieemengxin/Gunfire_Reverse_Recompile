@@ -14,8 +14,7 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-sys.path.insert(0, os.path.abspath(os.path.join(HERE, "../../..", "assets")))
-from gfassets import fpp_raster as RD  # noqa: E402
+import arms_render as RD  # noqa: E402
 
 FRAMES = 6
 W, H = 320, 180

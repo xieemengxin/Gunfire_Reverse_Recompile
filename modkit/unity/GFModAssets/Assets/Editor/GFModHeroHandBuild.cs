@@ -247,32 +247,19 @@ public static class GFModHeroHandBuild
                 };
             }
             var nm = new Mesh { name = name };
-            if (outV.Length > 65000) nm.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
             nm.vertices = outV; nm.normals = outN; nm.uv = mesh.uv; nm.boneWeights = nbw;
-            object materialNames;
-            var multiple = r.TryGetValue("materials", out materialNames);
-            nm.subMeshCount = multiple ? mesh.subMeshCount : 1;
-            if (multiple)
-                for (var k = 0; k < mesh.subMeshCount; k++) nm.SetTriangles(mesh.GetTriangles(k), k);
-            else
-                nm.SetTriangles(Enumerable.Range(0, mesh.subMeshCount).SelectMany(k => mesh.GetTriangles(k)).ToArray(), 0);
+            nm.subMeshCount = 1;
+            nm.SetTriangles(Enumerable.Range(0, mesh.subMeshCount).SelectMany(k => mesh.GetTriangles(k)).ToArray(), 0);
             nm.bindposes = bones.Select(b => b.worldToLocalMatrix * go.transform.localToWorldMatrix).ToArray();
             nm.RecalculateBounds();
-            nm.tangents = GFModMaterials.ShadingTangents(outV, outN);
+            nm.RecalculateTangents();
             AssetDatabase.CreateAsset(nm, gen + name + ".asset");
             var smr = go.AddComponent<SkinnedMeshRenderer>();
             Material rmat;
             var mname = S(r, "material");
             if (mname == null) rmat = firstMat;
             else if (!mats.TryGetValue(mname, out rmat)) throw new Exception("renderer " + name + " 引用的材质 " + mname + " 不在 materials 里");
-            var rendererMaterials = new[] { rmat };
-            if (multiple)
-            {
-                var names = Lst(materialNames).Select(x => (string)x).ToArray();
-                if (names.Length != nm.subMeshCount) throw new Exception("renderer " + name + " materials count != submesh count");
-                rendererMaterials = names.Select(x => mats[x]).ToArray();
-            }
-            smr.sharedMesh = nm; smr.bones = bones; smr.rootBone = canon[S(like, "root_bone")]; smr.sharedMaterials = rendererMaterials;
+            smr.sharedMesh = nm; smr.bones = bones; smr.rootBone = canon[S(like, "root_bone")]; smr.sharedMaterial = rmat;
             smr.localBounds = new Bounds(Vector3.zero, Vector3.one * 3f);
             smr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             smr.updateWhenOffscreen = false;
@@ -313,7 +300,7 @@ public static class GFModHeroHandBuild
         }
 
         // Unity 2018.4 新建 clip 的编辑器 loopTime 已更新，但同进程打包仍会用旧的非循环运行时缓存。
-        // 对照实验：ForceImport 无效；保存、卸载再读后，实际包的 isLooping 才与声明一致。
+        // 对照实验：ForceImport 无效；保存、卸载再读后，实际包的 isLooping 才与声明一致（hero_animation.md「循环标志」）。
         // 此时 controller 尚未引用 clip，由构建器统一释放这批临时对象，不卸载已有依赖。
         AssetDatabase.SaveAssets();
         foreach (var name in made.Keys.ToArray())
@@ -324,17 +311,7 @@ public static class GFModHeroHandBuild
         }
 
         // ---------------- AnimatorController
-        var ctrl = AnimatorController.CreateAnimatorControllerAtPath(gen + prefabName + ".controller");
-        object parameters;
-        if (ctrlDesc.TryGetValue("parameters", out parameters))
-            foreach (var raw in Lst(parameters))
-            {
-                var p = D(raw); var parameter = new AnimatorControllerParameter { name = S(p, "name"), type = (AnimatorControllerParameterType)(int)F(p, "type") };
-                if (parameter.type == AnimatorControllerParameterType.Float) parameter.defaultFloat = F(p, "default");
-                else if (parameter.type == AnimatorControllerParameterType.Int) parameter.defaultInt = (int)F(p, "default");
-                else parameter.defaultBool = B(p, "default");
-                ctrl.AddParameter(parameter);
-            }
+        var ctrl =AnimatorController.CreateAnimatorControllerAtPath(gen + prefabName + ".controller");
         var sm = ctrl.layers[0].stateMachine;
         var stateObjs = new Dictionary<string, AnimatorState>();
         var col = 0;
@@ -343,17 +320,8 @@ public static class GFModHeroHandBuild
             var name = S(st, "name");
             var s = sm.AddState(name, new Vector3(250 + 220 * (col % 4), 60 * (col / 4), 0));
             col++;
-            s.motion = made[name]; s.writeDefaultValues = true; s.speed = F(st, "speed", 1f);
+            s.motion = made[name]; s.writeDefaultValues = true;
             stateObjs[name] = s;
-            var trigger = S(st, "trigger");
-            if (trigger != null)
-            {
-                if (!ctrl.parameters.Any(p => p.name == trigger)) ctrl.AddParameter(trigger, AnimatorControllerParameterType.Trigger);
-                var tr = sm.AddAnyStateTransition(s);
-                tr.AddCondition(AnimatorConditionMode.If, 0f, trigger);
-                tr.hasExitTime = false; tr.hasFixedDuration = true; tr.duration = F(ctrlDesc, "transition", 0.06f);
-                tr.canTransitionToSelf = true;
-            }
         }
         sm.defaultState = stateObjs[S(ctrlDesc, "default", S(states[0], "name"))];
         var dur = F(ctrlDesc, "transition", 0.06f);
@@ -365,21 +333,6 @@ public static class GFModHeroHandBuild
             var tr = stateObjs[S(st, "name")].AddTransition(stateObjs[next]);
             tr.hasExitTime = true; tr.exitTime = 1f; tr.hasFixedDuration = true; tr.duration = dur;
         }
-        object transitions;
-        if (ctrlDesc.TryGetValue("transitions", out transitions))
-            foreach (var raw in Lst(transitions))
-            {
-                var t = D(raw); var from = S(t, "from");
-                var tr = from == null ? sm.AddAnyStateTransition(stateObjs[S(t, "to")]) : stateObjs[from].AddTransition(stateObjs[S(t, "to")]);
-                tr.hasExitTime = B(t, "has_exit"); tr.exitTime = F(t, "exit_time");
-                tr.hasFixedDuration = B(t, "fixed"); tr.duration = F(t, "duration"); tr.offset = F(t, "offset");
-                tr.canTransitionToSelf = B(t, "self"); tr.interruptionSource = (TransitionInterruptionSource)(int)F(t, "interruption"); tr.orderedInterruption = B(t, "ordered");
-                foreach (var rawCondition in Lst(t["conditions"]))
-                {
-                    var c = D(rawCondition);
-                    tr.AddCondition((AnimatorConditionMode)(int)F(c, "mode"), F(c, "threshold"), S(c, "parameter"));
-                }
-            }
         L("controller states=" + states.Count + " default=" + sm.defaultState.name);
 
         // ---------------- 根上的组件
@@ -410,33 +363,6 @@ public static class GFModHeroHandBuild
         var prefabPath = gen + prefabName + ".prefab";
         GFModMaterials.VanillaRenderers(root, x => Debug.Log("GFModHeroHandBuild " + x));
         PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
-        var prefabPaths = new List<string> { prefabPath };
-        var addresses = new List<string> { prefabName };
-        object rigDescription;
-        if (desc.TryGetValue("hand_rig", out rigDescription))
-        {
-            var rd = D(rigDescription);
-            var rigName = S(rd, "prefab");
-            var rigRoot = new GameObject(rigName);
-            rigRoot.layer = layer;
-            var transforms = new List<Transform>();
-            foreach (var raw in Lst(D(rd["profile"])["nodes"]))
-            {
-                var n = D(raw); var source = canon[S(n, "path")];
-                var parentIndex = (int)F(n, "parent");
-                var t = new GameObject(source.name).transform;
-                t.SetParent(parentIndex < 0 ? rigRoot.transform : transforms[parentIndex], false);
-                t.localPosition = source.localPosition; t.localRotation = source.localRotation; t.localScale = source.localScale;
-                t.gameObject.layer = layer;
-                transforms.Add(t);
-            }
-            // 独立的静止 rig 没有 Animator / renderer / Biped 同名挂点，不能复制技能手当前帧。
-            var rigPath = gen + rigName + ".prefab";
-            PrefabUtility.SaveAsPrefabAsset(rigRoot, rigPath);
-            UnityEngine.Object.DestroyImmediate(rigRoot);
-            prefabPaths.Add(rigPath); addresses.Add(rigName);
-            L("hand rig " + rigName + " nodes=" + transforms.Count);
-        }
         UnityEngine.Object.DestroyImmediate(root);
         UnityEngine.Object.DestroyImmediate(inst);
         AssetDatabase.SaveAssets();
@@ -446,7 +372,7 @@ public static class GFModHeroHandBuild
         if (Directory.Exists(tmp)) Directory.Delete(tmp, true);
         Directory.CreateDirectory(tmp);
         var shaders = GFModMaterials.PlaceholderShaders();       // 只有替身进丢弃的包；mod 自带 shader（kept）随材质留在本包
-        var builds = new List<AssetBundleBuild> { new AssetBundleBuild { assetBundleName = bundleName, assetNames = prefabPaths.ToArray(), addressableNames = addresses.ToArray() } };
+        var builds = new List<AssetBundleBuild> { new AssetBundleBuild { assetBundleName = bundleName, assetNames = new[] { prefabPath }, addressableNames = new[] { prefabName } } };
         if (shaders.Length > 0) builds.Add(new AssetBundleBuild { assetBundleName = PlaceholderBundle, assetNames = shaders });
         var manifestObj = BuildPipeline.BuildAssetBundles(tmp, builds.ToArray(), BuildAssetBundleOptions.ChunkBasedCompression, BuildTarget.StandaloneWindows64);
         if (manifestObj == null) throw new Exception("BuildAssetBundles returned null");

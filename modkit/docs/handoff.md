@@ -8,6 +8,8 @@
 - **实机验证**：用户在测试机上玩过并确认。
 - **离线通过**：只跑过测试和构建，没有进游戏。
 
+**2026-12-01 怪物建模链路补记**：第 4 节记录的是各阶段实现时的状态。现在从零本体已用 Unity 2018.4.36f1 实际打包；真实包的骨架、部位、控制器和技能状态通过读包检查。测试机启动回报已确认怪物、技能和前置关登记；尚不能把局内生成、弱点、跃击音效或溶解列入实机验证。通用入口和格式见 [怎么打怪物资源包](../unity/README.md#怎么打怪物资源包单时间轴-fbx)。
+
 ## 2. 已经实机验证的
 
 - 从零英雄拳师：
@@ -52,33 +54,75 @@
   - 观感是否符合用户要的参考布局；
   - 开火时段收缩、恢复时闪一下、空仓时闪红；
   - 超宽屏下会整体按比例缩小（3440×1440 约缩到 0.87）。
-  - 验证前要用户执行 `deploy.sh --loader modkit/examples/example_brawler`（会带上用户本地的模型）。
-- **完全自定义骨骼**：调研见 `modkit/docs/research/custom_skeleton.md`；已做**阶段 0 基础库、阶段 1 构建期自动改绑、阶段 2 TPP 保留作者骨架**，状态与入口见 `modkit/docs/custom_skeleton.md`。阶段 3 FPP 运行时已离线实现 / 验收，未实机，不能声称整个目标已完成。
-  - **当前二进制复核**：旧 IDA 输入与当前测试机不是同一 PE；当前 dumper 工作文件与测试机哈希相同。已补当前挂手入口地址、7 个核心函数的重定位归一化机器码等价和 bones direct call 写入口复核，见调研第 13 节。不是游戏刚更新或崩溃归因的证据。
-  - **本地素材与启动验收**：真实 125 / 389 骨本地可选包已构建并装机；用户素材与本地 model.json 未提交，平台测试不依赖它们。新增空材质槽修复 `48be77bbf`、Unity 新建 clip 循环缓存修复 `b7e56d004`，各自完整干净验收通过，当前 assets 为 274 项。最终包 SlamDive 0.35 秒循环，已从 Unity 实际包逐一读取循环属性。启动在 report.json 出现前发生原生 0xc0000005 / 地址 0；临时移出自己的 Loader / DevConsole、只留原有另一个插件启动仍相同崩溃，之后已完整恢复两个 GFMod 原目录。待用户决定是否临时停用原有插件继续单独启动对照；不要擅动它或把现状说成已实机通过。本地详细证据 / 状态在被忽略的 `dev/build/model_integration/checkpoint_latest.json` 与 `验收说明.md`。
-  - 新增唯一规格 `skeleton_spec.json`、SDK 源声明解析、`gfassets.skelmap`（七类预设 / 自动识别 / 显式与原生映射 / 链条与歧义检查）、`retarget`（双轴静止偏移 / 两段 IK）；四元数纯运算从 herobody 抽到 rigmath 共用。
-  - `gfmod build-model` 输出模板格式：FPP 68 骨、TPP 61 节点且保留作者段长；支持原生人形映射、分视图 map、缩放烘焙、多材质、自带 shader。普通 `gfmod build` 只接生成目录；无 client.json / 加载器接口新增，无版本提升。
-  - 阶段 1 端到端 `assets/tests/run_skeleton_pipeline.py` 用自有网格随机骨名、132 / 389 骨，真实 Blender / Unity 打包后普通 gfmod build；只离线，没启停游戏。测试图不能代表用户目标模型或实机效果。
-  - 阶段 3 `fpp.mode=retarget`：Loader 0.5.0 / API 1.2，新增按包条目拥有的 hand_rig；骨盆 / 双臂 IK / 扭转骨 / 手指 / 小指姿态驱动、生命周期恢复、原版四状态的完整状态图导入和实际包武器预览。干净副本 runtime1976 / SDK1224 / assets271 / maps88、全部示例、pyc和C#测试通过；13武器121个手clip、8571姿态，484组真实包输入输出Python/C#误差<1e-7；细节和非零的指尖 / 肘点 / 盒外残差见 custom_skeleton.md §8。只离线，没启停游戏，不能宣称实机正常。
-  - 阶段 2 `tpp.mode=retarget` 由 bodyretarget 构建期转换 29 个键，保留 389 骨和额外骨，生成挂点 / 包内离线契约；实际 Blender / Unity / gfmod build 通过。可选腿 IK 有不可达帧，残差按 clip 如实报告；不能说完全贴地。CPU posepreview 从实际包蒙皮并支持挂原版 TPP 武器。没有新增第三人称加载器代码，未进游戏。
-  - 实际 101 骨架快照冒烟发现末端 Nub 的负缩放（如 Toe0Nub / Finger0Nub），已保留完整 TRS 并报告待烘焙项，不把合法模板误判成坏输入。
-  - 阶段 0 干净副本完整验收：runtime 1976、SDK 1218、assets 200、maps 88 通过，无跳过；全部示例构建、41 / 15 个 pyc 编译、loader 构建和 loader.tests 通过。maps 的 cooking / 烘焙工具在测试机 `G:\gfmod_build` 下运行；没有启动游戏。
-  - **结论**：可以做到任意骨架。
-    - 第三人称全部在构建期重定向，加载器不改。clip 只按 Transform 路径绑定，游戏不调 `GetBoneTransform`。
-    - 第一人称前缀拦截 `HeroHandSkinCtrl.ChangeHandSkin`（0x1817c6710，全游戏只有它写 `bones`），复用武器上原有的 `hero_fpp_*_A_L/R` 节点，在 LateUpdate 里做姿态重定向，再用两段 IK 把手腕钉到模板手上。
-  - **绕不开的限制**：
-    - 持枪动作只驱动模板的 68 根 Biped 骨，额外骨没有动作；
-    - 第一人称模板约为人体的 1.7–1.8 倍，作者骨架要整体等比缩放；
-    - 渲染器包围盒在运行时改不了（相关 API 被裁剪）；
-    - 第三人称必须生成 `Bip001 Prop1/Prop2/Head`、`Bip001`、`TeamIcon` 这几个挂点。
-  - **分阶段**（第 10 节）：
-    - 0 映射库：4–6 人日
-    - 1 构建期改绑：5–8 人日
-    - 2 第三人称：6–10 人日
-    - 3 第一人称运行时重定向：10–15 人日
-    - 4 打磨：3–6 人日
-  - 需要实机确认的事项见第 11 节。
-  - 主武器握持说明已改正为按 `HeroWeaponConfig[武器 SID]` 匹配；`herocheck_body` 已要求 `AnimCtrl.Center` 非空且在预制体内（名字不是游戏限制），新 retarget 包另核对胸部挂点引用。
+  - 验证前要用户执行 `deploy.sh --loader modkit/examples/example_brawler`。
+- **英雄模型只收游戏骨架**（2026-12-01 用户决定）：mod 作者按游戏骨架分别做第三人称全身、第一人称双臂两套模型，骨骼绑定严格照模板，动作可以自制；规范见 skill `gfmod-modeling`（含两副骨架的骨表），给建模方的要求见 `modkit/docs/modeling_requirements.md`。
+  - 任意骨架导入（`gfmod build-model`、`skeleton_spec.json`、`gfassets` 的 skelmap / rebind / retarget / bodyretarget / handrig / heromodel、加载器 `HandRig*` 与 client.json 的 `hand_rig`、`custom_skeleton.md`）已整体移除，对应提交 `1a55ead04`…`c783ded77`。它们只离线通过、从未实机。
+  - 加载器版本没有回退：0.5.0 是带 `hand_rig` 的那一版（快照留作历史），`hand_rig` 在 0.6.0 的功能表里去掉。
+  - 从那批提交里留下的三处与骨架无关的修正：技能手构建器打包前重载新建 clip（Unity 2018.4 循环标志，见 `hero_animation.md`）；`herocheck_body` 报 `AnimCtrl.Center` 为空；`hero_from_scratch.md` 第 9 节主武器握持按 `HeroWeaponConfig[武器 SID]` 匹配。循环标志那处的 Unity 入口改动没有重新在测试机上打包验证。
+  - 调研 `modkit/docs/research/custom_skeleton.md` 留作游戏机制依据（挂手入口、武器骨架、挂点、当前二进制复核），方案部分不再执行。
+  - 用户本地那份带 `hand_rig` 的拳师 `model.json` 备份在被忽略的 `modkit/dev/build/custom_skeleton_backup/pugilist_model.json`；工作区的已恢复成入库的模板格式。用户的第三方素材要按建模要求重做后才能用。
+- **怪物用自有骨架 / 自有动作的模型**（2026-12-01，调研 `research/monster_custom_model.md` 第 7 节的第 0、1 阶段；加载器 0.7.0）：**只离线通过，未实机**，仓库里也没有自有骨架怪物的资源包示例（要 Unity 打）。
+  - 第 0 阶段：预制体约定文档 `monster_modeling.md`；`gfmod build` 对 `bundle.prefabs[motion 号]` 读包核对（`gfassets/monstercheck.py`，复用 `herocheck_body.read_prefab`，tag / 层表取 Unity 工程的 `TagManager.asset`）；
+    Unity 桩补了 `HitedShakeCtrl / HeadShakeCtrl / FlawInfo / TransformAnimationMusicCtrl / M1PositionConstraint / M1RotationConstraint / RandomPoint / RagdollCtrl`（`verify_layout.py --dirs` 用原版 2101 实例核对全部吻合）。
+  - 第 1 阶段：`model.json` 的 `body`（逻辑层 `g_ModelDefine` + 客户端半径 / 高 / 头顶高度 / 跳跃时间同一份）与 `client`（死亡方式 / 延时 / 命中材质 / 消散挂点 / 斩杀失衡布娃娃置空），只写自己模型号的行；
+    `monster_anim` 对换了本体的怪物改按资源包 controller 核对，state 带 `layer`（加载器按层 CrossFade）。
+  - 没做：`@monster` 的出生动作 / 出生特效（`m_BornActionInfo / m_CreateEffect`）——依据够（CL `cl_monster/mobject.py:128-137`、`linenewmonsterctrl.py:383-386`），但功能表认不出装饰器的新参数，
+    旧加载器的运行时会在 import 时 TypeError 而不是按 `min_loader` 拒绝，要先给 `features.logic_names` 加"关键字参数"的登记；出生 / 行走 / 消散特效号（离线核对不了号是否存在）；本体音效；第 3 阶段（第 2 阶段见下一条）。
+  - 实机要看：自有骨架怪能刷出、日志没有 `MonsterModelError` / 空引用；血条位置；打头算弱点；移动 / 受击 / 死亡动作；`die_type: 0` 死后溶解、不出现原版怪的布娃娃；
+    客户端 `GFDIAG monster model-row sid=… model=… radius= … ragdoll=cleared`、`GFDIAG skill monster_anim … state= layer=`；逻辑层 `check_monster.py` 看 `g_ModelDefine[模型号]` 是 `body` 的值；`body` 改大后范围技能命中范围与模型一致、寻路不卡墙。
+- **从零的怪物模型**（2026-12-01，调研 `research/monster_custom_model.md` 第 7 节第 2 阶段；加载器 0.9.0）：**只离线通过，未实机**，仓库里也没有从零模型的资源包示例（要 Unity 打）。
+  起因是用户的反馈"怎么还有原版怪的事儿？不是从零添加的新怪物吗？"。
+  - 做了：`model.json` 不写 `motion` = 从零的模型。`bundle.prefabs` 的键是角色名 `body`（必填）/ `gallery` / `dead`（死亡方式 1 / 2 必填）/ `slay` / `unbalance`，产物里写成 `bundle.roles`、`motion: null`；
+    `body` 六项与 `client.die_type / delay_die / delay_destroy` 必填，`client.ragdoll / disappear_effect_pos` 与模板用的 `materials / meshes / nodes / animations …` 不适用。规格只在 `sdk/gfmod_sdk/monstermodel.py`（导出到 `Spec.MonsterModel`），
+    SDK 构建期（`check_scratch`）、加载器扫描（`MonsterModelSpec.Check`）、运行时（`_monster.scratch_body_missing`）同一组规则。
+    加载器：`MonsterAssets`（新）按 `Res/Characters/Monsters/Common/<模型号>/<模型号><后缀>` 直接交出资源包预制体，接在 `ModResources` 的现有入口上（与从零英雄 / mod 地图同一处，怪物的创建入口逐个核对见文件头），不载入原版模板；
+    `MonsterScratch`（新）无参构造 modeldata 行，路径按角色、音效 / 特效置空、读者没确认的 `AdsorbRange 1 / RagdollTime 2 / Showable 1` 取原版多数值，再经原有的 `ApplyModelRow` 写 body / client。
+    运行时：`g_ModelDefine[模型号]` 整项由 `body` 生成（`model_define(None, body)`）。写了 `motion` 的写法行为不变。请求路径的规范化抽成 `ModelPaths.NormalizeRequest`（从零英雄的 `RoleOf` 也改用它）。
+  - 测试里因版本 / 语义变化改的两处（不是降低断言）：`loader.tests/VersionTests.cs` "过新的 mod"的样例版本从 0.9.0 改成 99.0.0（0.9.0 现在是当前版本）；
+    `WorkshopTests.cs` "缺字段的报错文本"的 `monsters[0].model.motion 缺失` 样例换成 `weapons[0].model.motion 缺失`（怪物的 motion 0.9.0 起可以不写）。
+  - 界线（当时没做）：逻辑层的**种类号**仍借原版——已由下一条「怪物自己的种类号」（加载器 0.10.0）改掉。
+    从零模型的 `dead` / `slay` / `unbalance` 预制体构建期不读包核对（只核对 `body`）。同一个资源包文件被一只写 `motion`、一只从零的怪物共用时会各载一次（Unity 拒绝重复载入），没处理。
+  - 推断、待实机：音效 / 特效置空在游戏里安静无报错（依据是原版有同样配置的行与读者遇空跳过）；`AdsorbRange / RagdollTime / Showable` 的取值没有副作用（读者没找全，见 `loader/MonsterModelSpec.cs`）；
+    资源入口覆盖了怪物的全部创建路径（只按旧版 IDA 库的调用序列核对，当前版没逐条复核）；`PreCreateModelAndEffect` 会不会对 mod 模型号调用。
+  - 实机判据：做一个从零的自有骨架怪（先 `die_type: 0` 只给 `body`，再试 `die_type: 1` 加 `dead`），刷几只、打死、再刷、换局：`LogOutput.log` 有 `GFDIAG monster-scratch model-row monster=… body=Res/Characters/Monsters/Common/<模型号>/<模型号> …`、
+    `GFDIAG monster model-row … motion=none(scratch) …`、`GFDIAG monster-scratch res-hit-body … shaders_missing=0`、`res-Load-body … -> mod prefab`（死亡方式 1 再看 `res-Load-dead`），
+    没有 `res-missing-` / `bundle-failed` / `res-error` / `GFDIAG res-miss`、没有"检测到资源缺失"提示；全程不出现原版怪的模型；逻辑层 `check_monster.py` 的 `g_ModelDefine[模型号]` 只有 body 的六项。
+- **怪物自己的种类号**（2026-12-01，调研 `research/monster_own_kind.md` 第 6 节的第 1、2 阶段；加载器 0.10.0）：**只离线通过，未实机**。
+  用户的决定：不再共用原版种类号（击杀会被成就 / 赛季任务算成原版那一种，调研 0.3）；`base=` 也改；种类规则由平台**按档位自动登记**，作者只声明档位；破绽由作者定制、缺省不登记。
+  - 做了：种类号（`m_DataSID`、`m_FlawSID`）= sid，`skeleton=` 与 `base=` 都是；私有模板（`base=` 现在总是建，= base 模板的子类）登记进 `cl_platformdata.g_MonsterConfigModule[sid]`，
+    去掉了覆盖 `InitBaseData / GetCreateDelayFrame / GetCreateEffect` 的做法；`@monster(tier="normal"|"elite"|"boss")`（`elite=` 是兼容写法，现在两种写法都能写）设模板 `m_FightType` 的档位位；
+    按档位自动登记 `g_MonsterAttrClassify[sid]`（普通 3 / 精英 1 / Boss 1）；`flaw={...}` 声明破绽（13 个参数 + range / weakness / share / execute_immune，写了必须写 tier；
+    必填 size、unbalance_prob，精英 / Boss 另要 unbalance_kill_line），两张表同写。规格只在 `sdk/gfmod_sdk/monsterkind.py`（= 运行时 `_monsterkind.py`，逐字相同），SDK 构建期与运行时登记同一组规则。
+    加载器：`monsterdata` 行 `DataSID = sid`、`KillLineUpLimit / ImmuneKill` = 声明（没声明 0 / 0）、`FightType` 档位位 = tier（`MonsterFlags.ApplyTier`，规则与逻辑层统一）；声明了破绽补 `monsterflawdata[sid]`（`MonsterFlawTablePatch`）；
+    `client.json` 怪物行新增 `data_sid / tier / flaw`（不再写 `elite`），扫描核对（`MonsterKind.Check`）。示例 `example_brute` / `example_stage` 改成显式 `tier="normal"` + `flaw`（数值照原来借的那一种原版怪）。
+  - 语义变化与兼容：每个怪物的产物都带 `data_sid`（功能表 0.10.0），所以有怪物的 mod 都要求加载器 ≥ 0.10.0——旧加载器按 `min_loader` 剔出（"需要加载器 ≥ 0.10.0"），
+    不会让旧运行时按"共用原版种类号"去跑新产物（旧运行时也不认 `tier= / flaw=`，import 会 TypeError）。新加载器 + 0.10.0 以前的产物：逻辑层由新运行时按新语义跑（种类号 = sid、按档位登记、不登记破绽），
+    客户端读旧字段 `elite` 当档位、`DataSID` 照样写 sid、不补破绽行，两层一致；所以没有递增 `structure`。旧产物里原来"借来的"破绽 / 属性分类会变成按档位的缺省（没有破绽）。
+  - 因语义变化改的已有测试：runtime `test_monster.py`（种类号断言 2101 -> 40011、`test_same_data_sid_as_base_is_allowed_explicitly` 改成写 `m_DataSID` 一律报错、inspect 的 `own_template` 换成 `kind`、
+    存档过滤测试里 mod 怪物对象的 `m_DataSID` 改成自己的号）、`test_monster_skeleton.py`（种类号、`'InitBaseData' in __dict__` 换成查模板缓存、`elite` 报错文字改中文、
+    `elite` 不再是只有 skeleton 能写的参数）、`test_example_brute.py`、`test_level.py`；SDK `test_monster_skeleton.py` / `test_stage.py` / `test_example_brute.py`（client.json 行的字段）、`test_monster_model.py`（`min_loader` 现在都是 0.10.0，模型功能各自的版本改按去掉种类字段的 client.json 算）；
+    loader.tests `MonsterSkillTests`（`Elite` -> `Tier`，`ApplyElite` -> `ApplyTier`：elite=false 对首领现在也改成普通，与逻辑层统一）、`MonsterContractTests`、`VersionTests`（0.10.0）。
+  - 没做：调研第 6 节第 3 阶段（不要骨架的从零种类）与第 4 阶段（进刷怪池 / 线路 BaseSID / 同种类多实例）；"照抄某只原版怪的规则行"的显式写法（按档位自动登记已覆盖，用户同意可选不做）；
+    `monsterconfig_16` 不补行（只用于预载）；按 Boss / 精英**档位位**判断的成就 / 赛季任务（约 40 个文件）仍会计入 mod 怪物（不看种类号，同通用击杀计数）；用户 2026-12-01 定：不拦，mod 怪不计入按种类的成就没问题，只要求不影响秘卷生效（看档位的效果读 `m_FightType`，不看种类号）；
+    `examples/build/` 除拳师外已于 2026-12-01 重新生成（act / brute / ember / patch / ricochet / stage），SDK 与 `loader.tests` 的一致性比对恢复为整份比对；`example_stage` 的地图逻辑包随 `0cd193662`（安全盒顶部留 30 米）换了内容哈希。
+  - 推断、待实机：模板缓存登记在游戏里生效（`GetMonsterConfig` 先查缓存，CL 源码证实，实机没看）；`MonsterInfoData.GetFlawData` 在 `monsterflawdata` 补行之后读（与 `monsterdata` 补行同一时机）；
+    不声明破绽时别的效果直接给概率的失衡是 0 帧、立刻结束；Boss 档位放在普通骨架上的客户端显示（Boss 面板、图标取克隆行的 `IconID / PhaseInfo`）；
+    2026-11-28 的"全新种类号在轮回模式认不出遗物 / 词条规则"没找到路径（遗物数、超级化都按 `m_FightType` / `m_BanPF`）。
+  - 实机判据：装 `example_brute`（`deploy.sh --loader`）刷 40101（`spawn_monster.py`）——逻辑层 `check_monster.py -- 40101` 显示 `种类号 DataSID 40101`、`模板登记在缓存=True 档位 normal 属性分类 3`、
+    破绽一行（`FlawSize 178`、`FlawUnbalanceProb 3000`）与 `范围 [45]`；客户端 `LogOutput.log` 有 `GFDIAG monster row sid=40101 … data_sid=40101 … tier=normal … kill_line_up=10000 immune_kill=0`、
+    `GFDIAG monster flaw-row sid=40101 … KillLineUpLimit=10000 ImmuneKill=0`；用处决者 218 打它：45 米内出破绽、能打出弱点破绽 / 失衡、低血可处决、客户端斩杀线显示正常；
+    杀它之后逻辑层没有成就的 `addstat`（`cl_achievement/mobject.py:121`）；不声明破绽的怪（如 `example_stage` 去掉 flaw）218 打它没有破绽、不报错；
+    轮回模式里比对同档原版怪带的遗物 / 词条数；征服模式妖化后仍有破绽；全程没有 `PythonError` / `upload error` / `KeyError`。
+
+- **mod 自带的声音**（2026-12-01，调研 `research/custom_audio.md` 第 9 节的第 1 阶段；加载器 0.8.0）：**只离线通过，未实机**（Unity 音频能不能出声、分组能不能按名字取到都还是静态证据）。
+  - 做了：`sound` 步骤 `path="mod:<相对路径>.wav"` + `volume / pitch / bus / space`（英雄 / 武器 / 怪物技能、枪口），产物规范化成新键 `wav / bus / space / volume / pitch`（调研草案写的 `clip` 与 `weapon_anim` 的 `clip` 同路径，功能表分不开，改名 `wav`）；
+    构建期 WAV 核对 `gfmod_sdk/wav.py`（上限：单个 30 秒、每 mod 解码后 32 MB，工具链的选择）；加载器 `WavDecode`（两层同一组样本 `sdk/tests/data/wav_vectors.json`）、`ModAudioModel.cs`（扫描期核对、名额）、`ModAudio.cs`（片段缓存、`MasterBUS` 分组按名字找、声源对象池、到点回收、`HeroWar.Begin / End` 全停）；
+    示例 `example_ricochet` 的光球射线 9863 枪口叠一声程序合成的 `sounds/orb_zap.wav`（`tools/make_sounds.py`）；开发期探针 `ModAudioProbe.cs`（标记文件 `BepInEx/gfmod/sound_probe`，见 `gfmod-debug`）。
+  - 没做：资源包里的声音（`mod:<包>.bundle#…` 构建期明确报"暂不支持"）、衰减模板、`FireVisuals` 包缓存重构（第 2 阶段）；英雄 / 怪物本体音效（第 3 阶段）；Wwise bank（第 4 阶段）；形态 `enter / exit` 里的 `mod:` 声音（形态时间线本来就不执行 `sound`，构建期报错）。
+  - 实机第一步：游戏目录 `BepInEx/gfmod/` 下建空文件 `sound_probe` → 启动游戏（进大厅时会先跑一遍，这时是大厅的监听器）→ 进一局 → 再改写一次这个文件（任意内容保存）→ 听三声 440 Hz 测试音（2D、前方 2 米、前方 20 米）；
+    看 `LogOutput.log` 的 `GFDIAG sound probe`：`group name=Hero_skill / Hero_skill_3D / Wpn_2D / Wpn_3D / Monster / Hero_voc / UI found=yes`、`mixer-param SFXVolume=…dB`、`tone=… result=played` 与 `isPlaying=True`、`listener …`（战斗中应恰好一个启用、在英雄 / 相机上）、`master-audio bus= mixer-group=`（核对调研 11 节"总线名与分组名是否对应"）；
+    拖"音效"滑条后再改写文件，`SFXVolume` 与响度跟着变、滑到 0 无声；切出窗口无声。然后装 `example_ricochet`（`deploy.sh --loader`）用三连发射线枪的点射模式开火，听"嗞"，看 `GFDIAG sound mod sid=9863 … group=Wpn_3D result=played` 与 `sound clip-load file=sounds/orb_zap.wav`；队友客户端也应听到（`for` 缺省 all）。
+  - 推断、待实机：运行时 `AudioClip.Create + SetData` 在本版本出声（游戏的 Steam 语音同一路）；`Resources.FindObjectsOfTypeAll<AudioMixerGroup>` 能按 `audioMixer.name == "MasterBUS"` 找到分组；Unity 缺省衰减在游戏尺度下的听感（决定第 2 阶段要不要衰减模板）；激战里 32 路真实发声是否被游戏自己的声音占满。
 - **试玩包**：`modkit/dev/build/release/` 里是 `0cec960ba` 版本，有满屏色块 bug。打光与字体都已实机确认，可以重打（pips 准星已合入，实机看过后再打）。打包规则：
   - 不含开发控制台；
   - 不含古寺（素材授权不明）；
@@ -115,7 +159,10 @@
   - 关卡缺省值；
   - 每帧分配；
   - 文档里过期的几处。
-- `examples/build/*/mod.json` 是旧产物，缺 `min_loader`（拳师应为 0.4.0）；`examples/build/example_patch/client.json` 与构建结果不一致。重新生成一次即可。
+- **英雄缺省形态（常驻形态）**：`@hero(default_mode=)` 与可以不写 `enter` 的 `@mode`，加载器 0.6.0 / API 1.2；示例拳师改成常驻拳法形态（去掉切换技能 9090）。
+  逻辑层挂 `CBaseHero.EnterScene / OnRelife`，客户端在出生视图 / 换关 / 复活三个时点确定性进入。只离线通过，**未实机**；挂点依据、时序分析与日志判据见 `skill_from_scratch.md`「缺省形态」。
+  入库的 `examples/build/example_brawler` 没有重新生成（仍是带 9090 的旧产物，`loader.tests` 的示例断言对着它）。
+- `examples/build/example_brawler` 仍是旧产物（带 9090、缺 `min_loader`）：用户 2026-12-01 说拳师暂时不动，会另行按 skill 更新；其余示例产物已重新生成。
 - 示例拳师的手臂包要用新工具重打：`_EMISSION` / 着色法线 / 贴图导入。需要 Blender 和测试机上的 Unity。
 
 ## 6. 用户与分工

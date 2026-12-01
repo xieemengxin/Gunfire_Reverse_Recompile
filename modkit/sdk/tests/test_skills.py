@@ -51,7 +51,7 @@ def game_scripts():
 
 
 def test_expected_skills_present():
-    assert NAMES == ["gfmod-csharp", "gfmod-debug", "gfmod-effects", "gfmod-hero", "gfmod-level", "gfmod-monster", "gfmod-platform-dev",
+    assert NAMES == ["gfmod-csharp", "gfmod-debug", "gfmod-effects", "gfmod-hero", "gfmod-level", "gfmod-modeling", "gfmod-monster", "gfmod-platform-dev",
                      "gfmod-skill", "gfmod-ui", "gfmod-weapon", "gfmod-workflow"]
 
 

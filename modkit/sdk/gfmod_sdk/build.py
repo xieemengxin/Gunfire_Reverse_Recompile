@@ -9,6 +9,8 @@ import tempfile
 from . import mesh
 from . import game_ids
 from . import monster_anims
+from . import monstermodel as MM
+from . import monsterkind as MK
 from . import modmeta
 from . import materials as MAT
 from . import csharp
@@ -17,6 +19,7 @@ from . import features
 from . import shaders as SH
 from . import skillspec as S
 from . import ui as uimod
+from . import wav
 from .errors import BuildError
 from .extract import DeclarationError, read_declarations
 
@@ -34,7 +37,8 @@ MONSTER_SKILL_SID_RANGE = (S.MONSTER_SKILL_SID_MIN, S.MONSTER_SKILL_SID_MAX)
 AWAKEN_SID_RANGE = (S.AWAKEN_SID_MIN, S.AWAKEN_SID_MAX)   # @awaken / @grade：被动号段（不占玩家可施放技能的 9001–9999）
 # 逻辑层英雄 SID 在网络里是 2 字节；官方英雄 201–223，mod 英雄取 500–999（加载器 ModScanner、运行时 _hero 同值）
 HERO_SID_RANGE = (500, 999)
-# 游戏现有怪物实例 SID 最大 39992；mod 怪物 SID 取 40010–49999，沿用 base 的 DataSID（种类编号），所以只要求 SID 不冲突
+# 游戏现有怪物实例 SID 最大 39992；mod 怪物 SID 取 40010–49999。种类号（DataSID）就是 sid 自己（原版种类号 1019–4000，不相交；monsterkind.py），
+# 所以只要求 SID 不冲突
 MONSTER_SID_RANGE = (40010, 49999)
 # 游戏现有关 id 首位只有 1、7、9；第 2 位是幕号，百位是游戏类型。mod 关用首位 8：8 幕 x x 类型 x x
 LEVEL_ID_RANGE = (8000000, 8999999)
@@ -254,7 +258,8 @@ def _check_monster_skills(decls):
             refs += [(d, "slots", v) for v in (d.get("slots") or {}).values()]
             refs += [(d, "career_skills", v) for v in d.get("career_skills") or []]
         elif d["kind"] == "mode":
-            refs.append((d, "enter", d["enter"]))
+            if d["enter"] is not None:
+                refs.append((d, "enter", d["enter"]))
             refs += [(d, "keys", b["skill"]) for b in (d.get("keys") or {}).values() if isinstance(b, dict) and b.get("skill") is not None]
         elif d["kind"] in ("weapon", "patch_weapon"):
             refs += [(d, "skills", e["skill"]) for e in (d.get("skills") or {}).values() if isinstance(e, dict)]
@@ -319,7 +324,8 @@ def _check_weapon_skills(decls):
             refs += [(d, "slots", v) for v in (d.get("slots") or {}).values()]
             refs += [(d, "career_skills", v) for v in d.get("career_skills") or []]
         elif d["kind"] == "mode":
-            refs.append((d, "enter", d["enter"]))
+            if d["enter"] is not None:
+                refs.append((d, "enter", d["enter"]))
             refs += [(d, "keys", b["skill"]) for b in (d.get("keys") or {}).values() if isinstance(b, dict) and b.get("skill") is not None]
     for d, where, sid in refs:
         if kind_of(sid) in S.WEAPON_KINDS:
@@ -355,6 +361,48 @@ def _collect_skill_bundles(src_dir, decls):
                 raise DeclarationError(d["path"], d["lineno"], "skill %d 引用的资源包不存在: %s" % (d["sid"], ref[0]))
             out.add(norm)
     return sorted(out)
+
+
+def _collect_skill_sounds(src_dir, decls):
+    """sound 步骤里 mod 自带的声音（规范化后的 wav 键）：文件必须在 mod 目录里、是能用的 WAV（gfmod_sdk.wav），原样带进产物（随 mod 进联机指纹）；
+    整个 mod 解码后的总量不超过 skillspec.WAV_MOD_MAX_MB。"""
+    seen = {}
+
+    def steps_of(show):
+        for steps in (show or {}).values():
+            for st in steps:
+                if st.get("do") == "sound" and "wav" in st:
+                    yield st["wav"]
+
+    for d in decls:
+        if d["kind"] != "skill":
+            continue
+        rels = list(steps_of(d["show"]))
+        for n in d["nodes"]:
+            rels += list(steps_of(n["show"]))
+        for rel in rels:
+            try:
+                norm = _inside(src_dir, rel, "声音文件", "mod 目录")
+            except _ModelError as e:
+                raise DeclarationError(d["path"], d["lineno"], "skill %d：%s" % (d["sid"], e))
+            if norm in seen:
+                continue
+            full = os.path.join(src_dir, norm)
+            if not os.path.isfile(full):
+                raise DeclarationError(d["path"], d["lineno"], "skill %d 引用的声音文件不存在: %s" % (d["sid"], rel))
+            with open(full, "rb") as f:
+                data = f.read()
+            try:
+                seen[norm] = wav.parse(data)
+            except wav.WavError as e:
+                raise DeclarationError(d["path"], d["lineno"], "skill %d 的声音文件 %s 不能用：%s" % (d["sid"], rel, e))
+    total = sum(info["decoded_bytes"] for info in seen.values())
+    if total > wav.mod_limit_bytes():
+        biggest = sorted(seen.items(), key=lambda kv: -kv[1]["decoded_bytes"])[:5]
+        raise BuildError("mod 自带的声音解码后共 %.1f MB，超过上限 %d MB（运行时解成 float32 常驻内存；缩短、降采样率或改单声道）。最大的几个：%s"
+                         % (total / 1048576.0, S.WAV_MOD_MAX_MB,
+                            "、".join("%s（%.1f 秒，%.1f MB）" % (k, v["seconds"], v["decoded_bytes"] / 1048576.0) for k, v in biggest)))
+    return sorted(seen)
 
 
 def _weapon_client(d):
@@ -450,6 +498,7 @@ def _hero_client(d):
     attrs.update(d["attrs"])
     return {"sid": d["sid"], "name": d["name"], "desc": d["desc"], "start_weapon": d["start_weapon"],
             "extra_skills": d["extra_skills"], **({"modes": d["modes"]} if d["modes"] else {}), **({"keys": d["keys"]} if d["keys"] else {}),
+            **({"default_mode": d["default_mode"]} if d["default_mode"] is not None else {}),
             "career": hero_career(d), "shape": hero_shape(d),
             "slots": {"Career": d["slots"]["Career"], "Throw": d["slots"]["Throw"], "": HERO_DASH_SKILL},
             "base_attr": {k: attrs[v] for k, v in CLIENT_BASE_ATTR},
@@ -673,13 +722,19 @@ def _check_monster_ai(d, skills):
 
 
 def _check_monsters(decls):
-    """@monster：skeleton 形态的骨架号、属性、精英 / 体型 / 经验、招式与阶段；两种形态的 passives 必须是本 mod 的 @passive。"""
+    """@monster：skeleton 形态的骨架号、属性、体型 / 经验、招式与阶段；两种形态的 passives 必须是本 mod 的 @passive；
+    两种形态的档位（tier / elite）与破绽（flaw）按 monsterkind 的规则（与运行时 _monsterkind 同一份）解析，结果给 client.json。"""
     skills = {d["sid"]: d for d in decls if d["kind"] == "skill"}
     passives = {d["sid"] for d in decls if d["kind"] == "passive"}
     for d in decls:
         if d["kind"] != "monster":
             continue
         where = "monster %d" % d["sid"]
+        try:
+            d["kind_tier"] = MK.resolve_tier(where, d.get("tier"), d.get("elite"))
+            d["kind_flaw"] = MK.resolve_flaw(where, d.get("flaw"), d["kind_tier"])
+        except MK.KindError as e:
+            raise DeclarationError(d["path"], d["lineno"], str(e))
         if d.get("passives") is not None:
             if not isinstance(d["passives"], (list, tuple)):
                 raise DeclarationError(d["path"], d["lineno"], "%s 的 passives 必须是 @passive 号的列表" % where)
@@ -701,8 +756,6 @@ def _check_monsters(decls):
                     raise DeclarationError(d["path"], d["lineno"], "%s 的 attrs 没有怪物属性 %r（可用：%s）" % (where, k, " / ".join(effects.MONSTER_ATTRS)))
                 if not _num(v) or v < 0:
                     raise DeclarationError(d["path"], d["lineno"], "%s 的 attrs[%r] 必须是非负数，得到 %r" % (where, k, v))
-        if d.get("elite") is not None and not isinstance(d["elite"], bool):
-            raise DeclarationError(d["path"], d["lineno"], "%s 的 elite 必须是 True / False（不写 = 同骨架）" % where)
         scale = d.get("scale")
         if scale is not None and (not _num(scale) or not MONSTER_SCALE_RANGE[0] <= scale <= MONSTER_SCALE_RANGE[1]):
             raise DeclarationError(d["path"], d["lineno"], "%s 的 scale 必须是 %g–%g 之间的数（1.0 = 原大），得到 %r" % ((where,) + MONSTER_SCALE_RANGE + (scale,)))
@@ -723,8 +776,18 @@ def _anim_steps(sk):
     return out
 
 
+def _own_controller(d):
+    """换了本体预制体（自带 controller）的怪物：动作不再跟 motion 走。从零的模型（没有 motion）本体总是资源包的。"""
+    model = d.get("model_data")
+    return bool(model) and MM.main_prefab(model) in MM.prefab_map(model)
+
+
 def _anim_vocab(d):
-    """骨架怪物的 Animator 触发器词表：声明了 model 时按 model.json 的 motion（动画跟着它），否则按骨架。返回 (词表或 None, 说明)。"""
+    """骨架怪物的 Animator 触发器词表：换了本体预制体时是资源包 controller 的 Trigger 参数（_check_monster_models 读出来的；没读包时为 None），
+    声明了 model 时按 model.json 的 motion（动画跟着它），否则按骨架。返回 (词表或 None, 说明)。"""
+    if _own_controller(d):
+        info = d.get("model_anim")
+        return (info["triggers"] if info is not None else None), "资源包 controller（%s）" % MM.prefab_map(d["model_data"])[MM.main_prefab(d["model_data"])]
     motion = (d.get("model_data") or {}).get("motion")
     if motion is not None:
         return monster_anims.triggers_for(shape=motion), "模型 %d（model 的 motion）" % motion
@@ -733,10 +796,29 @@ def _anim_vocab(d):
     return monster_anims.triggers_for(d["skeleton"]), what
 
 
+def _check_state(sk, at, st, d):
+    """自带 controller 的怪物的 monster_anim state：状态要在 controller 里；layer 没写时取状态所在的层（只在一层时），写了要对得上。
+    解析出的非 0 层写回步骤（client.json 的 layer；加载器按它 CrossFade，MonsterSkillRun.MonsterAnim）。"""
+    name = st["state"]
+    layers = d["model_anim"]["states"].get(name)
+    where = "%s：monster_anim 的 state %r" % (at, name)
+    if not layers:
+        raise DeclarationError(sk["path"], sk["lineno"], "%s 不在资源包 controller 的状态里（有：%s）" % (where, " / ".join(sorted(d["model_anim"]["states"])) or "无"))
+    if "layer" in st:
+        if st["layer"] not in layers:
+            raise DeclarationError(sk["path"], sk["lineno"], "%s 在第 %s 层，与 layer=%d 不符（一个技能被几只怪用时层要一致）"
+                                   % (where, " / ".join(map(str, layers)), st["layer"]))
+    elif len(layers) > 1:
+        raise DeclarationError(sk["path"], sk["lineno"], "%s 在第 %s 层都有，写 layer 指明播哪一层" % (where, " / ".join(map(str, layers))))
+    elif layers[0] != 0:
+        st["layer"] = layers[0]
+
+
 def _check_monster_anims(decls):
     """monster_anim 的 trigger 对骨架的动画触发器词表（monster_anims：原版代码对这个模型的 Animator 设过的触发器）：
     有词表时词表外的名字报错（CActionBase.Animator_SetTrigger 设一个不存在的触发器什么也不发生）；"Hit" 被 Animator_SetTrigger 直接丢掉，报错；
-    没有词表的骨架、state=（Animator 状态名，离线没有数据）给警告。一个技能被几只怪物用时按每只怪物的骨架分别核对。"""
+    没有词表的骨架、state=（Animator 状态名，离线没有数据）给警告。一个技能被几只怪物用时按每只怪物的骨架分别核对。
+    换了本体预制体的怪物：词表是资源包 controller 的 Trigger 参数，state 按 controller 的状态核对并定层（_check_state）；没读包时只警告。"""
     skills = {d["sid"]: d for d in decls if d["kind"] == "skill" and d.get("host") == "monster"}
     for d in sorted((d for d in decls if d["kind"] == "monster" and d.get("skeleton") is not None), key=lambda d: d["sid"]):
         vocab, what = _anim_vocab(d)
@@ -753,10 +835,15 @@ def _check_monster_anims(decls):
                     if vocab is None:
                         _warn("%s:%s: %s：%s 没有动画触发器词表，monster_anim 的 trigger %r 没核对（名字不对时实机什么也不发生）"
                               % (sk["path"], sk["lineno"], at, what, name))
+                    elif monster_anims.canonical(name) not in vocab and _own_controller(d):
+                        raise DeclarationError(sk["path"], sk["lineno"], "%s：monster_anim 的 trigger %r 不是%s的 Trigger 参数（有：%s）"
+                                               % (at, name, what, " / ".join(vocab) or "无"))
                     elif monster_anims.canonical(name) not in vocab:
                         raise DeclarationError(sk["path"], sk["lineno"], "%s：monster_anim 的 trigger %r 不在%s的动画触发器里（%s）；"
                                                "词表来自原版代码设过的触发器（sdk/gfmod_sdk/data/monster_anim_triggers.json），别的名字请用 state=（Animator 状态名）"
                                                % (at, name, what, " / ".join(vocab)))
+                elif st.get("state") and d.get("model_anim") is not None:
+                    _check_state(sk, at, st, d)
                 elif st.get("state"):
                     _warn("%s:%s: %s：monster_anim 的 state %r 不核对（离线没有%s的 Animator 状态数据，名字不对时实机日志 skill monster_anim … state= 照打、动作不变）"
                           % (sk["path"], sk["lineno"], at, st["state"], what))
@@ -764,14 +851,16 @@ def _check_monster_anims(decls):
 
 def _monster_client(d):
     # shape：模型号。声明了 model 的怪物是 sid + 10000（自己的），否则取 Config.m_Shape（可为 null，沿用 base / 骨架的）
-    # skeleton / skills / move_speed / elite / scale：全新种类（skeleton 形态）给客户端的；变体形态是 null / []
+    # skeleton / skills / move_speed / scale：全新种类（skeleton 形态）给客户端的；变体形态是 null / []
+    # data_sid：种类号 = sid（加载器把 monsterdata 行的 DataSID 写成它、核对它等于 sid）；tier：档位（null = 克隆来的行的档位，同 base / 骨架）；
+    # flaw：声明了破绽时客户端 monsterflawdata[种类号] 的两项（null = 不登记破绽）。三项都是加载器 0.10.0 起认的（功能表）
     attrs = d.get("attrs") or {}
     speed = attrs.get("MoveSpeed")
-    return {"sid": d["sid"], "base": d["base"], "name": d["name"],
+    return {"sid": d["sid"], "data_sid": d["sid"], "base": d["base"], "name": d["name"],
             "shape": d["sid"] + MONSTER_MODEL_OFFSET if d.get("model") else d["shape"], "model": d.get("model_data"),
             "skeleton": d.get("skeleton"), "skills": list(d.get("skills") or []),
-            "move_speed": speed if _is_int(speed) else None, "elite": d.get("elite"),
-            "scale": float(d["scale"]) if d.get("scale") is not None else None}
+            "move_speed": speed if _is_int(speed) else None, "tier": d["kind_tier"],
+            "scale": float(d["scale"]) if d.get("scale") is not None else None, "flaw": MK.client_flaw(d["kind_flaw"])}
 
 
 def _check_awakens(decls):
@@ -878,10 +967,16 @@ def _check_crosshair_states(decls):
 
 
 def _check_modes(decls):
-    """形态的 enter 技能不能被两个形态共用；英雄的 modes 必须是本 mod 声明的形态。"""
+    """形态的 enter 技能不能被两个形态共用；英雄的 modes 必须是本 mod 声明的形态；没有 enter 的形态只能是挂它的英雄的 default_mode。"""
     modes = {d["sid"]: d for d in decls if d["kind"] == "mode"}
     enters = {}
+    defaults = {d["default_mode"] for d in decls if d["kind"] == "hero" and d["default_mode"] is not None}
     for d in modes.values():
+        if d["enter"] is None:
+            if d["sid"] not in defaults:
+                raise DeclarationError(d["path"], d["lineno"], "mode %s 没有 enter（切换技能），必须是某个英雄的 default_mode（@hero(modes=[%r], default_mode=%r)）"
+                                       % (d["sid"], d["sid"], d["sid"]))
+            continue
         if d["enter"] in enters:
             raise DeclarationError(d["path"], d["lineno"], "技能 %d 已经是形态 %s 的 enter 技能" % (d["enter"], enters[d["enter"]]))
         enters[d["enter"]] = d["sid"]
@@ -891,6 +986,8 @@ def _check_modes(decls):
         for m in d["modes"]:
             if m not in modes:
                 raise DeclarationError(d["path"], d["lineno"], "hero %d 的形态 %r 没有在本 mod 里用 @mode 声明" % (d["sid"], m))
+            if modes[m]["enter"] is None and d["default_mode"] != m:
+                raise DeclarationError(d["path"], d["lineno"], "hero %d 的形态 %r 没有 enter（切换技能），只能作这个英雄的 default_mode" % (d["sid"], m))
         extra_keys = {o["key"] for o in d["extra_skills"] if o["key"]}
         both = sorted(extra_keys & set(d["keys"]))
         if both:
@@ -1279,16 +1376,27 @@ def _load_model(src_dir, model_rel, kind="weapon"):
     where = "%s/model.json" % mrel
     if not isinstance(doc, dict):
         raise _ModelError("%s 必须是 JSON 对象" % where)
-    unknown = sorted(set(doc) - {"format", "motion", "icon", "materials", "textures", "meshes", "mesh_origins", "bundle", "nodes", "locators"})
+    known = {"format", "motion", "icon", "materials", "textures", "meshes", "mesh_origins", "bundle", "nodes", "locators"}
+    if kind == "monster":
+        known |= {"body", "client"}         # 怪物自己的体型（两层）与 modeldata 行（monstermodel.py）
+    unknown = sorted(set(doc) - known)
     if unknown:
         raise _ModelError("%s 里有不认识的键: %s" % (where, ", ".join(unknown)))
     if not _is_int(doc.get("format")) or doc["format"] != MODEL_FORMAT:
         raise _ModelError("%s 的 format 必须是 %d，实际为 %r" % (where, MODEL_FORMAT, doc.get("format")))
     motion = doc.get("motion")
+    # 怪物不写 motion = 从零的模型（不借任何原版怪物的模型，monstermodel.check_scratch）；写了的照旧是模板模型（导出原版怪物再改）
+    scratch = kind == "monster" and "motion" not in doc
     lo, hi = MOTION_RANGES[kind]
-    if not _is_int(motion) or not lo <= motion <= hi:
-        raise _ModelError("%s 的 motion 必须是 %d-%d 的整数（沿用哪个原版%s的动作），实际为 %r"
-                          % (where, lo, hi, "外形号" if kind == "weapon" else "怪物模型号", motion))
+    if not scratch and (not _is_int(motion) or not lo <= motion <= hi):
+        raise _ModelError("%s 的 motion 必须是 %d-%d 的整数（沿用哪个原版%s的动作），实际为 %r%s"
+                          % (where, lo, hi, "外形号" if kind == "weapon" else "怪物模型号", motion,
+                             "；从零的怪物模型不写 motion（modkit/docs/monster_modeling.md）" if kind == "monster" else ""))
+    if scratch:
+        extra = [k for k in MM.SCRATCH_DOC_FORBIDDEN if k in doc]
+        if extra:
+            raise _ModelError("%s 没写 motion（从零的模型）：%s 只用于写了 motion 的模板模型（改导出的原版怪物的贴图 / 网格 / 节点），"
+                              "从零模型的贴图、网格都在资源包里，去掉它们" % (where, " / ".join(extra)))
     if kind == "monster" and doc.get("icon") is not None:
         raise _ModelError("%s 的 icon 只对武器有意义，怪物的 model.json 里应为 null 或删掉" % where)
     metas = doc.get("textures", {})
@@ -1358,6 +1466,19 @@ def _load_model(src_dir, model_rel, kind="weapon"):
     if bundle is not None:
         result["bundle"] = bundle
         files.append(bundle["file"])
+    for key, load in (("body", MM.load_body), ("client", MM.load_client)):
+        if kind == "monster" and key in doc:     # 不写就不出现在 client.json（照抄 motion，产物不变）
+            try:
+                result[key] = load(doc[key], "%s 的 %s" % (where, key))
+            except MM.ModelSpecError as e:
+                raise _ModelError(str(e))
+    if scratch:
+        try:
+            roles = MM.check_scratch(result, where)
+        except MM.ModelSpecError as e:
+            raise _ModelError(str(e))
+        # client.json 里从零模型的预制体表写成 bundle.roles（角色 -> 包里的名字），与写了 motion 时的 bundle.prefabs（模板预制体名 -> 包里的名字）分开
+        result["bundle"] = dict((("roles", roles) if k == "prefabs" else (k, v)) for k, v in result["bundle"].items() if k != "animations")
     return result, files, generated
 
 
@@ -1383,21 +1504,32 @@ def _material_decl(entry, where, roles, shader, mats):
 HERO_ICON_KEYS = ("head", "head_big", "head_shop", "head_locked", "addition", "benediction")
 
 
-def _default_hero_check(model_dir, doc, career):
-    """离线核对英雄资源包（modkit/assets/gfassets/herocheck.py，需要 UnityPy）。返回错误清单。"""
+def _gfassets(module, what):
+    """仓库里的 modkit/assets/gfassets 的模块（离线读资源包，需要 UnityPy）；没有就构建失败并说明。"""
+    import importlib
     import sys
     assets = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "assets"))
     if os.path.isdir(os.path.join(assets, "gfassets")) and assets not in sys.path:
         sys.path.insert(0, assets)
     try:
-        from gfassets import herocheck
+        return importlib.import_module("gfassets." + module)
     except ImportError as e:
-        raise BuildError("英雄模型的离线核对需要仓库里的 modkit/assets/gfassets 与 UnityPy（pip install UnityPy）：%s" % e)
+        raise BuildError("%s需要仓库里的 modkit/assets/gfassets 与 UnityPy（pip install UnityPy）：%s" % (what, e))
+
+
+def _default_hero_check(model_dir, doc, career):
+    """离线核对英雄资源包（modkit/assets/gfassets/herocheck.py，需要 UnityPy）。返回错误清单。"""
+    herocheck = _gfassets("herocheck", "英雄模型的离线核对")
     notes = []
     errs = herocheck.check_hero_model(model_dir, doc, career, notes=notes)
     for n in notes:
         _warn("英雄模型 %s: %s" % (os.path.basename(os.path.normpath(model_dir)), n))
     return errs
+
+
+def _default_monster_check(bundle_path, prefab_name, keep_ragdoll):
+    """离线核对怪物本体预制体（modkit/assets/gfassets/monstercheck.py，需要 UnityPy）。返回 (错误, 提示, controller 信息)。"""
+    return _gfassets("monstercheck", "怪物模型的离线核对").check_monster_prefab(bundle_path, prefab_name, keep_ragdoll)
 
 
 def _default_shader_check(bundle_path, name):
@@ -1497,7 +1629,7 @@ def _load_hero_model(src_dir, model_rel, career, hero_check, mod_id=None, shader
     if not isinstance(doc.get("bundles"), list) or not doc["bundles"]:
         raise _ModelError("%s 的 bundles 必须是非空列表" % where)
     for i, b in enumerate(doc["bundles"]):
-        if not isinstance(b, dict) or set(b) - {"file", "optional", "prefabs", "shader", "materials", "shaders", "hand_rig"} - set(MAT.DECL_KEYS) \
+        if not isinstance(b, dict) or set(b) - {"file", "optional", "prefabs", "shader", "materials", "shaders"} - set(MAT.DECL_KEYS) \
                 or not isinstance(b.get("prefabs"), dict) or not b["prefabs"]:
             raise _ModelError("%s 的 bundles[%d] 必须是 {file, prefabs: {角色: 预制体名}, optional?, shader?, materials?, shaders?, %s}"
                               % (where, i, ", ".join(k + "?" for k in MAT.DECL_KEYS)))
@@ -1533,14 +1665,6 @@ def _load_hero_model(src_dir, model_rel, career, hero_check, mod_id=None, shader
         if mats:
             entry["materials"] = dict(sorted(mats.items()))
         entry.update(decl)
-        if "hand_rig" in b:
-            from . import handrig
-            if "hand" not in b["prefabs"]:
-                raise _ModelError("%s 的 bundles[%d].hand_rig 只用于技能手包" % (where, i))
-            try:
-                entry["hand_rig"] = handrig.resource(b["hand_rig"], "%s.bundles[%d].hand_rig" % (where, i))
-            except handrig.RigError as e:
-                raise _ModelError(str(e))
         bundles.append(entry)
     missing = [r for r in HERO_REQUIRED_ROLES if r not in roles]
     if missing:
@@ -1622,7 +1746,7 @@ def _check_hand_states(decls):
             m = modes.get(mid)
             if m is None:
                 continue
-            sids |= {m["enter"]} | {b["skill"] for b in m["keys"].values()}
+            sids |= ({m["enter"]} if m["enter"] is not None else set()) | {b["skill"] for b in m["keys"].values()}
             used += [("mode %s" % mid, s) for s in _hand_steps(m["show"])]
         for sid in sorted(sids):
             d = skills.get(sid)
@@ -1656,6 +1780,56 @@ def _collect_models(src_dir, decls):
     return sorted(out), generated
 
 
+def _monster_model_notes(model):
+    """换了本体预制体的怪物：附属预制体（死亡 / 斩杀 / 失衡）仍按 motion 的 modeldata 行取，资源包没提供时显示原版怪（调研 monster_custom_model.md 3.2 第 2 条）。
+    从零的模型没有 motion 的行可沿用（附属预制体按角色给、必需的由 check_scratch 核对），不提示。"""
+    if MM.is_scratch(model):
+        return []
+    prefabs = MM.prefab_map(model)
+    main = MM.main_prefab(model)
+    if main not in prefabs:
+        return []
+    lower = {k.lower() for k in prefabs}
+    client = model.get("client") or {}
+    out = []
+    if client.get("die_type") != 0 and (main + "_ragdoll").lower() not in lower:
+        out.append("死亡方式%s：死亡时实例化 motion 的 DeadModelFile（多为 %s_Ragdoll），资源包没映射就显示原版怪的碎尸 / 布娃娃；"
+                   "自有骨架写 \"client\": {\"die_type\": 0}（死亡动作 + 溶解），或在 bundle.prefabs 里映射它"
+                   % ("沿用 motion 的" if "die_type" not in client else " %d" % client["die_type"], main))
+    if MM.keeps_ragdoll(model) and not {(main + s).lower() for s in ("_slay_ragdoll", "_unbalance_ragdoll")} <= lower:
+        out.append("斩杀 / 失衡布娃娃沿用 motion 的（motion 的行里这两项非空时，会显示原版怪的布娃娃并在本体上找 Bip001 Head）；"
+                   "不需要就写 \"client\": {\"ragdoll\": false}")
+    return out
+
+
+def _check_monster_models(src_dir, decls, monster_check):
+    """换了本体预制体（bundle.prefabs[motion 号]，或从零模型的 body 角色）的怪物：离线核对预制体约定（gfassets.monstercheck），读出作者 controller 的
+    Trigger 参数与状态所在的层，存进 d["model_anim"] 给 _check_monster_anims 用。必需项缺失构建失败；建议项只提示。monster_check 为 None 时不读包（不核对）。"""
+    cache = {}
+    for d in sorted((d for d in decls if d["kind"] == "monster" and d.get("model_data")), key=lambda d: d["sid"]):
+        model = d["model_data"]
+        prefabs = MM.prefab_map(model)
+        if not prefabs:
+            continue
+        what = "monster %d 的模型 %s" % (d["sid"], d["model"])
+        notes = _monster_model_notes(model)
+        main = MM.main_prefab(model)
+        if main not in prefabs:
+            notes.append("bundle.prefabs 没有替换本体 %r（键是 motion 号，与 gfmod export monster 的 <编号>/<编号> 同一约定），没做怪物预制体约定核对" % main)
+        elif monster_check is not None:
+            key = (model["bundle"]["file"], prefabs[main], MM.keeps_ragdoll(model))
+            if key not in cache:
+                cache[key] = monster_check(os.path.join(src_dir, key[0]), key[1], key[2])
+            errs, more, info = cache[key]
+            if errs:
+                raise DeclarationError(d["path"], d["lineno"], "%s：本体预制体 %s（%s）的核对没通过（%d 处，约定见 modkit/docs/monster_modeling.md）:\n  %s"
+                                       % (what, prefabs[main], key[0], len(errs), "\n  ".join(errs)))
+            notes += more
+            d["model_anim"] = info
+        for n in notes:
+            _warn("%s:%s: %s：%s" % (d["path"], d["lineno"], what, n))
+
+
 def _min_loader(meta, final_meta, client, sources, src_dir, cs_spec):
     """按功能表推算这个 mod 需要的最低加载器（client.json 的键 / 取值、mod.json 的键、逻辑层用到的 gfmod 接口、C# 插件引用的 GFMod.Api 版本与成员）；
     作者在 mod.json 写得更高用作者的，写低了报错并列出要求更高版本的功能。client.json 有没登记进功能表的字段时：
@@ -1675,9 +1849,11 @@ def _min_loader(meta, final_meta, client, sources, src_dir, cs_spec):
     return final
 
 
-def build(src_dir, out_dir, compile_file=None, hero_check=_default_hero_check, shader_check=_default_shader_check):
+def build(src_dir, out_dir, compile_file=None, hero_check=_default_hero_check, shader_check=_default_shader_check, *,
+          monster_check=_default_monster_check):
     """hero_check：英雄的资源包离线核对（缺省用 gfassets.herocheck；测试可换成桩，None 表示不核对）。
-    shader_check：英雄模型注册的 mod shader 的匹配检查（缺省读包比对 gfmod_sdk.shaders 的接口；None 表示不查）。"""
+    shader_check：英雄模型注册的 mod shader 的匹配检查（缺省读包比对 gfmod_sdk.shaders 的接口；None 表示不查）。
+    monster_check：怪物本体预制体的离线核对（缺省用 gfassets.monstercheck；测试可换成桩，None 表示不核对）。"""
     if compile_file is None:
         compile_file = _default_compile
     src_dir = str(src_dir)
@@ -1701,12 +1877,14 @@ def build(src_dir, out_dir, compile_file=None, hero_check=_default_hero_check, s
     modules = sorted(m for m in (_module_name(rel) for _, rel in sources) if m)
     assets, generated = _collect_models(src_dir, decls)
     assets = sorted(set(assets) | set(_collect_levels(src_dir, decls)) | set(_collect_skill_icons(src_dir, decls)) | set(effects.collect_icons(src_dir, decls)) | set(_collect_skill_bundles(src_dir, decls))
+                    | set(_collect_skill_sounds(src_dir, decls))
                     | _collect_hero_models(src_dir, decls, hero_check, mid, shader_check))
     assets = sorted(set(assets) | set(modmeta.validate(meta, src_dir)))   # 预览图随构建带上
     ui_client, ui_assets = uimod.collect(src_dir, sources, decls, mid)     # @ui.screen 与 game: / mod: 资源引用
     assets = sorted(set(assets) | set(ui_assets))
     _check_hand_states(decls)
-    _check_monster_anims(decls)          # 要在 _collect_models 之后：声明了 model 的骨架怪物按 model 的 motion 取词表
+    _check_monster_models(src_dir, decls, monster_check)    # 要在 _collect_models 之后：读换了本体的怪物的资源包
+    _check_monster_anims(decls)          # 要在上一步之后：声明了 model 的骨架怪物按 model 的 motion（或资源包 controller）取词表
     cs_spec = csharp.check(meta, src_dir)                  # C# 插件：mod.json 的 csharp 段、csharp/*.dll（程序集名、与平台同名的拒绝）
     csharp.check_custom_nodes(mid, cs_spec, decls)         # node.Custom 的名字都要登记在 csharp.nodes
     if cs_spec:
@@ -1754,7 +1932,9 @@ def build(src_dir, out_dir, compile_file=None, hero_check=_default_hero_check, s
 
     if skills:                             # 没有 @skill 的 mod 的 client.json 保持不变
         client["skills"] = skills
-    modes = [dict({"id": d["sid"], "enter": d["enter"], "exit_key": d["exit_key"], "keys": d["keys"], "forbid": d["forbid"], "show": d["show"]},
+    # 没有 enter 的形态（只作缺省形态）不写 enter 键（不塞假 SID；加载器按"没有这个键"认）
+    modes = [dict({"id": d["sid"], **({"enter": d["enter"]} if d["enter"] is not None else {}),
+                   "exit_key": d["exit_key"], "keys": d["keys"], "forbid": d["forbid"], "show": d["show"]},
                   **({"crosshair": d["crosshair"]} if d.get("crosshair") else {}))        # 没写准星的形态 client.json 保持不变
              for d in sorted((d for d in decls if d["kind"] == "mode"), key=lambda d: d["sid"])]
     if modes:

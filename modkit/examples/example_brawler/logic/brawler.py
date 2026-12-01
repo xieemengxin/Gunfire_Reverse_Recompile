@@ -1,5 +1,6 @@
-# 示例英雄"拳师"：平时是普通的第一人称持枪英雄，E 变身进入"拳法形态"（没有持续时间，F 退出；死亡 / 复活 / 换关自动退出）。
-# 形态内禁用武器（开火、开镜、装填、投掷、武器技能、丢枪都不交给原版；切枪照常——枪保持收起，手炮按切到的那把算），按键改为：
+# 示例英雄"拳师"：一直处于"拳法形态"——常驻形态（@hero(default_mode="fist")，形态没有 enter 切换技能、不能主动退出）：
+# 进场、复活后自动进入，死亡 / 离场时由平台退出、之后自动重进。枪始终收着、只作数值来源（手炮的伤害按当前手持的主武器算）。
+# 形态内禁用武器（开火、开镜、装填、投掷、武器技能、丢枪都不交给原版；切枪照常——枪保持收起，手炮按切到的那把算），按键是：
 #   右键 = 崩拳（按住蓄力、松开冲拳：冲刺命中第一个敌人即停 -> 拳击把面前的敌人沿出拳方向打飞；空中出拳更快更远，没打中时带着动量继续飞）
 #   Shift = 冲天拳（挑飞面前的敌人、自己快速升空到同高并短暂滞空，0.15 秒后可接崩拳 / 砸地 / 手炮）；冷却中时 Shift 交还原版冲刺
 #   E = 砸地（按住瞄准：落点处向前铺开的宽扇形指示器（含脚下近身圈）跟准星、最远 25 米；松开后弧线突进扑向落点，落地冲击：敌人原地被短暂挑起、落地后击晕（不击退）；轻点砸向前方一半距离；
@@ -7,9 +8,8 @@
 #   准星：常驻手炮的充能条（中心点 + 下方横杠上的一排充能段）；按住砸地时换成倍率数字 + 对称箭头（松手后定格到落地），按住崩拳时换成蓄力进度环（蓄满闪一下）
 #   左键 = 手炮（霰弹：准星周围圆形散布 12 发，每发各自判定与结算伤害，远处衰减；每发曳光、命中火花与命中声；4 发充能、逐发恢复，最小间隔 0.33 秒；不阻塞其它技能）
 #   Q = 毁天灭地（拳意满时：升空约 14 米 -> 悬停选点 4 秒（俯视、倒计时条，左键砸落、右键切视角）-> 俯冲砸下；整个技能期间免伤且不可命中、怪物不选你）
-#   拳意：只在拳法形态内、按造成的伤害与击杀增长，死亡清零；技能栏上方显示，满时提示"就绪"
-# 形态外：E 只有"变身"，Q 被吃掉（这个英雄没有原版 E / Q）。
-# 自带被动（@hero(passives=)）：硬气功（形态内技能每命中一个敌人得到一份短暂的临时护盾）、乘势（对被击飞 / 击退 / 击晕中的敌人伤害提高）。
+#   拳意：按造成的伤害与击杀增长（只在拳法形态内，也就是活着的时候），死亡清零；技能栏上方显示，满时提示"就绪"
+# 自带被动（@hero(passives=)）：硬气功（技能每命中一个敌人得到一份短暂的临时护盾）、乘势（对被击飞 / 击退 / 击晕中的敌人伤害提高）。
 # 觉醒：三棵树各 6 个（2 个一级的新机制、2 个三级且满级有质变、2 个三级纯数值），数值都在下面的 AWK_VAL 表里，见文件末尾。
 # 技能归类：崩拳 / 砸地 / 冲天拳是主要技能（category="career"：吃"主要技能次数 / 冷却"类秘卷）；毁天灭地与手炮是普通技能（吃"技能伤害"类加成），
 # 手炮的伤害按当前手持的主武器的每秒输出定量（形态内可以切枪，切完下一发就按新的那把）、按武器伤害结算（节点 damage={"kind": "weapon", "base": "dps", …}）。
@@ -24,6 +24,19 @@
 # show 是客户端表现时间线（只在施放者自己的屏幕上执行；节点的 hit 时间线每个节点只执行一次）。
 import cl_action
 from gfmod import awaken, awaken_level, every, fx, grade, hero, mode, mode_of, node, on, passive, resource, resource_add, resource_value, skill
+
+# 每个键是一段表现步骤。公开示例用游戏已有音效；个人自备 WAV 版由 tools/prepare_audio.py 只替换这张表。
+AUDIO_CUES = {
+    "cannon": [{"do": "sound", "path": "sound_shotgun", "at": "self"}],
+    "cannon_hit": [{"do": "sound", "path": "sound_hit", "at": "hits"}],
+    "punch_hit": [{"do": "sound", "path": "sound_hit", "at": "end"}],
+    "uppercut_start": [{"do": "sound", "path": "sound_hit", "at": "self"}],
+    "uppercut_hit": [{"do": "sound", "path": "sound_hit_rock", "at": "end"}],
+    "charge": [], "punch": [], "slam_start": [], "ultimate_start": [],
+    "slam_land": [{"do": "sound", "path": "sound_slam", "at": "end"}],
+    "ultimate_land": [{"do": "sound", "path": "sound_explosion", "at": "end"},
+                      {"do": "sound", "path": "sound_slam", "at": "end"}],
+}
 
 # ---- 手感参数：集中在这里调（[a, b] 表示 蓄力为 0 时 a、蓄满时 b）----
 FIST = {
@@ -52,7 +65,6 @@ FIST = {
     "fov_punch": -7.0,                # 命中瞬间 FOV 变化（度，负数是往前冲的感觉），随后回弹
     "airborne_bonus": 1.25,           # 打浮空中（被冲天拳挑起）的敌人：伤害与击退距离再乘这个倍数
 }
-SHIFT = {"cooldown": 0.8}           # 变身 / 退出的切换技能
 CANNON = {                          # 手炮（形态内左键，霰弹）：4 发充能，逐发恢复
     "charges": 4, "recover": 1.6, "interval": 0.33,   # 格数、每格恢复（秒）、最小间隔（秒，约每秒 3 发）
     "distance": 45.0,                                 # 射程（米）
@@ -63,7 +75,7 @@ CANNON = {                          # 手炮（形态内左键，霰弹）：4 �
     # （贴脸全中、不算换弹；弹丸没有弱点暴击、远处散开衰减，实际更低）；4 格充能连发约 1 秒打出 4 × 1.4 = 5.6 秒的输出，是起手爆发，打空后要等。
     "dps_seconds": 1.4,
     "fallback_att": 6.0,                              # 没有可用的主武器（没拿 / 基础武器位 / 那把已不在）：一发 = 技能 Att x 这个倍数（24 万；随恢复时间一起翻倍，持续输出不变）
-    "recoil": 2.5,                                    # 开火的镜头后坐（震屏幅度）
+    "recoil": 0.35,                                    # 开火的镜头后坐（震屏幅度）
 }
 FIST_GLOW = "#FF8A2A"               # 拳套的橙色辉光（形态准星的倍率 / 蓄力进度）
 FIST_PEAK = "#FFE2A0"               # 到顶（蓄满 / 浮空加成满额）时的亮金色
@@ -293,9 +305,9 @@ def _fist_strike(cls, skill, falloff=None):
                         "flying along the punch; extra damage on wall impact. Longer charge, longer dash, harder hit."})
 class CollapsingFist:
     m_BaseAttrData = {"Att": 60000}
-    show = {"hold": [{"do": "hand_anim", "state": "ChargeStart", "fade": 0.05}],          # 按住蓄力：拳套后拉（接 ChargeLoop 循环）
+    show = {"hold": [{"do": "hand_anim", "state": "ChargeStart", "fade": 0.05}] + AUDIO_CUES["charge"],          # 按住蓄力：拳套后拉（接 ChargeLoop 循环）
             "start": [{"do": "fov", "delta": 10.0, "time": 0.12},
-                      {"do": "hand_anim", "state": "Punch", "fade": 0.03}]}                 # 松开：冲拳（一次性，结束回形态待机）
+                      {"do": "hand_anim", "state": "Punch", "fade": 0.03}] + AUDIO_CUES["punch"]}                 # 松开：冲拳（一次性，结束回形态待机）
 
     class Dash(node.WinkPos):                          # 冲刺：命中第一个敌人即停；人在空中时沿准星方向（含俯仰）冲
         radius = FIST["dash_radius"]
@@ -322,9 +334,8 @@ class CollapsingFist:
         radius = FIST["punch_radius"]
         target = "enemy"
         show = {"hit": [{"do": "hitstop", "time": FIST["hitstop"], "scale": 0.05},
-                        {"do": "sound", "path": "sound_hit", "at": "end"},
                         {"do": "camera_shake", "time": 0.22, "speed": 18.0, "amp": [1.5, 0.0, FIST["shake_amp"]]},
-                        {"do": "fov", "delta": FIST["fov_punch"], "time": 0.04, "back": 0.12}]}
+                        {"do": "fov", "delta": FIST["fov_punch"], "time": 0.04, "back": 0.12}] + AUDIO_CUES["punch_hit"]}
 
         @classmethod
         def Hit(cls, skill):
@@ -357,7 +368,7 @@ class GroundSlam:
         speed = SLAM["hop_speed"]
         time = SLAM["hop_time"]
         stop_on_hit = False
-        show = {"start": [{"do": "hand_anim", "state": "SlamHold", "fade": 0.06}]}       # 起跳：双拳举过头顶（瞄准期间手被别的技能动过也拉回来）
+        show = {"start": [{"do": "hand_anim", "state": "SlamHold", "fade": 0.06}] + AUDIO_CUES["slam_start"]}       # 起跳：双拳举过头顶（瞄准期间手被别的技能动过也拉回来）
 
     class Dive(node.JumpAttack):                       # 高速直扑落点：碰到地面 / 敌人或到点即停
         toward = "mark"
@@ -378,8 +389,7 @@ class GroundSlam:
         target = "enemy"
         show = {"start": [{"do": "camera_shake", "time": 0.35, "speed": 14.0, "amp": [0.0, 0.0, SLAM["shake_amp"]]},
                           {"do": "effect", "path": "explosion_small", "at": "end", "time": 1.5, "scale": 1.5},
-                          {"do": "sound", "path": "sound_slam", "at": "end"},
-                          {"do": "hand_anim", "state": "SlamLand", "fade": 0.03}],            # 落地：双拳砸到底
+                          {"do": "hand_anim", "state": "SlamLand", "fade": 0.03}] + AUDIO_CUES["slam_land"],            # 落地：双拳砸到底
                 "hit": [{"do": "hitstop", "time": 0.06, "scale": 0.05}]}
 
         @classmethod
@@ -407,10 +417,8 @@ class SkywardFist:
         center = "front"
         offset = SKYWARD["offset"]
         target = "enemy"
-        show = {"start": [{"do": "sound", "path": "sound_hit", "at": "self"},
-                          {"do": "hand_anim", "state": "Uppercut", "fade": 0.03}],           # 自下而上的勾拳
-                "hit": [{"do": "camera_shake", "time": 0.12, "speed": 14.0, "amp": [0.0, 0.0, 2.5]},
-                        {"do": "sound", "path": "sound_hit_rock", "at": "end"}]}
+        show = {"start": [{"do": "hand_anim", "state": "Uppercut", "fade": 0.03}] + AUDIO_CUES["uppercut_start"],
+                "hit": [{"do": "camera_shake", "time": 0.12, "speed": 14.0, "amp": [0.0, 0.0, 2.5]}] + AUDIO_CUES["uppercut_hit"]}
 
         @classmethod
         def Hit(cls, skill):
@@ -431,18 +439,16 @@ class SkywardFist:
 
 @skill(sid=9091, icon="assets/icons/skills/9091.png", cooldown=CANNON["recover"], charges=CANNON["charges"], interval=CANNON["interval"], blocking=False,
        name={"SimpleCN": "手炮", "TraditionCN": "手炮", "English": "Hand Cannon"},
-       desc={"SimpleCN": "拳法形态下的左键：一发霰弹，准星周围散开十几颗弹丸，贴脸全中、远了散开衰减。4 发充能，逐发恢复。"
-                         "伤害按当前手持的主武器计算（拳法形态内可以切枪，切换后下一发就按新的那把）：一发全中约等于它 1.4 秒的输出，并享受它的铭刻与武器加成；没有主武器时按固定伤害。",
-             "English": "Fist Stance LMB: a shotgun blast of a dozen pellets around the crosshair: devastating up close, spreading and weakening with range. 4 charges, refilled one by one. "
-                        "Scales with the main weapon currently in hand (you can switch weapons in Fist Stance; the next blast uses the new one): a full blast is about 1.4 s of its output "
+       desc={"SimpleCN": "左键：一发霰弹，准星周围散开十几颗弹丸，贴脸全中、远了散开衰减。4 发充能，逐发恢复。"
+                         "伤害按当前手持的主武器计算（枪一直收着，可以照常切枪，切换后下一发就按新的那把）：一发全中约等于它 1.4 秒的输出，并享受它的铭刻与武器加成；没有主武器时按固定伤害。",
+             "English": "LMB: a shotgun blast of a dozen pellets around the crosshair: devastating up close, spreading and weakening with range. 4 charges, refilled one by one. "
+                        "Scales with the main weapon currently in hand (your guns stay holstered but you can still switch; the next blast uses the new one): a full blast is about 1.4 s of its output "
                         "and benefits from its inscriptions and weapon bonuses; "
                         "fixed damage without a main weapon."})
 class HandCannon:
     m_BaseAttrData = {"Att": 40000}                    # 没有可用主武器时的底数（× CANNON["fallback_att"]）
-    show = {"start": [{"do": "camera_shake", "time": 0.08, "speed": 22.0, "amp": [0.0, 0.0, CANNON["recoil"]]},
-                      {"do": "fov", "delta": -2.0, "time": 0.03, "back": 0.08},
-                      {"do": "sound", "path": "sound_shotgun", "at": "self"},
-                      {"do": "hand_anim", "state": "CannonFire", "fade": 0.02}]}       # 拳面炮口后坐（连发时从头再播）
+    show = {"start": [{"do": "camera_shake", "time": 0.055, "speed": 22.0, "amp": [0.0, 0.0, CANNON["recoil"]]},
+                      {"do": "hand_anim", "state": "CannonFire", "fade": 0.02}] + AUDIO_CUES["cannon"]}       # 拳面炮口后坐（连发时从头再播）
 
     @classmethod
     def Start(cls, skill):
@@ -461,8 +467,8 @@ class HandCannon:
         falloff = CANNON["falloff"]
         target = "enemy"
         show = {"start": [{"do": "tracer", "time": 0.06, "width": 0.05},                       # 每发一条曳光
-                          {"do": "effect", "path": "hit_flesh", "at": "hits", "time": 1.0, "scale": 0.7},   # 每发打中敌人处的火花
-                          {"do": "sound", "path": "sound_hit", "at": "hits"}]}                   # 命中声（最多 3 个）
+                          {"do": "effect", "path": "hit_flesh", "at": "hits", "time": 1.0, "scale": 0.7}]
+                         + AUDIO_CUES["cannon_hit"]}  # 命中火花保留，是否叠加命中声由声音表决定
 
         @classmethod
         def Hit(cls, skill):
@@ -525,7 +531,7 @@ class Cataclysm:
         speed = FINALE["rise_speed"]
         time = FINALE["rise_time"]
         stop_on_hit = False
-        show = {"start": [{"do": "hand_anim", "state": "UltRise", "fade": 0.05}]}       # 拳套收到右上蓄势
+        show = {"start": [{"do": "hand_anim", "state": "UltRise", "fade": 0.05}] + AUDIO_CUES["ultimate_start"]}       # 拳套收到右上蓄势
 
     class Aim(node.Timer):                             # 悬停选点：落点圈跟着准星，倒计时条；左键提前砸落，右键切换俯视 / 第一人称
         time = FINALE["hover_time"]
@@ -556,10 +562,8 @@ class Cataclysm:
         target = "enemy"
         show = {"start": [{"do": "camera_shake", "time": 0.6, "speed": 16.0, "amp": [0.0, 0.0, 12.0]},
                           {"do": "effect", "path": "explosion", "at": "end", "time": 2.5, "scale": 2.5},
-                          {"do": "sound", "path": "sound_explosion", "at": "end"},
-                          {"do": "sound", "path": "sound_slam", "at": "end"},
                           {"do": "fov", "delta": -8.0, "time": 0.08, "back": 0.25},
-                          {"do": "hand_anim", "state": "UltLand", "fade": 0.03}],
+                          {"do": "hand_anim", "state": "UltLand", "fade": 0.03}] + AUDIO_CUES["ultimate_land"],
                 "hit": [{"do": "hitstop", "time": 0.08, "scale": 0.05}]}
 
         @classmethod
@@ -575,22 +579,14 @@ class Cataclysm:
         time = 0.3
 
 
-@skill(sid=9090, icon="assets/icons/skills/9090.png", cooldown=SHIFT["cooldown"],
-       name={"SimpleCN": "拳法形态", "TraditionCN": "拳法形態", "English": "Fist Stance"},
-       desc={"SimpleCN": "收起枪械，进入拳法形态：左键手炮、右键崩拳、Shift 冲天拳、E 砸地、Q 毁天灭地（拳意满时）。再按 F（面前没有可交互对象时）退出。",
-             "English": "Holster your guns and enter Fist Stance: RMB Collapsing Fist, Shift Skyward Fist, E Ground Slam. Press F (with nothing to interact with) to leave."})
-class FistStanceToggle:                               # 形态的 enter 切换技能：逻辑层按当前状态进入 / 退出
-    class Settle(node.Timer):
-        time = 0.25
-
-
-@mode(id="fist", enter=9090, exit_key="F",
+# 常驻形态：不写 enter（没有切换技能，也就没有退出键），由 @hero(default_mode="fist") 在进场 / 复活后自动进入。
+@mode(id="fist",
       forbid=["fire", "reload", "aim", "weapon_skill", "grenade", "drop_weapon"],    # 不禁切枪：手炮按当前那把算；切完枪保持收起（加载器形态内推迟切枪的举枪动作）
       keys={"Mouse0": 9091, "Mouse1": 9081, "LeftShift": {"skill": 9083, "fallback": "vanilla"}, "E": 9082, "Q": 9084},
-      show={"enter": [{"do": "weapon_down", "time": 0.15}, {"do": "fov", "delta": -4.0, "time": 0.15, "back": 0.2},
-                      {"do": "hand_anim", "state": "Enter", "fade": 0.05}],            # 举起拳套（接 FormIdle）
-            "exit": [{"do": "weapon_up", "time": 0.25}, {"do": "hand_anim", "state": "Exit", "fade": 0.05}]},   # 收走（接 Hidden）
-      crosshair=CROSSHAIR)                             # 形态内隐藏原版武器准星：常驻手炮的充能条，按住砸地 / 崩拳时换上倍率 / 蓄力进度；退出（含死亡 / 换关）还原
+      # 进入（出生视图建好 / 复活 / 换关）：收枪、举起拳套（Enter 接 FormIdle）。没有主动退出，不写 exit：
+      # 死亡时平台把技能手复位到 hand.default，枪由游戏的死亡 / 复活流程处理。
+      show={"enter": [{"do": "weapon_down", "time": 0.15}, {"do": "hand_anim", "state": "Enter", "fade": 0.05}]},
+      crosshair=CROSSHAIR)                             # 隐藏原版武器准星：常驻手炮的充能条，按住砸地 / 崩拳时换上倍率 / 蓄力进度；死亡时还原
 class FistStance:
     pass
 
@@ -605,7 +601,7 @@ def _golden_bell_on(ctx):
 
 
 @passive(sid=18531, name={"SimpleCN": "硬气功", "TraditionCN": "硬氣功", "English": "Iron Shirt"},
-         desc={"SimpleCN": "变身后，技能（不含手炮）每命中一个敌人获得 20 点临时护盾，持续 4 秒", "English": "In fist form, each enemy hit by a skill (hand cannon excluded) grants 20 temporary shield for 4 s"})
+         desc={"SimpleCN": "技能（不含手炮）每命中一个敌人获得 20 点临时护盾，持续 4 秒", "English": "Each enemy hit by a skill (hand cannon excluded) grants 20 temporary shield for 4 s"})
 class IronShirt:
     # 怒意树的金钟罩 / 余烬也挂在这里（它们是硬气功的延伸；这个被动常驻在英雄身上，死亡 / 倒地时停用）
     @on("took_damage", when=_guard_when("hurt"), cooldown=PASSIVE["guard_cooldown"], cooldown_group="guard")
@@ -639,15 +635,15 @@ class PressTheAdvantage:
 
 @hero(sid=540,                                       # 不写 base：从零的英雄（Career 540、模型号 10540，缺省值）
       name={"SimpleCN": "拳师", "TraditionCN": "拳師", "English": "Pugilist"},
-      desc={"SimpleCN": "GFMod 示例英雄：平时持枪，E 进入拳法形态（左键手炮、右键崩拳、Shift 冲天拳、E 砸地、Q 毁天灭地），F 退出。",
-            "English": "GFMod sample hero: guns by default, E enters Fist Stance (LMB Hand Cannon, RMB Collapsing Fist, Shift Skyward Fist, E Ground Slam, Q Cataclysm), F leaves."},
+      desc={"SimpleCN": "GFMod 示例英雄：始终以拳法作战，枪收在身上只提供数值（左键手炮、右键崩拳、Shift 冲天拳、E 砸地、Q 毁天灭地）。",
+            "English": "GFMod sample hero: always in Fist Stance; guns stay holstered and only supply the numbers (LMB Hand Cannon, RMB Collapsing Fist, Shift Skyward Fist, E Ground Slam, Q Cataclysm)."},
       model="assets/pugilist",                         # 技能手、第三人称身体、展示模型、图标
-      slots={"Career": 9090, "Throw": 9084},           # 选人 / 技能页展示的两个技能
+      slots={"Career": 9081, "Throw": 9084},           # 选人 / 技能页展示的两个技能（崩拳、毁天灭地）
       attrs={"HPMax": 7500, "ShieldMax": 5000, "MoveSpeed": 520, "Toughness": 20},
       defend="shield",
       start_weapon=1202,
       modes=["fist"],
-      keys={"E": 9090, "Q": None},                     # 形态外：E 变身；Q 只吃掉（这个英雄没有原版投掷）
+      default_mode="fist",                             # 常驻拳法形态：进场 / 复活后自动进入（按键全在形态的 keys 里，不需要形态外的按键覆盖）
       passives=[18531, 18532],                         # 自带被动：硬气功、乘势
       trees=[{"name": {"SimpleCN": "拳劲", "TraditionCN": "拳勁", "English": "Fist Force"},
               "desc": {"SimpleCN": "崩拳、冲天拳与砸地更远、更快、更重；打飞的敌人撞人，连招互减冷却。",

@@ -203,17 +203,23 @@ public static class SkillMath
                 return $"节点 {i} 朝落点冲刺，但技能没有落点指示器（aim）、前面也没有带落点圈（mark > 0）的 Timer 节点";
             foreach (var list in n.Show.Values)
             foreach (var st in list)
+            {
                 if (Array.IndexOf(Steps, st.Do) < 0) return $"表现步骤 '{st.Do}' 不认识";
+                if (SoundRoute.Check(st) is string sBad) return $"节点 {i} 的 {sBad}";       // mod 自带的声音（wav 等新键）
+            }
         }
 
-        foreach (var list in row.Show.Values)
-        foreach (var st in list)
+        foreach (var entry in row.Show)
+        foreach (var st in entry.Value)
+        {
             if (Array.IndexOf(Steps, st.Do) < 0) return $"表现步骤 '{st.Do}' 不认识";
+            if (SoundRoute.Check(st, !row.IsMonster && entry.Key == "hold") is string sBad) return sBad;
+        }
         if (row.Show.TryGetValue("hold", out var holdSteps))
         {
             if (!row.Hold && row.Aim == null) return "show 写了 hold，但技能既不是按住蓄力也没有落点指示器";
             foreach (var st in holdSteps)
-                if (Array.IndexOf(HoldSteps, st.Do) < 0) return $"show[hold] 只能用 {string.Join(" / ", HoldSteps)}，实际有 '{st.Do}'";
+                if (!(SoundRoute.IsMod(st) && st.Str.ContainsKey("loop")) && Array.IndexOf(HoldSteps, st.Do) < 0) return $"show[hold] 只能用 {string.Join(" / ", HoldSteps)}，实际有 '{st.Do}'";
         }
 
         foreach (var ev in CloseEvents)
@@ -673,12 +679,12 @@ public sealed class StanceSwitchState
         return true;
     }
 
-    /// <summary>退出形态：要补做的切枪（没有 / 换关 / 复活 / 离开战斗为 null），取出即清空。</summary>
+    /// <summary>退出形态：要补做的切枪（没有 / 武器视图已重建或拆掉 ModeLogic.ViewRebuilt 为 null），取出即清空。</summary>
     public (int Id, int Pos, int Shape)? TakeOnExit(string why)
     {
         var p = Pending;
         Pending = null;
-        return p != null && why != "level" && why != "relife" && why != "out-war" ? p : null;
+        return p != null && !ModeLogic.ViewRebuilt(why) ? p : null;
     }
 
     public void Reset() => Pending = null;
@@ -928,11 +934,74 @@ public static class ModeLogic
         return new List<int>(set);
     }
 
+    // ---- 缺省形态（常驻形态，@hero(default_mode=)）：逻辑层在进场 / 复活后进入、死亡 / 离场时退出（runtime/gfmod/_mode.py）；
+    //      客户端在自己的生命周期点确定性地进入（ModeState.EnterDefault / Rearm），不依赖广播与这些点的先后 ----
+
+    /// <summary>英雄挂的形态：都已声明；缺省形态在它的 modes 里；没有 enter 的形态只能是它的缺省形态。返回 null = 没问题。</summary>
+    public static string CheckHero(HeroRow hero, Dictionary<string, ModeRow> modes)
+    {
+        foreach (var m in hero.Modes)
+        {
+            if (!modes.TryGetValue(m, out var row)) return $"形态 '{m}' 没有声明";
+            if (row.Enter == null && hero.DefaultMode != m) return $"形态 '{m}' 没有 enter（切换技能），只能作这个英雄的 default_mode";
+        }
+
+        if (hero.DefaultMode != null && !hero.Modes.Contains(hero.DefaultMode)) return $"default_mode '{hero.DefaultMode}' 不在它的 modes 里";
+        return null;
+    }
+
+    /// <summary>没有 enter 的形态没被任何英雄当作缺省形态（进不去）。</summary>
+    public static bool Orphan(ModeRow row, IEnumerable<HeroRow> heroes)
+    {
+        if (row.Enter != null) return false;
+        foreach (var h in heroes)
+            if (h.DefaultMode == row.Id) return false;
+        return true;
+    }
+
+    /// <summary>
+    ///     这些原因退出形态时，游戏重建了武器视图（出生 born：OC1stPlayer.BornView 里 PropDescChange + SwitchCurWeapon；复活 relife；换关 level）
+    ///     或英雄视图已拆（out-war）：收枪的持有者清空、形态内推迟的切枪丢掉（不补做）。
+    /// </summary>
+    public static bool ViewRebuilt(string why) => why is "relife" or "level" or "out-war" or "born";
+
+    /// <summary>本地放出切换技能后的形态：不在 id 里 -> 进入 id；在 id 里 -> 退出，退出的不是缺省形态就回到缺省形态（与逻辑层 _mode.toggle 相同）。</summary>
+    public static string Toggle(string current, string id, string defaultMode) => current != id ? id : id == defaultMode ? null : defaultMode;
+
+    /// <summary>
+    ///     逻辑层的广播该不该改本地形态。on：进入 id（已在就是同一个状态，ModeState.Set 不重跑进入步骤）。
+    ///     off：只有本地正处在 id 里才退出，退出后回到缺省形态；缺省形态自己的 off 不处理——逻辑层只在死亡 / 离场 / 被别的形态替换时发它，
+    ///     前两种客户端有自己的生命周期点（BeKillView / 换关重建），第三种紧跟着另一个形态的 on；本地按退出键退出缺省形态走的是 Toggle（先于广播）。
+    ///     这样换关时迟到的 off 不会撤掉客户端已经重新进入的缺省形态。
+    /// </summary>
+    public static bool Sync(string current, string id, bool on, string defaultMode, out string target)
+    {
+        target = current;
+        if (on)
+        {
+            target = id;
+            return true;
+        }
+
+        if (current != id || id == defaultMode) return false;
+        target = defaultMode;
+        return true;
+    }
+
+    /// <summary>生命周期点上进不进缺省形态：null = 进；否则是不进的原因（没有缺省形态 / 本地英雄对象还没有 / 死着——死亡期间不在形态里，复活时再进）。</summary>
+    public static string DefaultSkip(string defaultMode, bool hasHero, bool dead) =>
+        defaultMode == null ? "no-default" : !hasHero ? "no-hero" : dead ? "dead" : null;
+
     public static string Check(ModeRow row, Dictionary<int, SkillRow> skills)
     {
         if (string.IsNullOrEmpty(row.Id)) return "缺少 id";
-        if (!skills.ContainsKey(row.Enter)) return $"enter 技能 {row.Enter} 不是 @skill 技能";
-        if (skills[row.Enter].IsMonster) return $"enter 技能 {row.Enter} 是怪物技能（host=\"monster\"）";
+        if (row.Enter is int enter)
+        {
+            if (!skills.ContainsKey(enter)) return $"enter 技能 {enter} 不是 @skill 技能";
+            if (skills[enter].IsMonster) return $"enter 技能 {enter} 是怪物技能（host=\"monster\"）";
+        }
+        else if (row.ExitKey != null) return $"没有 enter（切换技能）却写了退出键 '{row.ExitKey}'";
+
         if (row.ExitKey != null && !BindKeyOk(row.ExitKey)) return $"退出键 '{row.ExitKey}' 不可用";
         foreach (var kv in row.Keys)
         {

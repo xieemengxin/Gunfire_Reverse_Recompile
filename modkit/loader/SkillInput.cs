@@ -46,8 +46,6 @@ public class SkillTicker : MonoBehaviour
     void LateUpdate()
     {
         if (!Plugin.Active) return;
-        try { HandRigRuntime.Tick(); }
-        catch (Exception e) { Plugin.L.LogError($"GFDIAG hand-rig tick-error: {e}"); HandRigRuntime.Clear("tick-error"); }
         try
         {
             FovTween.LateTick();
@@ -69,6 +67,9 @@ public class SkillTicker : MonoBehaviour
         {
             SkillDiag.Error("late-tick", e);
         }
+
+        try { ModAudio.Tick(); }       // mod 自带的声音：到点回收声源、开发期探针（自己一层，出错不影响上面的 HUD）
+        catch (Exception e) { SkillDiag.Error("sound-tick", e); }
     }
 }
 
@@ -180,7 +181,7 @@ static class SkillInput
         {
             // 形态内：形态的按键表 + 退出键（放 enter 切换技能）
             foreach (var kv in row.Keys) Add(kv.Key, kv.Value.Skill is int sid ? ModSkills.Find(sid) : null, kv.Value, false);
-            if (row.ExitKey != null) Add(row.ExitKey, ModSkills.Find(row.Enter), new KeyBind { Skill = row.Enter }, true);
+            if (row.ExitKey != null && row.Enter is int enter) Add(row.ExitKey, ModSkills.Find(enter), new KeyBind { Skill = enter }, true);      // 没有 enter 的形态没有退出键（ModeLogic.Check）
         }
         else
         {
@@ -415,6 +416,7 @@ static class SkillInput
                 case SkillDecision.Fire:
                 {
                     var hold = b.Hold;
+                    ModAudio.StopHold(hold);
                     HoldSlow.Off(hold, "release");
                     Present.FovEnd(hold, "hold-release", t => t.Until != FovUntil.End);     // release / 秒数：松开就撤；until=end 的等施放接手
                     if (aimed)
@@ -443,7 +445,7 @@ static class SkillInput
     }
 
     /// <summary>
-    ///     技能的 hold 时间线：按住蓄力 / 瞄准开始时执行（技能对象还没建，只有不需要它的步骤：hand_anim、fov）。
+    ///     技能的 hold 时间线：按住蓄力 / 瞄准开始时执行（技能对象还没建，只有不需要它的步骤：hand_anim、fov、本机按住循环声）。
     ///     fov 登记在这次按住名下（until 缺省 release：松开 / 取消才撤；end：放出去后跟着施放），延时步骤到点时按住已结束就不执行。
     /// </summary>
     static void HoldShow(SkillRow row, HandOwner hand, HoldToken hold)
@@ -452,8 +454,14 @@ static class SkillInput
         foreach (var st in list)
         {
             var delay = (float)st.Delay;
-            if (delay > 0) SkillTicker.Later(delay, () => { if (!hold.Closed) StepRunner.DoStatic(st, "hold" + row.Sid, hand, false, hold, FovUntil.Hold); });
-            else StepRunner.DoStatic(st, "hold" + row.Sid, hand, false, hold, FovUntil.Hold);
+            void Run()
+            {
+                if (hold.Closed) return;
+                if (SoundRoute.IsMod(st)) ModAudio.Play(row.Sid, row.ModDir, st, new List<Vector3> { Vector3.zero }, "hold", hold);
+                else StepRunner.DoStatic(st, "hold" + row.Sid, hand, false, hold, FovUntil.Hold);
+            }
+            if (delay > 0) SkillTicker.Later(delay, Run);
+            else Run();
         }
     }
 
@@ -470,6 +478,7 @@ static class SkillInput
     {
         var hold = b.Hold;
         if (b.Row?.Aim != null) AimIndicator.EndPreview(hold, false, why);
+        ModAudio.StopHold(hold);
         HoldSlow.Off(hold, why);
         Present.FovEnd(hold, "hold-" + why);
         hold?.Close();
@@ -484,6 +493,7 @@ static class SkillInput
         {
             if (b.Hold == null) continue;
             if (b.Row?.Aim != null) AimIndicator.EndPreview(b.Hold, false, why);
+            ModAudio.StopHold(b.Hold);
             HoldSlow.Off(b.Hold, why);
             Present.FovEnd(b.Hold, "hold-" + why);
             b.Hold.Close();

@@ -6,8 +6,9 @@
 判据：1) 恰好消耗完全部字节；2) 值合理（float 有限、bool 为 0/1、字符串可解码、枚举值在定义内、
 本文件内的对象引用能找到且类型符合字段类型）。
 
-用法：python3 verify_layout.py [--weapons 1002,1202,1404] [--types ...] [--dump ...] [--json 结果.json]
+用法：python3 verify_layout.py [--weapons 1002,1202,1404] [--dirs res/characters/monsters/common/2101] [--types ...] [--dump ...] [--json 结果.json]
 需要：gfassets 索引（modkit/dev/build/assets/index.json）与对应武器包已缓存到 build/assets/cache。
+--dirs：额外按资源目录取包（怪物预制体上的 HitedShakeCtrl / FlawInfo 等桩用原版怪物的实例核对；--weapons "" 只查这些目录）。
 """
 from __future__ import annotations
 
@@ -238,6 +239,7 @@ def mono_header(raw: bytes):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--weapons", default="1002,1202,1404")
+    ap.add_argument("--dirs", default="")
     ap.add_argument("--types", default=os.path.join(WORK, "types_all.json"))
     ap.add_argument("--dump", default=os.path.join(WORK, "dump", "dump.cs"))
     ap.add_argument("--json")
@@ -273,9 +275,12 @@ def main():
 
     # 收集武器预制体所在的包
     bundles = collections.OrderedDict()
-    for w in a.weapons.split(","):
+    for w in [x for x in a.weapons.split(",") if x]:
         for _, _, b in idx.entries_in_dir("res/characters/weapons/" + w):
             bundles.setdefault(b, set()).add(w)
+    for d in [x for x in a.dirs.split(",") if x]:
+        for _, _, b in idx.entries_in_dir(d.lower()):
+            bundles.setdefault(b, set()).add(d)
     print("包：", {b: sorted(ws) for b, ws in bundles.items()})
 
     script_cache = {}

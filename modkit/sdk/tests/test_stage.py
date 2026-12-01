@@ -79,10 +79,10 @@ def test_extract_monster_errors(tmp_path):
 
 def test_build_monster_client_json(tmp_path):
     out, c = build_files(tmp_path, {"logic/m.py": MON % (40011, 1) + "\n" + MON.replace("from gfmod import monster\n", "") % (40021, 2)})
-    new = {"skeleton": None, "skills": [], "move_speed": None, "elite": None, "scale": None}     # 全新种类的字段，变体形态为空
+    new = {"skeleton": None, "skills": [], "move_speed": None, "tier": None, "scale": None, "flaw": None}     # 全新种类的字段，变体形态为空；没写档位 / 破绽
     assert c["monsters"] == [
-        dict({"sid": 40011, "base": 21013, "name": {"SimpleCN": "试作兵", "English": "Proto"}, "shape": None, "model": None}, **new),
-        dict({"sid": 40021, "base": 21013, "name": {"SimpleCN": "试作兵", "English": "Proto"}, "shape": None, "model": None}, **new)]
+        dict({"sid": 40011, "data_sid": 40011, "base": 21013, "name": {"SimpleCN": "试作兵", "English": "Proto"}, "shape": None, "model": None}, **new),
+        dict({"sid": 40021, "data_sid": 40021, "base": 21013, "name": {"SimpleCN": "试作兵", "English": "Proto"}, "shape": None, "model": None}, **new)]
     assert c["levels"] == [] and "monsters" in c and list(c).index("acts") < list(c).index("levels")
 
 
@@ -99,7 +99,7 @@ def test_monster_sid_boundaries_ok(tmp_path):
 def test_monster_duplicates_but_shared_sid_div_10_ok(tmp_path):
     body = MON.replace("from gfmod import monster\n", "")
     assert "重复" in build_err(tmp_path, {"logic/m.py": MON % (40011, 1) + body % (40011, 2)})
-    _, c = build_files(tmp_path / "x", {"logic/m.py": MON % (40011, 1) + body % (40012, 2)})    # 沿用 base 的 DataSID，不要求 sid // 10 不同
+    _, c = build_files(tmp_path / "x", {"logic/m.py": MON % (40011, 1) + body % (40012, 2)})    # 种类号就是各自的 sid，不要求 sid // 10 不同
     assert [m["sid"] for m in c["monsters"]] == [40011, 40012]
 
 

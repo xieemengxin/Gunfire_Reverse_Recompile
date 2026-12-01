@@ -1,4 +1,5 @@
-// mod 自己提供的资源路径在游戏资源入口上的统一拦截：从零英雄的模型（HeroAssets：Res/Characters/Hero/<模型号>/<模型号>[_后缀]）与
+// mod 自己提供的资源路径在游戏资源入口上的统一拦截：从零英雄的模型（HeroAssets：Res/Characters/Hero/<模型号>/<模型号>[_后缀]）、
+// 从零怪物的模型（MonsterAssets：Res/Characters/Monsters/Common/<模型号>/<模型号>[_后缀]，怪物的创建入口逐个核对见 MonsterAssets.cs 文件头）与
 // mod 地图声明的预制体（MapAssets：Res/ArtMapRootPrefab/<地图号>/AreaN、Res/MapRootPrefab/<地图号>/AirWall/AirWall、Res/SceneEffects/<地图号>/EffectRoot）。
 // 这些路径不在游戏的任何资源包里，交给原版就是 DetectAssetBundle 为空 -> DYResourceManager.LoseResource(path)（累计到 maxloseResourceCount = 1
 // 就出大厅的"检测到资源缺失"提示）。会走到 LoseResource 的入口（IDA：LoseResource 0x181388f40 的全部调用者）：
@@ -16,7 +17,8 @@
 //     原版地图缺某条路径时：LoseResource + 报错日志、从列表里去掉、其余照常载入（judgeLoadCompleted 照常），之后 ScenePrefabComponent 用 Load 取到 null 跳过——
 //     不影响进图，只多一条缺失。mod 声明了却拿不到的路径（包里没有、包加载失败）在这里同样去掉（与 Load 交 null 一致，诊断已由 HeroAssets / MapAssets 记）。
 //     列表里 mod 武器外观的路径（Looks 的别名）按 Load 同一条规则改写成模板路径，预载入的是模板。
-// 诊断：GFDIAG hero-scratch res-<入口>-<角色>（HeroAssets）、GFDIAG res-preload tag=… seeded=… dropped=… rewritten=…、GFDIAG res-pool path=…。
+// 诊断：GFDIAG hero-scratch res-<入口>-<角色>（HeroAssets）、GFDIAG monster-scratch res-<入口>-<角色>（MonsterAssets）、
+// GFDIAG res-preload tag=… seeded=… dropped=… rewritten=…、GFDIAG res-pool path=…。
 using System;
 using System.Collections.Generic;
 using HarmonyLib;
@@ -43,6 +45,8 @@ static class ModResources
         if (!Plugin.Active || string.IsNullOrEmpty(path)) return null;
         var p = HeroAssets.For(path, api, out matched);
         if (matched) return p;
+        p = MonsterAssets.For(path, api, out matched);
+        if (matched) return p;
         try
         {
             if (!MapAssets.Declares(path)) return null;
@@ -56,10 +60,12 @@ static class ModResources
         }
     }
 
-    /// <summary>IsAssetExists：英雄看预制体拿不拿得到；地图声明了就算存在（不为此加载资源包）。</summary>
+    /// <summary>IsAssetExists：英雄 / 怪物看预制体拿不拿得到；地图声明了就算存在（不为此加载资源包）。</summary>
     public static bool Exists(string path, out bool matched)
     {
         var p = HeroAssets.For(path, "IsAssetExists", out matched);
+        if (matched) return p != null;
+        p = MonsterAssets.For(path, "IsAssetExists", out matched);
         if (matched) return p != null;
         try
         {

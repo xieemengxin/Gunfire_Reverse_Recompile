@@ -55,7 +55,7 @@ modkit/skills/gfmod-workflow/scripts/deploy.sh modkit/examples/example_brawler  
 modkit/skills/gfmod-workflow/scripts/deploy.sh --loader --game "<SMB 挂载的游戏目录>" mymod  # 连加载器一起重建部署
 ```
 
-选项见 `deploy.sh --help`（`--devtools` 装开发控制台、`--no-launch`、`--wait`、`--keep <日志目录>`）。它复用 `modkit/dev/win.sh`（`deploy / launch / kill / running / cat / exists`；
+`--loader` 在加载器完整构建成功后才关游戏，不能只凭磁盘上有 DLL 判断成功。选项见 `deploy.sh --help`（`--devtools` 装开发控制台、`--no-launch`、`--wait`、`--keep <日志目录>`）。它复用 `modkit/dev/win.sh`（`deploy / launch / kill / running / cat / exists`；
 SMB 读有缓存，刚写的文件用 `win.sh cat` 经 ssh 读）。启动后游戏停在公告页，要用户手动点"确认"进大厅；局内实机检查交给用户。
 
 **启动判据**（`scripts/check_log.py --dir <日志目录> --mods <id,...>` 自动查；排查见 `gfmod-debug`）：
@@ -97,6 +97,7 @@ gfmod run modkit/skills/gfmod-monster/scripts/spawn_monster.py -- 40101 count=3 
 | 武器（从零模板武器、开火技能、模型、修改原版武器） | `gfmod-weapon` |
 | 主动技能 `@skill`、形态 `@mode`、资源条 `@resource` | `gfmod-skill` |
 | 英雄（从零）、觉醒、等级被动、英雄模型与动作 | `gfmod-hero` |
+| 英雄模型的建模规范、第三人称 / 第一人称骨骼约定 | `gfmod-modeling` |
 | 被动 `@passive`、状态 `@state`、`gfmod.fx` 效果函数 | `gfmod-effects` |
 | 怪物（全新种类）、怪物技能与 AI | `gfmod-monster` |
 | 关卡、地图、幕 | `gfmod-level` |

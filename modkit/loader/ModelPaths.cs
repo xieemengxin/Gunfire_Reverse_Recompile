@@ -50,6 +50,20 @@ public static class ModelPaths
         return at < 0 ? path : path.Substring(0, at) + theirs + path.Substring(at + mine.Length);
     }
 
+    /// <summary>
+    ///     游戏请求的资源路径规范化成 modeldata 里的写法再比对：反斜杠换成 /、去掉扩展名（.prefab）、去掉 "Assets/" 前缀（游戏有时带）。空返回 null。
+    ///     从零的英雄（HeroModelSpec.RoleOf）与从零的怪物（MonsterModelSpec.RoleOf）共用；比对时大小写不敏感（游戏有时会改大小写）。
+    /// </summary>
+    public static string NormalizeRequest(string path)
+    {
+        if (string.IsNullOrEmpty(path)) return null;
+        var p = path.Replace('\\', '/');
+        var dot = p.LastIndexOf('.');
+        if (dot > p.LastIndexOf('/')) p = p.Substring(0, dot);
+        if (p.StartsWith("Assets/", StringComparison.OrdinalIgnoreCase)) p = p.Substring(7);
+        return p;
+    }
+
     /// <summary>modeldata 里这些字段是预制体路径（别的字段是音效路径等，不动）。</summary>
     public static readonly string[] PathFields =
     {

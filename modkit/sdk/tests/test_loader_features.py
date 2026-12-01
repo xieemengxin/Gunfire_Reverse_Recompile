@@ -15,7 +15,13 @@ MODKIT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file_
 # 功能表的快照：loader_version -> table_digest()。功能 / client.json 已知键 / 取值 / 接口表任何变化都会改变摘要：
 #   改了表 -> 递增 loader_version（新增接口同时递增 api_version 并登记进 api），再把新版本与新摘要加到这里（旧的保留，作为历史）。
 SNAPSHOTS = {
-    "0.5.0": "ee529ff5f9fee131ebf6578e77869b3820f4ae9d76cecc541dbd7ea666c201ae",
+    "0.11.0": "873b33814f8952b8fd505eabfc2f874264ce57d4d6a20d3a57ace310c096ed5f",    # 按住期间的循环声音
+    "0.10.0": "7d648c7c802beae93eb9dc0715a0bd726ea01eab2589e1e3b77e02ec4ebc9537",    # 怪物自己的种类号（data_sid）、档位 tier、破绽 flaw
+    "0.9.0": "f2225bee4a87a3d95b4be2a8e2b680f1151f4bf9566860725d2e5d7d2c07a160",     # 从零的怪物模型（bundle.roles：不写 motion，不借原版模板）
+    "0.8.0": "83d54260da81f393c180965e847abfca9a78c7466501ca4e34d6ef77d00b59f7",     # sound 步骤的 mod 自带声音（wav / bus / space / volume / pitch）
+    "0.7.0":"afbaa47103a7223614c5769af0c769950398adb72eee491ad39f48711fc4f745",     # 怪物模型自己的 body / client、monster_anim 的 layer
+    "0.6.0": "2d438ffc1b1fd08834276a261b4c2fbf49ff45dc3515973b4c12eedbd5a76c5b",
+    "0.5.0": "ee529ff5f9fee131ebf6578e77869b3820f4ae9d76cecc541dbd7ea666c201ae",     # 含 hand_rig（第一人称保留作者骨架），0.6.0 已移除：英雄模型只收按游戏骨架绑定的模板格式
     "0.3.0": "00634e5834c5cba0aa2f73590c87ea3146afac0fd29efd355b5b93824bd95cbd",
     "0.4.0": "ef0976e7c9288a2a80abdf1bdfe598b8706413dbfef202cefe7f8a23fb50fa8c",
 }
@@ -44,6 +50,18 @@ def test_snapshot_bumps_with_table():
         "登记 since，再把新版本的摘要 %s 加进 SNAPSHOTS" % (v, digest))
     # 版本号只往上走：快照里最大的版本就是当前版本
     assert max(SNAPSHOTS, key=features.version_key) == v
+
+
+def test_versions_compare_by_number_segments():
+    """版本按数字分段比较，不是按字符串：0.10.0 > 0.9.0（字符串比较会反过来）；加载器 MarketRules.CompareVersions 同规则（loader.tests 的 VersionTests）。"""
+    k = features.version_key
+    assert k("0.10.0") > k("0.9.0") > k("0.8.0") and k("0.10.0") < k("0.11.0") < k("1.0") and k("0.10") == k("0.10.0")
+    assert features.vmax("0.9.0", "0.10.0") == features.vmax("0.10.0", "0.9.0") == "0.10.0"
+    need, _, _ = features.required({}, {"monsters": [{"sid": 40011, "data_sid": 40011}]})
+    assert need == "0.10.0"
+    assert features.check_declared({"min_loader": "0.10.0"}, "0.9.0", []) == "0.10.0"
+    with pytest.raises(BuildError, match="min_loader 写的是 0.9.0"):
+        features.check_declared({"min_loader": "0.9.0"}, "0.10.0", [("monsters[].data_sid", "0.10.0")])
 
 
 def test_table_is_consistent():

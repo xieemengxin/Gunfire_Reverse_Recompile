@@ -5,6 +5,7 @@
 // 怪物：自带模型的怪物有自己的模型号（SID + 10000）。它的 modeldata 行里各路径字段的目录编号换成了自己的模型号（见 ModelPaths），
 // 游戏按这些路径加载；这里同样把路径换回模板的，做副本、换贴图 / 网格 / 动画。怪物的子节点不改名（没有证据表明游戏按模型号找怪物的子节点）。
 // 两者走同一套"取模板预制体 -> 副本 -> 换"的机制，区别只在"自己的路径片段 -> 模板的路径片段"的对照（Look.Aliases）。
+// 从零的怪物模型（client.json 的 motion 为 null）不经这里：没有模板，预制体由 MonsterAssets 按角色直接从资源包交出。
 // 游戏的资源包与模板的预制体都不动。
 // 资源包预制体（model.json bundle.prefabs）：材质走 ModMaterials（声明的目标 shader，坏掉的换成模板的主 shader，材质声明按模板预制体名生效；
 // 缺 shader 的副本下次取用时重试）。Load 交出副本；CreateGameObject / CreateObjectAsync 直接实例化副本、CreateObjectAsyncRight 把副本放进

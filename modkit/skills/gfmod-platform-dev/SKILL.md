@@ -64,7 +64,8 @@ description: 修改 GFMod 平台本身时使用（不是写 mod）——改加�
 ## 单一数据源（`platform_spec.json` → `Spec.g.cs`）
 
 - 权威来源都在 Python 侧：`skillspec.py`（= 运行时 `_skillspec.py`，两份逐字相同：节点种类、表现步骤、hold 步骤、特效别名、aim 形状、触发方式、W 属性、禁止表、仪表量、
-  按键、怪物技能、语言回退、C# 通道号）、`uispec.py`（= `_uispec.py`：控件缺省尺寸、锚点、颜色、版式常量、界面通道号）、`build.py` / `effects.py`（号段、偏移、英雄角色名 / 缺省 shader、状态种类）、
+  按键、怪物技能、语言回退、C# 通道号、mod 声音的混音分组表与 WAV 上限 `SOUND_* / WAV_*`）、`uispec.py`（= `_uispec.py`：控件缺省尺寸、锚点、颜色、版式常量、界面通道号）、
+  `monsterkind.py`（= `_monsterkind.py`：怪物档位、按档位的种类规则、破绽的键 / 缺省 / 必填）、`build.py` / `effects.py`（号段、偏移、英雄角色名 / 缺省 shader、状态种类）、
   `maps/gfmaps/build_map.py` 的 `MAP_KEYS`（地图键）。只在 C# 里用的常量（场景层掩码 `0xC1000001`、射线掩码、开镜技能号）登记在 `spec_export.CLIENT_AUTHORITY`，那里就是权威值。
 - `sdk/gfmod_sdk/spec_export.py` 导出 `sdk/gfmod_sdk/data/platform_spec.json`（每节带 `_source`），再生成 `loader/Spec.g.cs`（`Spec.<节>.<名字>`，号段是 `Spec.Ranges.<名字>Min / Max`）；两份都入库。
   `loader/build.sh` 每次构建先重新生成；`--check` 只核对不写。生成物落后于权威定义时 `test_platform_spec.py` 失败。
@@ -98,8 +99,6 @@ description: 修改 GFMod 平台本身时使用（不是写 mod）——改加�
 
 ## 测试与验收
 
-改英雄源模型转换时另跑 `python3 modkit/assets/tests/run_skeleton_pipeline.py --out <空目录>`：自有网格、随机骨名、132 / 389 骨输入、真实 Blender / Unity、子网格 / shader / 普通 gfmod build。TPP 保留作者骨架另跑 `--tpp-mode retarget --feet plant`，检查 389 骨保留、完整层级 / 静止变换和挂点契约；`gfassets.posepreview` 可 CPU 预览实际包与 Prop1 持枪。腿 IK 不可达帧与残差必须如实记录，不把构建通过当完全贴地。规格只在 `skeleton_spec.json`；源缩放先烘焙，TPP 按作者段长重建模板，不能只按髋高放大身体。测试图、原始素材图、实机图必须分清，详见 `docs/custom_skeleton.md`。
-
 ```bash
 python3 -m pytest modkit/runtime/tests -q
 (cd modkit/sdk && python3 -m pytest tests -q)
@@ -120,21 +119,11 @@ modkit/skills/gfmod-platform-dev/scripts/verify_all.sh     # 上面这些 + skil
 - 装机：`modkit/skills/gfmod-workflow/scripts/deploy.sh --loader [--devtools] <mod 目录>...`（构建 → kill → 装 mod 与加载器 → 删 report → launch → 等回报 → 判据）。
   启动后游戏停在公告页，要用户手动确认进大厅；发出启动就先回报，再去看日志，等待要短。
 
-### 自定义第一人称骨架验收补充
-
-- 源空材质槽回归另加 `--empty-slots`：Unity 会丢空 FBX 子网格，入口必须同步作者的 renderer 材质覆盖数组，不降断言或在素材里塞假三角形。
-- 技能手循环必须核对实际包 clip 的 `m_LoopTime`，不能只看编辑器 loopTime 或构建日志；Unity 2018.4 的新建 clip 缓存问题与处理依据见 custom_skeleton.md §10。
-- FPP 保留骨架：`run_skeleton_pipeline.py --fpp-mode retarget --native-states`，再以实际包跑 `gfassets.handrig_preview` 的 13 样本武器，并把 parity.json 送到 loader.tests 的 `hand-rig-poses`。新 hand_rig 声明在包条目，不按同文件最后一个 body 条目取 hand 拥有者。
-- 共享反例须覆盖骨盆平移、不同臂长的扭转骨 IK 摆动 / 锚定、手骨空间旋转带动指骨、A pose 挂点轴、膝盖方向；不能只看腕或脚踝残差。原版姿态有突变 / 反向超伸时如实对照，不夹平数据蒙混。
-- 进入 / 离局的源码接线守门不等于 Unity 生命周期验证。实际三入口、双持显隐、材质、包围盒和跨局仍由用户实机验收。
-- 完整干净验收先编译 DevConsole，使裁剪检查不跳过；用仓库自有示例经 SDK build / pack 生成 `dev/build/market/index.json`，让市场契约也实际执行。不要改测试或降低断言。
-
 ## IDA 与反编译源码（只读）
 
 - 逻辑层：反编译源码 `decompiled_data1_full/clientlogic`（CL）、`decompiled_data3_full/scriptclient`（SC）；客户端：IDA 数据库 `reverse_bin/*.i64`（IDA MCP 工具）、
   interop 程序集 `modkit/dev/interop/Assembly-CSharp.dll`（Mono.Cecil 读类型签名）、`modkit/dev/client_calls.py <方法全名>` 列调用序列。
 - 只读：不改反编译源码，不在 IDA 里打补丁 / 改名 / 存库（`idb_save`、`patch`、`rename` 一类的操作不用）；结论写进文档并注明 `文件:行` 或地址。
-- 二进制来源：现有 IDA 输入与当前 dump 可能不同。挂手入口的两版 PE 哈希、当前 VA 与机器码复核见 `docs/research/custom_skeleton.md` 第 13 节；不要把旧 VA 当当前地址，也不要仅凭二进制不同就归因崩溃。
 - 这些都是大文件、不入库（见 `.gitignore`），靠工具再生。
 
 ## 提交

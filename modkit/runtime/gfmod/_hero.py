@@ -307,7 +307,11 @@ def build(decl):
         if dModeDecl is None:
             raise ValueError('hero %d: mode %r is not declared with @mode' % (sid, sMode))
         dModeSpec = _mode.collect(dModeDecl)
-        lAdd.append(dModeSpec['enter'])
+        if dModeSpec['enter'] is None:
+            if dMeta.get('default_mode') != sMode:
+                raise ValueError('hero %d: mode %r has no enter skill, so it must be this hero\'s default_mode' % (sid, sMode))
+        else:
+            lAdd.append(dModeSpec['enter'])
         lAdd.extend(dBind['skill'] for _, dBind in sorted(dModeSpec['keys'].items()))
     dKeysOut = {}
     oKeys = dMeta.get('keys') or {}
@@ -332,6 +336,9 @@ def build(decl):
     for dOne in decl.get('extra_resolved') or []:
         if dOne['key'] in dKeysOut:
             raise ValueError('hero %d: key %s is used by both extra_skills and keys' % (sid, dOne['key']))
+    sDefault = dMeta.get('default_mode')
+    if sDefault is not None and sDefault not in lModeIds:
+        raise ValueError('hero %d: default_mode %r must be one of its modes %r' % (sid, sDefault, list(lModeIds)))
     decl['modes_resolved'] = list(lModeIds)
     decl['keys_resolved'] = dKeysOut
     if dMeta.get('passives'):           # @hero(passives=)：常驻被动进技能列表（InitPerform 逐个 AddPerform 并启用）

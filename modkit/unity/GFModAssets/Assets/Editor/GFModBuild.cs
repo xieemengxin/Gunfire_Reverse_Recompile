@@ -37,7 +37,7 @@ public static class GFModBuild
         }
     }
 
-    static void Build(string src, string outDir, string name)
+    public static void Build(string src, string outDir, string name)
     {
         string srcPath = "Assets/" + src;
         if (!AssetDatabase.IsValidFolder(srcPath)) throw new Exception("source folder not found: " + srcPath);

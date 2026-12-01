@@ -37,7 +37,11 @@ static class VersionTests
         // ---- 版本号单一来源：功能表 -> 编译时生成的常量；GFMod.Api 的程序集版本
         Check("加载器版本来自功能表（GFModVersion.props 生成），各处同值", LoaderVersionInfo.Loader == t.GetProperty("loader_version").GetString() &&
               CsharpRules.LoaderVersion == LoaderVersionInfo.Loader && LoaderCompat.Version == LoaderVersionInfo.Loader, LoaderVersionInfo.Loader);
-        Check("本次升到 0.5.0、GFMod.Api 1.2、结构版本 1", LoaderVersionInfo.Loader == "0.5.0" && LoaderVersionInfo.Api == "1.2" && LoaderCompat.Structure == t.GetProperty("structure").GetInt32() && LoaderCompat.Structure == 1);
+        Check("本次升到 0.11.0、GFMod.Api 1.2、结构版本 1", LoaderVersionInfo.Loader == "0.11.0" && LoaderVersionInfo.Api == "1.2" && LoaderCompat.Structure == t.GetProperty("structure").GetInt32() && LoaderCompat.Structure == 1);
+        // 版本按数字分段比，不按字符串（"0.10.0" < "0.9.0" 按字符串成立）：0.10.0 的加载器接受 min_loader 0.9.0 / 0.10.0 的 mod，0.9.0 的加载器拒绝 0.10.0 的 mod
+        Check("版本按数字分段比较：0.10.0 > 0.9.0", MarketRules.CompareVersions("0.10.0", "0.9.0") > 0 && MarketRules.CompareVersions("0.9.0", "0.10.0") < 0 &&
+              MarketRules.CompareVersions("0.10", "0.10.0") == 0 && LoaderCompat.Check("0.9.0", 1, "0.10.0") == null && LoaderCompat.Check("0.10.0", 1, "0.10.0") == null &&
+              LoaderCompat.Check("0.10.0", 1, "0.9.0") is { Need: "0.10.0" } && LoaderCompat.Check("0.11.0", 1, "0.10.0") is { Need: "0.11.0" });
         Check("GFMod.Api 1.2：ctx.Camera / ctx.Crosshair（按持有者的视野偏移与原版准星显隐）",
               typeof(GFMod.Api.IGFModContext).GetProperty("Camera") != null && typeof(GFMod.Api.IGFModContext).GetProperty("Crosshair") != null &&
               typeof(PluginContext).GetProperty("Camera") != null && typeof(PluginContext).GetProperty("Crosshair") != null);
@@ -65,6 +69,14 @@ static class VersionTests
         Check("功能表的 pips 形状 = CrosshairModel.PipShapes（两种写法的位置）", Known("modes[].crosshair.default.pips.shape").SetEquals(CrosshairModel.PipShapes) &&
               Known("modes[].crosshair.pips.shape").SetEquals(CrosshairModel.PipShapes));
         Check("功能表的形态 forbid = ModeLogic.ClientForbid", Known("modes[].forbid[]").SetEquals(ModeLogic.ClientForbid.Keys));
+        Check("功能表的怪物档位 = Spec.MonsterKind.Tiers（MonsterKind.Check 认的）", Known("monsters[].tier").SetEquals(Spec.MonsterKind.Tiers));
+        Check("功能表的 mod 声音 bus / space = Spec.Sound.Buses / Spaces（两处 show 同一组），每个组合 SoundRoute 都有分组",
+              Known("skills[].show.*[].bus").SetEquals(Spec.Sound.Buses) && Known("skills[].nodes[].show.*[].bus").SetEquals(Spec.Sound.Buses) &&
+              Known("skills[].show.*[].space").SetEquals(Spec.Sound.Spaces) && Known("skills[].nodes[].show.*[].space").SetEquals(Spec.Sound.Spaces) &&
+              Spec.Sound.Buses.All(b => Spec.Sound.Spaces.All(sp => SoundRoute.Group(b, sp) != null)));
+        var keys = t.GetProperty("client").GetProperty("keys").EnumerateArray().Select(k => k.GetString()).ToHashSet();
+        Check("功能表登记了 sound 步骤的新键（SoundRoute.Check 读的 wav / bus / space / volume / pitch，两处 show）",
+              new[] { "skills[].show.*[]", "skills[].nodes[].show.*[]" }.All(tl => new[] { SoundRoute.WavKey, "bus", "space", "volume", "pitch" }.All(k => keys.Contains(tl + "." + k))));
 
         // ---- LoaderCompat.Check（扫描与市场同一个判断）
         Check("Check：不限 / 等于当前 / 低于当前 -> 满足", LoaderCompat.Check("", 0) == null && LoaderCompat.Check("0.3.0", 1) == null && LoaderCompat.Check("0.3", 1) == null && LoaderCompat.Check("0.2.0", 1) == null);
@@ -78,8 +90,8 @@ static class VersionTests
         {
             var root = newRoot();
             Mod(root, "good", "good");
-            // 太新的 mod 的 client.json 这个加载器读不懂（形态缺 enter）：版本检查在解析之前，状态是"需要加载器"而不是"解析失败"
-            Mod(root, "future", "future", modJsonExtra: ",\"min_loader\":\"0.9.0\",\"gfmod\":1", client: "{\"modes\":[{\"id\":\"x\"}]}");
+            // 太新的 mod 的 client.json 这个加载器读不懂（英雄缺 sid）：版本检查在解析之前，状态是"需要加载器"而不是"解析失败"
+            Mod(root, "future", "future", modJsonExtra: ",\"min_loader\":\"99.0.0\",\"gfmod\":1", client: "{\"heroes\":[{\"name\":{}}]}");
             Mod(root, "addon", "addon", "\"future\"");
             Mod(root, "newstruct", "newstruct", modJsonExtra: ",\"gfmod\":2");
             Mod(root, "same", "same", modJsonExtra: $",\"min_loader\":\"{LoaderVersionInfo.Loader}\"");
@@ -87,17 +99,17 @@ static class VersionTests
             var order = string.Join(",", r.Mods.Select(m => m.Id));
             Check("过新的 mod 只剔出它：其它照常加载（min_loader = 当前版本的照常）", r.Ok && order == "good,same", order + " " + r.Error);
             var f = r.Skipped.SingleOrDefault(s => s.Folder == "future");
-            Check("加载器拒绝过新的 mod：状态 LoaderTooOld、需要的版本、原因带目录名", f != null && f.Status == ModStatus.LoaderTooOld && f.NeedLoader == "0.9.0" &&
-                  f.Error == $"mod 'future': 需要加载器 ≥ 0.9.0（当前 {LoaderVersionInfo.Loader}）", f?.Error);
+            Check("加载器拒绝过新的 mod：状态 LoaderTooOld、需要的版本、原因带目录名", f != null && f.Status == ModStatus.LoaderTooOld && f.NeedLoader == "99.0.0" &&
+                  f.Error == $"mod 'future': 需要加载器 ≥ 99.0.0（当前 {LoaderVersionInfo.Loader}）", f?.Error);
             var ns = r.Skipped.SingleOrDefault(s => s.Folder == "newstruct");
             Check("结构版本 gfmod 太新：同样剔出", ns != null && ns.Status == ModStatus.LoaderTooOld && ns.NeedLoader == "" && ns.Error.Contains("gfmod=2"), ns?.Error);
             var res = ModResolver.Resolve(r.All, null, r.Skipped);
-            Check("依赖过新 mod 的也剔出（依赖未加载，原因写出需要的版本）", res.Error == null && res.Status["addon"] == ModStatus.DependencyBroken && res.Message["addon"].Contains("需要加载器 ≥ 0.9.0"), res.Message.GetValueOrDefault("addon"));
+            Check("依赖过新 mod 的也剔出（依赖未加载，原因写出需要的版本）", res.Error == null && res.Status["addon"] == ModStatus.DependencyBroken && res.Message["addon"].Contains("需要加载器 ≥ 99.0.0"), res.Message.GetValueOrDefault("addon"));
             Check("读到的 mod 记下它要求的版本", r.Mods.Single(m => m.Id == "same").MinLoader == LoaderVersionInfo.Loader && r.Mods.Single(m => m.Id == "good").MinLoader == "");
             var snap = WorkshopBuilder.Build(r, new HashSet<string>(), new HashSet<string>(), null, "SimpleCN");
             var fe = snap.Entries.Single(e => e.Folder == "future");
-            Check("创意工坊：状态「需要加载器 ≥ 0.9.0」、详情写原因、勾选框可用，整套仍生效", fe.Status == ModStatus.LoaderTooOld && StatusText.Label(fe, true) == "需要加载器 ≥ 0.9.0" &&
-                  StatusText.Describe(fe, true) == $"需要加载器 ≥ 0.9.0：mod 'future': 需要加载器 ≥ 0.9.0（当前 {LoaderVersionInfo.Loader}）" && fe.UserEnabled && fe.ToggleKey == "future" &&
+            Check("创意工坊：状态「需要加载器 ≥ 99.0.0」、详情写原因、勾选框可用，整套仍生效", fe.Status == ModStatus.LoaderTooOld && StatusText.Label(fe, true) == "需要加载器 ≥ 99.0.0" &&
+                  StatusText.Describe(fe, true) == $"需要加载器 ≥ 99.0.0：mod 'future': 需要加载器 ≥ 99.0.0（当前 {LoaderVersionInfo.Loader}）" && fe.UserEnabled && fe.ToggleKey == "future" &&
                   snap.GlobalOk && snap.SkippedCount == 2 && StatusText.Label(snap.Entries.Single(e => e.Folder == "newstruct"), true) == "需要更新的加载器", StatusText.Describe(fe, true));
             var r2 = ModScanner.Scan(root, new HashSet<string> { "future" });
             Check("过新的 mod 可以按目录名禁用（不再检查、不再解析）", r2.Ok && r2.Skipped.All(s => s.Folder != "future") && r2.All.Any(m => m.Folder == "future" && !m.Parsed));

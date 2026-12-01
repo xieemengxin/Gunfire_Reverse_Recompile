@@ -37,47 +37,53 @@ def war(game):
     return game.cl_wardata.CWarData()
 
 
-def only_mod_entries_differ(game, snap):
+def only_mod_entries_differ(game, snap, sid=40011):
+    # mod 怪物只写自己号下的项：实例、按 SID 的被动排除、种类模板缓存、按档位的属性分类（破绽没声明就不写）
     after = snapshot(game)
-    after['monster_data'].pop(40011, None)
-    after['excl'].pop(40011, None)
+    for k in ('monster_data', 'excl', 'cache', 'cls'):
+        after[k].pop(sid, None)
     return after == snap
 
 
-def test_variant_shares_base_kind(game):
+def test_variant_has_its_own_kind(game):
     declare_monster(game, attrs={'m_RunSpeedUpMul': 8000, 'm_BaseAttrInfo': {1: {'HPMax': 9999}}})
     snap = snapshot(game)
     assert apply(game) == [40011]
     cls = war(game).GetMonsterData(40011)
     base = war(game).GetMonsterData(21013)
     assert cls is not base and issubclass(cls, base)
-    assert cls.m_SID == 40011 and cls.m_DataSID == 2101 == base.m_DataSID and cls.m_Name == 'Proto'
+    # 种类号 = 自己的 sid（不再沿用 base 的 2101）；模板 = base 模板的子类，登记在自己的号下，GetMonsterData 走游戏自己的 InitBaseData
+    assert cls.m_SID == 40011 and cls.m_DataSID == 40011 and base.m_DataSID == 2101 and cls.m_Name == 'Proto'
+    top = importlib.import_module('cl_platformdata')
+    tpl = top.GetMonsterConfig(40011)
+    assert issubclass(tpl, top.GetMonsterConfig(2101)) and tpl.m_DataSID == 40011 and not game.pc.ValidMonsterConfig(40011)
+    assert game.pc.g_MonsterAttrClassify[40011] == 3                    # base 是普通档：按档位自动登记
     assert cls.m_RunSpeedUpMul == 8000 and base.m_RunSpeedUpMul == 5000
     assert cls.m_BaseAttrInfo == {1: {'HPMax': 9999, 'MoveSpeed': 100}}
     assert base.m_BaseAttrInfo == {1: {'HPMax': 1000, 'MoveSpeed': 100}}
     assert cls.m_Shape == 2101 and cls.m_PerformList == (38011, 38021)
-    # 按种类的表一张都不动；也不进 m_BaseMonsterMap（否则会混进原版关卡的刷怪）
+    # 按种类的表只多出自己号的项（原版的行不动）；不进 m_BaseMonsterMap（否则会混进原版关卡的刷怪）
     assert only_mod_entries_differ(game, snap)
     assert 40011 not in game.cl_wardata.CWarData.m_BaseMonsterMap[2101]
     assert game.cl_wardata.CWarData.m_MonsterExcludePassive[40011] == {(3, 10): (5323,)}
     assert 'InitBaseData' not in cls.__dict__
 
 
-def test_config_gives_private_template_but_same_kind(game):
+def test_config_gives_private_template_under_own_kind(game):
     declare_monster(game, config={'m_PerformList': (38011, 9002), 'm_Shape': 3083})
     top = importlib.import_module('cl_platformdata')
     snap = snapshot(game)
     apply(game)
     cls = war(game).GetMonsterData(40011)
     base = war(game).GetMonsterData(21013)
-    assert cls.m_DataSID == 2101
+    assert cls.m_DataSID == 40011 and 'InitBaseData' not in cls.__dict__        # 不再覆盖读模板的类方法：游戏按自己的种类号取到私有模板
     assert cls.m_PerformList == (38011, 9002) and cls.m_Shape == 3083
     assert base.m_PerformList == (38011, 38021) and base.m_Shape == 2101
     assert top.GetMonsterConfig(2101).m_PerformList == (38011, 38021)       # base 的模板没动
     assert cls.GetCreateDelayFrame() == 0 and cls.GetCreateEffect() == 0
     assert only_mod_entries_differ(game, snap)
     info = game.gfmod._monster.inspect_monster(40011)
-    assert info['own_template'] and info['perform_list'] == [38011, 9002] and info['shape'] == 3083
+    assert info['kind']['registered'] and info['perform_list'] == [38011, 9002] and info['shape'] == 3083
 
 
 def test_cannot_change_data_sid(game):
@@ -86,9 +92,15 @@ def test_cannot_change_data_sid(game):
         apply(game)
 
 
-def test_same_data_sid_as_base_is_allowed_explicitly(game):
+def test_data_sid_cannot_be_written_at_all(game):
+    # 种类号就是 sid：写成 base 的号（以前允许"显式沿用"）、写在 Config 里，都报错
     declare_monster(game, attrs={'m_DataSID': 2101})
-    apply(game)
+    with pytest.raises(ValueError, match='m_DataSID'):
+        apply(game)
+    game.gfmod._registry.clear()
+    declare_monster(game, config={'m_DataSID': 40011})
+    with pytest.raises(ValueError, match='m_DataSID'):
+        apply(game)
 
 
 def test_apply_twice_is_stable(game):
@@ -106,8 +118,10 @@ def test_recovers_after_game_rebuilds_tables(game):
     apply(game)
     W = game.cl_wardata.CWarData
     W.m_MonsterData = {k: v for k, v in W.m_MonsterData.items() if k < 40000}
+    top = importlib.import_module('cl_platformdata')
+    top.g_MonsterConfigModule = {}                  # 模板缓存也被清掉（游戏重载模块时的情形）
     apply(game)
-    assert war(game).GetMonsterData(40011).m_DataSID == 2101
+    assert war(game).GetMonsterData(40011).m_DataSID == 40011 and top.GetMonsterConfig(40011).m_DataSID == 40011
 
 
 def test_game_changes_base_class_rebuilds(game):
@@ -158,7 +172,7 @@ def test_monsters_with_same_sid_div_10_coexist(game):
     declare_monster(game, sid=40012, mod='beta')
     apply(game)
     W = game.cl_wardata.CWarData
-    assert W.m_MonsterData[40011].m_DataSID == W.m_MonsterData[40012].m_DataSID == 2101
+    assert (W.m_MonsterData[40011].m_DataSID, W.m_MonsterData[40012].m_DataSID) == (40011, 40012)       # 各自的种类号
 
 
 def test_second_bad_declaration_writes_nothing_for_first(game):
@@ -214,8 +228,10 @@ def test_inspect_monster(game):
     declare_monster(game)
     apply(game)
     info = game.gfmod._monster.inspect_monster(40011)
-    assert info['found'] and info['data_sid'] == 2101 and info['name'] == 'Proto'
-    assert info['own_template'] is False and info['in_base_monster_map'] is False and info['shape'] == 2101
+    assert info['found'] and info['data_sid'] == 40011 and info['name'] == 'Proto'
+    assert info['kind'] == {'registered': True, 'tier': 'normal', 'attr_class': 3, 'flaw': None, 'flaw_range': [], 'weakness': False, 'share': False,
+                            'execute_immune': False}
+    assert info['in_base_monster_map'] is False and info['shape'] == 2101
     assert game.gfmod._monster.inspect_monster(40099) == {'found': False}
 
 
@@ -264,22 +280,22 @@ class _Game(object):
 
 
 def test_mod_monster_kills_never_count_as_the_vanilla_kind(game):
-    declare_monster(game)                       # 40011，DataSID 沿用 base 21013 的 2101
+    declare_monster(game)                       # 40011（base 21013），种类号是自己的 40011
     install_filter(game)
-    oGame = _Game({1: _Obj(m_SID=21013, m_DataSID=2101, m_Boss=0), 2: _Obj(m_SID=40011, m_DataSID=2101, m_Boss=1),
+    oGame = _Game({1: _Obj(m_SID=21013, m_DataSID=2101, m_Boss=0), 2: _Obj(m_SID=40011, m_DataSID=40011, m_Boss=1),
                    3: _Obj(m_SID=3901, m_DataSID=39, m_Boss=1)})
     rep = importlib.import_module('cl_warmgr.warreport').CWarReportElement(oGame, [5])
     for vid in (1, 2, 2, 3):
         rep.OnKill(None, object(), {'VID': vid})
     d = rep.m_WarReportData.m_PlayerData[5]
-    assert d['KillMonster'] == {2101: 1, 39: 1}                   # 按种类号记的：mod 怪物不算成原版的 2101
+    assert d['KillMonster'] == {2101: 1, 39: 1}                   # 按种类号记的：mod 怪物不记（自己的号 40011 也不写进去）
     assert d['Kill'] == 4 and d['KillBoss'] == 3                  # 不带种类号的总数照常
-    assert rep.m_UnlockMonster == {2101: 1, 39: 1}                # 图鉴 / 解锁进度的 UnlockMonster 同样不算
+    assert rep.m_UnlockMonster == {2101: 1, 39: 1}                # 图鉴 / 解锁进度的 UnlockMonster 同样不记（SC 存档 KMI 的键里不会出现 40011）
     assert d['KillBossDetail'] == {40011: 2, 3901: 1}             # 按 SID 记的在逻辑层照常，写存档时（AddKillBossDetail）过滤
-    trig = importlib.import_module('cl_progressunlock.trigger').CKillTrigger(_Obj(m_Game=oGame), [2101])
+    trig = importlib.import_module('cl_progressunlock.trigger').CKillTrigger(_Obj(m_Game=oGame), [2101, 40011])
     trig.OnKill({'VID': 2})
     trig.OnKill({'VID': 1})
-    assert trig.m_Hits == [2101]                                  # 击杀解锁进度：只有原版的那只
+    assert trig.m_Hits == [2101]                                  # 击杀解锁进度：只有原版的那只（目标表里即使有 40011 也不记）
     info = importlib.import_module('container.warresultcon').CPlayerInfo()
     data = {}
     report = {'KillBossDetail': {3901: 1, 40011: 2}}
@@ -324,15 +340,15 @@ def test_model_gives_own_shape_without_config(game, tmp_path):
     cls = war(game).GetMonsterData(40011)
     base = war(game).GetMonsterData(21013)
     assert cls.m_Shape == 50011 and base.m_Shape == 2101
-    assert cls.m_DataSID == 2101                                    # 种类仍沿用 base 的
+    assert cls.m_DataSID == 40011                                   # 自己的种类号
     assert cls.m_PerformList == base.m_PerformList == (38011, 38021)
     assert top.GetMonsterConfig(2101).m_Shape == 2101               # base 的模板没动
-    assert 'InitBaseData' in cls.__dict__
+    assert top.GetMonsterConfig(40011).m_Shape == 50011
     D = game.cl_modeldefine
     assert D.GetModelDefine(50011, 'Physx') == D.GetModelDefine(2101, 'Physx') == (0.3, 0.7)
     assert D.IsValidModelShape(50011) and D.g_ModelDefine[50011] is not D.g_ModelDefine[2101]
     info = game.gfmod._monster.inspect_monster(40011)
-    assert info['shape'] == 50011 and info['own_template'] and info['model_defined']
+    assert info['shape'] == 50011 and info['kind']['registered'] and info['model_defined']
 
 
 def test_model_motion_picks_the_definition(game, tmp_path):
@@ -448,3 +464,128 @@ def test_model_motion_comes_from_client_json_in_built_product(game, tmp_path):
     decl2 = {'sid': 40013, 'mod_id': 'alpha', 'meta': {'model': 'assets/grunt'}}
     with pytest.raises(ValueError):
         _monster._read_motion(decl2)
+
+
+# ---- model.json 的 body：自己模型号的体型（不再整份照抄 motion），没写的键照抄 motion ----
+
+BODY = {'physx': [1.2, 3.4], 'navmesh': [1.0, 3.0], 'jump': [14.0, 1.5, [30, 40, 5]], 'thump': [0.3, 2.5], 'dodge': [12, 34, 56],
+        'fixed_top_height': 0.9}
+
+
+def test_model_body_overrides_the_motion_definition(game, tmp_path):
+    rel = make_model(game, tmp_path, doc={'format': 1, 'motion': 2101, 'body': BODY})
+    cls = type('P', (object,), {'__module__': 'gfmods.alpha.x'})
+    game.gfmod.monster(40011, 21013, 'P', model=rel)(cls)
+    apply(game)
+    D = game.cl_modeldefine
+    got = D.g_ModelDefine[50011]
+    # 形状与原版一样：Physx / NavMesh / Thump 两个浮点，Jump (浮点, 浮点, 三个整数)，Dodge 三个整数（cl_movectrl / cl_monster 直接解包）
+    assert got == {'Physx': (1.2, 3.4), 'NavMesh': (1.0, 3.0), 'Jump': (14.0, 1.5, (30, 40, 5)), 'Thump': (0.3, 2.5), 'Dodge': (12, 34, 56),
+                   'FixedTopHeight': 0.9}
+    assert D.g_ModelDefine[2101]['Physx'] == (0.3, 0.7)              # motion 的那一项没动
+    before = dict(D.g_ModelDefine)
+    apply(game)                                                      # 重复 apply 幂等
+    assert D.g_ModelDefine == before
+
+
+def test_model_body_partial_keeps_the_rest_of_motion(game, tmp_path):
+    rel = make_model(game, tmp_path, doc={'format': 1, 'motion': 3083, 'body': {'physx': [0.5, 1.0]}})
+    cls = type('P', (object,), {'__module__': 'gfmods.alpha.x'})
+    game.gfmod.monster(40011, 21013, 'P', model=rel)(cls)
+    apply(game)
+    got = game.cl_modeldefine.g_ModelDefine[50011]
+    want = dict(game.cl_modeldefine.g_ModelDefine[3083], Physx=(0.5, 1.0))
+    assert got == want
+
+
+def test_model_body_comes_from_client_json_in_built_product(game, tmp_path):
+    mod_dir = tmp_path / 'alpha'
+    mod_dir.mkdir()
+    (mod_dir / 'client.json').write_text(__import__('json').dumps(
+        {'monsters': [{'sid': 40011, 'base': 21013, 'model': {'motion': 2101, 'body': {'dodge': [1, 2, 3]}}}]}), encoding='utf-8')
+    game.gfmod._registry.set_mod_dirs([{'id': 'alpha', 'dir': str(mod_dir)}])
+    cls = type('P', (object,), {'__module__': 'gfmods.alpha.x'})
+    game.gfmod.monster(40011, 21013, 'P', model='assets/grunt')(cls)
+    apply(game)
+    got = game.cl_modeldefine.g_ModelDefine[50011]
+    assert got['Dodge'] == (1, 2, 3) and got['Physx'] == (0.3, 0.7)
+
+
+def test_model_define_pure(game):
+    _monster = game.gfmod._monster
+    motion = {'Physx': (0.3, 0.7), 'Jump': (12.0, 0.4, (19, 26, 0)), 'Box': (1, 2, 3)}
+    out = _monster.model_define(motion, {'jump': [10, 1, [1, 2, 3]]})
+    assert out == {'Physx': (0.3, 0.7), 'Jump': (10.0, 1.0, (1, 2, 3)), 'Box': (1, 2, 3)}
+    assert isinstance(out['Jump'][0], float) and out is not motion and motion['Jump'] == (12.0, 0.4, (19, 26, 0))
+    assert _monster.model_define(motion, {}) == motion
+
+
+# ---- 从零的模型（model.json 不写 motion）：g_ModelDefine 整项由 body 生成，不借任何原版项 ----
+
+def test_scratch_model_define_comes_only_from_body(game, tmp_path):
+    rel = make_model(game, tmp_path, doc={'format': 1, 'body': BODY})
+    cls = type('P', (object,), {'__module__': 'gfmods.alpha.x'})
+    game.gfmod.monster(40011, 21013, 'P', model=rel)(cls)
+    D = game.cl_modeldefine
+    before = {k: copy.deepcopy(v) for k, v in D.g_ModelDefine.items()}
+    apply(game)
+    got = D.g_ModelDefine[50011]
+    # 只有 body 的六项，形状同原版（cl_movectrl / cl_monster 直接解包）；没有从任何原版项拷来的键（如 Box）
+    assert got == {'Physx': (1.2, 3.4), 'NavMesh': (1.0, 3.0), 'Jump': (14.0, 1.5, (30, 40, 5)), 'Thump': (0.3, 2.5), 'Dodge': (12, 34, 56),
+                   'FixedTopHeight': 0.9}
+    assert all(got is not v for k, v in before.items())
+    assert {k: v for k, v in D.g_ModelDefine.items() if k != 50011} == before     # 原版项都没动
+    cls = war(game).GetMonsterData(40011)
+    assert cls.m_Shape == 50011 and cls.m_DataSID == 40011                          # 种类号是自己的
+    snap = dict(D.g_ModelDefine)
+    apply(game)                                                                      # 重复 apply 幂等
+    assert D.g_ModelDefine == snap
+
+
+@pytest.mark.parametrize('missing', ['physx', 'navmesh', 'jump', 'thump', 'dodge', 'fixed_top_height'])
+def test_scratch_model_needs_the_whole_body(game, tmp_path, missing):
+    body = {k: v for k, v in BODY.items() if k != missing}
+    rel = make_model(game, tmp_path, doc={'format': 1, 'body': body})
+    cls = type('P', (object,), {'__module__': 'gfmods.alpha.x'})
+    game.gfmod.monster(40011, 21013, 'P', model=rel)(cls)
+    snap = snapshot(game)
+    before = dict(game.cl_modeldefine.g_ModelDefine)
+    with pytest.raises(ValueError, match=r'motion.*%s' % missing):
+        apply(game)
+    assert snapshot(game) == snap and game.cl_modeldefine.g_ModelDefine == before   # 建类阶段就报错，什么表都没写
+
+
+def test_scratch_model_from_client_json_in_built_product(game, tmp_path):
+    # 打包产物：client.json 的 model.motion 是 null（从零），body 在 client.json 里
+    mod_dir = tmp_path / 'alpha'
+    mod_dir.mkdir()
+    (mod_dir / 'client.json').write_text(__import__('json').dumps(
+        {'monsters': [{'sid': 40011, 'base': 21013, 'model': {'motion': None, 'bundle': {'file': 'assets/m/g.bundle', 'roles': {'body': 'x'}},
+                                                                'body': BODY, 'client': {'die_type': 0, 'delay_die': 0, 'delay_destroy': 600}}}]}),
+        encoding='utf-8')
+    game.gfmod._registry.set_mod_dirs([{'id': 'alpha', 'dir': str(mod_dir)}])
+    cls = type('P', (object,), {'__module__': 'gfmods.alpha.x'})
+    game.gfmod.monster(40011, 21013, 'P', model='assets/m')(cls)
+    apply(game)
+    assert game.cl_modeldefine.g_ModelDefine[50011]['Dodge'] == (12, 34, 56)
+    from gfmod import _monster
+    assert _monster._read_model({'sid': 40011, 'mod_id': 'alpha', 'meta': {'model': 'assets/m'}}) == (None, BODY)
+
+
+def test_scratch_model_define_pure(game):
+    _monster = game.gfmod._monster
+    out = _monster.model_define(None, BODY)
+    assert out == {'Physx': (1.2, 3.4), 'NavMesh': (1.0, 3.0), 'Jump': (14.0, 1.5, (30, 40, 5)), 'Thump': (0.3, 2.5), 'Dodge': (12, 34, 56),
+                   'FixedTopHeight': 0.9}
+    assert _monster.scratch_body_missing({'physx': [1, 2]}) == ['navmesh', 'jump', 'thump', 'dodge', 'fixed_top_height']
+    with pytest.raises(ValueError, match='from-scratch'):
+        _monster.model_define(None, {'physx': [1, 2]})
+
+
+def test_model_json_with_null_motion_is_an_error(game, tmp_path):
+    # model.json 里显式写 "motion": null 不算从零（从零是不写 motion），报错指明
+    rel = make_model(game, tmp_path, doc={'format': 1, 'motion': None, 'body': BODY})
+    cls = type('P', (object,), {'__module__': 'gfmods.alpha.x'})
+    game.gfmod.monster(40011, 21013, 'P', model=rel)(cls)
+    with pytest.raises(ValueError, match='leave "motion" out'):
+        apply(game)

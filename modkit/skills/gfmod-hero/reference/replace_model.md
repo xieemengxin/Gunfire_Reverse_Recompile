@@ -10,10 +10,11 @@
 
 ## 0. 先读这些
 
-任意源骨架可先用 [通用源模型构建](../../../docs/custom_skeleton.md) 的 `gfmod build-model` 自动改绑（阶段 1，输出模板骨）或 TPP retarget（阶段 2，保留作者骨架，构建期转动作）；不必手工逐骨改名。下文是现有模板格式和素材制作流程。
+**模型必须按游戏骨架做**：第三人称全身、第一人称双臂各一套，骨骼绑定严格照模板；平台不接任意骨架，不做自动改绑或重定向。素材不符合 `modkit/docs/modeling_requirements.md` 的，退回给建模的人改，不在这边绕。动作可以自制（第 2、3 节的 `--anim` / `--fbx`）。
 
 | 文件 | 内容 |
 |---|---|
+| `modkit/docs/modeling_requirements.md` | 给建模的人的要求：两套骨架、shader 限制、贴图、交付清单 |
 | `modkit/docs/hero_from_scratch.md` 第 7–9、12 节 | 模型目录 `model.json`、技能手、第三人称与展示模型、选人界面 |
 | `modkit/examples/example_brawler/tools/README_body.md` | 第三人称身体与 4 种展示模型的构建管线 |
 | `modkit/examples/example_brawler/tools/README_arms.md` | 第一人称手臂（技能手）的构建管线、状态机、关键约定 |
@@ -35,13 +36,14 @@
 
 ## 2. 换第三人称身体
 
-管线：用户模型 → Blender 改绑到 Biped 命名的骨架 → 搬原版 110（千岁）的动作（只搬旋转） → Unity 生成 5 个预制体 → 打包。
+要求：身体网格已经绑在 Biped 模板骨架上（61 个节点，名字 / 父子关系 / 静止局部旋转照模板英雄 110，骨长按模型自己的；`modeling_requirements.md` 第 2.2 节）。
+管线：构建规格（`body.json` + 网格，`tools/bodyspec.py`）→ 搬原版 110（千岁）的动作（只搬旋转）或用作者自制的动作（`--anim` / `--anim-dir`）→ Unity 生成 5 个预制体 → 打包 → `herocheck_body` 核对。
 
-一条命令：
+**入口现状**：把"按模板骨架绑好的 FBX"直接转成构建规格的通用入口还没有做。示例自带的两个规格来源是脚本生成的人偶（`--basic`）和 Mixamo 人偶的转换脚本（`--ybot`，`tools/bl_ybot_rebind.py`，只认 Mixamo 骨名，是示例自己出素材用的，不是给任意模型的入口）：
 ```
 modkit/examples/example_brawler/tools/build_body.sh --ybot <模型.fbx>
 ```
-`--ybot` 这条路由 `tools/bl_ybot_rebind.py` 完成改绑，它**按 Mixamo 的骨骼命名**（`mixamorig:Hips`、`mixamorig:LeftArm`……）做对应。用户的模型如果是别的骨架：
+下面几条是 `--ybot` 这条路的说明：
 
 1. 输入可以是 `.blend`：先在 Blender 里打开，确认是一个人形网格 + 一套骨架（armature），删掉无关物体（灯光、相机、场景道具、额外的展示用对象），应用缩放，导出 FBX（只导出网格和骨架）。
 2. 骨骼命名不是 Mixamo 的，二选一：

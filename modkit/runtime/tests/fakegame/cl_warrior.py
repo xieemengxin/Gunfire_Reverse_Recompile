@@ -18,6 +18,10 @@ class CWarrior(object):
 
     def Die(self, iAttack, oReason):
         self.died += 1
+        self.m_Dead = 1
+
+    def IsDead(self):
+        return bool(getattr(self, 'm_Dead', 0))
 
     def LeaveScene(self, iNewScene):
         return iNewScene

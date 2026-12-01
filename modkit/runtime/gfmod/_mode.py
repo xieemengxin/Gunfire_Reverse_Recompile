@@ -4,6 +4,10 @@
 #     这些操作（开火、换枪、开镜……）的请求在逻辑层被拒。客户端另在输入入口拦截（加载器），不让原版先播动作。
 #   * 只属于形态的技能（keys 里的技能）：CanUse 时英雄不在这个形态就失败。
 #   * 死亡、离开场景（换关）时自动退出。
+#   * 缺省形态（@hero(default_mode=)，常驻形态）：英雄进入场景后（cl_hero.CBaseHero.EnterScene，cl_hero/__init__.py:1391；每次 Goto 都调，
+#     cl_world.py:366）与复活后（cl_hero.CBaseHero.OnRelife，cl_hero/__init__.py:1806；CWarrior.Relife 在解除死亡禁止后调它，cl_warrior.py:1603）自动进入；
+#     死亡 / 离场照旧退出（Forbid 与 UnForbid 成对）。从别的形态用切换技能退出时回到缺省形态。
+#   * 没有 enter 的形态没有切换技能，只能是挂它的英雄的缺省形态。
 #   * 状态变化广播给场景里所有客户端：GS2CMonsterActionSM(英雄, 1, "gfmod:mode:<id>:<0|1>", 0)，加载器拦下这个 Trigger 名（与击飞同一条通道）。
 import re
 
@@ -37,9 +41,11 @@ def collect(decl):
         raise ValueError('mode %r: id must be lower-case letters / digits / _ (1-24 chars, starting with a letter)' % (sId,))
     sWhere = 'mode %s' % sId
     iEnter = dMeta.get('enter')
-    if isinstance(iEnter, bool) or not isinstance(iEnter, int):
-        raise ValueError('%s: enter must be the SID of a @skill (the enter / exit toggle skill)' % sWhere)
+    if iEnter is not None and (isinstance(iEnter, bool) or not isinstance(iEnter, int)):
+        raise ValueError('%s: enter must be the SID of a @skill (the enter / exit toggle skill), or omitted for a default-only mode' % sWhere)
     sExit = dMeta.get('exit_key')
+    if iEnter is None and sExit is not None:
+        raise ValueError('%s: exit_key needs an enter skill (a mode without enter has no toggle skill to cast)' % sWhere)
     if sExit is not None and not S.key_ok(sExit, True):
         raise ValueError('%s: exit_key %r is not allowed' % (sWhere, sExit))
     try:
@@ -77,11 +83,16 @@ def prepare(decls):
     for dDecl in lModes:
         dSpec = collect(dDecl)
         sId = dDecl['sid']
-        if dSpec['enter'] not in dSkills:
-            raise ValueError('mode %s: enter skill %r must be declared with @skill' % (sId, dSpec['enter']))
-        if dSpec['enter'] in g_Enter:
-            raise ValueError('mode %s: enter skill %d is already the enter skill of mode %s' % (sId, dSpec['enter'], g_Enter[dSpec['enter']]))
-        g_Enter[dSpec['enter']] = sId
+        if dSpec['enter'] is None:
+            # 没有切换技能：只能经缺省形态进入，所以必须是某个英雄的 default_mode（挂它的英雄逐个在 _hero.py 里查）
+            if not any(d['kind'] == 'hero' and d['meta'].get('default_mode') == sId for d in decls):
+                raise ValueError('mode %s: a mode without enter must be the default_mode of a hero' % sId)
+        else:
+            if dSpec['enter'] not in dSkills:
+                raise ValueError('mode %s: enter skill %r must be declared with @skill' % (sId, dSpec['enter']))
+            if dSpec['enter'] in g_Enter:
+                raise ValueError('mode %s: enter skill %d is already the enter skill of mode %s' % (sId, dSpec['enter'], g_Enter[dSpec['enter']]))
+            g_Enter[dSpec['enter']] = sId
         for sKey, dBind in dSpec['keys'].items():
             if dBind['skill'] not in dSkills:
                 raise ValueError('mode %s: key %s skill %r must be declared with @skill' % (sId, sKey, dBind['skill']))
@@ -109,8 +120,8 @@ def apply_mode(decl):
     _tables.set_item(oForbid, 'g_Rule2Forbid', iRule, dTypes)
     g_Rules[sId] = iRule
     g_OwnRules.add(iRule)
-    _log.write('GFDIAG mode register id=%s enter=%d rule=%d forbid=%s keys=%s'
-               % (sId, dSpec['enter'], iRule, ','.join(dSpec['forbid']), ','.join('%s=%s' % (k, v['skill']) for k, v in sorted(dSpec['keys'].items()))))
+    _log.write('GFDIAG mode register id=%s enter=%s rule=%d forbid=%s keys=%s'
+               % (sId, '-' if dSpec['enter'] is None else dSpec['enter'], iRule, ','.join(dSpec['forbid']), ','.join('%s=%s' % (k, v['skill']) for k, v in sorted(dSpec['keys'].items()))))
 
 
 def mode_of(oHero):
@@ -168,8 +179,22 @@ def _fire(oHero, sId, bOn):
             _log.write('GFDIAG mode listener-error: %s' % e)
 
 
+def default_of(oHero):
+    """英雄的缺省形态 id（@hero(default_mode=)，声明时已校验在它的 modes 里）；不是 mod 英雄 / 没写为 None。"""
+    from . import _hero
+    dDecl = _hero.decl_of(getattr(oHero, 'm_SID', None))
+    return dDecl['meta'].get('default_mode') if dDecl is not None else None
+
+
+def enter_default(oHero, sWhy):
+    sId = default_of(oHero)
+    if sId is None:
+        return False
+    return enter(oHero, sId, sWhy)
+
+
 def toggle(oSkill, iSID):
-    """enter 技能的 Action：不在形态里就进入，在就退出。"""
+    """enter 技能的 Action：不在形态里就进入，在就退出（退出的不是缺省形态时回到缺省形态）。"""
     sId = g_Enter.get(iSID)
     if sId is None:
         return None
@@ -178,6 +203,8 @@ def toggle(oSkill, iSID):
         return None
     if mode_of(oHero) == sId:
         leave(oHero, 'toggle')
+        if default_of(oHero) != sId:
+            enter_default(oHero, 'default')
         return False
     enter(oHero, sId, 'toggle')
     return True
@@ -207,10 +234,26 @@ def _on_leave_scene(orig, self, *args, **kwargs):
     return orig(self, *args, **kwargs)
 
 
+def _on_enter_scene(orig, self, *args, **kwargs):
+    oRet = orig(self, *args, **kwargs)
+    # 死着进场（换关时还没复活）不进入：复活时由 _on_relife 进入，"死亡期间不在形态里"与 _on_die 一致
+    if not self.IsDead():
+        enter_default(self, 'enter-scene')
+    return oRet
+
+
+def _on_relife(orig, self, *args, **kwargs):
+    oRet = orig(self, *args, **kwargs)
+    enter_default(self, 'relife')
+    return oRet
+
+
 def install():
     from . import _hooks
     _hooks.wrap('cl_warrior', 'CWarrior.Die')(_on_die)
     _hooks.wrap('cl_warrior', 'CWarrior.LeaveScene')(_on_leave_scene)
+    _hooks.wrap('cl_hero', 'CBaseHero.EnterScene')(_on_enter_scene)
+    _hooks.wrap('cl_hero', 'CBaseHero.OnRelife')(_on_relife)
 
 
 def begin_round():

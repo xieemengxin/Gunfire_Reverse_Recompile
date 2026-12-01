@@ -1,15 +1,16 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <Import Project="../loader/GFModVersion.props" />
   <PropertyGroup><GFModGenerateVersion>true</GFModGenerateVersion><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><Nullable>disable</Nullable><LangVersion>latest</LangVersion></PropertyGroup>
-  <ItemGroup><Compile Include="../loader/ModScanner.cs" /><Compile Include="../loader/HeroModel.cs" /><Compile Include="../loader/AwakenModel.cs" /><Compile Include="../loader/LevelProgress.cs" /><Compile Include="../loader/ShotPolicy.cs" /><Compile Include="../loader/LevelBarModel.cs" /><Compile Include="../loader/ActLayers.cs" /><Compile Include="../loader/ModelPaths.cs" /><Compile Include="../loader/MapPaths.cs" /><Compile Include="../loader/BagUiModel.cs" /><Compile Include="../loader/SmithThirdModel.cs" /><Compile Include="../loader/SkillModel.cs" /><Compile Include="../loader/MonsterSkill.cs" /><Compile Include="../devconsole/DevConsolePolicy.cs" /><Compile Include="../devconsole/DevPanelModel.cs" /><Compile Include="../devconsole/Recompiler.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../loader/ModScanner.cs" /><Compile Include="../loader/HeroModel.cs" /><Compile Include="../loader/AwakenModel.cs" /><Compile Include="../loader/LevelProgress.cs" /><Compile Include="../loader/ShotPolicy.cs" /><Compile Include="../loader/LevelBarModel.cs" /><Compile Include="../loader/ActLayers.cs" /><Compile Include="../loader/ModelPaths.cs" /><Compile Include="../loader/MonsterModelSpec.cs" /><Compile Include="../loader/MapPaths.cs" /><Compile Include="../loader/BagUiModel.cs" /><Compile Include="../loader/SmithThirdModel.cs" /><Compile Include="../loader/SkillModel.cs" /><Compile Include="../loader/MonsterSkill.cs" /><Compile Include="../devconsole/DevConsolePolicy.cs" /><Compile Include="../devconsole/DevPanelModel.cs" /><Compile Include="../devconsole/Recompiler.cs" /></ItemGroup>
   <ItemGroup><Compile Include="../loader/WorkshopModel.cs" /><Compile Include="../loader/MarketModel.cs" /><Compile Include="../loader/MarketInstaller.cs" /></ItemGroup>
   <ItemGroup><Compile Include="../loader/StateModel.cs" /><Compile Include="../loader/Spec.g.cs" /><Compile Include="../loader/LangFallback.cs" /></ItemGroup>
   <ItemGroup><Compile Include="../loader/MaterialRules.cs" /><EmbeddedResource Include="../sdk/gfmod_sdk/data/material_rules.json" LogicalName="material_rules.json" /></ItemGroup>
   <ItemGroup><Compile Include="../loader/LoaderCompat.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../loader/MonsterKind.cs" /></ItemGroup>
   <ItemGroup><Compile Include="../loader/CrosshairModel.cs" /></ItemGroup>
-  <ItemGroup><Compile Include="../loader/HandRigMath.cs" /><Compile Include="../loader/HandRigSpec.cs" /><Compile Include="../loader/HandRigPose.cs" /></ItemGroup>
   <ItemGroup><Compile Include="../loader/Owned.cs" /><Compile Include="../loader/HandAnimModel.cs" /><Compile Include="../loader/PresentOwners.cs" /><Compile Include="../loader/SkillTimeout.cs" /></ItemGroup>
   <ItemGroup><Compile Include="../loader/HitEffectsModel.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../loader/WavDecode.cs" /><Compile Include="../loader/ModAudioModel.cs" /></ItemGroup>
   <ItemGroup><Compile Include="../loader/ModUiModel.cs" /></ItemGroup>
   <!-- mod 的 C# 插件：纯核心 + 公共接口 + 测试插件程序集（plugins/ 下各自是独立工程，只构建不引用：测试把 dll 拷进临时 mod 目录的 csharp/） -->
   <PropertyGroup><Core>../dev/dist/BepInEx-Unity.IL2CPP-win-x64/BepInEx/core</Core></PropertyGroup>

@@ -15,5 +15,6 @@
   "modules": [
     "ricochet"
   ],
+  "min_loader": "0.8.0",
   "gfmod": 1
 }

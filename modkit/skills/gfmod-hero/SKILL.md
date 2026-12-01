@@ -15,11 +15,12 @@ from gfmod import awaken, grade, hero
 
 @hero(sid=540, name={"SimpleCN": "拳师", "English": "Pugilist"}, desc={"SimpleCN": "…"},
       model="assets/pugilist",                       # 必填：英雄模型目录（model.json kind: hero）
-      slots={"Career": 9090, "Throw": 9084},         # 必填：选人 / 技能页展示的两个 @skill
+      slots={"Career": 9081, "Throw": 9084},         # 必填：选人 / 技能页展示的两个 @skill
       attrs={"HPMax": 7500, "ShieldMax": 5000, "MoveSpeed": 520},   # 游戏内部单位：HPMax 7500 = 面板 75
       defend="shield",                               # shield / armor / none
       start_weapon=1202,                             # 开局武器（缺省 1202；用本 mod 的武器时它要是 @weapon(template=…, fundamental=True)）
-      modes=["fist"], keys={"E": 9090, "Q": None},   # 形态与形态外的按键覆盖（gfmod-skill）
+      modes=["fist"], default_mode="fist",           # 形态；default_mode = 常驻形态（进场 / 复活后自动进入，加载器 0.6.0 起）
+      keys={"Q": None},                              # 形态外的按键覆盖（gfmod-skill；常驻形态的英雄一般不需要）
       extra_skills=[{"skill": 9081, "key": "Z"}],    # 独立按键的 @skill
       passives=[18531, 18532],                       # 自带被动（@passive）
       trees=[{"name": {"SimpleCN": "拳劲"}}, {"name": {"SimpleCN": "炮火"}}, {"name": {"SimpleCN": "怒意"}}])
@@ -30,6 +31,7 @@ class Pugilist:
 - 号段：sid 500–999；Career 缺省 = sid（≥ 500，不能与原版 101–150、201 和别的 mod 重复）；模型号缺省 = sid + 10000（8000–49999）。
 - 类体不能写 `m_SID / m_Shape / m_Career / m_BaseAttr`（用 `career= / shape= / attrs=`）；`attrs` 的键集合与缺省值同 205 的模板。
 - 没有原版 E / Q：技能全是 `@skill`，原版 E / Q / 单位技能的入口与 HUD 一律关掉；按键由 `keys / modes / extra_skills` 决定（键名规则见 `gfmod-skill`）。
+- `default_mode="<形态 id>"`：缺省形态（常驻形态），必须在 `modes` 里；没有 `enter` 的 `@mode` 只能这样挂。未实机验证，判据见 `gfmod-skill` 与 skill_from_scratch.md「缺省形态」。
 - `career_skills=[…]` 或 `@skill(category="career")`：算作职业技能（秘卷 / 遗物的"全部职业技能"加成），见 [skill_category.md](../../docs/skill_category.md)。
 - mod 英雄默认可选、始终满级，登录时放进英雄容器；英雄等级与统计不写进存档。
 - 选人界面：加载器在酒馆空桌（T6）上建座位与镜头目标；`_Selecthome` 预制体根为单位变换、脚底在原点、脸朝 +Z（hero_from_scratch.md 第 12 节）。
@@ -95,14 +97,17 @@ class Sturdy:
 - 规格：hero_from_scratch.md 第 7–9 节；管线：`modkit/examples/example_brawler/tools/README_arms.md`（技能手）、`README_body.md`（身体与展示模型）。
   技能手骨架参考：`gfmod export hand 101 -o <目录>`（`skeleton.json`、`poses.json`、Blender 起始脚本 `blender_skeleton.py`、原版手臂网格）。
 
-**换成用户提供的模型**：完整流程（身体改绑、手臂规格、构建描述、核对、装机判据、完成标准）与常见问题（发白、第一人称描边粗、持枪手变细、变身时手伸太远）在 [reference/replace_model.md](reference/replace_model.md)。
+**模型必须按游戏骨架做**：平台不接任意骨架的模型，也不做自动改绑或重定向。作者交两套、分开做：第三人称全身（Biped 命名的 61 个节点，照模板英雄 110）与第一人称双臂（原版 101 技能手的 68 根骨），
+骨名、父子关系、静止姿态严格照模板，核对不过就构建失败（`herocheck` / `herocheck_body`）。动作可以自制（见下节）。建模规范与两副骨架的完整骨表在 skill `gfmod-modeling`（[SKILL.md](../gfmod-modeling/SKILL.md)）；给建模的人的要求文档：[modeling_requirements.md](../../docs/modeling_requirements.md)。
 
-**自定义骨架能力正在分阶段实现**：阶段 0 映射 / 校准、阶段 1 自动改绑和阶段 2 TPP 保留作者骨架已实现（只离线通过，未实机）。用 `gfmod build-model <源目录> -o <空输出模型目录> --career <Career>`；唯一规格在 `sdk/gfmod_sdk/data/skeleton_spec.json`，支持一张 map 分 fpp / tpp。FPP rebind 输出模板骨架，TPP retarget 保留作者骨架并在构建期转换动作 / 生成挂点；FPP 运行时 retarget 已实现并完整离线验收（加载器 0.5.0，未实机）；`retarget_states` 可按原版状态名导入参数 / 过渡，不能把不循环当自动退出。实际包预览用 `gfassets.handrig_preview`，灰色作者手 / 蓝色原版手只是姿态检查，不是材质或实机结果。格式 / 描述 / 检查见 [custom_skeleton.md](../../docs/custom_skeleton.md)；`@hero.model` 指向生成目录，不把源段直接交给普通 `gfmod build`。
+**换成用户提供的模型**：完整流程（身体与手臂的规格、构建描述、核对、装机判据、完成标准）与常见问题（发白、第一人称描边粗、持枪手变细、变身时手伸太远）在 [reference/replace_model.md](reference/replace_model.md)。
 
 ## 动作从哪来
 
 技能手（16 个状态）与身体（29 个 clip 键）都可以脚本生成，也可以用做好的骨骼动画（`build_arms.sh --fbx / --mesh / --emit-build / --fill-missing`、
 `gfassets.herobody start`、`build_body.sh --anim / --anim-dir`），两种可以混用。要点：[reference/animation.md](reference/animation.md)；正文：[hero_animation.md](../../docs/hero_animation.md)。
+
+拳师本地声音与失败结算资源的构建入口见 [私有资源构建说明](../../examples/example_brawler/tools/README_local_media.md)。结算模型挂在相机下，要核对失败待机的最终姿态，不要只验胜利动作或旋转整个角色。
 
 ## 自检与诊断
 

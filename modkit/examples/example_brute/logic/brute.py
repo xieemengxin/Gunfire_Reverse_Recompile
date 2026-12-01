@@ -1,5 +1,5 @@
-# 示例怪物"酸蚀重甲"：全新种类的怪物（@monster(skeleton=...)），只借原版"荒漠泰坦"（21821：DataSID 2182、模型 2182、
-# 行为树 MonsterHugeNear.HugeTankNearFsm）的模型、动画与种类号；属性、技能、AI 都是自己的：
+# 示例怪物"酸蚀重甲"：全新种类的怪物（@monster(skeleton=...)），只借原版"荒漠泰坦"（21821：模型 2182、行为树 MonsterHugeNear.HugeTankNearFsm）
+# 的模型与动画；种类号是自己的 40101（= sid），档位、破绽、属性、技能、AI 都是自己的：
 #   震地重锤（近身）：HugeFire 动作蓄力 1 秒，身前地面先出红色预警圈 -> 砸地：圈内英雄受伤并被向外击退（施放期间免重击 / 免眩晕）
 #   腐蚀弹（中远）：Attack 动作甩出一团酸液，抛物线落在目标脚下（落点有绿色预警圈）-> 落地溅射：小范围伤害 + 原生"腐蚀"异常（20027：减速）；
 #                  AI 一次放 1–2 发（repeat_from：从 Aim 节点再走一遍）
@@ -17,7 +17,11 @@ MONSTER = {
     "move_speed": 80,             # 原版荒漠泰坦也是 80（很慢）
     "toughness": 30,              # 原版 20
     "scale": 1.15,                # 体型比原版大 15%（一个常驻的生成被动在进场景时设置）
+    "tier": "normal",             # 档位：普通（平台按档位把属性分类等种类规则登记到 40101 下；不写也是普通——随骨架荒漠泰坦的档位）
 }
+# 破绽（处决者 218 的机制）：种类号是自己的，不声明就没有破绽。这里照原版荒漠泰坦（种类 2182）那一行：没写的项取普通档的缺省（与 2182 相同），
+# 破绽大小随体型放大（原版 155 x 1.15）；原版的失衡概率是公式（随打中破绽的次数、武器攻击力、处决者人数、轮回变化），平台要求写数字，取原版 18 个普通种类用的 3000（30%）
+FLAW = {"size": 178, "unbalance_prob": 3000}
 SLAM = {
     "sid": 46101, "cooldown": 6.0, "range": (0, 7.0),
     "windup": 1.0,                # 前摇（秒）= HugeFire 动作落地的时刻（原版 p21821 的 Timer 100）
@@ -153,7 +157,7 @@ class Ram:
 
 
 @monster(sid=MONSTER["sid"], skeleton=MONSTER["skeleton"], name={"SimpleCN": "酸蚀重甲", "English": "Acid Juggernaut"},
-         attrs={"MoveSpeed": MONSTER["move_speed"], "Toughness": MONSTER["toughness"]}, scale=MONSTER["scale"])
+         attrs={"MoveSpeed": MONSTER["move_speed"], "Toughness": MONSTER["toughness"]}, scale=MONSTER["scale"], tier=MONSTER["tier"], flaw=FLAW)
 class AcidJuggernaut:
     class AI(ai.Brain):
         sense = {"view": 30, "angle": 120, "guard": 25, "search": 35}     # 视野 / 视角 / 警戒 / 搜索距离（写进 m_ExtraAIArgs，线路的同名键盖不掉）

@@ -1,0 +1,376 @@
+{
+ "_doc": "由 make_wav_vectors.py 生成，勿手改",
+ "vectors": [
+  {
+   "name": "pcm16-mono-44100",
+   "b64": "UklGRjAAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQwAAAAAAABAAMD/fwCAAQA=",
+   "pad": 0,
+   "expect": {
+    "channels": 1,
+    "rate": 44100,
+    "bits": 16,
+    "float": false,
+    "frames": 6,
+    "samples": [
+     0.0,
+     0.5,
+     -0.5,
+     0.999969482421875,
+     -1.0,
+     3.0517578125e-05
+    ]
+   }
+  },
+  {
+   "name": "pcm8-stereo-22050",
+   "b64": "UklGRigAAABXQVZFZm10IBAAAAABAAIAIlYAAESsAAACAAgAZGF0YQQAAACA/wDA",
+   "pad": 0,
+   "expect": {
+    "channels": 2,
+    "rate": 22050,
+    "bits": 8,
+    "float": false,
+    "frames": 2,
+    "samples": [
+     0.0,
+     0.9921875,
+     -1.0,
+     0.5
+    ]
+   }
+  },
+  {
+   "name": "pcm24-mono-48000",
+   "b64": "UklGRjAAAABXQVZFZm10IBAAAAABAAEAgLsAAIAyAgADABgAZGF0YQwAAAAAAAAAAEAAAID//38=",
+   "pad": 0,
+   "expect": {
+    "channels": 1,
+    "rate": 48000,
+    "bits": 24,
+    "float": false,
+    "frames": 4,
+    "samples": [
+     0.0,
+     0.5,
+     -1.0,
+     0.9999998807907104
+    ]
+   }
+  },
+  {
+   "name": "pcm32-stereo-8000",
+   "b64": "UklGRjQAAABXQVZFZm10IBAAAAABAAIAQB8AAAD6AAAIACAAZGF0YRAAAAAAAAAAAAAAQAAAAID///9/",
+   "pad": 0,
+   "expect": {
+    "channels": 2,
+    "rate": 8000,
+    "bits": 32,
+    "float": false,
+    "frames": 2,
+    "samples": [
+     0.0,
+     0.5,
+     -1.0,
+     0.9999999995343387
+    ]
+   }
+  },
+  {
+   "name": "float32-mono-44100",
+   "b64": "UklGRjQAAABXQVZFZm10IBAAAAADAAEARKwAABCxAgAEACAAZGF0YRAAAAAAAAAAAACAPgAAQL8AAIA/",
+   "pad": 0,
+   "expect": {
+    "channels": 1,
+    "rate": 44100,
+    "bits": 32,
+    "float": true,
+    "frames": 4,
+    "samples": [
+     0.0,
+     0.25,
+     -0.75,
+     1.0
+    ]
+   }
+  },
+  {
+   "name": "extensible-pcm16-stereo",
+   "b64": "UklGRkQAAABXQVZFZm10ICgAAAD+/wIAAH0AAAD0AQAEABAAFgAQAAMAAAABAAAAAAAQAIAAAKoAOJtxZGF0YQgAAAAAAABAAMD/fw==",
+   "pad": 0,
+   "expect": {
+    "channels": 2,
+    "rate": 32000,
+    "bits": 16,
+    "float": false,
+    "frames": 2,
+    "samples": [
+     0.0,
+     0.5,
+     -0.5,
+     0.999969482421875
+    ]
+   }
+  },
+  {
+   "name": "extensible-float32-mono",
+   "b64": "UklGRkwAAABXQVZFZm10ICgAAAD+/wEARKwAABCxAgAEACAAFgAgAAQAAAADAAAAAAAQAIAAAKoAOJtxZGF0YRAAAAAAAAAAAACAPgAAQL8AAIA/",
+   "pad": 0,
+   "expect": {
+    "channels": 1,
+    "rate": 44100,
+    "bits": 32,
+    "float": true,
+    "frames": 4,
+    "samples": [
+     0.0,
+     0.25,
+     -0.75,
+     1.0
+    ]
+   }
+  },
+  {
+   "name": "data-first-odd-chunk",
+   "b64": "UklGRjgAAABXQVZFZGF0YQcAAAAAAABAAMABAExJU1QDAAAAYWJjAGZtdCAQAAAAAQABABErAAAiVgAAAgAQAA==",
+   "pad": 0,
+   "expect": {
+    "channels": 1,
+    "rate": 11025,
+    "bits": 16,
+    "float": false,
+    "frames": 3,
+    "samples": [
+     0.0,
+     0.5,
+     -0.5
+    ]
+   }
+  },
+  {
+   "name": "pcm16-30s",
+   "b64": "UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQBTBwA=",
+   "pad": 480000,
+   "expect": {
+    "channels": 1,
+    "rate": 8000,
+    "bits": 16,
+    "float": false,
+    "frames": 240000,
+    "samples": [
+     0.0,
+     0.0
+    ]
+   }
+  },
+  {
+   "name": "not-riff",
+   "b64": "UklGWAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+   "pad": 0,
+   "expect": {
+    "error": "not-riff"
+   }
+  },
+  {
+   "name": "short",
+   "b64": "UklGRg==",
+   "pad": 0,
+   "expect": {
+    "error": "not-riff"
+   }
+  },
+  {
+   "name": "not-wave",
+   "b64": "UklGRhwAAABBVkkgZm10IBAAAAABAAEARKwAAIhYAQACABAA",
+   "pad": 0,
+   "expect": {
+    "error": "not-wave"
+   }
+  },
+  {
+   "name": "no-fmt",
+   "b64": "UklGRhgAAABXQVZFZGF0YQwAAAAAAABAAMD/fwCAAQA=",
+   "pad": 0,
+   "expect": {
+    "error": "no-fmt"
+   }
+  },
+  {
+   "name": "no-data",
+   "b64": "UklGRhwAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAA",
+   "pad": 0,
+   "expect": {
+    "error": "no-data"
+   }
+  },
+  {
+   "name": "truncated",
+   "b64": "UklGRjAAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YWQAAAAAAABAAMD/fwCAAQA=",
+   "pad": 0,
+   "expect": {
+    "error": "truncated"
+   }
+  },
+  {
+   "name": "adpcm",
+   "b64": "UklGRiQBAABXQVZFZm10IBAAAAACAAEARKwAAABErAAAAQQAZGF0YQABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+   "pad": 0,
+   "expect": {
+    "error": "format"
+   }
+  },
+  {
+   "name": "pcm12",
+   "b64": "UklGRigAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACAAwAZGF0YQQAAAAAAAAA",
+   "pad": 0,
+   "expect": {
+    "error": "format"
+   }
+  },
+  {
+   "name": "float64",
+   "b64": "UklGRjQAAABXQVZFZm10IBAAAAADAAEARKwAACBiBQAIAEAAZGF0YRAAAAAAAAAAAAAAAAAAAAAAAAAA",
+   "pad": 0,
+   "expect": {
+    "error": "format"
+   }
+  },
+  {
+   "name": "fmt-short",
+   "b64": "UklGRhoAAABXQVZFZm10IAQAAAABAAEAZGF0YQIAAAAAAA==",
+   "pad": 0,
+   "expect": {
+    "error": "format"
+   }
+  },
+  {
+   "name": "extensible-short",
+   "b64": "UklGRiwAAABXQVZFZm10IBYAAAD+/wEARKwAAIhYAQACABAAFgAQAAQAZGF0YQIAAAAAAA==",
+   "pad": 0,
+   "expect": {
+    "error": "format"
+   }
+  },
+  {
+   "name": "extensible-adpcm",
+   "b64": "UklGRj4AAABXQVZFZm10ICgAAAD+/wEARKwAAIhYAQACABAAFgAQAAQAAAACAAAAAAAQAIAAAKoAOJtxZGF0YQIAAAAAAA==",
+   "pad": 0,
+   "expect": {
+    "error": "format"
+   }
+  },
+  {
+   "name": "three-channels",
+   "b64": "UklGRioAAABXQVZFZm10IBAAAAABAAMARKwAAJgJBAAGABAAZGF0YQYAAAAAAAAAAAA=",
+   "pad": 0,
+   "expect": {
+    "error": "channels"
+   }
+  },
+  {
+   "name": "align-mismatch",
+   "b64": "UklGRiwAAABXQVZFZm10IBAAAAABAAIARKwAAIhYAQACABAAZGF0YQgAAAAAAAAAAAAAAA==",
+   "pad": 0,
+   "expect": {
+    "error": "format"
+   }
+  },
+  {
+   "name": "rate-96k",
+   "b64": "UklGRigAAABXQVZFZm10IBAAAAABAAEAAHcBAADuAgACABAAZGF0YQQAAAAAAAAA",
+   "pad": 0,
+   "expect": {
+    "error": "rate"
+   }
+  },
+  {
+   "name": "rate-4k",
+   "b64": "UklGRigAAABXQVZFZm10IBAAAAABAAEAoA8AAEAfAAACABAAZGF0YQQAAAAAAAAA",
+   "pad": 0,
+   "expect": {
+    "error": "rate"
+   }
+  },
+  {
+   "name": "empty",
+   "b64": "UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=",
+   "pad": 0,
+   "expect": {
+    "error": "empty"
+   }
+  },
+  {
+   "name": "partial-frame-only",
+   "b64": "UklGRiYAAABXQVZFZm10IBAAAAABAAIARKwAABCxAgAEABAAZGF0YQIAAAAAAA==",
+   "pad": 0,
+   "expect": {
+    "error": "empty"
+   }
+  },
+  {
+   "name": "too-long",
+   "b64": "UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQJTBwA=",
+   "pad": 480002,
+   "expect": {
+    "error": "too-long"
+   }
+  }
+ ],
+ "paths": [
+  {
+   "rel": "sounds/a.wav",
+   "ok": true
+  },
+  {
+   "rel": "a.wav",
+   "ok": true
+  },
+  {
+   "rel": "sounds/sub-dir/x_1.wav",
+   "ok": true
+  },
+  {
+   "rel": "./a.wav",
+   "ok": true
+  },
+  {
+   "rel": "../a.wav",
+   "ok": false
+  },
+  {
+   "rel": "sounds/../../a.wav",
+   "ok": false
+  },
+  {
+   "rel": "/abs/a.wav",
+   "ok": false
+  },
+  {
+   "rel": "sounds/a.ogg",
+   "ok": false
+  },
+  {
+   "rel": "sounds/a.WAV",
+   "ok": false
+  },
+  {
+   "rel": "sounds\\a.wav",
+   "ok": false
+  },
+  {
+   "rel": "声音/a.wav",
+   "ok": false
+  },
+  {
+   "rel": "sounds/a b.wav",
+   "ok": false
+  },
+  {
+   "rel": ".wav",
+   "ok": false
+  },
+  {
+   "rel": "",
+   "ok": false
+  }
+ ]
+}

@@ -84,13 +84,14 @@ static partial class MonsterSkillTests
               mon.Nodes[4].Show["start"][0].Num["length"] == 8 && mon.Nodes[4].Show["start"][0].Str["color"] == "#ff3300");
         var sk = r.Ok ? r.Mods[0].Monsters.Find(m => m.Sid == 880001) : null;
         var old = r.Ok ? r.Mods[0].Monsters.Find(m => m.Sid == 880002) : null;
-        Check("骨架怪：skeleton / skills / move_speed / elite / scale，没写 base", sk != null && sk.Skeleton == 2101 && sk.Base == 0 && sk.Source == 2101 && sk.CopyProp &&
-              sk.Skills is { Count: 2 } && sk.Skills[0] == 9871 && sk.Skills[1] == 20222 && sk.MoveSpeed == 320 && sk.Elite == true && sk.Scale == 1.25);
+        Check("骨架怪：skeleton / skills / move_speed / elite（0.10.0 以前的写法，读成 tier）/ scale，没写 base", sk != null && sk.Skeleton == 2101 && sk.Base == 0 && sk.Source == 2101 && sk.CopyProp &&
+              sk.Skills is { Count: 2 } && sk.Skills[0] == 9871 && sk.Skills[1] == 20222 && sk.MoveSpeed == 320 && sk.Tier == "elite" && sk.Scale == 1.25);
         Check("老写法（base=）不变：新字段都是 null、克隆 base、不拷 Prop", old != null && old.Base == 2101 && old.Source == 2101 && old.Skeleton == null && old.Skills == null &&
-              old.MoveSpeed == null && old.Elite == null && old.Scale == null && !old.CopyProp);
-        var nulls = ScanWith(newRoot, "", @"{""sid"": 880003, ""base"": 2101, ""name"": {}, ""skeleton"": null, ""skills"": null, ""move_speed"": null, ""elite"": null, ""scale"": null}");
+              old.MoveSpeed == null && old.Tier == null && old.Scale == null && !old.CopyProp && old.DataSid == null && old.Flaw == null);
+        var nulls = ScanWith(newRoot, "", @"{""sid"": 880003, ""base"": 2101, ""name"": {}, ""skeleton"": null, ""skills"": null, ""move_speed"": null, ""elite"": null, ""scale"": null, ""tier"": null, ""flaw"": null}");
         var n3 = nulls.Ok ? nulls.Mods[0].Monsters[0] : null;
-        Check("新字段写 null 等于没写", n3 != null && n3.Skeleton == null && n3.Skills == null && n3.MoveSpeed == null && n3.Elite == null && n3.Scale == null && n3.Source == 2101, nulls.Error);
+        Check("新字段写 null 等于没写", n3 != null && n3.Skeleton == null && n3.Skills == null && n3.MoveSpeed == null && n3.Tier == null && n3.Scale == null && n3.Source == 2101 &&
+              n3.Flaw == null, nulls.Error);
 
         // ---- 校验 ----
         Check("怪物技能行校验通过（SID 不受英雄技能的 9001–9999 限制）", mon != null && SkillMath.Check(mon) == null && SkillMath.Check(new SkillRow
@@ -191,13 +192,44 @@ static partial class MonsterSkillTests
 
         RunContract(newRoot);
 
-        // ---- FightType 精英位 ----
-        Check("FightType：elite=true 改成精英、false 精英改回普通、首领不动、null 不改", MonsterFlags.ApplyElite(0x8001002, true) == 0x8002002 &&
-              MonsterFlags.ApplyElite(0x8002002, false) == 0x8001002 && MonsterFlags.ApplyElite(0x8004000, false) == 0x8004000 &&
-              MonsterFlags.ApplyElite(0x8001002, null) == 0x8001002 && MonsterFlags.ApplyElite(0x8001002, false) == 0x8001002 &&
-              MonsterFlags.IsElite(134225920) && !MonsterFlags.IsElite(134221824) && MonsterFlags.ApplyElite(134234112, true) == 134225920);
+        // ---- FightType 档位位（与逻辑层 _monster._tier_bits 同规则：写了 tier 就是那一档，分类位保留，怪物位带上）----
+        Check("FightType：tier=elite 改成精英、normal 改成普通（首领也改，同逻辑层）、boss 改成首领、null 不改", MonsterFlags.ApplyTier(0x8001002, "elite") == 0x8002002 &&
+              MonsterFlags.ApplyTier(0x8002002, "normal") == 0x8001002 && MonsterFlags.ApplyTier(0x8004000, "normal") == 0x8001000 &&
+              MonsterFlags.ApplyTier(0x8001006, "boss") == 0x8004006 && MonsterFlags.ApplyTier(0x8001002, null) == 0x8001002 &&
+              MonsterFlags.ApplyTier(0x1002, "elite") == 0x8002002 &&
+              MonsterFlags.IsElite(134225920) && !MonsterFlags.IsElite(134221824) && MonsterFlags.ApplyTier(134234112, "elite") == 134225920);
+        RunKind(newRoot);
         return failures;
     }
 
     static bool Near(double a, double b) => Math.Abs(a - b) < 1e-6;
+
+    // ---- 自己的种类号（DataSID = sid）、档位、破绽（MonsterKind.cs，加载器 0.10.0）----
+    static void RunKind(Func<string> newRoot)
+    {
+        var r = ScanWith(newRoot, "", @"{""sid"": 40101, ""data_sid"": 40101, ""name"": {}, ""skeleton"": 2101, ""tier"": ""boss"", ""flaw"": {""max_kill_line"": 3333, ""execute_immune"": true}},
+            {""sid"": 40102, ""data_sid"": 40102, ""base"": 2101, ""name"": {}, ""tier"": null, ""flaw"": null}");
+        var a = r.Ok ? r.Mods[0].Monsters[0] : null;
+        var b = r.Ok ? r.Mods[0].Monsters[1] : null;
+        Check("读 data_sid / tier / flaw", a != null && a.DataSid == 40101 && a.Tier == "boss" && a.Flaw is { MaxKillLine: 3333, ExecuteImmune: true } &&
+              b != null && b.DataSid == 40102 && b.Tier == null && b.Flaw == null, r.Error);
+        Check("行的破绽两项：声明了取声明、没声明 0 / 0（不沿用克隆来的原版种类的值）", MonsterKind.FlawFields(a?.Flaw) == (3333, 1) && MonsterKind.FlawFields(null) == (0, 0) &&
+              MonsterKind.FlawFields(new MonsterFlawRow { MaxKillLine = 10000 }) == (10000, 0));
+        Check("档位名与功能表 / 规格同一组", string.Join(",", Spec.MonsterKind.Tiers) == "normal,elite,boss" && Spec.MonsterKind.RatioMax == 10000);
+        foreach (var (row, want) in new[]
+                 {
+                     (@"{""sid"": 40101, ""data_sid"": 2182, ""name"": {}, ""skeleton"": 2101}", "种类号 data_sid 应为 40101"),
+                     (@"{""sid"": 40101, ""name"": {}, ""skeleton"": 2101, ""tier"": ""super""}", "tier 'super' 不认识"),
+                     (@"{""sid"": 40101, ""name"": {}, ""skeleton"": 2101, ""tier"": 2}", "tier 必须是字符串"),
+                     (@"{""sid"": 40101, ""name"": {}, ""skeleton"": 2101, ""flaw"": {""max_kill_line"": 12000, ""execute_immune"": false}}", "max_kill_line 必须是 0–10000"),
+                     (@"{""sid"": 40101, ""name"": {}, ""skeleton"": 2101, ""flaw"": {""max_kill_line"": 5000}}", "flaw.execute_immune 缺失"),
+                     (@"{""sid"": 40101, ""name"": {}, ""skeleton"": 2101, ""flaw"": {""max_kill_line"": 5000, ""execute_immune"": 1}}", "execute_immune 必须是 true / false"),
+                     (@"{""sid"": 40101, ""name"": {}, ""skeleton"": 2101, ""flaw"": 3}", "flaw 必须是对象"),
+                 })
+        {
+            var bad = ScanWith(newRoot, "", row);
+            var err = !bad.Ok ? bad.Error : bad.Skipped.Count > 0 ? bad.Skipped[0].Error : "";       // 读不懂的字段：剔出这个 mod；核对不过：整套报错
+            Check($"拒绝：{want}", err.Contains(want) && bad.Mods.Count == 0, err);
+        }
+    }
 }

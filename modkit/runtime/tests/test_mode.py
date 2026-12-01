@@ -203,3 +203,147 @@ def test_mode_crosshair_pips_checked_then_client_only(game, xh):
     decl = [d for d in game.gfmod._registry.g_Decls if d['kind'] == 'mode'][-1]
     assert decl['meta']['crosshair'] == xh and 'crosshair' not in decl['spec']
     assert importlib.import_module('gfmod._mode').g_Rules['fist'] == 19000
+
+
+# ---- 缺省形态（@hero(default_mode=)）与没有 enter 的形态 ----
+
+def setup_default(game, enter=None, exit_key=None, default='fist', modes=('fist',)):
+    if enter is not None:
+        declare_skill(game, sid=enter, key='X', cooldown=0.5, nodes=[('Wait', 'Timer', {'time': 0.2})])
+    declare_skill(game, sid=9081, key='Z')
+    declare_skill(game, sid=9083, key='V')
+    declare_mode(game, enter=enter, exit_key=exit_key)
+    declare_hero(game, sid=540)
+    game.gfmod._registry.g_Decls[-1]['meta'].update({'modes': list(modes), 'default_mode': default, 'keys': {'Q': None}})
+
+
+def default_hero(iID=7, sid=540):
+    oHero = hero_obj(iID)
+    oHero.m_SID = sid
+    return oHero
+
+
+def enter_scene(oHero, iOld=0):
+    return importlib.import_module('cl_hero').CBaseHero.EnterScene(oHero, iOld)
+
+
+def relife(oHero):
+    return importlib.import_module('cl_hero').CBaseHero.OnRelife(oHero)
+
+
+def test_default_mode_without_enter_registers(game):
+    setup_default(game)
+    apply(game)
+    M = importlib.import_module('gfmod._mode')
+    assert M.g_Rules['fist'] == 19000 and M.g_Enter == {} and M.inspect_mode('fist')['enter'] is None
+    hero = game.cl_hero.GetHeroData(540)
+    assert set([9081, 9083]) <= set(hero.m_PerformList) and None not in hero.m_PerformList
+    assert M.default_of(default_hero()) == 'fist' and M.default_of(default_hero(sid=101)) is None
+
+
+def test_default_mode_lifecycle(game):
+    # 进场自动进入 -> 死亡退出 -> 复活重进 -> 离场退出 -> 进新场景重进；Forbid 与 UnForbid 始终成对
+    setup_default(game)
+    apply(game)
+    install(game)
+    M = importlib.import_module('gfmod._mode')
+    snet = importlib.import_module('cl_snetwar')
+    del snet.g_Sent[:]
+    oHero = default_hero()
+    assert enter_scene(oHero, 0) == 0
+    assert M.mode_of(oHero) == 'fist' and oHero.m_ForbidRuleInfo == {19000: {'gfmod_mode_fist': 1}}
+    assert snet.g_Sent == [('ActionSM', 7, 1, 'gfmod:mode:fist:1', 0.0)]
+    assert game.cl_perform.GetPerformModule(9081)().CanUse(oHero, {}) == 1         # 形态技能开局就能放
+    enter_scene(oHero, 3)                                                          # 同一场景内再 Goto：已在形态里，不重复进入 / 广播
+    assert len(snet.g_Sent) == 1 and oHero.m_ForbidRuleInfo == {19000: {'gfmod_mode_fist': 1}}
+    oHero.Die(1, None)
+    assert M.mode_of(oHero) is None and oHero.m_ForbidRuleInfo == {} and snet.g_Sent[-1] == ('ActionSM', 7, 1, 'gfmod:mode:fist:0', 0.0)
+    enter_scene(oHero, 3)                                                          # 死着进场：不进入
+    assert M.mode_of(oHero) is None
+    relife(oHero)
+    assert M.mode_of(oHero) == 'fist' and oHero.m_ForbidRuleInfo == {19000: {'gfmod_mode_fist': 1}}
+    assert snet.g_Sent[-1] == ('ActionSM', 7, 1, 'gfmod:mode:fist:1', 0.0)
+    oHero.LeaveScene(5)
+    assert M.mode_of(oHero) is None and oHero.m_ForbidRuleInfo == {}
+    enter_scene(oHero, 4)
+    assert M.mode_of(oHero) == 'fist' and oHero.m_ForbidRuleInfo == {19000: {'gfmod_mode_fist': 1}}
+    assert [m[3] for m in snet.g_Sent] == ['gfmod:mode:fist:1', 'gfmod:mode:fist:0', 'gfmod:mode:fist:1', 'gfmod:mode:fist:0', 'gfmod:mode:fist:1']
+
+
+def test_heroes_without_default_mode_are_untouched(game):
+    setup_fist(game)
+    apply(game)
+    install(game)
+    M = importlib.import_module('gfmod._mode')
+    oHero = default_hero()
+    enter_scene(oHero, 0)
+    relife(oHero)
+    oOther = default_hero(8, sid=101)                                              # 原版英雄
+    enter_scene(oOther, 0)
+    assert M.mode_of(oHero) is None and M.mode_of(oOther) is None and oHero.m_ForbidRuleInfo == {}
+
+
+def test_default_mode_with_enter_can_still_toggle(game):
+    # 缺省形态也可以带切换技能：开局在形态里，按退出键退出（不再自动回去），再放 enter 进入
+    setup_default(game, enter=9090, exit_key='F')
+    apply(game)
+    install(game)
+    M = importlib.import_module('gfmod._mode')
+    oHero = default_hero()
+    enter_scene(oHero, 0)
+    cast(game, 9090, oHero)
+    assert M.mode_of(oHero) is None and oHero.m_ForbidRuleInfo == {}
+    cast(game, 9090, oHero)
+    assert M.mode_of(oHero) == 'fist'
+
+
+def test_leaving_another_mode_returns_to_default(game):
+    declare_skill(game, sid=9092, key='Y', cooldown=0.5, nodes=[('Wait', 'Timer', {'time': 0.2})])
+    declare_mode(game, mid='palm', enter=9092, keys={}, exit_key='F', forbid=['fire'])
+    setup_default(game, modes=('fist', 'palm'))
+    apply(game)
+    install(game)
+    M = importlib.import_module('gfmod._mode')
+    oHero = default_hero()
+    enter_scene(oHero, 0)
+    cast(game, 9092, oHero)
+    assert M.mode_of(oHero) == 'palm' and oHero.m_ForbidRuleInfo == {19001: {'gfmod_mode_palm': 1}}
+    cast(game, 9092, oHero)
+    assert M.mode_of(oHero) == 'fist' and oHero.m_ForbidRuleInfo == {19000: {'gfmod_mode_fist': 1}}
+
+
+@pytest.mark.parametrize('kw,msg', [
+    ({'enter': 9090, 'default': 'palm'}, 'must be one of its modes'),
+    ({'exit_key': 'F'}, 'exit_key needs an enter skill'),
+])
+def test_default_mode_invalid(game, kw, msg):
+    setup_default(game, **kw)
+    with pytest.raises(ValueError, match=msg):
+        apply(game)
+
+
+def test_mode_without_enter_must_be_default_of_every_hero_using_it(game):
+    # 540 把它当缺省形态；541 也挂了它却不是缺省形态 -> 541 永远进不去，报错
+    setup_default(game)
+    declare_hero(game, sid=541)
+    game.gfmod._registry.g_Decls[-1]['meta'].update({'modes': ['fist']})
+    with pytest.raises(ValueError, match="hero 541: mode 'fist' has no enter skill"):
+        apply(game)
+
+
+def test_mode_without_enter_needs_a_default_hero(game):
+    declare_skill(game, sid=9081, key='Z')
+    declare_skill(game, sid=9083, key='V')
+    declare_mode(game, enter=None, exit_key=None)
+    with pytest.raises(ValueError, match='must be the default_mode of a hero'):
+        apply(game)
+
+
+def test_decorators_accept_default_mode(game):
+    cls = type('FistD', (object,), {'__module__': 'gfmods.alpha.x'})
+    game.gfmod.mode(id='fist', keys={'Mouse1': 9081})(cls)
+    decl = [d for d in game.gfmod._registry.g_Decls if d['kind'] == 'mode'][-1]
+    assert decl['meta']['enter'] is None and decl['meta']['exit_key'] is None
+    hcls = type('HeroD', (object,), {'__module__': 'gfmods.alpha.x'})
+    game.gfmod.hero(sid=540, name='B', slots={'Career': 9081, 'Throw': 9083}, modes=['fist'], default_mode='fist')(hcls)
+    assert [d for d in game.gfmod._registry.g_Decls if d['kind'] == 'hero'][-1]['meta']['default_mode'] == 'fist'

@@ -4,6 +4,7 @@
   "monsters": [
     {
       "sid": 40101,
+      "data_sid": 40101,
       "base": null,
       "name": {
         "SimpleCN": "酸蚀重甲",
@@ -18,8 +19,12 @@
         46103
       ],
       "move_speed": 80,
-      "elite": null,
-      "scale": 1.15
+      "tier": "normal",
+      "scale": 1.15,
+      "flaw": {
+        "max_kill_line": 10000,
+        "execute_immune": false
+      }
     }
   ],
   "acts": [],

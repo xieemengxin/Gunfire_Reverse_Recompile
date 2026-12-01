@@ -66,7 +66,7 @@ modkit/sdk/gfmod export hand 101 -o <参考目录>
 **网格**（可以和动作在同一个 FBX，也可以是另一个 FBX）
 - 每个渲染器一个网格物体。物体名等于渲染器名，或者在构建描述的 `renderers[].mesh` 里写。
 - 蒙皮只能用该渲染器 `bones_like` 名单里的骨：手臂 17 根，拳套 5 根。用到名单外的骨时报错，并列出允许的骨。
-- 单材质用 `renderers[].material`；多材质用 `renderers[].materials` 数组，与源子网格对应，贴图在 `materials[].textures`。不支持形态键。
+- 只用一个材质，贴图写在构建描述的 `material.textures` 里。
 
 **导出**
 - 可以在 `blender_skeleton.py` 建的场景里调用 `blender_skeleton.export_fbx`：参数固定，会自动加静止 take `0Rest`，并删掉不属于骨架的动作。
@@ -92,6 +92,9 @@ modkit/examples/example_brawler/tools/build_arms.sh --emit-build <描述.json> [
 - `bundle`：包名。
 
 字段的完整说明见 `tools/README_arms.md`「Unity 构建入口」。每个状态的长度取 FBX 动作的实际长度；循环、下一状态和渲染开关以描述为准，渲染开关不用在 FBX 里打。
+
+**循环标志**：Unity 2018.4 在同一进程里新建 `AnimationClip` 并设 `loopTime` 后，编辑器里 `isLooping` 是 true，打出的包却可能仍不循环（对照实验：`ForceImport` 无效；保存、`Resources.UnloadAsset` 后用 `AssetDatabase.LoadAssetAtPath` 重读的 clip，包里才循环）。
+技能手构建器（`GFModHeroHandBuild.cs`）在建 controller 之前统一保存、卸载、重读自己新建的 clip。核对循环要读实际包里 clip 的 `m_LoopTime`，构建日志的 `loop=True` 不算证据。
 
 ### 1.4 构建与核对
 
@@ -314,10 +317,10 @@ python3 -m gfassets.herobody clips --body <spec>/body.json -o <spec>/clips --ani
 - 都没进游戏看过，只在离线渲染与核对里看过。
 - 技能手：
   - 渲染开关只能按状态设常量（描述里的 `renderers`），不能在动作里逐帧开关；
-  - 多材质需显式声明 renderer 的 materials 数组；不支持形态键；
+  - 网格只支持一个材质，不支持形态键；
   - 外部动作不做数值抽查，只做通用检查。
 - 身体：
   - 只能覆盖现有的 29 个键，不能加新状态、新层（开火后坐、换弹、跳跃、近战攻击层都没有）；
-  - 模板 / rebind 管线只保留旋转和允许的根位移，骨骼缩放、骨长变化会被丢掉；`gfmod build-model` 的 TPP retarget 则保留作者动作的全部 Transform TRS（包括额外骨），仍检查循环接缝，见 [custom_skeleton.md](custom_skeleton.md) §7；
+  - 骨骼缩放、骨长变化会被丢掉；
   - clip 事件不保留；
-  - 身体网格的外部来源可用通用 `gfmod build-model`（rebind 或 TPP retarget）；旧 Y Bot 改绑脚本仍见对应示例说明。
+  - 身体网格的外部来源走 Y Bot 改绑那条路（`bl_ybot_rebind.py`），不在本文范围。

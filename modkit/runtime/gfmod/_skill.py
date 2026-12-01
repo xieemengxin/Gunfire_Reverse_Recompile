@@ -153,7 +153,7 @@ def _func_of(v):
     return None, False
 
 
-def _collect_node(sid, sName, oInner, sHost='hero'):
+def _collect_node(sid, sName, oInner, sHost='hero', sSkillKind='active'):
     sKind = oInner._gf_kind
     sWhere = 'skill %d node %s' % (sid, sName)
     if len(oInner.__bases__) != 1 or not issubclass(oInner.__bases__[0], Primitive):
@@ -183,7 +183,7 @@ def _collect_node(sid, sName, oInner, sHost='hero'):
             raise ValueError('%s: unknown parameter %r (parameters of %s: %s)' % (sWhere, k, sKind, ', '.join(sorted(dSpec))))
     try:
         dFixed, dCharge = S.check_node(sWhere, sKind, dParams, oCharge, sHost)
-        dShow = S.check_show(sWhere, oShow, S.SHOW_EVENTS_NODE, sHost, sKind)
+        dShow = S.check_show(sWhere, oShow, S.SHOW_EVENTS_NODE, sHost, sKind, sSkillKind)
         sCustom, dArgs = S.check_custom(sWhere, oInner._gf_custom, oInner._gf_args) if sKind == 'Custom' else (None, None)
     except S.SpecError as e:
         raise ValueError(str(e))
@@ -254,7 +254,7 @@ def collect(decl):
         if isinstance(v, type):
             if not issubclass(v, Primitive):
                 raise ValueError('skill %d: inner class %s must derive from a node primitive (node.WinkPos / node.DirectPos / node.Timer)' % (iSID, k))
-            lNodes.append(_collect_node(iSID, k, v, sHost))
+            lNodes.append(_collect_node(iSID, k, v, sHost, sKind))
         elif k == 'show':
             oShow = v
         elif k in S.SKILL_CALLBACKS:
@@ -306,7 +306,7 @@ def collect(decl):
             if dNode['charge']:
                 raise ValueError('skill %d node %s: charge needs hold=True on @skill' % (iSID, dNode['name']))
     try:
-        dShow = S.check_show('skill %d' % iSID, oShow, S.SHOW_EVENTS_SKILL, sHost)
+        dShow = S.check_show('skill %d' % iSID, oShow, S.SHOW_EVENTS_SKILL, sHost, None, sKind)
         S.check_hold_show('skill %d' % iSID, dShow, bool(bHold) or dAim is not None, sHost)
         iRepeat = S.check_monster_nodes('skill %d' % iSID, [(d['name'], d['kind'], d['fixed']) for d in lNodes],
                                         dHostMeta['repeat_from']) if bMonster else None

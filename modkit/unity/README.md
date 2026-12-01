@@ -17,7 +17,10 @@
 - 桩是生成的：`stubs/build_dummy.sh`（需要游戏目录）-> `stubs/gen_stubs.py` -> `modkit/dev/build/stubs/out/`。
 - 同步进工程：`./sync_stubs.sh`（只拷 `.cs`，保留已有 `.meta`）。桩纳入版本库，一般不用重新生成。
 - 桩必须编进 `Assembly-CSharp`：放在 `Assets/` 下即可，**不要放进 asmdef**。
-- 不要手改桩的字段。字段布局验证见 `stubs/verify_layout.py`。
+- 不要手改桩的字段。字段布局验证见 `stubs/verify_layout.py`（`--weapons` 按武器取包，`--dirs res/characters/monsters/common/2101` 按资源目录取包）。
+- 要生成哪些类在 `stubs/gen_stubs.py` 的 `DEFAULT_ROOTS` 里登记（`sync_stubs.sh` 会删掉不在生成结果里的桩）。怪物预制体用的 `HitedShakeCtrl / HeadShakeCtrl / FlawInfo / TransformAnimationMusicCtrl /
+  M1PositionConstraint / M1RotationConstraint / RandomPoint / RagdollCtrl` 已用原版 2101 的实例核对过布局（约定见 `modkit/docs/monster_modeling.md`）；FinalIK 的 `AimIK` 没有桩。
+  新桩的 `.meta`（固定 GUID）是按 MonoImporter 的格式写的，GUID = md5("gfmod-stub:" + 相对路径)。
 - Odin 的 `SerializedMonoBehaviour` 也是桩（`Sirenix/`）。
 
 ## 打包
@@ -85,4 +88,31 @@ Unity.exe -batchmode -nographics -quit -projectPath <GFModAssets> -executeMethod
 
 菜单 `GFMod/Export Map From Open Scene` 同样。导出规则见 `modkit/docs/map_format.md`「从 Unity 场景导出」；`-executeMethod GFModMapExport.SelfTest -gfmodOut <目录> -gfmodObj <OBJ>` 是自测。
 
-场景脚本桩 `ScenePrefabComponent`（`GameStubs/`，字段 `PrefabPath`、`AreaID`）由 `stubs/gen_stubs.py --roots ScenePrefabComponent` 生成。
+场景脚本桩 `ScenePrefabComponent`（`GameStubs/`，字段 `PrefabPath`、`AreaID`）由 `stubs/gen_stubs.py` 生成（在 `DEFAULT_ROOTS` 里）。
+
+## 怎么打怪物资源包（单时间轴 FBX）
+
+从仓库根执行 `modkit/unity/build_monster.sh <规格目录> <mod 的模型目录/model.json>`。构建器只生成 **body**（从零模型、死亡方式 0），不打布娃娃或图鉴附件。
+先在 Blender 将静止姿势设为脚底原点，动画烘焙成**一条时间轴**的 Generic FBX；不要剥离骨骼。Unity 按帧切片，所有状态在第 0 层。技能的实际位移由游戏逻辑结算，动画可以移动骨架、不要移动 FBX 对象根。
+
+规格目录含 `monster.json`、一个 FBX、材质引用的贴图。与发布用的 `model.json` 分开：本体地址和包名取自后者的 `bundle.prefabs.body / bundle.file`，辅助瞄准与移动胶囊取自它的 `body.physx / navmesh`，不重复填写。构建描述例：
+
+```json
+{
+  "fbx":"body.fbx", "head":"Head", "centerBone":"Chest", "centerHeight":1.05, "hpHeight":2.1,
+  "clips":[{"name":"Idle","role":"idle","first":0,"last":30},
+           {"name":"Walk","role":"move","first":32,"last":52},
+           {"name":"Hit","role":"hit","first":54,"last":60},
+           {"name":"Die","role":"die","first":64,"last":90},
+           {"name":"Strike","role":"skill","first":94,"last":130}],
+  "hits":[{"bone":"Head","tag":"Monster_Weakness","center":[0,1.55,0],"radius":0.23,"height":0.5},
+          {"bone":"Chest","tag":"Monster_UpperBody","center":[0,0.88,0],"radius":0.35,"height":0.85}],
+  "materials":[{"name":"Hide","shader":"Lightweight Render Pipeline/M1/Character",
+                "texture":"hide_basecolor.png","textures":[{"slot":"roughness","file":"hide_roughness.png"}]}]
+}
+```
+
+- 名称与 FBX 里的骨骼、材质一一匹配；四种通用动作各一个，`skill` 可多个。帧号取导出时间轴，不是秒；`idle/move` 循环，受击与技能播完回待机、死亡停在末帧。预警、命中和后摇各自对应哪一帧由 mod 作者定。
+- `center` 为 **Unity 根空间、静止姿势、米** 的坐标，胶囊沿竖轴。生成后挂到对应骨上，随动作移动。`centerHeight / hpHeight` 是胸口、头顶挂点的根空间高度。
+- 贴图与 FBX 只接受规格目录中的普通数据文件名（不带路径）。从常规 PBR 起步时先运行 `PYTHONPATH=modkit/assets python3 -m gfassets.pbr convert <规格目录>/monster.json`（会改写材质描述、生成打包贴图；重新转换须用原始描述）。shader 在模型的 `bundle.shader / materials` 中要与打包时一致。
+- 本机驱动只同步工程源码与列出的数据文件；每次新建一对 Windows 专用目录（`G:\gfmod_unity\monster_* / G:\gfmod_build\monster_*`），运行 `GFModMonsterBuild.Run`，成功才取回包。日志路径在输出第一行。默认主机 CFT-Win、G 盘 SMB 挂载、Unity 安装路径同英雄构建驱动，可用 `GFMOD_UNITY_HOST / GFMOD_UNITY_SMB / GFMOD_UNITY_EXE` 指定。最后用 `gfmod build` 读回真实资源包核对本体与技能状态。

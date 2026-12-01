@@ -38,11 +38,12 @@ static class HeroWar
 
     public static void Begin(string where)
     {
+        try { ModAudio.StopAll("war-begin"); }      // 换场景：上一场景的 mod 声音停掉（ModAudio 的声源由它建、由它收）
+        catch (Exception e) { Plugin.L.LogError($"GFDIAG sound stop-all-failed {e}"); }
         try
         {
             diagCount.Clear();
             ModUi.CloseAll("hero-ctrl");             // mod 自定义界面只活在一个英雄对象的生命期内（换关重建英雄）
-            HandRigRuntime.Clear("hero-begin");
             HandAnim.Forget();
             Active = FindMod(CharaterData.CurFightheroSID);
             AwakenState.Recompute("war-begin");      // 等级被动（本局英雄的）与觉醒等级（TalentManager）
@@ -59,7 +60,7 @@ static class HeroWar
     public static void End(string where)
     {
         try { ModUi.CloseAll("war-end"); } catch (Exception e) { Plugin.L.LogError($"GFDIAG ui close-all-failed {e}"); }
-        HandRigRuntime.Clear("war-end");
+        try { ModAudio.StopAll("war-end"); } catch (Exception e) { Plugin.L.LogError($"GFDIAG sound stop-all-failed {e}"); }
         if (Active == null) return;
         Plugin.L.LogMessage($"GFDIAG war-end hero={Active.Sid} ({where})");
         Active = null;

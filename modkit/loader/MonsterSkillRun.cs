@@ -141,7 +141,8 @@ sealed partial class SkillRun
         SkillDiag.Log($"skill-mshake-{Row.Sid}-{where}", $"skill monster camera_shake sid={Row.Sid} at={where} dist={dist:0.0} range={range:0.0}", 10);
     }
 
-    /// <summary>monster_anim：trigger = 设施放怪物 Animator 的 Trigger（原版怪物技能 CAction 的写法）；state = 交叉淡入到这个状态（fade 秒）。</summary>
+    /// <summary>monster_anim：trigger = 设施放怪物 Animator 的 Trigger（原版怪物技能 CAction 的写法）；state = 交叉淡入到第 layer 层的这个状态
+    /// （fade 秒；layer 缺省 0，自带 controller 的怪物由 SDK 按资源包 controller 里状态所在的层写上）。</summary>
     void MonsterAnim(SkillStep st, string where)
     {
         st.Str.TryGetValue("trigger", out var trig);
@@ -161,14 +162,21 @@ sealed partial class SkillRun
             return;
         }
 
-        // 游戏保留的 Animator 方法里没有 CrossFadeInFixedTime（见 HandAnim）：按当前状态长度把秒换算成比例
+        // 游戏保留的 Animator 方法里没有 CrossFadeInFixedTime（见 HandAnim）：按这一层当前状态的长度把秒换算成比例
         var fade = (float)N(st, "fade", 0.1);
-        var info = a.GetCurrentAnimatorStateInfo(0);
+        var layer = (int)N(st, "layer", 0);
+        if (layer >= a.layerCount)
+        {
+            SkillDiag.Log($"skill-manim-layer-{Row.Sid}", $"skill monster_anim sid={Row.Sid} att={Skill.AttID} state={state} layer={layer}: the caster's controller has {a.layerCount} layers", 5);
+            return;
+        }
+
+        var info = a.GetCurrentAnimatorStateInfo(layer);
         var len = info.length;
         var normalized = fade <= 0 ? 0f : len > 0.01f ? Math.Min(fade / len, 1f) : 0f;
-        if (normalized <= 0f || info.IsName(state)) a.Play(state, 0, 0f);
-        else a.CrossFade(state, normalized, 0, 0f);
-        SkillDiag.Log($"skill-manim-{Row.Sid}-{state}", $"skill monster_anim sid={Row.Sid} att={Skill.AttID} at={where} state={state} fade={fade:0.###}s (normalized {normalized:0.###})", 10);
+        if (normalized <= 0f || info.IsName(state)) a.Play(state, layer, 0f);
+        else a.CrossFade(state, normalized, layer, 0f);
+        SkillDiag.Log($"skill-manim-{Row.Sid}-{state}", $"skill monster_anim sid={Row.Sid} att={Skill.AttID} at={where} state={state} layer={layer} fade={fade:0.###}s (normalized {normalized:0.###})", 10);
     }
 
     /// <summary>telegraph：地面预警圈（每个客户端都画）。</summary>

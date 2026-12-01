@@ -367,6 +367,188 @@
     "forbid_rule": 0,
     "check_forbid": 1018
   },
+  "sound": {
+    "_source": "skillspec.SOUND_* / WAV_*（mod 自带的声音：混音器分组表、参数范围、WAV 的格式与上限；SDK 构建期、加载器 WavDecode / SoundRoute / ModAudio 同一份）",
+    "mixer": "MasterBUS",
+    "buses": [
+      "skill",
+      "weapon",
+      "monster",
+      "voice",
+      "ui"
+    ],
+    "spaces": [
+      "2d",
+      "3d"
+    ],
+    "groups": {
+      "monster.2d": "Monster",
+      "monster.3d": "Monster",
+      "skill.2d": "Hero_skill",
+      "skill.3d": "Hero_skill_3D",
+      "ui.2d": "UI",
+      "ui.3d": "UI",
+      "voice.2d": "Hero_voc",
+      "voice.3d": "Hero_voc",
+      "weapon.2d": "Wpn_2D",
+      "weapon.3d": "Wpn_3D"
+    },
+    "param_ranges": {
+      "volume": [
+        0.0,
+        1.0
+      ],
+      "pitch": [
+        0.25,
+        3.0
+      ]
+    },
+    "max_voices": 16,
+    "wav_rel_re": "^[A-Za-z0-9_./-]+\\.wav$",
+    "wav_pcm_bits": [
+      8,
+      16,
+      24,
+      32
+    ],
+    "wav_float_bits": [
+      32
+    ],
+    "wav_channels": [
+      1,
+      2
+    ],
+    "wav_rate_min": 8000,
+    "wav_rate_max": 48000,
+    "wav_max_seconds": 30.0,
+    "wav_mod_max_mb": 32
+  },
+  "monster_model": {
+    "_source": "gfmod_sdk/monstermodel.py（怪物 model.json 的 body / client：键、值域、死亡方式、命中材质；SDK 构建期与加载器扫描同一份）",
+    "body_keys": [
+      "physx",
+      "navmesh",
+      "jump",
+      "thump",
+      "dodge",
+      "fixed_top_height"
+    ],
+    "client_keys": [
+      "die_type",
+      "delay_die",
+      "delay_destroy",
+      "model_metal",
+      "disappear_effect_pos",
+      "ragdoll"
+    ],
+    "limits": {
+      "physx_radius": [
+        0.05,
+        20.0
+      ],
+      "physx_height": [
+        0.1,
+        50.0
+      ],
+      "navmesh_radius": [
+        0.05,
+        5.0
+      ],
+      "navmesh_height": [
+        0.1,
+        50.0
+      ],
+      "jump_speed": [
+        0.1,
+        50.0
+      ],
+      "jump_height": [
+        0.0,
+        10.0
+      ],
+      "frames": [
+        0.0,
+        1000.0
+      ],
+      "thump_time": [
+        0.0,
+        10.0
+      ],
+      "thump_distance": [
+        0.0,
+        20.0
+      ],
+      "fixed_top_height": [
+        0.0,
+        20.0
+      ],
+      "die_delay": [
+        0.0,
+        10000.0
+      ]
+    },
+    "die_types": [
+      0,
+      1,
+      2
+    ],
+    "metals": [
+      "Flesh",
+      "Flesh_terracotta",
+      "shield",
+      "wall4",
+      ""
+    ],
+    "node_name_max": 64,
+    "scratch_root": "Res/Characters/Monsters/Common",
+    "roles": {
+      "body": "",
+      "gallery": "_model",
+      "dead": "_Ragdoll",
+      "slay": "_Slay_Ragdoll",
+      "unbalance": "_Unbalance_Ragdoll"
+    },
+    "role_fields": {
+      "body": "ModelFile",
+      "gallery": "GalleryModelFile",
+      "dead": "DeadModelFile",
+      "slay": "RagdollModelFile",
+      "unbalance": "UnbalanceRagdollModelFile"
+    },
+    "scratch_required_roles": [
+      "body"
+    ],
+    "dead_die_types": [
+      1,
+      2
+    ],
+    "scratch_body_required": [
+      "physx",
+      "navmesh",
+      "jump",
+      "thump",
+      "dodge",
+      "fixed_top_height"
+    ],
+    "scratch_client_required": [
+      "die_type",
+      "delay_die",
+      "delay_destroy"
+    ],
+    "scratch_client_forbidden": [
+      "ragdoll",
+      "disappear_effect_pos"
+    ]
+  },
+  "monster_kind": {
+    "_source": "gfmod_sdk/monsterkind.py = runtime/gfmod/_monsterkind.py（两份逐字相同）：怪物的档位名、破绽万分比的上限（加载器扫描 client.json 的 tier / flaw 按它核对）",
+    "tiers": [
+      "normal",
+      "elite",
+      "boss"
+    ],
+    "ratio_max": 10000
+  },
   "ranges": {
     "_source": "号段：build.*_RANGE、effects.*_RANGE、skillspec.*_SID_MIN / MAX（gfmod-workflow 的号段表由测试核对）",
     "weapon": [

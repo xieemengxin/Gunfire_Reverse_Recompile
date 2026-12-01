@@ -38,6 +38,12 @@ DEFAULT_ROOTS = [
     "Weapon1315_View", "AkEvent", "AkGameObj",
     # 英雄预制体：技能手（SkillHandController）、大厅 / 赛季页的身体（AniHeroRandomStateCtrl），见 docs/hero_from_scratch.md
     "SkillHandController", "AniHeroRandomStateCtrl",
+    # 地图场景的预制体引用（docs/map_format.md）；以前单独用 --roots 生成，放进缺省清单免得 sync_stubs.sh 把它当多余的删掉
+    "ScenePrefabComponent",
+    # 怪物预制体（docs/monster_modeling.md）：受击晃动（缺了会空引用）、破绽、动作音效、约束、布娃娃；都用原版 2101 的实例核对过
+    # （verify_layout.py --weapons "" --dirs res/characters/monsters/common/2101）
+    "HitedShakeCtrl", "HeadShakeCtrl", "FlawInfo", "TransformAnimationMusicCtrl", "M1PositionConstraint", "M1RotationConstraint",
+    "RandomPoint", "RagdollCtrl",
 ]
 
 CS_KEYWORDS = set("""abstract as base bool break byte case catch char checked class const continue decimal default delegate do

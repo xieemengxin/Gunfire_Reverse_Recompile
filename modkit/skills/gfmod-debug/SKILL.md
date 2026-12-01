@@ -1,6 +1,6 @@
 ---
 name: gfmod-debug
-description: GFMod 出问题时使用——启动回报 report.json ok=false、PATCHFAIL、[Error、资源缺失 GFDIAG res-miss、shader-missing、表行缺失、技能 / 武器 / 怪物 / 英雄不生效、日志诊断关键字 GFDIAG 按模块的总表与判据、截图诊断 shot、ID 普查 survey_ids、开发控制台的自检脚本清单与 dump_hero 等调试脚本。
+description: GFMod 出问题时使用——启动回报 report.json ok=false、PATCHFAIL、[Error、资源缺失 GFDIAG res-miss、shader-missing、表行缺失、技能 / 武器 / 怪物 / 英雄不生效、日志诊断关键字 GFDIAG 按模块的总表与判据、截图诊断 shot、ID 普查 survey_ids、mod 自带声音不响（GFDIAG sound、探针 sound_probe）、开发控制台的自检脚本清单与 dump_hero 等调试脚本。
 ---
 
 # 排查与诊断
@@ -48,6 +48,7 @@ python3 modkit/skills/gfmod-debug/scripts/grep_diag.py LogOutput.log -k skill -k
 | 技能按了没反应 | `GFDIAG skill bind / press / key refused … blocked= cooling= busy=` → `InitSkill … result=` | 键没绑上、被阻塞、冷却中、被禁止规则拦下 |
 | 位移被拉回 | 逻辑层 `GFDIAG move reject … safe=`、`move stop … reason=`、`no dash data`、`logic skill-halt … why=` | 两层速度不一致；场景盒（`safe=False`：普通移动出了看不见的场景盒；@skill 位移期间应该是 `bounds-skip`，没有就是那段写了 `bounds_check=True` 或不是位移节点）；结束时 `bounds-restore … from= to=` 是平台把人拉回盒内（skill_from_scratch.md「位移被拉回」） |
 | 作者代码报错 | `runtime.log` 的 `logic-error`（附 traceback） | 回调里的异常平台已吞掉，按 traceback 改 |
+| mod 自带的声音不响 / 不跟音量滑条 | `GFDIAG sound mod … result=`；探针 `sound_probe`（下面的标记文件） | `bus-missing` = 游戏混音器分组按名字没找到（看 `sound groups … found=`）；`clip-error` = 文件坏 / 被换过；`limit` = 同时声源满（16 个）；没有这行 = 步骤没执行（`for` 不含本机）或 mod 被旧加载器拒绝（需要 0.8.0） |
 | 界面不对 | 截图诊断（下） | — |
 
 ## 诊断关键字（按模块）
@@ -63,13 +64,15 @@ python3 modkit/skills/gfmod-debug/scripts/grep_diag.py LogOutput.log -k skill -k
 | 平台 HUD 的文字（技能栏 / 资源条 / 计时条 / 轮次提示 / 输入框） | `GFDIAG ui legacy-font picked= from=loaded\|builtin cjk= static=[…]`（旧版 Text 选中的字体；`static=` 是被排除的位图字体）、`GFDIAG ui text-oversize owner= node= reason=oversize\|static-font height= limit=`（字形超过屏幕高度 25% / 不是动态字体，已隐藏）；屏幕上出现大块模糊色块时先看这两条 | [mod_ui.md](../../docs/mod_ui.md)「实现」「诊断」 |
 | 仪表量（两层对照） | 客户端 `GFDIAG skill gauge-predict sid=… at=release 名字=值(输入=…)`；逻辑层 `GFDIAG skill logic gauge-input … height=…`、`skill logic gauge … value=…` | skill_from_scratch.md「仪表量」 |
 | 武器开火 | `GFDIAG fire …`、`GFDIAG wdamage …` | [weapon_fire.md](../../docs/weapon_fire.md)「诊断」 |
+| mod 自带的声音 | `GFDIAG sound mod sid= clip= bus= space= group= at= result=played\|clip-error reason=…\|bus-missing\|limit count= voices=`（`bus-missing` = 游戏 MasterBUS 混音器的分组按名字没找到，这次不播；`limit` = 同时声源满了；`clip-error` 的 reason 同构建期的 WAV 错误代号，另有 `missing` / `set-data`）、`sound clip-load`（第一次解码）、`sound groups … found=N [分组…]`、`sound stop-all why=`；探针 `sound probe …`（下面的标记文件） | [skill_from_scratch.md](../../docs/skill_from_scratch.md)「mod 自带的声音」 |
 | 武器界面 | `GFDIAG bag-data / bag-page …` | [weapon_ui.md](../../docs/weapon_ui.md) |
 | 英雄 | `GFDIAG hero-scratch …`、`hand …`、`hand-anim …`、`war-begin / war-end / war-hero-set` | [hero_from_scratch.md](../../docs/hero_from_scratch.md) 第 13 节 |
 | 英雄材质 shader | `GFDIAG hero-scratch shader-load / shader-missing / shader-bundle-not-loaded / shader-asset-missing / mod-shader-broken / shader-source`、`shader-props … moved=`（同义属性搬到 `_MainTex` / `_Color`）、`material-no-maintex`（底色贴图为空 → 白色）、`show-home` / `team-body` / `mat-<角色>`（展示模型的实例材质取值：底色贴图、`_Color`、`_EnableShield`、自发光、关键字）、`GFDIAG mat-diff / mat-lit / mat-sample / mat-mesh / mat-env / mat-comp / mat-exp`（与原版身体材质逐项对比、光照属性完整取值、网格 UV 与贴图采样、法线 / 绕序 / 着色法线通道 tangent_cos color_cos、光照环境、
 组件树与 MaterialPropertyBlock 对比、对照实验；加载器配置 `[Diag] ModShadingNormals` / `ShowHomeSwapVanillaMaterial` / `ShowHomeVanillaKeywords`，replace_model.md 常见问题 1b / 1c）、`mat-note`（裁剪退成半透明、覆盖的属性不存在等）、`matctrl-mod / matctrl-names`（MaterialCtrl 白名单） | hero_from_scratch.md 第 7 节「材质与 shader」、[character_shader_interface.md](../../docs/character_shader_interface.md) |
 | 觉醒 | `GFDIAG awaken …`、`awaken-panel …` | 同上第 10 节 |
 | 被动 / 状态 | `GFDIAG passive …`、`GFDIAG state …`、`GFDIAG fx overshield …` | [passive_and_state.md](../../docs/passive_and_state.md) §9 |
-| 怪物 | `GFDIAG mai …`、`GFDIAG mskill …`、`GFDIAG monster row …` | [monster_from_scratch.md](../../docs/monster_from_scratch.md)「诊断」 |
+| 怪物 | `GFDIAG mai …`、`GFDIAG mskill …`、`GFDIAG monster row … data_sid= tier= kill_line_up= immune_kill=`、`GFDIAG monster flaw-row sid=…`（声明了破绽）；逻辑层种类表用 `check_monster.py` 看 | [monster_from_scratch.md](../../docs/monster_from_scratch.md)「诊断」 |
+| 怪物模型 | `GFDIAG monster model-row sid= model= motion=<号>\|none(scratch) …`（body / client 写到自己的 modeldata 行）；从零的模型 `GFDIAG monster-scratch model-row / res-roles / res-hit-<角色> / res-<入口>-<角色> -> mod prefab\|MISSING / res-missing-<角色> / bundle-failed / res-error`、`GFDIAG mat owner=monster:<模型号> role=<角色>` | [monster_modeling.md](../../docs/monster_modeling.md) 第 9 节 |
 | 资源 | `GFDIAG res-miss / res-error / res-preload / res-pool`、`integrity-warning suppressed` | [workshop_ui.md](../../docs/workshop_ui.md)「"检测到资源缺失！"提示的来源」 |
 | 自定义幕（结算显示） | `GFDIAG act-settle label / schedule / label=missing`（替换了什么、来源） | [act_tables.md](../../docs/act_tables.md)「结算界面显示 mod 幕名」 |
 | mod 自定义界面 | `GFDIAG ui …`（客户端 `defs / open / close why= / send / layout-mismatch / render-error / sprite-unknown / sprite-null / buffered / force-close / logic-silent`；逻辑层 `register / open / event / event-stale / logic-error on_error=`） | [mod_ui.md](../../docs/mod_ui.md)「诊断」 |
@@ -85,6 +88,7 @@ python3 modkit/skills/gfmod-debug/scripts/grep_diag.py LogOutput.log -k skill -k
 - `survey_ids`：导出客户端全部表的 ID 占用（`client_ids.json`）。
 - `dev_console`：开启开发控制台（重启游戏后生效）。
 - `csharp_reload`：每行一个 mod id（`*` = 全部）：停用并重新加载这些 mod 的 C# 插件，结果写 `csharp_reload.result`（`gfmod csharp-reload` 用它；注入过 il2cpp 类型的会被拒绝）。
+- `sound_probe`：mod 自带声音的探针（启动游戏前建好才启用；游戏就绪（进大厅）时先跑一遍，之后每改写一次这个文件再跑一遍，第一行可写 bus：`skill` / `weapon` / `monster` / `voice` / `ui`，缺省 `skill`）。列出监听器（`sound probe listener …`）、游戏 MasterBUS 混音器的分组（`group name=… found=yes|no`）与音量参数（`mixer-param SFXVolume=…dB`）、Master Audio 总线与分组的对应（`master-audio bus= mixer-group=`），再播三声 440 Hz 测试音：2D、镜头前方 2 米、前方 20 米（`tone=… result=played` 与 0.2 秒后的 `isPlaying=`）。结果另写 `sound_probe.result`。判据：分组全是 `found=yes`、三声都听得到；拖"音效"滑条后再改写文件，`SFXVolume` 与响度跟着变，滑到 0 无声。
 
 ## 开发控制台脚本
 

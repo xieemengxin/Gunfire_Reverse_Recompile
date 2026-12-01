@@ -421,6 +421,9 @@ def test_example_ricochet_boots_and_matches_sdk(game, finder_mod, tmp_path):
     for d in decls:
         for n, c in zip(d['nodes'], importlib.import_module('gfmod._skill').node_classes(module(game, d['sid']))):
             assert c._gf_fixed == n['params'] and c._gf_kind == n['kind']      # 两层参数（含 W 绑定）同一份
+        assert importlib.import_module('gfmod._skill').find_decl(d['sid'])['spec']['show'] == d['show']     # 表现时间线两层同一份（含 mod 声音的 bus / space 缺省）
+    orb = [st for st in decls[2]['show']['start'] if st['do'] == 'sound'][0]
+    assert (orb['wav'], orb['bus'], orb['space'], orb['pitch']) == ('sounds/orb_zap.wav', 'weapon', '3d', [0.95, 1.05])
     # 回弹炮一发：弹体 -> 引信 / 命中后爆炸，伤害走 WeaponDamage（爆炸那一下按爆炸结算）
     oMod = module(game, 9861)
     sk = ChainSkill(net={0: {'SpeedVector': (0.0, 0.0, 32.0)}})

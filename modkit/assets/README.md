@@ -1,6 +1,6 @@
-# gfassets：资源索引、模型导出与构建
+# gfassets：离线资源索引与武器资源导出
 
-索引 / 导出只读取游戏 AssetBundle；模型构建在配置的 Unity 工具目录写工程与产物，不写游戏自带文件。依赖：Python 3.9+、UnityPy（自带 lz4、Pillow）；源模型构建另需 Blender 4.2+，读取 Unity `.meta` 人形映射需 PyYAML。
+只读取游戏的 AssetBundle 文件，不修改游戏、不写网络盘。依赖：Python 3.9+、UnityPy（开发时用 1.25.4，自带 lz4、Pillow）。
 
 ## 用法
 
@@ -11,7 +11,6 @@ python3 modkit/assets/gfassets.py export monster <模型号> [-o 模型目录]
 modkit/sdk/gfmod export weapon <外形号> -o <模型目录>      # 作者用的入口，同一个导出
 modkit/sdk/gfmod export monster <模型号> -o <模型目录>
 python3 -m pytest modkit/assets/tests
-modkit/sdk/gfmod build-model <英雄源模型目录> -o <空输出目录> --career <Career> [--prepare-only]
 PYTHONPATH=modkit/assets python3 -m gfassets.pbr convert|inspect <构建描述.json> [--shader character|tempcharacter] [--normal-green opengl|directx]
 PYTHONPATH=modkit/assets python3 -m gfassets.matpreview <资源包> <预制体名> -o <图.png> [--entry '<包条目 JSON>'] [--vanilla <原版预制体路径>|none]
 ```
@@ -20,9 +19,6 @@ PYTHONPATH=modkit/assets python3 -m gfassets.matpreview <资源包> <预制体�
   转成游戏角色 shader 的槽（打包贴图 `_OcclusionMap`：R 金属、G 遮蔽、B 自发光遮罩、A 光滑），就地改写构建描述（技能手 `_build.json`、身体规格 `body.json`）。
   来源命名在 `sdk/gfmod_sdk/data/material_rules.json` 的 `pbr_sources`，通道在 `packed_map`。来源表与转换规则：`skills/gfmod-hero/reference/replace_model.md`「2.1 材质」。
 - `gfassets/matpreview.py`：按游戏前向 pass 的公式在近似的大厅 / 局内光照下软件渲染资源包里的预制体，和原版 101 并排；`gfmod build --preview-materials` 调它。近似程度写在模块说明里。
-- `gfassets/skelmap.py`：语义映射 / 校准 / 骨架 SVG，规格只读 `sdk/gfmod_sdk/data/skeleton_spec.json`。`heromodel.py` / `rebind.py` 负责源构建与改绑，复用 Unity 手 / 身体构建器和 PBR 转换；已能输出模板格式，TPP `bodyretarget.py` 另保留作者骨架、构建期转动作 / 生成挂点，FPP retarget 已实现并完整离线验收（未实机），见 [custom_skeleton.md](../docs/custom_skeleton.md)。
-
-- `gfassets/posepreview.py`：从实际身体包 CPU FK / 蒙皮，输出六姿态联系表；`--weapon 1202` 按实际 Prop1 挂载原版 TPP 武器。用法：`PYTHONPATH=modkit/assets python3 -m gfassets.posepreview <包> <前缀> -o <图.png> --title "来源 / 离线"`。不是实机渲染。
 
 代码结构：`gfassets/export_core.py` 是通用的导出器（`Exporter` 基类：预制体层级、网格 glb、贴图、材质、动画、`model.json`）；`export_weapon.py` / `export_monster.py` 是它的子类，
 只给出各自的资源目录、哪些预制体要导、有没有图标、要不要识别定位点。`gfassets/glb.py` 是只依赖标准库的 glb 读写与坐标系转换（SDK 的 `gfmod_sdk/mesh.py` 复用它）；`gfassets/meshdata.py` 负责从 UnityPy 的 Mesh 取数据与网格键分配。`tests/test_mesh_roundtrip.py` 是依赖真实游戏文件的回环测试（导出 1002 -> glb -> gfmesh -> 与 UnityPy 原始数据比较；本机有 Blender 时再做一次无界面导入导出冒烟）。
@@ -32,7 +28,7 @@ PYTHONPATH=modkit/assets python3 -m gfassets.matpreview <资源包> <预制体�
 - `export monster <模型号>`：模型号是 `modeldata` 里 `ModelFile` 所在目录的编号（如 2101 -> `Res/Characters/Monsters/Common/2101/2101`）。在索引里找 `res/characters/monsters/<类别>/<编号>/<编号>`
   （类别 common / elite / boss 等；多个类别都有会报错），导出目录里名字等于编号或以 `<编号>_` 开头的全部预制体（2101：`2101` 本体、`2101_model` 图鉴、`2101_Ragdoll`、`2101_Slay_Ragdoll`、`2101_Unbalance_Ragdoll`；
   同目录里别的模型号的预制体如 `2117` 不导）。产出与武器同结构的模型目录，区别：没有 `icon.png`（`model.json` 的 `icon` 为 null）、不识别定位点（没有 `locators`）。
-  作者在 `@monster(..., model="<目录>")` 里声明；`model.json` 的 `motion` 是原版模型号（打包时要求 2001–7999），声明了 `model` 的怪物自己的模型号是 `sid + 10000`。
+  作者在 `@monster(..., model="<目录>")` 里声明；`model.json` 的 `motion` 是原版模型号（打包时要求 2001–7999；不写就是从零的模型，见下「model.json 的 bundle」），声明了 `model` 的怪物自己的模型号是 `sid + 10000`。
   网格的键规则同武器：2101 的蒙皮身体 `monster_body_2002_11` 同时被主 / 图鉴 / 两种 ragdoll 预制体用到（一个键），`_Ragdoll` 里的碎块是各自的静态网格（`名字@2101_Ragdoll`）。
 - `export weapon`：先要有索引。`-o` 就是模型目录本身（默认 `modkit/dev/build/assets/export/weapon_<外形号>`）；`gfmod export weapon` 要求目标目录不存在或为空，导入 gfassets 失败（缺 UnityPy）时给出中文提示。需要的包会被整包拷到 `modkit/dev/build/assets/cache/`（已存在且大小一致则复用）再处理。1002 约 28 MB，首次拷贝约 40 秒，之后 1~2 秒。
 
@@ -107,7 +103,7 @@ container 路径有三种写法并存：`res/characters/weapons/1002/1002`（Res
 }
 ```
 
-- `prefabs`：{模板预制体名: 资源包里的预制体名}，整个替换模板的预制体；`animations`：{模板里实际播放的片段名: 资源包里的片段名}。两者至少一个。
+- `prefabs`：{模板预制体名: 资源包里的预制体名}，整个替换模板的预制体（从零的怪物模型是 {角色: 资源包里的预制体名}，见下）；`animations`：{模板里实际播放的片段名: 资源包里的片段名}。两者至少一个。
 - 材质（只作用于 `prefabs` 里的预制体，加载器 `ModMaterials`，规则与英雄同一份，见 `modkit/docs/hero_from_scratch.md` 第 7 节「材质声明」）：
   - `shader` / `materials`：目标游戏 shader（包的 / 按材质名），名字必须在游戏 shader 表里（`sdk/gfmod_sdk/data/game_shaders.json`）。不写时 shader 可用的材质保留，
     坏掉的（工程里的替身没进包、引用断开）换成**模板预制体的主 shader**（武器 1002 是 `M1/TempCharacter`、怪物 2101 是 `M1/Character`）。
@@ -117,6 +113,15 @@ container 路径有三种写法并存：`res/characters/weapons/1002/1002`（Res
   - `material_props`、`effect_textures`、`normalize`：同英雄（`normalize.lighting` 对武器 / 怪物缺省 `keep`，写 `vanilla` 才取英雄那一档）。属性名按目标 shader 的属性表核对；没写 `shader` 时按两种模板 shader（`M1/Character`、`M1/TempCharacter`）的并集。
   - 角色 shader 只采样打包贴图 `_OcclusionMap`（R 金属、G 遮蔽、B 自发光遮罩、A 光滑）：打包前用 `gfassets.pbr convert` 转；渲染器关光照探针（同原版）；
     光照法线取切线（M1/Character）/ 顶点色（TempCharacter），网格的这个通道不像法线时加载器写平滑法线（网格要可读）。
+- **从零的怪物模型**（`model.json` 不写 `motion`，加载器 0.9.0）：`bundle.prefabs` 的键是**角色名** `body`（本体，必填）/ `gallery` / `dead`（死亡方式 1 / 2 必填）/ `slay` / `unbalance`，
+  不借任何原版模板：加载器按 mod 自己模型号的路径直接交出这些预制体，modeldata 行与逻辑层体型由 `body`（六项必填）/ `client`（`die_type / delay_die / delay_destroy` 必填）生成；
+  `materials` / `textures` / `meshes` / `mesh_origins` / `nodes` / `locators` / `bundle.animations`、`client.ragdoll / disappear_effect_pos` 不适用（构建失败）；材质声明的键也是角色名。
+  产物里写成 `bundle.roles`。规格在 `sdk/gfmod_sdk/monstermodel.py`，写法与必填项见 `modkit/docs/monster_modeling.md` 第 1 节。
+- **怪物的本体预制体**（写了 `motion` 的键 = `motion` 号；从零的是 `body` 角色）：`gfmod build` 读包核对怪物约定（`gfassets/monstercheck.py`：根上 `Animator` / `AnimCtrl` / `HitedShakeCtrl`、`MonsterHp`、层 11 的命中碰撞体、tag 在游戏 TagManager 内，缺了构建失败；
+  `MaterialCtrl`、`CenterPoint`、`aimat`、`move`、Animator 参数名等只提示），并读出 controller 的 Trigger 参数与各状态的层给 `monster_anim` 核对。约定见 `modkit/docs/monster_modeling.md`。
+  tag / 层的名字表取 `modkit/unity/GFModAssets/ProjectSettings/TagManager.asset`（游戏的 tag / 层表）。读预制体复用 `herocheck_body.read_prefab`。
+- 怪物的 `model.json` 另有可选的 `body`（自己模型号的体型：`physx / navmesh / jump / thump / dodge / fixed_top_height`，逻辑层与客户端同一份）与 `client`（自己 modeldata 行：
+  `die_type / delay_die / delay_destroy / model_metal / disappear_effect_pos / ragdoll`），没写的照抄 `motion`（从零的模型没有可照抄的，必填项见上）；键与值域见 `sdk/gfmod_sdk/monstermodel.py`，用法见 `monster_modeling.md` 第 7 节。
 - 加载：`Load` 交出处理好的副本；`CreateGameObject` / `CreateObjectAsync` 直接实例化副本，`CreateObjectAsyncRight` 把副本放进 `gameObjectPool[原路径]`，
   `LoadAsync` 同步交出副本（这些入口原先按改写后的路径实例化原版模板，资源包预制体会静默变回原版）。缺 shader 的副本标成待修，下次取用时重试。
 - 日志：`GFDIAG mat owner=weapon:<外形号> role=<模板预制体名> shaders=[…] fixed= kept= missing= moved= keywords= render= effects= shield_off= props= outline= cloned= no_maintex=
@@ -191,5 +196,3 @@ container 路径有三种写法并存：`res/characters/weapons/1002/1002`（Res
 - 外观（Prefab Variant / 嵌套预制体）未做特殊处理；预制体层级只沿 Transform 树展开。
 - 不要用 UnityPy 的 `env.container`：它对外部引用会在当前工作目录里满盘搜索（在仓库根目录下一次要 40 秒），本工具自己读 AssetBundle 对象的 `m_Container`。
 - 未处理 LZMA 压缩的包、块目录在文件末尾的包（零售版没有）；会回退到整包读取。
-
-第一人称保留骨架的实际包 / 武器动作预览：`PYTHONPATH=modkit/assets python3 -m gfassets.handrig_preview <运行时模型目录> --career <Career> --weapons 1202,1002 -o <目录>`。相机软件光栅器已从示例提升为 `gfassets.fpp_raster`，示例和平台共用；状态图与 clip 读法在 `animsource / animgraph`，TPP 模板复用。用法、报告范围与实机门槛见 `docs/custom_skeleton.md` §8。

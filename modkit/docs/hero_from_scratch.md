@@ -16,13 +16,14 @@ mod 英雄只有这一种：克隆形态（`@hero(base=…)`，以原版英雄�
 ```python
 @hero(sid=540, name={"SimpleCN": "拳师", "English": "Pugilist"}, desc={...},
       model="assets/pugilist",                       # 必填：英雄模型目录（kind: hero 的 model.json，见第 7 节）
-      slots={"Career": 9090, "Throw": 9084},         # 必填：选人 / 技能面板展示的两个技能位（@skill）
+      slots={"Career": 9081, "Throw": 9084},         # 必填：选人 / 技能面板展示的两个技能位（@skill）
       attrs={"HPMax": 7000, "MoveSpeed": 500},       # 可选：覆盖属性模板（205 同款的键集合与缺省值）
       defend="shield",                               # shield / armor / none
       start_weapon=1202,                             # 缺省熔炉 1202
       career=None, shape=None,                       # 缺省 career = sid、shape = sid + 10000
       career_skills=[],                              # 可选：算作"职业技能"的 @skill（遗物 / 天赋"全部职业技能"加成与"使用职业技能时"触发）
-      modes=["fist"], keys={"E": 9090, "Q": None}, extra_skills=[...])
+      modes=["fist"], default_mode="fist",           # 可选：形态；default_mode = 缺省（常驻）形态，必须在 modes 里（加载器 0.6.0 起）
+      keys={"Q": None}, extra_skills=[...])
 class Pugilist:
     pass
 ```
@@ -31,6 +32,7 @@ class Pugilist:
   模型号 8000–49999（原版 modeldata 最大 7065，怪物 mod 模型号 50010 起，网络 2 字节），不能被游戏或别的英雄占用。
 - 类体里不能写 `m_SID / m_Shape / m_Career / m_BaseAttr`（用 `career= / shape= / attrs=`）。
 - `slots` 的两个技能只用于展示与逻辑层 `m_HeroPerform['Career']`；按键由 `keys / modes / extra_skills` 决定。
+- `default_mode`：进场 / 复活后自动进入的形态（逻辑层挂点、客户端时点、未实机验证的部分见 `skill_from_scratch.md`「缺省形态」）。
 - 常量三处同值（测试断言）：SDK `gfmod_sdk.build`（`HERO_SHAPE_*`、`SCRATCH_BASE_ATTR` …）、运行时 `gfmod._hero`（`SHAPE_OFFSET`、`SCRATCH_*`）、加载器 `ModScanner`（`HeroShape*`）。
 
 ## 3. 逻辑层（运行时 `gfmod/_hero.py`）
@@ -287,8 +289,6 @@ shading_normals=[<网格>:tangent(none->smooth),…]`（每个副本一行），
 
 ## 8. 第一人称技能手
 
-下面是运行时模板格式的契约。任意源骨架已可通过 `gfmod build-model` 自动改绑成此格式（阶段 1，只离线通过）；TPP retarget 已可保留作者骨架（阶段 2，未实机），FPP retarget 已实现（阶段 3，加载器 0.5.0，未实机），状态与入口见 [custom_skeleton.md](custom_skeleton.md)。
-
 - `HeroHandSkinCtrl.Init`（0x1817c76e0）：节点名 SID 201 → `hero_fpp_102_A_L/R`，205 或 0 → `hero_fpp_101_A_L/R`，其它 → `hero_fpp_<herodata.Career>_A_L/R`，在 HandModelFile 实例的**直接子节点**里 `Find`。
 - 换武器时 `ChangeWeaponHand / ChangeHandSkin`（0x1817c6b00 / 0x1817c6710）把这两个 SMR 的网格与材质复制到武器自己的 `Home/hero_fpp_101_A_L/R` 上，骨骼**按名字**在武器 `Home/Bip001` 子树里找（找不到的骨被跳过，骨数组变短、与 bindposes 错位）；不改 rootBone / bounds。
   所以 `hero_fpp_<C>_A_L/R` 只放普通手套与细臂（会上到所有武器），骨名必须是武器骨架里有的；大拳套另起一个 SMR，只在技能手里，用 clip 的渲染器开关控制（形态内拳套开、普通右手关）。
@@ -313,12 +313,12 @@ shading_normals=[<网格>:tangent(none->smooth),…]`（每个副本一行），
 
 - 队友：`TeamModelFile` 整个就是队友的 gameTrans；本地：`Common/HeroNew` 下再实例化它作为子节点 `TPSModel`（`SetActive(false)`、关 Collider），技能切第三人称时显示。
 - 代码按名字找的节点：`OC3rdPlayer.InitTransCom` 递归找 `Bip001 Prop1`（右手武器）、`Bip001 Prop2`、`Bip001 Head`、`Bip001`，`Find("HookRopeRoot")`，SMR 名以 `_Alpha` 结尾的进透明列表；
-  `OC3rdMove.InitTransCom` 要 `CapsuleCollider`（读 height / radius）、`AnimCtrl`、`LookRoot`；`NewPlayerManager` 找 `TeamIcon`；`CenterPoint` 没有就用根。模板格式骨架用 Biped 命名；TPP retarget 的作者骨可任意命名，只需构建期生成这些挂点。
+  `OC3rdMove.InitTransCom` 要 `CapsuleCollider`（读 height / radius）、`AnimCtrl`、`LookRoot`；`NewPlayerManager` 找 `TeamIcon`；`CenterPoint` 没有就用根。骨架用 Biped 命名。
 - 根：层 13、tag “Third person”（tag 序号 20022，打包时复制游戏的 TagManager）；`Animator` + `AnimCtrl`（Awake 里 `logWarnings = false`，缺参数不报警）+ `MaterialCtrl`；`AimIK` 可省（Start 里有才配置）。
 - `ShowModelOnWarEnd` 取 `GalleryModelFile` 实例的 `GetChild(0)` 的 Animator 设 Trigger `Win` / `Lose`：`_Show` 必须是“根 → 子节点（Animator）”两层，没有子节点空引用。
 - `CreateTeamHero3DModel` 要 `ModelFile`（`_Body`）根上有 `CapsuleCollider`；赛季主页取 `AniHeroRandomStateCtrl`（可省）。原版 `_Body` 的 controller 写死了 `action == 205`，要用自己的。
 - 选人界面的槽位与镜头见第 12 节。
-- 第三人称主武器握持 `ThirdPlayerWeaponMananger.SetThirdWeaponTran`（0x180f71c20）按 `HeroWeaponConfig[武器 SID]` 列表匹配 `heroID == 英雄 SID`；mod 英雄不命中，保留武器预制体的局部变换并挂到 Prop1。字符串键只用于双持 `DoubleWeaponConfig["{武器}_{英雄}_{left|right}"]`（0x180f71650）。因此自定义骨架的 Prop1 / Prop2 轴向必须按模板校准，不能简单照作者手骨轴；依据见 `research/custom_skeleton.md` §5.2。
+- 第三人称主武器握持 `ThirdPlayerWeaponMananger.SetThirdWeaponTran`（0x180f71c20）按 `HeroWeaponConfig[武器 SID]` 列表匹配 `heroID == 英雄 SID`；mod 英雄不命中，保留武器预制体的局部变换并挂到 Prop1。字符串键只用于双持 `DoubleWeaponConfig["{武器}_{英雄}_{left|right}"]`（0x180f71650）。所以 `Bip001 Prop1 / Prop2` 的位置和轴向必须照模板，依据见 `research/custom_skeleton.md` §5.2。
 - 示例的做法（`examples/example_brawler/tools/README_body.md`）：模板英雄 110 的 Biped 骨架与 controller 参数（31 个，`WeaponType` 缺省 1201、`IsAlive` 缺省 true）照抄；
   `GunPose` 层按 `WeaponType` 切手枪 / 步枪 / 近战三组 `MoveDirX/MoveDirY` 混合树，`All Override_Die` 层做倒地 / 濒死 / 爬 / 起身 / 救人；clip 从 110 转换（保留旋转，`Bip001` 位置按骨盆高度比放大）。
   已知：身体在根节点后方偏得比原版多（`Bip001` 水平位置也一起放大了），与胶囊 / 名字标记错开；没有开火后坐、换弹、跳跃与近战 / 弓 / 矛的攻击层；没有 `AimIK`、没有 `_Alpha` 第二渲染器。

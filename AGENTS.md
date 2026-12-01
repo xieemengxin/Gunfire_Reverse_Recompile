@@ -10,6 +10,8 @@
 - 只提交自己改的文件：`git add <文件>` 后 `git commit -- <文件>`。工作区里别人的未提交改动不要带进提交，也不要还原。
 - **不顶替原版 ID**：mod 内容只走从零路径（自己的号段、自己的表行）；借用只限模板、模型、动画、特效 / 表现资源。不得让 mod 内容在任何一层冒用原版的 ID（换成原版号、临时换 SID、别名、存档 / 战绩写成原版号、以原版号进表或进池）。
 - 测试机（Windows，ssh 主机 `CFT-Win`）：只能往游戏目录的 `BepInEx/` 下新增或修改文件，不改动、不覆盖、不删除游戏自带文件；游戏只用 `modkit/dev/win.sh launch/kill` 启停；工具只在 `G:\gfmod_build`、`G:\gfmod_unity` 下运行；不动其它程序和系统设置。
+- **英雄模型只收游戏骨架**：mod 作者按游戏骨架分别做第三人称全身（Biped 61 节点）和第一人称双臂（68 根骨）两套模型，骨名、父子关系、静止姿态严格照模板，核对不过就构建失败；动作可以自制。
+  平台不接任意骨架的模型，不做自动改绑、骨骼映射或运行时重定向，也不要再加。规范见 skill [`gfmod-modeling`](modkit/skills/gfmod-modeling/SKILL.md)，给建模方的要求文档是 [`modkit/docs/modeling_requirements.md`](modkit/docs/modeling_requirements.md)。
 - 用户提供的模型、贴图等素材不入库：产物放 `modkit/dev/build/`（被 git 忽略），或在 `model.json` 里做成 `"optional": true` 的资源包。内容里不出现其它作品的角色名或素材名。
 
 ## 平台开发与调研准则（改 `modkit/` 的平台代码、做调研时必读）
@@ -52,6 +54,7 @@
 | [`gfmod-weapon`](modkit/skills/gfmod-weapon/SKILL.md) | 武器：`@weapon(template=)`、武器开火技能、`W()`、伤害、武器模型、`@patch_weapon` |
 | [`gfmod-skill`](modkit/skills/gfmod-skill/SKILL.md) | 主动技能 `@skill`（节点原语、表现步骤、aim / hold / charges / blocking、category、伤害）、形态 `@mode`、资源 `@resource` |
 | [`gfmod-hero`](modkit/skills/gfmod-hero/SKILL.md) | 从零的英雄、觉醒 `@awaken`、等级被动 `@grade`、英雄模型目录、**替换英雄模型**、英雄动作 |
+| [`gfmod-modeling`](modkit/skills/gfmod-modeling/SKILL.md) | 英雄与怪物模型的建模规范：通用规范（单位 / 缩放 / 权重 / shader 限制 / 贴图）、第三人称 61 节点骨骼约定、第一人称 68 骨手臂约定、自制动作、交付自查；怪物的自有骨架预制体约定（组件 / 节点 / 层与 tag / Animator 参数 / 体型与死亡方式）；向建模方提要求或验收模型时用 |
 | [`gfmod-effects`](modkit/skills/gfmod-effects/SKILL.md) | 被动 `@passive`、状态 `@state`、`gfmod.fx` 效果函数与数值单位 |
 | [`gfmod-monster`](modkit/skills/gfmod-monster/SKILL.md) | 全新种类的怪物、怪物技能、声明式 AI、放进关卡、刷怪脚本 |
 | [`gfmod-level`](modkit/skills/gfmod-level/SKILL.md) | 关卡 `level()`、自带地图 `game_map()` 与地图工具、自定义幕 `act()` |

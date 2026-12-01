@@ -24,11 +24,11 @@ ATTACK_REMOVED = ("@attack（以原版技能为底、换号克隆的派生技能
                   "武器开火技能 kind=\"shoot\" / \"charge\" / \"continuous\"、怪物技能 host=\"monster\"，"
                   "见 modkit/docs/skill_from_scratch.md 与 modkit/docs/weapon_fire.md")
 _PATCH_PARAMS = ("sid", "name", "desc", "skills", "effects")
-_MONSTER_PARAMS = ("sid", "base", "name", "model", "skeleton", "attrs", "elite", "scale", "exp", "passives")   # 与运行时 gfmod.monster 的参数次序相同
+_MONSTER_PARAMS = ("sid", "base", "name", "model", "skeleton", "attrs", "elite", "scale", "exp", "passives", "tier", "flaw")   # 与运行时 gfmod.monster 的参数次序相同
 _AI_USE_PARAMS = ("sid", "weight", "dist", "repeat", "when")              # gfmod.ai.use
 _AI_PHASE_PARAMS = ("hp_below", "add", "cooldown_scale", "on_enter")     # gfmod.ai.phase
 _HERO_PARAMS = ("sid", "base", "name", "desc", "start_weapon", "extra_skills", "modes", "keys",
-                "career", "shape", "model", "slots", "attrs", "defend", "career_skills", "trees", "passives")   # 与运行时 gfmod.hero 的参数次序相同（base 只用来报错）
+                "career", "shape", "model", "slots", "attrs", "defend", "career_skills", "trees", "passives", "default_mode")   # 与运行时 gfmod.hero 的参数次序相同（base 只用来报错）
 HERO_BASE_REMOVED = ("hero 的 base=（以原版英雄为底的克隆写法）已删除：新英雄从零写——不写 base，"
                      '自己的 slots={"Career": @skill, "Throw": @skill}、model=（英雄模型目录）与 attrs=，见 modkit/docs/hero_from_scratch.md')
 _AWAKEN_PARAMS = ("sid", "hero", "name", "desc", "icon", "max_level", "weight", "tree", "desc_max")   # 与运行时 gfmod.awaken 的参数次序相同
@@ -87,6 +87,8 @@ def _const(node):
         return -v if isinstance(node.op, ast.USub) else v
     if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Sub, ast.Mult, ast.Div)):
         a, b = _const(node.left), _const(node.right)
+        if isinstance(node.op, ast.Add) and isinstance(a, list) and isinstance(b, list):
+            return a + b  # 作者可把声音步骤表接到动作时间线；与逻辑层的普通 Python 列表相加一致
         if any(isinstance(x, bool) or not isinstance(x, (int, float)) for x in (a, b)):
             raise _NotConst()
         if isinstance(node.op, ast.Add):
@@ -314,6 +316,7 @@ def _hero(call, cls, path, lineno):
         "start_weapon": weapon,
         "extra_skills": extra_out,
         "modes": _hero_modes(args.get("modes"), path, lineno),
+        "default_mode": _hero_default_mode(args.get("default_mode"), _hero_modes(args.get("modes"), path, lineno), path, lineno),
         "keys": _hero_keys(args.get("keys"), path, lineno),
         **({"passives": effects.hero_passives(args.get("passives"), path, lineno)} if args.get("passives") is not None else {}),
         "class_name": cls.name,
@@ -372,6 +375,15 @@ def _hero_modes(value, path, lineno):
     if not isinstance(value, (list, tuple)) or not all(isinstance(v, str) for v in value):
         raise DeclarationError(path, lineno, "hero 的 modes 必须是 @mode id（字符串）的列表")
     return list(value)
+
+
+def _hero_default_mode(value, modes, path, lineno):
+    """缺省形态（常驻形态）：必须是这个英雄 modes 里的一个。"""
+    if value is None:
+        return None
+    if not isinstance(value, str) or value not in modes:
+        raise DeclarationError(path, lineno, "hero 的 default_mode %r 必须是它 modes 里的一个形态 id（modes=%r）" % (value, modes))
+    return value
 
 
 def _hero_keys(value, path, lineno):
@@ -595,14 +607,16 @@ def _crosshair_ring(value, where, keys, path, lineno):
 
 
 def _mode(call, cls, path, lineno):
-    args = _parse_args("mode", _MODE_PARAMS, ("id", "enter"), call, path, lineno)
+    args = _parse_args("mode", _MODE_PARAMS, ("id",), call, path, lineno)
     mid = args["id"]
     if not isinstance(mid, str) or not re.match(r"^[a-z][a-z0-9_]{0,23}$", mid):
         raise DeclarationError(path, lineno, "mode 的 id 必须是小写字母开头的小写字母 / 数字 / 下划线（1–24 个字符）")
-    enter = args["enter"]
-    if not _is_int(enter):
-        raise DeclarationError(path, lineno, "mode 的 enter 必须是 @skill 的 SID（进入 / 退出的切换技能）")
+    enter = args.get("enter")           # 不写 = 没有切换技能，只能作英雄的缺省形态（build._check_modes 查）
+    if enter is not None and not _is_int(enter):
+        raise DeclarationError(path, lineno, "mode 的 enter 必须是 @skill 的 SID（进入 / 退出的切换技能）；不写 enter 的形态只能作英雄的 default_mode")
     exit_key = args.get("exit_key")
+    if enter is None and exit_key is not None:
+        raise DeclarationError(path, lineno, "mode %s 没有 enter（切换技能），不能写 exit_key（退出键放的就是 enter 技能）" % mid)
     if exit_key is not None and not S.key_ok(exit_key, True):
         raise DeclarationError(path, lineno, "mode 的 exit_key %r 不可用" % (exit_key,))
     keys = args.get("keys") or {}
@@ -702,7 +716,7 @@ def _w_call(node, path, lineno, what):
     return out
 
 
-def _skill_node(item, index, sid, path, host="hero"):
+def _skill_node(item, index, sid, path, host="hero", skill_kind="active"):
     kind = _node_kind(item, path)
     where = "skill %d 的节点 %s" % (sid, item.name)
     spec = _spec_call(path, item.lineno, S.node_param_names, kind, host, where)
@@ -725,7 +739,7 @@ def _skill_node(item, index, sid, path, host="hero"):
         elif isinstance(stmt, ast.ClassDef):
             raise DeclarationError(path, stmt.lineno, "%s 里不能再嵌套类" % where)
     fixed, charge = _spec_call(path, item.lineno, S.check_node, where, kind, params, charge, host)
-    show = _spec_call(path, item.lineno, S.check_show, where, show, S.SHOW_EVENTS_NODE, host, kind)
+    show = _spec_call(path, item.lineno, S.check_show, where, show, S.SHOW_EVENTS_NODE, host, kind, skill_kind)
     out = {"index": index, "name": item.name, "kind": kind, "params": fixed, "charge": charge, "show": show,
            "callbacks": sorted(callbacks), "lineno": item.lineno}
     if kind == "Custom":
@@ -787,7 +801,7 @@ def _skill(call, cls, path, lineno):
     for item in cls.body:
         name = _assign_name(item)
         if isinstance(item, ast.ClassDef):
-            nodes.append(_skill_node(item, len(nodes), sid, path, host))
+            nodes.append(_skill_node(item, len(nodes), sid, path, host, kind))
         elif name == "show":
             show = _literal(item.value, path, item.lineno, "show")
         elif name == "per_trajectory":
@@ -834,7 +848,7 @@ def _skill(call, cls, path, lineno):
         for n in nodes:
             if n["charge"]:
                 raise DeclarationError(path, n["lineno"], "skill %d 的节点 %s 写了 charge，但 @skill 没有 hold=True" % (sid, n["name"]))
-    show = _spec_call(path, lineno, S.check_show, "skill %d" % sid, show, S.SHOW_EVENTS_SKILL, host)
+    show = _spec_call(path, lineno, S.check_show, "skill %d" % sid, show, S.SHOW_EVENTS_SKILL, host, None, kind)
     _spec_call(path, lineno, S.check_hold_show, "skill %d" % sid, show, bool(hold) or aim is not None, host)
     if host == "monster":
         _spec_call(path, lineno, S.check_monster_nodes, "skill %d" % sid, [(n["name"], n["kind"], n["params"]) for n in nodes],
@@ -1066,7 +1080,7 @@ def _monster(call, cls, path, lineno):
     if args.get("base") is None and args.get("skeleton") is None:
         raise DeclarationError(path, lineno, "monster 缺少参数 base（原版怪物的变体）或 skeleton（借原版怪物模型的全新种类）")
     if args.get("base") is not None and args.get("skeleton") is not None:
-        raise DeclarationError(path, lineno, "monster 的 base 和 skeleton 只能写一个（base = 原版怪物的变体，skeleton = 只借模型 / 动画 / 种类号的全新怪物）")
+        raise DeclarationError(path, lineno, "monster 的 base 和 skeleton 只能写一个（base = 原版怪物的变体，skeleton = 只借模型 / 动画的全新怪物；两种的种类号都是 sid 自己）")
     name = args.get("name")
     shape = None
     ai = None
@@ -1083,7 +1097,7 @@ def _monster(call, cls, path, lineno):
         if ai is None or not ai["moves"]:
             raise DeclarationError(path, lineno, "skeleton 形态的怪物必须写嵌套类 AI(ai.Brain)，且 moves 里至少一个 ai.use(...)")
     else:
-        for key in ("attrs", "elite", "scale", "exp"):
+        for key in ("attrs", "scale", "exp"):
             if args.get(key) is not None:
                 raise DeclarationError(path, lineno, "monster 的 %s 只用于 skeleton 形态（base 变体请在类体 / Config 里改）" % key)
         if ai is not None:
@@ -1110,6 +1124,8 @@ def _monster(call, cls, path, lineno):
         "skeleton": skeleton,
         "attrs": args.get("attrs"),
         "elite": args.get("elite"),
+        "tier": args.get("tier"),
+        "flaw": args.get("flaw"),
         "scale": args.get("scale"),
         "exp": args.get("exp"),
         "passives": args.get("passives"),

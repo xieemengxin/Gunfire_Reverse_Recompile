@@ -1,4 +1,4 @@
-"""@monster(skeleton=...)：全新种类的怪物（自己的属性、技能、AI），只借骨架的模型 / 动画 / DataSID。
+"""@monster(skeleton=...)：全新种类的怪物（自己的属性、技能、AI、种类号），只借骨架的模型 / 动画 / 模板数值。
 PFAI 用原版 CBasePerformAI（假游戏里是原样照抄的 cl_betree/pfai/mobject.py）跑 ChoosePFGroup；阶段被动走游戏的生命周期与 SetPhase。"""
 import importlib
 
@@ -27,6 +27,10 @@ def W(game):
 
 def M(game, sid=40031):
     return game.cl_wardata.CWarData().GetMonsterData(sid)       # GetMonsterData 每次先 InitBaseData（模板属性抄到实例类上）
+
+
+def tpl_of(game, sid=40031):
+    return [d for d in game.gfmod._registry.declarations('monster') if d['sid'] == sid][0]['built'][1]
 
 
 def pfai_pkg():
@@ -82,7 +86,8 @@ def test_skeleton_builds_instance_and_template(skills):
     skel = W(game).m_MonsterData[21013]
     res = importlib.import_module('cl_resmgr.resdata').CMonsterData
     assert cls.__mro__[1] is res and not issubclass(cls, skel)          # 不从骨架的实例类派生
-    assert cls.m_SID == 40031 and cls.m_DataSID == 2101 and cls.m_Name == 'Brute'
+    assert cls.m_SID == 40031 and cls.m_DataSID == 40031 and cls.m_Name == 'Brute'          # 种类号是自己的（不是骨架的 2101）
+    assert top.GetMonsterConfig(40031) is tpl_of(game) and 'InitBaseData' not in cls.__dict__   # 模板登记在自己的号下，游戏自己的 InitBaseData 取到它
     assert cls.m_ExtraPerform == {} and skel.m_ExtraPerform['Round'] == {(3, 9): (14046,)}
     first = cls.m_BaseAttrInfo[1]
     assert list(cls.m_BaseAttrInfo) == [1]
@@ -352,7 +357,7 @@ def test_passives_on_skeleton_and_variant(skills):
     apply(game)
     assert M(game).m_PerformList == (BOLT, 18601)
     v = game.cl_wardata.CWarData().GetMonsterData(40011)
-    assert v.m_PerformList == (38011, 38021, 18601) and 'InitBaseData' in v.__dict__
+    assert v.m_PerformList == (38011, 38021, 18601) and importlib.import_module('cl_platformdata').GetMonsterConfig(40011).m_PerformList == (38011, 38021, 18601)
     assert importlib.import_module('cl_platformdata').GetMonsterConfig(2101).m_PerformList == (38011, 38021)
 
 
@@ -474,7 +479,7 @@ def _ai_with(game, **body):
     ('keep', 'keep_distance'),
     ('tree', 'behavior tree'),
     ('attr', 'no monster attribute'),
-    ('elite', 'elite must be'),
+    ('elite', 'elite 必须是'),
     ('scale', 'scale must be'),
     ('exp', 'exp must be'),
     ('passive', 'not declared with @passive'),
@@ -542,7 +547,7 @@ def test_invalid_skeleton_declarations_touch_nothing(skills, case, msg):
 
 
 @pytest.mark.parametrize('kw, msg', [({'attrs': {'HPMax': 1}}, 'only for skeleton'), ({'scale': 2.0}, 'only for skeleton'),
-                                     ({'elite': True}, 'only for skeleton'), ({'exp': 3}, 'only for skeleton')])
+                                     ({'exp': 3}, 'only for skeleton')])
 def test_skeleton_only_params_rejected_on_variant(skills, kw, msg):
     game = skills
     cls = type('V', (object,), {'__module__': 'gfmods.alpha.x'})

@@ -286,7 +286,7 @@ class GroundSlam:
 | `camera_shake` | `time`（0.2）、`speed`（9）、`amp`（`[0, 0, 3]`） | `CActionBase.CustomCameraShake(skill, speed, time, amp, Attack)`。缺省值照原版 9314 的 `(9, 0.2, (0, 0, 4))` |
 | `fov` | `delta`（8 度）、`time`（0.1）、`until`（按时间线）、`back`（0，旧写法 = `until` 秒数） | 每个 `fov` 步骤登记一项偏移（「表现的持有者」：栈顶生效，撤的时候只撤自己的），加载器在 LateUpdate 里对主相机做补间（`time` 秒缓入、0.15 秒缓回）。`until`：施放里 `end`（缺省，施放结束）、`hold` 时间线 `release`（缺省，松开 / 取消）或 `end`（放出去后跟着施放到结束）、形态 `enter` 里 `exit`（缺省，退出形态）；秒数 = 缓入后再保持这么多秒（各时间线都能写，`halt` / `cancel` / 形态 `exit` 只能写秒数，缺省 0.3）。`until` 与 `back > 0` 不能同时写 |
 | `effect` | `path`（别名 `explosion` / `explosion_small` / `hit_flesh`，或 `Res/…` 路径）、`at`（`self` / `end` / `hits`：霰弹每发打中敌人的点）、`time`（2 秒）、`scale`（1） | `ObjectPoolManager.CreateGameObjectByPrefab_PR` 生成、`DeleteObject(t, time)` 到点回收（不依赖技能对象的加载路径，同 `EffectManager.AddEffect`）；日志 `skill effect … loaded=yes/no` |
-| `sound` | `path`（别名见下，或 `Res/Sound/…`）、`at`（同 `effect`） | `CActionBase.SoundEffectNew(skill, () => DYResourceManager.CreateObjectAsyncForSkill(sid, path), pos, …)`，之后几帧看预制体上的 `AkEvent`：游戏没 Post（`playingId == 0`）就自己 `ExecTrigger()` 一次。日志 `skill sound … object=yes` 与 `skill sound result … result=game / posted playingId=… / no-akevent / gone` |
+| `sound` | `path`（别名见下，或 `Res/Sound/…`；或 mod 自带的 `mod:<相对路径>.wav`，见下文「mod 自带的声音」）、`at`（同 `effect`）；只用于 mod 自带声音的 `volume`、`pitch`、`bus`、`space` | 原版音效：`CActionBase.SoundEffectNew(skill, () => DYResourceManager.CreateObjectAsyncForSkill(sid, path), pos, …)`，之后几帧看预制体上的 `AkEvent`：游戏没 Post（`playingId == 0`）就自己 `ExecTrigger()` 一次。日志 `skill sound … object=yes` 与 `skill sound result … result=game / posted playingId=… / no-akevent / gone`。mod 自带的声音走 `ModAudio`（见下文） |
 | `tracer` | `time`（0.08）、`width`（0.08）、`color`（[1, 0.8, 0.35]） | 从手的位置（主相机视口右下）到本节点终点的一道快速光线（头部 time 秒到达，尾部随后淡出）；纯表现 |
 | `hitstop` | `time`（0.06 秒）、`scale`（0.05） | 顿帧：`CActionBase.SetAnimatorSpeedRecover(skill, scale, time × 100, 1, AttackHand)` 与 `Vit`（受击方）各一次，把施放者手部与受击者的动画放慢到 `scale`，到点还原。不动全局时间（不再写 `Time.timeScale`，那会拖慢整个客户端的计时与特效）；形态进出的时间线没有技能对象，跳过 |
 | `jump` | `height`（2 米） | `HMMJS.SetJumperHeight(h)` + `CharacterMotionManager.OnStartJump(true, 0, …)`，按普通跳跃上报（JUMP 状态），逻辑层不校验速度。1.2 秒后 `ReSetJumperHeight` |
@@ -303,19 +303,62 @@ class GroundSlam:
 - 这次施放登记的 FOV 偏移撤掉（栈顶换了才缓动）；
 - 技能手按下面「技能手的归属与收尾」收尾（被打断 / 超时 / 离开战斗时执行 `halt` 时间线，没写才由平台缺省复位）。
 
+#### mod 自带的声音（`path="mod:<相对路径>.wav"`，加载器 0.8.0）
+
+**按住循环（0.11.0）**：英雄的 `show.hold` 可以写 `{"do":"sound","path":"mod:sounds/charge.wav","at":"self","loop":"hold"}`。只用于本机 2D WAV。一次按住只启动一次，循环直到松开（即使施放被拒绝）、取消、替换、死亡或离场；不会因为蓄满或 WAV 自身播放结束而停止。松手打击音另放在施放的 `start`。
+
+依据 `docs/research/custom_audio.md`（路线 A，第 1 阶段）。作者把 WAV 文件放进 mod 目录（建议 `sounds/`），步骤里写 `mod:` 加相对路径：
+
+```python
+show = {"start": [{"do": "sound", "path": "mod:sounds/whoosh.wav", "at": "self"}]}                     # 英雄技能：自己听、在自己身上 -> 2D
+class Hit(node.DirectPos):
+    show = {"hit": [{"do": "sound", "path": "mod:sounds/boom.wav", "at": "end", "for": "all",
+                     "volume": 0.8, "pitch": [0.95, 1.05]}]}                                          # 每个客户端在落点听到 3D 声
+```
+
+| 参数 | 取值 | 缺省 |
+|---|---|---|
+| `path` | `mod:<相对路径>.wav`：mod 目录内（字母 / 数字 / `_ . - /`，扩展名小写 `.wav`，不以 `/` 开头、不含 `..`） | — |
+| `volume` | 0–1，乘在分组音量上 | 1 |
+| `pitch` | 0.25–3 的数，或 `[最小, 最大]`（每次播放在区间里随机） | 1 |
+| `bus` | `skill` / `weapon` / `monster` / `voice` / `ui` | 英雄技能 `skill`、武器技能 `weapon`、怪物技能 `monster` |
+| `space` | `2d` / `3d` | 只有施放者自己听（`for` 解析为 `self`）且在自己身上（`at` 为 `self` / `muzzle`）时 `2d`，其它 `3d` |
+
+`at` / `for` / `delay` 同原版写法（`at="hits"` 最多 3 个声源，`at="muzzle"` 在枪口）。`volume / pitch / bus / space` 只能用于 `mod:` 声音，写在别名 / `Res/` 上构建报错（那是游戏的 Wwise 音效）。
+形态的 `enter / exit` 不执行 `sound`（没有技能对象），`mod:` 声音写在那里构建报错。`mod:<包>.bundle#<资源>`（资源包里的声音）**暂不支持**，构建报错。
+
+- **产物**：SDK 把这一步规范化成新键 `{"do": "sound", "wav": "sounds/boom.wav", "bus": "skill", "space": "3d", "volume": 0.8, "pitch": [0.95, 1.05], "at": "end", "for": "all", "delay": 0.0}`
+  （`skillspec._sound_step`；`bus` / `space` / `pitch` 总是写全），功能表据此要求加载器 ≥ 0.8.0（旧加载器按 `min_loader` 拒绝这个 mod，不会把 `path` 缺失当作原版音效乱放）。
+  WAV 文件原样带进产物，随 mod 进联机指纹（`ModScanner.Fingerprint` 对 mod 目录全部文件求哈希，只有英雄模型 `optional` 的包例外）。
+- **构建期核对**（`gfmod_sdk/wav.py`，加载器 `WavDecode` 同一套规则，两层用同一组样本 `sdk/tests/data/wav_vectors.json` 核对）：RIFF / WAVE；整数 PCM 8 / 16 / 24 / 32 位或 IEEE 浮点 32 位（含 `WAVE_FORMAT_EXTENSIBLE` 的这两种）；
+  1–2 声道；8000–48000 Hz；单个文件不超过 30 秒；整个 mod 的 WAV 解码后（float32）合计不超过 32 MB（44.1 kHz 立体声约 95 秒）。
+  **时长与总量是工具链的选择**（运行时解成 float32 常驻内存），规格在 `skillspec.WAV_*`；只收 WAV 是游戏的限制（游戏没打包 `UnityWebRequestAudioModule`，运行时解不了 ogg / mp3）。
+- **播放**（加载器 `ModAudio.cs`）：第一次播到某个文件时（局内、主线程）读文件、解码、`AudioClip.Create + SetData`（同游戏的 Steam 语音），片段整个进程常驻；
+  每个声音一个 `AudioSource`（对象池，`PlayOneShot` 被游戏裁掉了），`outputAudioMixerGroup` 接到游戏 `MasterBUS` 混音器的分组：
+  `skill` → `Hero_skill` / `Hero_skill_3D`，`weapon` → `Wpn_2D` / `Wpn_3D`，`monster` → `Monster`，`voice` → `Hero_voc`，`ui` → `UI`（表只在 `skillspec.SOUND_GROUPS` 一份）。
+  游戏的音量设置改的就是这个混音器，所以**"音效"滑条（`voice` 是"语音"滑条）、暂停、切出窗口静音都与原版一致**。分组按名字取不到时**不播**（不退到不接混音器直出：那样不跟音量滑条）。
+  到点（片段长度 / 音高）停掉声源、归还名额；换场景 / 退局（`HeroWar.Begin / End`）全部停掉。
+- **游戏本身的限制**：3D 声只能用 Unity 缺省衰减（对数，1 米起衰、500 米截止、多普勒 1；`AudioSource` 的衰减 setter 被游戏裁掉了），远处偏小；
+  3D 声放在播放开始时的位置，不跟随移动；Unity 真实发声只有 32 路、与游戏自己的 Master Audio 声音共用，平台限制全部 mod 同时最多 16 个声源（`skillspec.SOUND_MAX_VOICES`），满了这次不播。
+- **日志**：`GFDIAG sound mod sid=… clip=… bus=… space=… group=… at=… result=played|clip-error reason=…|bus-missing|limit count=已播/位置数 voices=在用/上限`；
+  `sound clip-load file=… channels= rate= bits= frames= seconds= length=`（第一次解码）；`sound groups why= mixer=MasterBUS found=N [分组…] other=`（按名字找分组：每个场景第一次播放时找一遍）；`sound stop-all why=war-begin|war-end stopped=`。
+  `clip-error` 的 `reason` 与构建期同一组代号（`not-riff / not-wave / no-fmt / no-data / truncated / format / channels / rate / empty / too-long`），另有 `missing`（文件不在）与 `set-data`（`SetData` 返回 false）。
+- **实机确认**（只离线通过，未实机）：开发期探针 `BepInEx/gfmod/sound_probe`（`gfmod-debug` 的「标记文件」）列出监听器、`MasterBUS` 分组与音量参数、Master Audio 的总线，并播三声测试音（2D、前方 2 米、前方 20 米），走与 mod 声音同一条路。
+  判据：`GFDIAG sound probe group name=Hero_skill found=yes` 等全是 `yes`；三声都听得到、`isPlaying=True`；拖"音效"滑条后再改写一次标记文件，`mixer-param SFXVolume=` 跟着变、响度跟着变，滑到 0 无声；切出窗口无声。
+
 #### 时间线（`show` 的阶段）
 
 | 阶段 | 级别 | 什么时候执行 | 能用的步骤 |
 |---|---|---|---|
 | `start` / `end` | 技能 | 放出时 / 结束时（任何结束原因都执行 `end`） | 全部 |
-| `hold` | 技能 | 按住蓄力 / 瞄准开始时（技能对象还没建）；只对 `hold=True` 或有 `aim=` 的技能 | `hand_anim` / `fov` |
+| `hold` | 技能 | 按住蓄力 / 瞄准开始时（技能对象还没建）；只对 `hold=True` 或有 `aim=` 的技能 | `hand_anim` / `fov` / 本机 WAV `sound(loop="hold")` |
 | `halt` | 技能 | 技能**非正常结束**（被打断 `halt` / `interrupted`、超时 `timeout`、离开战斗 `out-war`），在 `end` 时间线之后 | `hand_anim` / `fov` |
-| `cancel` | 技能 | 按住蓄力 / 瞄准时被取消（含松开了却没放出去）；只对 `hold=True` 或有 `aim=` 的技能 | `hand_anim` / `fov` |
+| `cancel` | 技能 | 按住蓄力 / 瞄准时被取消（含松开了却没放出去）；只对 `hold=True` 或有 `aim=` 的技能 | `hand_anim` / `fov` / 本机 WAV `sound(loop="hold")` |
 | `start` / `hit` / `end` | 节点 | 节点开始 / 第一次命中 / 节点结束 | 全部 |
 
 `halt` / `cancel` 是收尾时间线：**写了（哪怕是空列表 `"halt": []`）就由 mod 负责收尾**——加载器只执行这些步骤（带 `delay` 的按时延后），不再自动复位技能手；
 空列表表示什么都不做（技能手停在当时的状态）。没写时平台缺省复位（见下）。只用于英雄技能（`host="monster"` 的技能写了构建报错：怪物技能结束 / 被打断时每个客户端执行 `end`）。
-SDK、运行时（`_skillspec.check_hold_show`）与加载器（`SkillMath.Check`）同一套校验：`cancel` 要有按住的阶段，三个阶段只能用 `HOLD_STEPS`（`hand_anim` / `fov`）。
+SDK、运行时（`_skillspec.check_hold_show`）与加载器（`SkillMath.Check`）同一套校验：`cancel` 要有按住的阶段，三个阶段共有的步骤为 `HOLD_STEPS`（`hand_anim` / `fov`）；只有英雄的 `hold` 还能登记按住循环声。
 
 ```python
 @skill(sid=9082, aim={...}, ...)
@@ -531,7 +574,7 @@ class Rage:
 - mod 技能栏：形态外只显示 E（变身），形态内显示形态的按键技能与资源条（退出键与"只吃掉"的绑定不画）。
   格子里的按键名 / 冷却数 / 充能数与资源条标签是旧版 UGUI Text：字体只用动态字体（位图字体会被放大成满屏色块，实机出过；mod_ui.md §7），改内容经 `UiKit.SetText`（超过屏幕高度 25% 就隐藏，`GFDIAG ui text-oversize`）。
 
-## 形态与按键覆盖（`@mode`、`@hero(modes=, keys=)`）
+## 形态与按键覆盖（`@mode`、`@hero(modes=, keys=, default_mode=)`）
 
 ```python
 @mode(id="fist", enter=9090, exit_key="F",
@@ -544,6 +587,8 @@ class FistStance:
 @hero(sid=540, name="拳师", model="assets/pugilist", slots={"Career": 9090, "Throw": 9084}, modes=["fist"], keys={"E": 9090, "Q": None})
 ```
 
+（上面是带切换技能的写法；示例拳师现在是常驻形态，见下面「缺省形态」。）
+
 - `enter`：进入 / 退出的**切换技能**（一个普通的 `@skill`）。形态外按它绑定的键（这里是英雄 `keys` 里的 E）进入；形态内按 `exit_key` 放同一个技能，逻辑层按当前状态切换。
 - `keys`：形态内的按键 → 技能。键可以是原版已占用的 `Mouse0 / Mouse1 / E / Q / LeftShift / F / R`（按玩家当前键位设置，`SettingManager.GetMySettingVal`），也可以是普通额外键。
   值是 SID，或 `{"skill": SID, "fallback": "swallow" | "vanilla"}`：技能此刻不能放（冷却、被禁止、别的 mod 技能在放）时，`swallow` 仍吃掉这个键，`vanilla` 交还原版（冲天拳冷却时 Shift 照常冲刺）。
@@ -553,6 +598,57 @@ class FistStance:
 - 英雄 `keys`：形态外的按键覆盖；值为 `None` 表示只吃掉这个原版键（mod 英雄本来就没有原版 E / Q）。形态内只有形态的按键表与退出键生效，额外技能键（`extra_skills`）只在形态外生效。
 - 形态的 enter 技能、按键里的技能、英雄 `keys` 里的技能自动加进英雄的技能列表。`@skill` 的 `key` 可以不写（只经形态 / 按键覆盖绑定）。
 - 退出键 F 与原版"交互"冲突：**面前有可交互对象（`TriggerManager.instance.CheckOP()` 为假，即会出现交互提示）时 F 照常交互，否则 F 退出形态**。退出键可在 `@mode(exit_key=...)` 改。
+
+### 缺省形态（常驻形态，`@hero(default_mode=)`，加载器 0.6.0 起）
+
+```python
+@mode(id="fist",                                       # 不写 enter：没有切换技能，也不能写 exit_key
+      forbid=["fire", "reload", "aim", "weapon_skill", "grenade", "drop_weapon"],
+      keys={"Mouse0": 9091, "Mouse1": 9081, "LeftShift": {"skill": 9083, "fallback": "vanilla"}, "E": 9082, "Q": 9084},
+      show={"enter": [{"do": "weapon_down", "time": 0.15}, {"do": "hand_anim", "state": "Enter", "fade": 0.05}]})
+class FistStance:
+    pass
+
+@hero(sid=540, name="拳师", model="assets/pugilist", slots={"Career": 9081, "Throw": 9084}, modes=["fist"], default_mode="fist")
+```
+
+- `default_mode`：必须是这个英雄 `modes` 里的一个。英雄进入场景后、复活后自动进入；死亡 / 离场时照旧退出（禁止规则成对），之后自动重进。
+- `@mode` 的 `enter` 可以不写：这样的形态没有切换技能，**只能**作挂它的英雄的 `default_mode`（挂在别的英雄上、或没有任何英雄拿它当缺省形态都报错），也不能写 `exit_key`。
+  client.json 里这种形态不带 `enter` 键（不塞假 SID）；英雄条目带 `default_mode`，据此 `min_loader` 推算为 0.6.0。
+- 带 `enter` 的形态也可以作缺省形态：开局就在形态里，按退出键退出后不自动回去（再放切换技能进入；死亡 / 换关后重新进入）。
+  英雄另有别的切换式形态时，从那个形态退出回到缺省形态（逻辑层 `_mode.toggle`、客户端 `ModeLogic.Toggle` 同一条规则）。
+- 三层同一套校验：SDK 构建期（`extract._hero_default_mode / _mode`、`build._check_modes`）、运行时（`_hero.py` / `_mode.prepare`）、加载器扫描（`ModeLogic.CheckHero / Orphan / Check`）。
+
+**逻辑层挂点**（只读反编译源码，`decompiled_data1_full/clientlogic`）：
+
+- 进场：`cl_hero.CBaseHero.EnterScene`（`cl_hero/__init__.py:1391`）之后。它由 `CSceneObject.Goto`（`cl_world.py:351-366`）在每次 Goto 末尾调用——换场景时 Goto 先 `LeaveScene`（`:348`，形态在这里退出）再进新场景；
+  同一场景内的 Goto 也会调，已在形态里时 `enter` 直接返回（不重复 Forbid / 广播）。死着进场不进入（`IsDead`，`cl_warrior.py:2256`），等复活。
+- 复活：`cl_hero.CBaseHero.OnRelife`（`cl_hero/__init__.py:1806`）之后。`CWarrior.Relife`（`cl_warrior.py:1580`）在清死亡标记、发 `GS2CRelife`（`:1597`）之后调 `OnRelife`（`:1603`），
+  其中 `CWarrior.OnRelife`（`:1623`）解除死亡 / 濒死禁止；倒地被救起（`rescueelement.py:187`）与各种复活（`pvedieelement.py:327/367/374/405` 等）都走 `Relife`。
+- 两个挂点都只在英雄类上（怪物、随从不经过），用现有的 `_hooks.wrap`；日志 `GFDIAG mode enter hero=… id=… why=enter-scene|relife|default`。
+
+**客户端时点**（不依赖逻辑层广播的先后；IDA 地址来自现有 IDA 数据库，它与当前游戏二进制不是同一份，见 `research/custom_skeleton.md` 第 13 节）：
+
+| 时点 | 补丁 | 做什么 | 依据 |
+|---|---|---|---|
+| 出生视图建好（进局、换关重建英雄） | `OC1stPlayer.BornView` 后置（`ModeOnBorn`） | `Rearm("born")`：先按"视图已重建"退出，再进入 | `s2cnetaddobject.MakeHeroAddPacket` 0x1806bbd10 对本机英雄先 `MainManager.InitHero`（0x1806bc324 → `HeroCtrlMgr.SetHeroCtrl`：建技能手 `HeroHandSkinCtrl.StartHero`、`CharacterMotionManager.StartHero`），再同步调 `NewPlayerObject.BornView`（0x1806bc0ef）→ `OC1stPlayer.BornView` 0x180e236a0（`PropDescChange` 建武器、`HeroMotionCtrl.SwitchCurWeapon` 拔出）。所以这个后置点上技能手与武器视图都在 |
+| 换关加载完成 | `HeroCtrlMgr.WarLevelLoadOKView` 后置 | 原有的 `Clear("level")` 之后 `EnterDefault("level")` | 它与出生视图谁先谁后没有核实；两个点各自"先退出再进入"，后到的那个把进入步骤对着当时的视图重跑一遍 |
+| 复活视图开始 | `HeroCtrlMgr.RelifeViewStart` 后置 | 原有的 `Clear("relife")` 之后 `EnterDefault("relife")` | `RelifeViewStart` 0x180df47c0 内部先 `NewPlayerObject.RelifeView`、`CharacterMotionManager.StateRelife`、`ForbidManager.ClearAll`，后置点在这之后 |
+| 死亡 | `HeroCtrlMgr.BeKillView` 后置 | 照旧 `Clear("die")` | — |
+
+- 进入条件是纯函数 `ModeLogic.DefaultSkip`：没有缺省形态 / 本地英雄对象还没有 / 死着 → 不进（记日志）。
+- 幂等：`ModeState.Set` 对相同状态直接返回，逻辑层随后的 `on` 广播不重跑进入步骤。缺省形态自己的 `off` 广播不处理（`ModeLogic.Sync`）：逻辑层只在死亡 / 离场 / 被别的形态替换时发它，
+  前两种客户端有自己的时点，第三种紧跟着另一个形态的 `on`——这样换关时迟到的 `off` 不会撤掉已经重新进入的缺省形态（日志 `mode sync-keep`）。
+- 举枪：出生视图里的 `SwitchCurWeapon` 不在属性同步里、不被推迟，枪先拔出、随即由进入步骤的 `weapon_down` 收起；之后的切枪 / 捡枪换手持走 `PropCurWeaponChange`，由原有的"形态内推迟举枪"盖住。
+  "视图已重建"的原因集合只有一处（`ModeLogic.ViewRebuilt`：born / relife / level / out-war）：收枪的持有者清空、推迟的切枪丢掉。
+- **离线通过**：运行时 `test_mode.py`（进场进入、同场景 Goto 幂等、死亡退出、死着进场不进、复活重进、离场退出、换场景重进、没有 enter 的形态、各项报错）、
+  SDK `test_skill.py`（提取、client.json、`min_loader` 0.6.0、报错）、loader.tests（解析、`CheckHero / Orphan / DefaultSkip / Toggle / Sync / ViewRebuilt`）。
+- **未实机验证**（都要看日志确认）：
+  1. 进局：`GFDIAG mode default id=fist why=born enter … hand=True motion=True`，随后 `mode enter id=fist … holstered=True`、`hand-anim play state=Enter … at=mode-enter`；不应出现 `mode step weapon_down` 的报错或 `hand-anim … inactive / no-animator`。
+  2. 换关：`mode default … why=born` 与 `why=level` 各一行（先后顺序待确认），最后停在形态里、枪收着。
+  3. 复活：`mode state=- why=relife` 后紧跟 `mode default … why=relife enter`；复活后枪是否被游戏随后又举起来（`StateRelife → BackToNormal` 之后有没有异步的举枪）待确认。
+  4. 开局的举枪—收枪之间是否看得出枪闪一下；初始武器若在出生视图之后才经属性同步到手，是走 `mode switch-weapon deferred`（枪保持收起）还是先显示出来，待确认。
+  5. 逻辑层：`runtime.log` 里 `GFDIAG mode enter hero=… id=fist why=enter-scene`（每关一次）、死亡 `mode exit … why=die`、复活 `why=relife`。
 
 **逻辑层（权威）**：
 
@@ -564,6 +660,7 @@ class FistStance:
 **客户端（加载器）**：
 
 - 状态：本地放出 enter 技能时先切换，逻辑层的广播随后确认（以它为准）；死亡（`HeroCtrlMgr.BeKillView`）、复活（`RelifeViewStart`）、换关（`WarLevelLoadOKView`）、离开战斗（`OutWarClear`）时退出。
+  有缺省形态的英雄在复活 / 换关的同一个点上紧接着重新进入，并在出生视图建好时从头进入（见上面「缺省形态」）。
 - 客户端禁止：形态内每帧 `ForbidManager.AddOPForbid(HeroID, "gfmod.mode", 类型)`（同一个 key 已有就直接返回；死亡 / 复活 / 离开战斗时游戏会 `ClearAll`，所以要每帧补），退出时 `DelOPForbid`。
   类型（与逻辑层同一张表 `_skillspec.MODE_FORBID`，每项覆盖原版"谁在查"的全部类型）：fire 1001/1034、reload 1002/1030、switch_weapon 1004/1023、
   aim 1007（开镜 9999 / 机瞄 9997 的 `m_CheckForbid`，`attack/p9999.py:49`、`p9997.py:47`；逻辑层开镜判定 `herostatus.py:56`）、
@@ -596,10 +693,11 @@ class FistStance:
 
 **日志**：
 
-- 逻辑层：`GFDIAG mode register id=… rule=19000 …`、`GFDIAG mode enter hero=… id=… why=toggle`、`GFDIAG mode exit … why=toggle|die|leave-scene`、形态外放形态技能被拒 `GFDIAG skill logic refuse sid=… reason=not-in-mode(...)`。
+- 逻辑层：`GFDIAG mode register id=… enter=…|- rule=19000 …`、`GFDIAG mode enter hero=… id=… why=toggle|enter-scene|relife|default`、`GFDIAG mode exit … why=toggle|die|leave-scene`、形态外放形态技能被拒 `GFDIAG skill logic refuse sid=… reason=not-in-mode(...)`。
 - 客户端：`GFDIAG skill bind hero=… mode=fist keys=Mouse1(Mouse1)=9081,LeftShift(LeftShift)=9083/vanilla,…,F(F)=9090/exit`；
   每次按下 `GFDIAG skill press key=… action=… decision=Fire|Swallow|Vanilla|Exit why=…`；原版入口被挡 `GFDIAG mode gate action=… down|up blocked by=press:…|bind|mode`；
-  状态 `GFDIAG mode state=fist why=predict|server|die|relife|level|out-war`、`GFDIAG mode enter id=… forbid=[…] holstered=True`。
+  状态 `GFDIAG mode state=fist why=predict|server|die|relife|level|out-war|born`、`GFDIAG mode enter id=… forbid=[…] holstered=True`；
+  缺省形态 `GFDIAG mode default id=… why=born|level|relife enter|skip=no-hero|dead current=… hand=… motion=…`、`GFDIAG mode sync-keep id=…`。
 
 ### 形态准星（`@mode(crosshair=...)`）
 
@@ -1040,11 +1138,11 @@ class Sweep:
 
 ### 表现步骤
 
-怪物技能的步骤**每个客户端都执行**，`for` 缺省 `all`（只能是 `all`）。可用：`effect` / `sound`（`at` 只能 `self` / `end`）、`camera_shake`（`for` 固定 `near`：离怪物 `range` 米内（缺省 12）的英雄震屏）、两个新步骤：
+怪物技能的步骤**每个客户端都执行**，`for` 缺省 `all`（只能是 `all`）。可用：`effect` / `sound`（`at` 只能 `self` / `end`；`effect` 的 `path` 同样可以写 `mod:<相对路径>.bundle#<资源名>`，走同一个 `ModEffect`，`ModSkills.cs` 的 `case "effect"`，未实机；`sound` 收别名、`Res/` 路径或 mod 自带的 `mod:<相对路径>.wav`——缺省 `bus="monster"`（游戏的 `Monster` 分组）、`space="3d"`，其余同上文「mod 自带的声音」）、`camera_shake`（`for` 固定 `near`：离怪物 `range` 米内（缺省 12）的英雄震屏）、两个新步骤：
 
 | 步骤 | 参数 | 含义（加载器实现） |
 |---|---|---|
-| `monster_anim` | `trigger`（SetTrigger 名）**或** `state`（Animator 状态名）+ `fade`（0.1 秒） | 施放怪物的 Animator；trigger 由 `gfmod build` 按骨架的动画触发器词表核对（`sdk/gfmod_sdk/data/monster_anim_triggers.json`：词表外报错、`Hit` 报错、没有词表 / `state` 警告，见 `monster_from_scratch.md`） |
+| `monster_anim` | `trigger`（SetTrigger 名）**或** `state`（Animator 状态名）+ `fade`（0.1 秒）+ `layer`（Animator 层，缺省 0；加载器 0.7.0 起） | 施放怪物的 Animator；trigger 由 `gfmod build` 按骨架的动画触发器词表核对（`sdk/gfmod_sdk/data/monster_anim_triggers.json`：词表外报错、`Hit` 报错、没有词表 / `state` 警告，见 `monster_from_scratch.md`）。换了本体预制体（自带 controller）的怪物按资源包 controller 核对：trigger 是它的 Trigger 参数，state 是它的状态，`layer` 没写时取状态所在的层（`monster_modeling.md` 第 8 节） |
 | `telegraph` | `shape`（`circle` / `sector` / `rect`）、`radius`（3）、`angle`（90，全角）、`length`（6）、`width`（2）、`at`（`node` / `self`）、`time`（秒；`None` = 画到节点结束（节点时长减去 `delay`），只用于 Timer 节点）、`color`（`#ff3b2f`）、`delay` | 地面警示。`at="node"`：节点的 Start，朝 End（只用于 Timer / DirectPos / MonsterDash 节点；Timer / MonsterDash 不等节点数据，没到时客户端最多等 0.5 秒）；`self`：怪物脚下，朝怪物朝向 |
 
 `hand_anim / fov / weapon_down / weapon_up / weapon_anim / hitstop / jump / tracer` 只作用于施放者本机的英雄，怪物技能里报错；`monster_anim / telegraph` 在英雄技能里报错。
@@ -1065,7 +1163,7 @@ class Sweep:
 英雄技能的行**完全不变**。怪物技能的行保留全部原有字段（`key: null`、`hold: false`、`forbid_rule: 0`……），另加：
 - `host: "monster"`、`range: [最近, 最远]`、`interruptible`、`backswing`（秒）、`repeat_from`（节点名或 null）；
 - 每个节点 `params` 里：`at`、`toward`（位置词；Timer 可为 null）、`offset`（三个数）、`casting`（true / false），Projectile 另有 `lob`；
-- 步骤：每步都有 `for`（`all`；camera_shake 是 `near` 并带 `range`）；`monster_anim` 是 `{do, trigger, delay, for}` 或 `{do, state, fade, delay, for}`；`telegraph` 是 `{do, shape, radius, angle, length, width, at, time, color, delay, for}`。
+- 步骤：每步都有 `for`（`all`；camera_shake 是 `near` 并带 `range`）；`monster_anim` 是 `{do, trigger, delay, for}` 或 `{do, state, fade, delay, for}`（state 播在非 0 层时另有 `layer`）；`telegraph` 是 `{do, shape, radius, angle, length, width, at, time, color, delay, for}`。
 
 ### 诊断（`runtime.log`，`GFDIAG mskill`）
 

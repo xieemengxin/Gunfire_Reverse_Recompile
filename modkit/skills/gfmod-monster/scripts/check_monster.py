@@ -1,6 +1,6 @@
 # 示例（文档性质，不属于平台 API）：一只 mod 怪物（@monster）的自检。只读，不改任何东西。
 # 用法：gfmod run modkit/skills/gfmod-monster/scripts/check_monster.py --game <游戏目录> -- [怪物号]
-# 不在对局里也能跑：打印登记（实例类 / 模板、骨架、技能的 CPerform 字段、PFAI 的组与距离行、阶段被动、m_ExtraAIArgs）；
+# 不在对局里也能跑：打印登记（实例类、自己的种类号与种类表、骨架、技能的 CPerform 字段、PFAI 的组与距离行、阶段被动、m_ExtraAIArgs）；
 # 在对局里再打印本机英雄所在场景里这种怪的每一只：血量、阶段、与英雄的距离、每个技能的冷却（基础 / 当前倍率后 / 剩余）。
 MONSTER_SID = arg(0, 40101)     # arg / ARGS 由开发控制台预置（gfmod run ... -- 参数）
 
@@ -17,12 +17,17 @@ def show_registration(sid):
     if not info.get('found'):
         print('怪物 %d 没有登记（mod 没加载？SID 写错？）' % sid)
         return None
-    print('怪物 %d %s：%s  DataSID %s  模型 %s（cl_modeldefine 里%s）  私有模板 %s' % (
-        sid, info.get('name'), info.get('class'), info.get('data_sid'), info.get('shape'), '有' if info.get('model_defined') else '没有', info.get('own_template')))
+    print('怪物 %d %s：%s  种类号 DataSID %s（应 = sid）  模型 %s（cl_modeldefine 里%s）' % (
+        sid, info.get('name'), info.get('class'), info.get('data_sid'), info.get('shape'), '有' if info.get('model_defined') else '没有'))
+    kind = info.get('kind') or {}
+    print('  种类：模板登记在缓存=%s  档位 %s  属性分类 %s  破绽 %s  范围 %s  弱点 %s  共享 %s  免处决 %s' % (
+        kind.get('registered'), kind.get('tier'), kind.get('attr_class'), kind.get('flaw') if kind.get('flaw') is not None else '不登记',
+        kind.get('flaw_range'), kind.get('weakness'), kind.get('share'), kind.get('execute_immune')))
+    print('  体型 cl_modeldefine[%s] = %s' % (info.get('shape'), info.get('model_define')))
     print('  进原版随机刷怪池 m_BaseMonsterMap：%s（应为 False）' % info.get('in_base_monster_map'))
     print('  m_PerformList = %s' % info.get('perform_list'))
     if 'skeleton' not in info:
-        print('  （base 变体：技能与 AI 沿用 base 的）')
+        print('  （base 变体：技能与 AI 沿用 base 的模板）')
         return info
     print('  骨架 %s  首招 m_AttPerform %s  技能 %s  行为树 %s  FightType 0x%X' % (
         info['skeleton'], info['att_perform'], info['skills'], info['tree'], info['fight_type']))

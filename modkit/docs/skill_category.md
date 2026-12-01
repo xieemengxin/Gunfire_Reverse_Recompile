@@ -34,7 +34,7 @@ class GroundSlam: ...
   （按 SID 查 careerpfdata，查不到抛异常；查到会建原版职业技能的输入对象、顶掉 E 键），所以只在逻辑层的判断上认它。
 - 每局重新登记，出错时随 `_round` 的快照回滚（`g_CareerSet` / `g_ModCareer`）。
 
-Career 槽的技能本身（拳师是变身 9090）也在集合里——与原版一致（`g_Hero2HeroCareer[205] = [1302]` 就是它的 E）。
+Career 槽的技能本身（拳师是崩拳 9081，本来就是 `category="career"`）也在集合里——与原版一致（`g_Hero2HeroCareer[205] = [1302]` 就是它的 E）。
 
 ## 秘卷 / 祝福（离线测试覆盖的是机制；按机制归类）
 

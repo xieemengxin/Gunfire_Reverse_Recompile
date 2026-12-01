@@ -80,8 +80,11 @@ class TripleRay:
 @skill(sid=9863, kind="shoot", name={"SimpleCN": "光球射线", "English": "Orb Ray"})
 class OrbRay:
     per_trajectory = True
+    # mod 自带的声音：sounds/orb_zap.wav（tools/make_sounds.py 程序合成），在原版开火声上叠一声"嗞"。武器技能缺省 bus="weapon"、
+    # for="all"（队友也听得到）-> 在枪口的 3D 声，走游戏的 Wpn_3D 混音分组（跟"音效"音量滑条）；每发音高在 0.95–1.05 之间随机
     show = {"start": [{"do": "weapon_anim"},
-                      {"do": "effect", "path": "Res/Effects/Prefabs/weapon/9002/9002_MuzzleFlash", "at": "muzzle", "time": 0.3}]}
+                      {"do": "effect", "path": "Res/Effects/Prefabs/weapon/9002/9002_MuzzleFlash", "at": "muzzle", "time": 0.3},
+                      {"do": "sound", "path": "mod:sounds/orb_zap.wav", "at": "muzzle", "volume": 0.7, "pitch": [0.95, 1.05]}]}
 
     class Ray(node.RayCast):
         distance = W("AttDis")

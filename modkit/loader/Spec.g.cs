@@ -172,6 +172,94 @@ public static class Spec
         public const int CheckForbid = 1018;
     }
 
+    /// <summary>skillspec.SOUND_* / WAV_*（mod 自带的声音：混音器分组表、参数范围、WAV 的格式与上限；SDK 构建期、加载器 WavDecode / SoundRoute / ModAudio 同一份）</summary>
+    public static class Sound
+    {
+        public const string Mixer = "MasterBUS";
+        public static readonly string[] Buses = { "skill", "weapon", "monster", "voice", "ui" };
+        public static readonly string[] Spaces = { "2d", "3d" };
+        public static readonly Dictionary<string, string> Groups = new(StringComparer.Ordinal)
+        {
+            ["monster.2d"] = "Monster",
+            ["monster.3d"] = "Monster",
+            ["skill.2d"] = "Hero_skill",
+            ["skill.3d"] = "Hero_skill_3D",
+            ["ui.2d"] = "UI",
+            ["ui.3d"] = "UI",
+            ["voice.2d"] = "Hero_voc",
+            ["voice.3d"] = "Hero_voc",
+            ["weapon.2d"] = "Wpn_2D",
+            ["weapon.3d"] = "Wpn_3D",
+        };
+        public static readonly Dictionary<string, (double X, double Y)> ParamRanges = new(StringComparer.Ordinal)
+        {
+            ["volume"] = (0.0, 1.0),
+            ["pitch"] = (0.25, 3.0),
+        };
+        public const int MaxVoices = 16;
+        public const string WavRelRe = "^[A-Za-z0-9_./-]+\\.wav$";
+        public static readonly int[] WavPcmBits = { 8, 16, 24, 32 };
+        public static readonly int[] WavFloatBits = { 32 };
+        public static readonly int[] WavChannels = { 1, 2 };
+        public const int WavRateMin = 8000;
+        public const int WavRateMax = 48000;
+        public const double WavMaxSeconds = 30.0;
+        public const int WavModMaxMb = 32;
+    }
+
+    /// <summary>gfmod_sdk/monstermodel.py（怪物 model.json 的 body / client：键、值域、死亡方式、命中材质；SDK 构建期与加载器扫描同一份）</summary>
+    public static class MonsterModel
+    {
+        public static readonly string[] BodyKeys = { "physx", "navmesh", "jump", "thump", "dodge", "fixed_top_height" };
+        public static readonly string[] ClientKeys = { "die_type", "delay_die", "delay_destroy", "model_metal", "disappear_effect_pos", "ragdoll" };
+        public static readonly Dictionary<string, (double X, double Y)> Limits = new(StringComparer.Ordinal)
+        {
+            ["physx_radius"] = (0.05, 20.0),
+            ["physx_height"] = (0.1, 50.0),
+            ["navmesh_radius"] = (0.05, 5.0),
+            ["navmesh_height"] = (0.1, 50.0),
+            ["jump_speed"] = (0.1, 50.0),
+            ["jump_height"] = (0.0, 10.0),
+            ["frames"] = (0.0, 1000.0),
+            ["thump_time"] = (0.0, 10.0),
+            ["thump_distance"] = (0.0, 20.0),
+            ["fixed_top_height"] = (0.0, 20.0),
+            ["die_delay"] = (0.0, 10000.0),
+        };
+        public static readonly int[] DieTypes = { 0, 1, 2 };
+        public static readonly string[] Metals = { "Flesh", "Flesh_terracotta", "shield", "wall4", "" };
+        public const int NodeNameMax = 64;
+        public const string ScratchRoot = "Res/Characters/Monsters/Common";
+        public static readonly Dictionary<string, string> Roles = new(StringComparer.Ordinal)
+        {
+            ["body"] = "",
+            ["gallery"] = "_model",
+            ["dead"] = "_Ragdoll",
+            ["slay"] = "_Slay_Ragdoll",
+            ["unbalance"] = "_Unbalance_Ragdoll",
+        };
+        public static readonly Dictionary<string, string> RoleFields = new(StringComparer.Ordinal)
+        {
+            ["body"] = "ModelFile",
+            ["gallery"] = "GalleryModelFile",
+            ["dead"] = "DeadModelFile",
+            ["slay"] = "RagdollModelFile",
+            ["unbalance"] = "UnbalanceRagdollModelFile",
+        };
+        public static readonly string[] ScratchRequiredRoles = { "body" };
+        public static readonly int[] DeadDieTypes = { 1, 2 };
+        public static readonly string[] ScratchBodyRequired = { "physx", "navmesh", "jump", "thump", "dodge", "fixed_top_height" };
+        public static readonly string[] ScratchClientRequired = { "die_type", "delay_die", "delay_destroy" };
+        public static readonly string[] ScratchClientForbidden = { "ragdoll", "disappear_effect_pos" };
+    }
+
+    /// <summary>gfmod_sdk/monsterkind.py = runtime/gfmod/_monsterkind.py（两份逐字相同）：怪物的档位名、破绽万分比的上限（加载器扫描 client.json 的 tier / flaw 按它核对）</summary>
+    public static class MonsterKind
+    {
+        public static readonly string[] Tiers = { "normal", "elite", "boss" };
+        public const int RatioMax = 10000;
+    }
+
     /// <summary>号段：build.*_RANGE、effects.*_RANGE、skillspec.*_SID_MIN / MAX（gfmod-workflow 的号段表由测试核对）</summary>
     public static class Ranges
     {

@@ -1,5 +1,9 @@
 # 调研：mod 英雄完全使用自定义骨骼
 
+> **状态（2026-12-01）：方案不采用。** 按本调研做过的实现（构建期自动改绑、第三人称保留作者骨架、第一人称运行时重定向与双臂 IK，加载器 0.5.0 的 `hand_rig`）只离线通过、未实机，已整体移除。
+> 平台只收按游戏骨架绑定的模型：第三人称全身一套、第一人称双臂一套，要求见 [modeling_requirements.md](../modeling_requirements.md)。
+> 本文只作为游戏机制的依据保留（挂手入口、武器骨架、第三人称挂点、握持表、当前二进制复核）；第 6–10 节的方案与计划不再执行。
+
 日期 2026-11-30。只读调研：IDA（`reverse_bin/GameAssembly.dll.i64`，地址是 IDA 里的 VA）、Il2CppDumper 的 `dump.cs` / `stringliteral.json`（`modkit/dev/build/stubs/work/dump/`）、
 本地资源缓存（`modkit/dev/build/assets/cache/`，UnityPy 离线读）、仓库现有文档与工具。**没进游戏、没用测试机。**
 

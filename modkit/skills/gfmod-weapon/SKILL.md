@@ -56,6 +56,7 @@ class RicochetCannon:
   英雄技能（如示例拳师的手炮）用声明式时，来源是**施放那一刻手持的主武器**（形态内也是）；形态的 forbid 不写 `switch_weapon` 就能在形态内切枪，切完下一发按新的那把，
   枪保持收起（加载器推迟切枪的举枪动作，退出形态时补做），准星下方短暂显示切到的武器。
 - 表现：`weapon_anim`、`effect` / `sound` 的 `at="muzzle"`；武器技能的表现缺省 `for="all"`（队友也看得到）。
+  `sound` 可以是 mod 自带的 WAV：`{"do": "sound", "path": "mod:sounds/zap.wav", "at": "muzzle", "volume": 0.7, "pitch": [0.95, 1.05]}`（缺省 `bus="weapon"` → 游戏的 `Wpn_3D` / `Wpn_2D` 分组；示例光球射线 9863；weapon_fire.md「表现」）。
 - 掉落池：template 武器缺省**不进**掉落池，`drop=True` 才进武器箱 / 商店；不进池的用 `scripts/drop_weapon.py` 拿到手测试。
 - 暂不支持：`aim`（开镜沿用模板）、`ShowInfo`（详情页文字沿用模板）。
 - `gfmod new` 生成的骨架就是这种写法（`@skill(kind="shoot")` + `@weapon(template="rifle")`）。

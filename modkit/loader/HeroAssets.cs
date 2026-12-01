@@ -21,8 +21,7 @@ static class HeroAssets
     static readonly Dictionary<string, AssetBundle> bundles = new(StringComparer.OrdinalIgnoreCase);
     static readonly HashSet<string> failedBundles = new(StringComparer.OrdinalIgnoreCase);
     static readonly Dictionary<string, GameObject> prefabs = new(StringComparer.Ordinal);   // "<sid>/<role>" -> 预制体
-    static readonly Dictionary<string, GameObject> rigPrefabs = new(StringComparer.Ordinal);
-    static readonly Dictionary<int, Dictionary<string, HeroModelSpec.Bundle>> resolved = new();
+    static readonly Dictionary<int, Dictionary<string, (string File, string Prefab)>> resolved = new();
     static GameObject holder;
 
     /// <summary>请求路径是不是某个从零英雄的资源；是则返回 (英雄, 角色)。</summary>
@@ -39,13 +38,13 @@ static class HeroAssets
         return (null, null);
     }
 
-    static Dictionary<string, HeroModelSpec.Bundle> Roles(HeroRow h)
+    static Dictionary<string, (string File, string Prefab)> Roles(HeroRow h)
     {
         if (resolved.TryGetValue(h.Sid, out var map)) return map;
-        map = h.Model.Sources(f => File.Exists(Path.Combine(h.Model.Dir, f)));
+        map = h.Model.Resolve(f => File.Exists(Path.Combine(h.Model.Dir, f)));
         resolved[h.Sid] = map;
         var parts = new List<string>();
-        foreach (var kv in map) parts.Add($"{kv.Key}={kv.Value.File}:{kv.Value.Prefabs[kv.Key]}");
+        foreach (var kv in map) parts.Add($"{kv.Key}={kv.Value.File}:{kv.Value.Prefab}");
         HeroScratch.Diag("res-roles", $"hero={h.Sid} {string.Join(" ", parts)}");
         return map;
     }
@@ -67,20 +66,6 @@ static class HeroAssets
         return b;
     }
 
-    internal static HeroModelSpec.Bundle HandSource(HeroRow h) => Roles(h)["hand"];
-
-    internal static GameObject RigPrefab(HeroRow h, HeroModelSpec.Bundle source)
-    {
-        var key = h.Sid + "/" + source.File + "/" + source.RigPrefab;
-        if (rigPrefabs.TryGetValue(key, out var cached) && cached != null) return cached;
-        var bundle = Bundle(h, source.File);
-        var asset = bundle?.LoadAsset(source.RigPrefab, Il2CppInterop.Runtime.Il2CppType.Of<GameObject>())?.TryCast<GameObject>();
-        if (asset == null) throw new InvalidOperationException("手臂包没有静止 rig: " + source.File + ":" + source.RigPrefab);
-        asset.hideFlags = HideFlags.DontUnloadUnusedAsset;
-        rigPrefabs[key] = asset;
-        return asset;
-    }
-
     /// <summary>英雄某个角色的预制体（缓存）；没有就 null（并记诊断）。</summary>
     public static GameObject Prefab(HeroRow h, string role, string requested)
     {
@@ -99,10 +84,10 @@ static class HeroAssets
 
         foreach (var dep in h.Model.ShaderBundlesFor(src.File)) Bundle(h, dep);   // mod shader 在别的包里：先载它，材质的引用才接得上
         var bundle = Bundle(h, src.File);
-        var asset = bundle?.LoadAsset(src.Prefabs[role], Il2CppInterop.Runtime.Il2CppType.Of<GameObject>())?.TryCast<GameObject>();
+        var asset = bundle?.LoadAsset(src.Prefab, Il2CppInterop.Runtime.Il2CppType.Of<GameObject>())?.TryCast<GameObject>();
         if (asset == null)
         {
-            HeroScratch.Diag("res-missing-" + role, $"hero={h.Sid} role={role}: bundle {src.File} has no GameObject '{src.Prefabs[role]}'");
+            HeroScratch.Diag("res-missing-" + role, $"hero={h.Sid} role={role}: bundle {src.File} has no GameObject '{src.Prefab}'");
             return null;
         }
 
@@ -128,11 +113,11 @@ static class HeroAssets
     static void FixMaterials(HeroRow h, string role, GameObject copy, string key, string requested)
     {
         var src = Roles(h)[role];
-        var bdesc = src;
+        var bdesc = h.Model.BundleOf(src.File);
         var job = new MaterialJob
         {
-            Owner = "hero:" + h.Sid, Role = role, Roles = bdesc.Prefabs.Keys,
-            Decl = bdesc.Decl,
+            Owner = "hero:" + h.Sid, Role = role, Roles = bdesc != null ? (ICollection<string>)bdesc.Prefabs.Keys : new[] { role },
+            Decl = bdesc?.Decl ?? MaterialDecl.Empty,
             Target = (name, _) => HeroModelSpec.ShaderFor(bdesc, name),
             IsModShader = n => h.Model.SourceOf(n).IsMod,
             SourceOf = n => h.Model.SourceOf(n),
@@ -141,7 +126,7 @@ static class HeroAssets
         var res = ModMaterials.Fix(copy, job);
         if (!fixStates.TryGetValue(key, out var st)) fixStates[key] = st = new MaterialFixState();
         st.Record(res.Missing, Time.realtimeSinceStartup);
-        HeroScratch.Diag("res-hit-" + role, $"hero={h.Sid} role={role} path={requested} <- {src.File}:{src.Prefabs[role]} shaders_fixed={res.Fixed} " +
+        HeroScratch.Diag("res-hit-" + role, $"hero={h.Sid} role={role} path={requested} <- {src.File}:{src.Prefab} shaders_fixed={res.Fixed} " +
                                             $"shaders_missing={res.Missing} mod_shaders={res.Kept}{(st.Pending ? " pending=retry" : "")} attempt={st.Attempts}");
         if (role != "hand")                                   // 展示 / 第三人称模型的材质取值（整体发白时对照，见 ShowHomeDiag）
             foreach (var r in copy.GetComponentsInChildren<Renderer>(true))

@@ -82,7 +82,8 @@ def attack(*args, **kwargs):
 
 
 def hero(sid, base=None, name=None, desc=None, start_weapon=None, extra_skills=None, modes=None, keys=None,
-         career=None, shape=None, model=None, slots=None, attrs=None, defend='shield', career_skills=None, trees=None, passives=None):
+         career=None, shape=None, model=None, slots=None, attrs=None, defend='shield', career_skills=None, trees=None, passives=None,
+         default_mode=None):
     # 新增英雄：从零的英雄（自己的 SID / Career / 模型号，不借任何原版英雄，见 modkit/docs/hero_from_scratch.md）。sid 取 500–999；
     # career 缺省 = sid、shape（模型号）缺省 = sid + 10000；
     # slots={"Career": @skill, "Throw": @skill} 必填（客户端选人 / 技能面板按这两个键取表行；逻辑层 m_HeroPerform['Career'] 指向前者）；
@@ -95,6 +96,7 @@ def hero(sid, base=None, name=None, desc=None, start_weapon=None, extra_skills=N
     # 逻辑层把技能加进英雄的技能列表，按键、技能栏由加载器负责（见 docs/skill_from_scratch.md）
     # modes：挂上的形态（@mode 的 id）；keys：形态外的按键覆盖（{键: @skill SID 或 None}，None 表示只吃掉这个原版键，如 Q）。
     # 形态的 enter 技能、形态内按键的技能、keys 里的技能都自动加进英雄的技能列表。desc 只有客户端用（选人界面的简介）
+    # default_mode：缺省形态（常驻形态，必须在 modes 里）：进入场景后、复活后自动进入，死亡 / 离场时退出；没有 enter 的形态只能这样用。
     # passives：英雄常驻的 @passive（进英雄的 m_PerformList，建英雄时由游戏 AddPerform 并启用）
     # base=：克隆原版英雄的写法（顶替原版英雄的号）已删除，写了就报错并指向从零的写法。
     _hero.check_no_base(sid, base)
@@ -104,7 +106,7 @@ def hero(sid, base=None, name=None, desc=None, start_weapon=None, extra_skills=N
             raise ValueError('hero %r: name is required' % (sid,))
         dMeta = {'name': name, 'desc': desc, 'start_weapon': start_weapon, 'extra_skills': extra_skills, 'modes': modes, 'keys': keys,
                  'passives': passives, 'career': career, 'shape': shape, 'model': model, 'slots': slots, 'attrs': attrs, 'defend': defend,
-                 'career_skills': career_skills, 'trees': trees}
+                 'career_skills': career_skills, 'trees': trees, 'default_mode': default_mode}
         _registry.declare('hero', _mod_id_of(cls), sid, None, cls, dMeta)
         return cls
     return deco
@@ -154,12 +156,13 @@ def skill(sid, key=None, name=None, cooldown=None, desc=None, icon=None, hold=Fa
     return deco
 
 
-def mode(id, enter, keys=None, exit_key=None, forbid=None, show=None, crosshair=None):
+def mode(id, enter=None, keys=None, exit_key=None, forbid=None, show=None, crosshair=None):
     # 英雄的形态（姿态）。enter：进入 / 退出的切换技能（@skill；形态外按它的键进入，形态内按 exit_key 退出）；
+    # 不写 enter = 没有切换技能，只能作英雄的缺省形态（@hero(default_mode=id)），这时不能写 exit_key；
     # keys：形态内的按键 -> 技能（{键: SID} 或 {键: {"skill": SID, "fallback": "swallow"|"vanilla"}}，键可以是原版键 Mouse0 / Mouse1 / E / Q / LeftShift / F / R）；
     # forbid：形态内禁止的原版操作（fire / reload / switch_weapon / aim / weapon_skill / grenade / dash / jump / drop_weapon）；show：enter / exit 的表现时间线。
     # crosshair：形态内的准星（只有客户端用，构建时逐项校验后写进 client.json），例如 {"style": "ring", "skill": 9091, "segments": "charges"}。
-    # 英雄用 @hero(modes=[id]) 挂上；死亡、换关时自动退出。
+    # 英雄用 @hero(modes=[id]) 挂上；死亡、换关时自动退出（缺省形态在进场 / 复活后自动重新进入）。
     def deco(cls):
         _registry.declare('mode', _mod_id_of(cls), id, None, cls,
                           {'enter': enter, 'keys': keys, 'exit_key': exit_key, 'forbid': forbid, 'show': show, 'crosshair': crosshair})
@@ -289,19 +292,24 @@ ai = _ai.Api()
 __all__ += ['ai']
 
 
-def monster(sid, base=None, name=None, model=None, skeleton=None, attrs=None, elite=None, scale=None, exp=None, passives=None):
-    # 新增怪物。sid 取 40010–49999。两种形态（base 与 skeleton 二选一）：
-    # * base=<原版怪物 SID>：base 的变体，沿用 base 的 DataSID（种类编号）；类体覆盖实例层，嵌套类 Config 覆盖模板层（带一份私有模板）。
-    # * skeleton=<原版怪物 SID>：全新种类，只借骨架的模型 / 动画与 DataSID（破绽、预加载、词条规则按种类）；技能、AI、属性全是自己的：
+def monster(sid, base=None, name=None, model=None, skeleton=None, attrs=None, elite=None, scale=None, exp=None, passives=None, tier=None, flaw=None):
+    # 新增怪物。sid 取 40010–49999；种类号（DataSID）就是 sid 自己（不共用任何原版种类号），按种类的规则由平台按档位自动登记到这个号下。
+    # 两种形态（base 与 skeleton 二选一，那只原版怪只借模板数值 / 模型 / 动画，并在没写 tier 时决定档位）：
+    # * base=<原版怪物 SID>：base 的变体；类体覆盖实例层，嵌套类 Config 覆盖模板层（模板 = base 模板的子类，登记在自己的种类号下）。
+    # * skeleton=<原版怪物 SID>：全新种类，只借骨架的模型 / 动画；技能、AI、属性全是自己的：
     #   嵌套类 `class AI(ai.Brain)` 必填（moves / phases / sense / keep_distance / tree，见 gfmod.ai）；attrs={属性: 值}（内部单位，
-    #   HPMax / ArmorMax / ShieldMax = 面板 × 100，其余键取骨架第一周目的值）；elite=True / False（精英 / 普通，缺省同骨架）；
+    #   HPMax / ArmorMax / ShieldMax = 面板 × 100，其余键取骨架第一周目的值）；
     #   scale=体型倍数（1.0 = 原大）；exp=击杀经验（奖励物品 101）。类体里的 m_* 最后覆盖实例层。
-    # model：模型目录（外观），声明了就使用自己的模型号（= sid + 10000）；目录内容只有客户端用，逻辑层只读其 model.json 的 motion
+    # tier="normal" / "elite" / "boss"：档位（m_FightType 的档位位，客户端同值；按档位自动登记属性分类等），不写随 base / 骨架；
+    #   elite=True / False 是 tier="elite" / "normal" 的兼容写法（两者只写一个）。
+    # flaw={...}：破绽（处决者 218 的机制，见 _monsterkind）；不写 = 不登记破绽。写了就要写 tier；必填 size、unbalance_prob（精英 / Boss 还有 unbalance_kill_line）。
+    # model：模型目录（外观），声明了就使用自己的模型号（= sid + 10000）；目录内容只有客户端用，逻辑层只读其 model.json 的 motion 与 body
+    #   （不写 motion 的是从零的模型：体型 g_ModelDefine 整项由 body 生成）
     # passives：怪物常驻的 @passive（进模板的 m_PerformList，建怪时游戏 AddPerform 并启用；两种形态都可以用）
     def deco(cls):
         _registry.declare('monster', _mod_id_of(cls), sid, base, cls,
                           {'name': name, 'model': model, 'skeleton': skeleton, 'attrs': attrs, 'elite': elite, 'scale': scale, 'exp': exp,
-                           'passives': passives})
+                           'passives': passives, 'tier': tier, 'flaw': flaw})
         return cls
     return deco
 

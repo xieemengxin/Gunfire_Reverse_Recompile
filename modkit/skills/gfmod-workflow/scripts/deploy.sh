@@ -54,7 +54,7 @@ for src in "${MODS[@]}"; do
   IDS+=("$id")
 done
 if [ $LOADER = 1 ]; then
-  "$MODKIT/loader/build.sh" >/dev/null || true
+  "$MODKIT/loader/build.sh" || { echo "加载器构建失败，未关游戏" >&2; exit 3; }
   test -f "$MODKIT/loader/out/plugins/GFMod.Loader/GFMod.Loader.dll" || { echo "加载器构建失败" >&2; exit 3; }
 fi
 
